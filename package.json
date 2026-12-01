@@ -1,0 +1,23 @@
+{
+  "name": "viberounds-case-analytics",
+  "version": "0.1.0",
+  "description": "VibeRounds Case Based Clinical Analytics App: FHIR case explorer with templates, LLM and (later) analytics-library intelligence",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "smoke": "echo \"smoke test arrives with row D9\" && exit 0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": ["fhir", "clinical-analytics", "case-based"],
+  "author": "avi33tbtt",
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "pg-copy-streams": "^7.0.0"
+  }
+}
