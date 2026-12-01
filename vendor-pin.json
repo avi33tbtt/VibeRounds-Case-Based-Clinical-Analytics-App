@@ -1,0 +1,26 @@
+{
+  "source": "https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App",
+  "commit": "1589e5cba5e989332ba993d1618a228915e0f166",
+  "files": {
+    "security.js": {
+      "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
+      "local": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55"
+    },
+    "synthetic.js": {
+      "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
+      "local": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09"
+    },
+    "terminology.js": {
+      "upstream": "e3ea588e645f304c024d9961357d71e008750adb4788144bf68d1750206a6680",
+      "local": "e3ea588e645f304c024d9961357d71e008750adb4788144bf68d1750206a6680"
+    },
+    "knowledge.js": {
+      "upstream": "97817c32b50d37057964b2e4b27e240cbcdf72561d1d8f70d3c69e1c2e0a9b7f",
+      "local": "97817c32b50d37057964b2e4b27e240cbcdf72561d1d8f70d3c69e1c2e0a9b7f"
+    },
+    "db-readonly.sql": {
+      "upstream": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4",
+      "local": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4"
+    }
+  }
+}

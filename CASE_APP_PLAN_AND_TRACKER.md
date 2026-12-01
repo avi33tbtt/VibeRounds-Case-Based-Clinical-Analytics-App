@@ -11,8 +11,8 @@ Reference repo (read-only source of modules and patterns): https://github.com/av
 
 | Phase | Rows | DONE | Next row |
 |-------|------|------|----------|
-| A Decide and scaffold | 3 | 2 | A3 |
-| B Data in and database | 4 | 0 | |
+| A Decide and scaffold | 3 | 3 | (phase done) |
+| B Data in and database | 4 | 0 | B1 |
 | C Explorer and case basket | 5 | 0 | |
 | D Case engine and analytics | 9 | 0 | |
 | E Templates | 5 | 0 | |
@@ -23,13 +23,14 @@ Reference repo (read-only source of modules and patterns): https://github.com/av
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) | |
 | K Cohort-app links | 2 | 0 (LOCKED) | |
 
-Last delivered zip: `case-A2-2026-12-02.zip`. Last commit pushed to the project repo: `06ba3ce` (A1 pushed; A2 not yet pushed).
+Last delivered zip: `case-A3-2026-12-02.zip`. Last commit pushed to the project repo: `cbba267` (A2 pushed; A3 not yet pushed). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
-| 2026-12-02 | A2 | case-A2-2026-12-02.zip | Scaffold: package.json, lockfile, .env.example, README, CI, scaffold test | 6 of 6 pass (Node 22); 3 breakage checks seen | |
+| 2026-12-02 | A3 | case-A3-2026-12-02.zip | `scripts/sync-from-cohort.js`, 5 modules vendored at cohort 1589e5c, `vendor-pin.json`, staleness test | 14 of 14 pass (Node 22); 3 breakage checks seen; vendored selftests pass | |
+| 2026-12-02 | A2 | case-A2-2026-12-02.zip | Scaffold: package.json, lockfile, .env.example, README, CI, scaffold test | 6 of 6 pass (Node 22); 3 breakage checks seen | cbba267 |
 | 2026-12-02 | A1 | case-A1-2026-12-02.zip | `DECISIONS.md` written (CD-1 to CD-11 accepted, 6 answers) | docs only, no tests | 06ba3ce |
 | 2026-12-02 | (plan) | | Section 3 answered (defaults; owner Avinash; de-identified, ethical, legal data only); CD-11 added | n/a | |
 | 2026-12-02 | (plan) | | Plan and tracker created; project repo has LICENSE only | n/a | |
@@ -376,7 +377,7 @@ Why this order: the Explorer needs data; the engine needs the case scope; templa
 |----|-------|------|--------|------|------|-------|
 | A1 | | Write `DECISIONS.md` with CD-1 to CD-11 and your answers (section 3, now recorded). Plan approved by you on 2026-12-02 (defaults accepted). | DONE | 2026-12-02 | docs | `DECISIONS.md` generated from the tracker's CD rows (11 decisions, 6 answers), status ACCEPTED. Docs only, no tests. |
 | A2 | A1 | Repo scaffold: `package.json` (same deps as cohort app, `test` and `smoke` scripts), `.gitignore`, `.env.example` (section 10 variables), `README.md` stub (the repo's existing `LICENSE` is kept, not recreated) with banner "Prototype. Synthetic data only. Not for clinical use.", CI running `npm test`. | DONE | 2026-12-02 | 6 small files, lockfile, 1 test | 6-case test pass; 3 breakage checks seen. `node --test` with no path (Node 22 rejects a dir). Node 18 not run locally. |
-| A3 | A2 | `scripts/sync-from-cohort.js`: copies named files from the cohort repo into the case repo at a **pinned commit**, writes `vendor-pin.json`; staleness test. Files: `security.js`, `synthetic.js`, `terminology.js`, `knowledge.js`, `db-readonly.sql`. | TODO | | 1 script, 1 test | |
+| A3 | A2 | `scripts/sync-from-cohort.js`: copies named files from the cohort repo into the case repo at a **pinned commit**, writes `vendor-pin.json`; staleness test. Files: `security.js`, `synthetic.js`, `terminology.js`, `knowledge.js`, `db-readonly.sql`. | DONE | 2026-12-02 | 1 script, 1 test, 5 vendored files, pin file | 8-case test pass (14 in all); 3 breakage checks seen; vendored selftests pass. Pinned cohort 1589e5c. `--accept-local` records edits. |
 
 ## PHASE B: Data in and database
 
