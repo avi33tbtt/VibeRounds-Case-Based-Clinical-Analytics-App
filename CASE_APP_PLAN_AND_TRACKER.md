@@ -4,14 +4,14 @@ Prototype. Synthetic or de-identified, ethically approved and legally permitted 
 Plan date: 2026-12-02. Status of this file: DRAFT for your approval (row A1).
 
 **Project repo (the app is built here):** https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App
-State on 2026-12-02: one commit (`Initial commit`), only a `LICENSE`. Everything else is created by the rows below.
+State when A1 ran (2026-12-02): last commit `1ffd29f`, files `LICENSE` and this tracker. Everything else is created by the rows below.
 Reference repo (read-only source of modules and patterns): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App
 
 ## PROGRESS SNAPSHOT (updated by every "do next")
 
 | Phase | Rows | DONE | Next row |
 |-------|------|------|----------|
-| A Decide and scaffold | 3 | 0 | A1 |
+| A Decide and scaffold | 3 | 1 | A2 |
 | B Data in and database | 4 | 0 | |
 | C Explorer and case basket | 5 | 0 | |
 | D Case engine and analytics | 9 | 0 | |
@@ -23,12 +23,13 @@ Reference repo (read-only source of modules and patterns): https://github.com/av
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) | |
 | K Cohort-app links | 2 | 0 (LOCKED) | |
 
-Last delivered zip: none. Last commit pushed to the project repo: `cbc4686 Initial commit`.
+Last delivered zip: `case-A1-2026-12-02.zip`. Last commit pushed to the project repo: `1ffd29f 5th commit` (the plan file; A1 not yet pushed).
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | A1 | case-A1-2026-12-02.zip | `DECISIONS.md` written (CD-1 to CD-11 accepted, 6 answers) | docs only, no tests | |
 | 2026-12-02 | (plan) | | Section 3 answered (defaults; owner Avinash; de-identified, ethical, legal data only); CD-11 added | n/a | |
 | 2026-12-02 | (plan) | | Plan and tracker created; project repo has LICENSE only | n/a | |
 
@@ -372,7 +373,7 @@ Why this order: the Explorer needs data; the engine needs the case scope; templa
 
 | ID | Needs | Task | Status | Date | Size | Notes |
 |----|-------|------|--------|------|------|-------|
-| A1 | | Write `DECISIONS.md` with CD-1 to CD-11 and your answers (section 3, now recorded). Plan approved by you on 2026-12-02 (defaults accepted). | TODO | | docs | |
+| A1 | | Write `DECISIONS.md` with CD-1 to CD-11 and your answers (section 3, now recorded). Plan approved by you on 2026-12-02 (defaults accepted). | DONE | 2026-12-02 | docs | `DECISIONS.md` generated from the tracker's CD rows (11 decisions, 6 answers), status ACCEPTED. Docs only, no tests. |
 | A2 | A1 | Repo scaffold: `package.json` (same deps as cohort app, `test` and `smoke` scripts), `.gitignore`, `.env.example` (section 10 variables), `README.md` stub (the repo's existing `LICENSE` is kept, not recreated) with banner "Prototype. Synthetic data only. Not for clinical use.", CI running `npm test`. | TODO | | 6 small files | |
 | A3 | A2 | `scripts/sync-from-cohort.js`: copies named files from the cohort repo into the case repo at a **pinned commit**, writes `vendor-pin.json`; staleness test. Files: `security.js`, `synthetic.js`, `terminology.js`, `knowledge.js`, `db-readonly.sql`. | TODO | | 1 script, 1 test | |
 
