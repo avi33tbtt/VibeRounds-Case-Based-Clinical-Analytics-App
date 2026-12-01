@@ -225,6 +225,54 @@ function mapResource(resource, resourceId, jsonContent, batchId) {
 }
 
 // ---- The app ---------------------------------------------------------------------------------------------------------
+// ---- Read-only connection (row B2c) -------------------------------------------------------------------------------------
+// Everything that runs generated or user-written SQL (case analytics, the LLM query tier) must use this pool, never the owner pool.
+// DATABASE_READONLY_URL names a SELECT-only role (see db-readonly.sql). With REQUIRE_READONLY=true the server refuses to start
+// without one (fails closed); without it the owner pool is used and a warning is logged.
+const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets'];
+const LOCK_READONLY_SQL = `
+DO $$
+DECLARE t text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vibe_readonly') THEN
+    FOREACH t IN ARRAY ARRAY[${SENSITIVE_TABLES.map(x => `'${x}'`).join(', ')}] LOOP
+      IF to_regclass('public.' || t) IS NOT NULL THEN EXECUTE format('REVOKE ALL ON public.%I FROM vibe_readonly', t); END IF;
+    END LOOP;
+  END IF;
+END $$;`;
+// New tables are readable by the role through default privileges, so call this after the app has created its tables.
+async function lockReadonlyRole(db) { await db.query(LOCK_READONLY_SQL); }
+
+function resolveReadonly({ env = process.env, pool, logger = console, makeRo = makeReadonlyPool } = {}) {
+  const required = String(env.REQUIRE_READONLY).toLowerCase() === 'true';
+  const url = (env.DATABASE_READONLY_URL || '').trim();
+  if (!url) {
+    if (required) throw new Error('REQUIRE_READONLY=true but DATABASE_READONLY_URL is not set. Create the role with db-readonly.sql and set the URL.');
+    logger.warn('WARNING: no DATABASE_READONLY_URL, so analytics and AI-written SQL would run with the owner connection. Set it and REQUIRE_READONLY=true.');
+    return { pool, isolated: false, required };
+  }
+  if (url === (env.DATABASE_URL || '').trim()) {
+    if (required) throw new Error('DATABASE_READONLY_URL is the same as DATABASE_URL: it must be a separate SELECT-only role.');
+    logger.warn('WARNING: DATABASE_READONLY_URL equals DATABASE_URL, so it is not read-only.');
+    return { pool, isolated: false, required };
+  }
+  return { pool: makeRo(env), isolated: true, required };
+}
+function makeReadonlyPool(env = process.env) {
+  const url = env.DATABASE_READONLY_URL;
+  const useSsl = env.DB_SSL === 'true' || (env.DB_SSL !== 'false' && /\.render\.com/.test(url));
+  return new Pool({ connectionString: url, ssl: useSsl ? { rejectUnauthorized: false } : false });
+}
+// Problems with a read-only pool (empty list = fine): superuser, or able to create objects in the public schema.
+async function checkReadonlyRole(db) {
+  const r = await db.query(`SELECT r.rolsuper, has_schema_privilege(current_user, 'public', 'CREATE') AS can_create, current_user AS who
+    FROM pg_roles r WHERE r.rolname = current_user`);
+  const x = r.rows[0] || {}, problems = [];
+  if (x.rolsuper) problems.push(`${x.who} is a superuser`);
+  if (x.can_create) problems.push(`${x.who} can create objects in schema public`);
+  return problems;
+}
+
 function makePool(env = process.env) {
   const dbUrl = env.DATABASE_URL;
   const useSsl = env.DB_SSL === 'true' || (env.DB_SSL !== 'false' && !!dbUrl && /\.render\.com/.test(dbUrl));
@@ -234,7 +282,7 @@ function makePool(env = process.env) {
   });
 }
 
-function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null } = {}) {
+function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null, readonlyPool = null } = {}) {
   if (!pool) throw new Error('createApp needs a pool');
   const app = express();
   const IMPORT_TOKEN = crypto.randomBytes(32).toString('hex');   // for the future FHIR connector, which imports over loopback
@@ -242,6 +290,8 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Sign-in gate (row B2a): every /api/* call needs a session except login, me and logout. It is registered first, so an
   // anonymous request never reaches the import password gate or has its body read. `authStore` is for tests (in-memory store).
+  // Read-only connection for generated SQL; `readonlyPool` is for tests. Throws at start-up if REQUIRE_READONLY=true and none is set.
+  app.locals.readonly = readonlyPool ? { pool: readonlyPool, isolated: true, required: String(env.REQUIRE_READONLY).toLowerCase() === 'true' } : resolveReadonly({ env, pool, logger });
   const security = require('./security');
   // The audit recorder goes FIRST so it also sees what the gate refuses; the viewer routes (`audit:read`) come after the gate.
   const auditMod = security.audit(app, () => pool, { store: auditStore || undefined, env, logger });
@@ -296,12 +346,12 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     try {
       const v = await pool.query('SELECT version() AS v, current_database() AS db, current_user AS usr');
       const t = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1");
-      res.json({ success: true, database: { version: v.rows[0].v, name: v.rows[0].db, user: v.rows[0].usr, tables: t.rows.map(r => r.table_name) } });
+      res.json({ success: true, database: { version: v.rows[0].v, name: v.rows[0].db, user: v.rows[0].usr, tables: t.rows.map(r => r.table_name) }, readonly: { isolated: app.locals.readonly.isolated, required: app.locals.readonly.required } });
     } catch (err) { fail(res, 'Failed to get database info', err); }
   });
 
   app.post('/api/init-schema', async (req, res) => {
-    try { await pool.query(SCHEMA_SQL); res.json({ success: true, message: 'Database schema initialized successfully' }); }
+    try { await pool.query(SCHEMA_SQL); await lockReadonlyRole(pool); res.json({ success: true, message: 'Database schema initialized successfully' }); }
     catch (err) { fail(res, 'Schema initialization failed', err); }
   });
 
@@ -467,18 +517,27 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 async function main() {
   const pool = makePool();
   pool.on('error', e => console.error('Database pool error:', e.message));
-  const app = createApp({ pool });
+  let app;
+  try { app = createApp({ pool }); } catch (err) { console.error(err.message); process.exit(1); }
   try { await pool.query(SCHEMA_SQL); console.log('Database schema initialized successfully'); }
   catch (err) { console.error('Schema initialization failed (retry with POST /api/init-schema):', err.message); }
   try { await app.locals.audit.ready(); await app.locals.auth.ready(); } catch (err) { console.error('Sign-in or audit setup failed:', err.message); process.exit(1); }
-  console.warn('NOTE: the read-only database connection arrives with row B2c.');
+  const ro = app.locals.readonly;
+  try {
+    await lockReadonlyRole(pool);
+    if (ro.isolated) {
+      const problems = await checkReadonlyRole(ro.pool);
+      if (problems.length) { const msg = 'Read-only connection is not safe: ' + problems.join('; '); if (ro.required) throw new Error(msg); console.warn('WARNING: ' + msg); }
+      else console.log('Read-only connection verified.');
+    }
+  } catch (err) { console.error('Read-only connection check failed:', err.message); process.exit(1); }
   const port = parseInt(process.env.PORT || '3056', 10);
   const srv = app.listen(port, () => console.log(`Case app running at http://localhost:${port}`));
   srv.requestTimeout = 0; srv.headersTimeout = 120000; srv.keepAliveTimeout = 65000;
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { srv.close(); pool.end().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); });
 }
 
-module.exports = { createApp, makePool, SCHEMA_SQL, FHIR_TABLES, MAX_SUFFIX, sanitizeBatchId, validSuffix, baseOf, groupMembers, keysLostBy, batchDdl, mapResource };
+module.exports = { createApp, makePool, resolveReadonly, checkReadonlyRole, lockReadonlyRole, SENSITIVE_TABLES, SCHEMA_SQL, FHIR_TABLES, MAX_SUFFIX, sanitizeBatchId, validSuffix, baseOf, groupMembers, keysLostBy, batchDdl, mapResource };
 
 module.exports.selftest = () => {
   const assert = require('assert');
