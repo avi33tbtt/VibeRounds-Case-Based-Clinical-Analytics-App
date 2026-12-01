@@ -696,6 +696,25 @@ const RULES = [
   ['POST',   /^\/api\/patterns\/([^/]+)\/delete$/, 'pattern.delete', 'pattern'],  // draft or retired pattern removed with its history and runs (reason in the details)
   ['POST',   /^\/api\/patterns\/([^/]+)\/explain$/, 'pattern.explain', 'pattern'],  // model-worded explanation of a saved run (labels only, no counts)
   ['POST',   /^\/api\/ehr\/test$/, 'ehr.test', 'data'],
+  // ---- case app (row B2b). Patient ids are identifiers: lists and reads of case sets are PHI reads. Case-data LLM calls are NOT
+  // matched here (action null): llm.js records `llm.case_data_sent` itself, only when data was really sent, so a refused call
+  // is never logged as a send (a 401/403/5xx is still recorded by the fallbacks below).
+  ['GET',    /^\/api\/cases$/, 'phi.case_list', 'phi', { query: true }],
+  ['POST',   /^\/api\/cases$/, 'case.create', 'case'],
+  ['PUT',    /^\/api\/cases\/([^/]+)$/, 'case.update', 'case'],
+  ['DELETE', /^\/api\/cases\/([^/]+)$/, 'case.delete', 'case'],
+  ['GET',    /^\/api\/cases\/([^/]+)$/, 'phi.case_view', 'phi', { query: true }],
+  ['GET',    /^\/api\/cases\/([^/]+)\/readiness$/, 'case.readiness', 'access', { throttle: 30000 }],
+  ['POST',   /^\/api\/case-analytics\/run$/, 'case.run', 'analytics', { capture: 'caserun' }],
+  ['POST',   /^\/api\/case-analytics\/compare$/, 'case.compare', 'analytics', { capture: 'caserun' }],
+  ['POST',   /^\/api\/templates\/run$/, 'case.template_run', 'analytics'],
+  ['POST',   /^\/api\/templates\/user$/, 'template.save', 'data'],
+  ['PUT',    /^\/api\/templates\/user\/([^/]+)$/, 'template.update', 'data'],
+  ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],
+  ['POST',   /^\/api\/llm\/consent$/, 'llm.consent', 'llm'],
+  ['POST',   /^\/api\/llm\/query\/plan$/, 'llm.query_request', 'external'],       // question and column names only, no patient data
+  ['POST',   /^\/api\/llm\/case\/preview$/, 'llm.preview', 'llm'],                // builds a payload, sends nothing
+  ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary)|insights|next-steps|explore\/.*)$/, null, null],   // llm.js records llm.case_data_sent
   // reads of aggregate data (counts, code lists): recorded, at most once per person and path every 30 s
   ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|db-overview)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
   // noise: previews and polling are not audited one by one (use AUDIT_LEVEL=verbose to see them)
@@ -719,6 +738,7 @@ const sqlInfo = (t, prefix) => typeof t === 'string' ? { [prefix]: clean(t.repla
 const CAPTURE = {
   analytic: b => ({ analytic: clean(b.id, 60), mode: clean(b.mode, 10), params: scalars(b.args), enrich: Array.isArray(b.enrich) ? b.enrich.slice(0, 8).map(x => clean(x, 10)).join(',') : undefined }),
   research: b => ({ params: scalars(b.spec) }),
+  caserun: b => ({ analytic: clean(b.id, 60), mode: clean(b.mode, 10), params: scalars(b.args), cases: Array.isArray(b.cases) ? b.cases.length : undefined, enrich: Array.isArray(b.enrich) ? b.enrich.slice(0, 8).map(x => clean(x, 10)).join(',') : undefined }),
   sql: b => ({ mode: clean(b.mode, 10), ...sqlInfo(b.sql, 'sql'), question: clean(b.question, 200) }),
   cohort: b => ({ ...sqlInfo(b.criteria_sql, 'criteria'), population: clean(b.population_scope, 80) })
 };
@@ -975,6 +995,8 @@ module.exports.selftest = () => {
     assert.strictEqual(classify('POST', '/api/enrichment/propose').action, 'ai.request');
     assert.ok(classify('POST', '/api/enrichment/candidates').ignore);
     assert.strictEqual(classify('GET', '/api/hello'), null);
+    assert.strictEqual(classify('GET', '/api/cases').action, 'phi.case_list'); assert.strictEqual(classify('PUT', '/api/cases/7').target, '7');
+    assert.strictEqual(classify('POST', '/api/case-analytics/run').action, 'case.run'); assert.ok(classify('POST', '/api/llm/case/ask').ignore);
     assert.deepStrictEqual(['POST /api/patterns', 'PUT /api/patterns/p_one', 'POST /api/patterns/p_one/status', 'POST /api/patterns/p_one/certainty', 'POST /api/patterns/p_one/run', 'POST /api/patterns/seed']
       .map(x => { const [m, p] = x.split(' '); const c = classify(m, p); return c.action + ':' + c.category + ':' + c.target; }),
       ['pattern.create:pattern:null', 'pattern.update:pattern:p_one', 'pattern.status:pattern:p_one', 'pattern.certainty:pattern:p_one', 'pattern.run:pattern:p_one', 'pattern.seed:pattern:null']);

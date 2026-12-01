@@ -10,7 +10,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | Phase | Rows | DONE | Next row |
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
-| B Data in and database | 12 | 2 | B2b |
+| B Data in and database | 12 | 3 | B2c |
 | C Explorer and case basket | 15 | 0 | C1a |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
@@ -21,13 +21,14 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-B2a-2026-12-02.zip`. Last commit pushed to the project repo: `63dae4f` (tracker re-chunk; B2a not yet pushed). Cohort pin: `1589e5c`.
+Last delivered zip: `case-B2b-2026-12-02.zip`. Last commit pushed to the project repo: `1d14222` (B2a; B2b not yet pushed). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
-| 2026-12-02 | B2a | case-B2a-2026-12-02.zip | `server.js` mounts the sign-in gate before the import gate; `test/auth.test.js`; `test/server.test.js` runs with `AUTH_DISABLED` | 3 of 3 new pass; scaffold and server tests pass (9 pass, 7 DB tests skipped, no PostgreSQL); 3 breakage checks seen | |
+| 2026-12-02 | B2b | case-B2b-2026-12-02.zip | `server.js` mounts audit before auth; `security.js` case/phi/llm rules and `caserun` capture; `vendor-pin.json`; `test/audit.test.js` | 3 of 3 new pass; vendor, scaffold, server pass (16 pass, 8 DB tests skipped, no PostgreSQL); `security.js --selftest` passes; 3 breakage checks seen | |
+| 2026-12-02 | B2a | case-B2a-2026-12-02.zip | `server.js` mounts the sign-in gate before the import gate; `test/auth.test.js`; `test/server.test.js` runs with `AUTH_DISABLED` | 3 of 3 new pass; scaffold and server tests pass (9 pass, 7 DB tests skipped, no PostgreSQL); 3 breakage checks seen | 1d14222 |
 | 2026-12-02 | (audit) | | Tracker re-chunked for free-plan limits: 39 open rows became 96 small rows; plan background moved to `docs/PLAN_REFERENCE.md`; protocol tightened; F0 stub row added before F1 | n/a | 63dae4f |
 | 2026-12-02 | B1 | case-B1-2026-12-02.zip | `server.js` (schema, `/api/init-schema`, `/api/import-fhir`, `/api/db-overview`, batch and group delete), `test/server.test.js` | 24 of 24 pass (Node 22, PostgreSQL 16, cohort checkout set); 3 breakage checks seen | 3c97a9e |
 | 2026-12-02 | A3 | case-A3-2026-12-02.zip | `scripts/sync-from-cohort.js`, 5 modules vendored at cohort 1589e5c, `vendor-pin.json`, staleness test | 14 of 14 pass (Node 22); 3 breakage checks seen; vendored selftests pass | 0987d1a |
@@ -83,7 +84,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 |----|-------|------------------|--------|------|-----|-------|
 | B1 | A3 | `server.js`: schema, init, import-fhir, db-overview, batch delete. | DONE | 2026-12-02 |  | 24 tests. Import password fails closed. Max batch name 30 chars. |
 | B2a | B1 | Mount sign-in, sessions and roles from `security.js` in `createApp()`; protect existing routes; `AUTH_DISABLED` dev flag. Test: 401 without login, 200 with. | DONE | 2026-12-02 | §11 protocol, cohort README safeguards | `createApp` mounts auth first (`authStore` for tests); 3 new tests pass, 3 breakage fails seen. `/login` page file arrives in B4b. 7 DB tests skipped here (no PG). |
-| B2b | B2a | Audit wiring: add action names `case.*`, `phi.*`, `llm.*`; audit existing routes (import, delete). Test: audit rows written, chain verifies. | TODO |  | §6, §9.2 |  |
+| B2b | B2a | Audit wiring: add action names `case.*`, `phi.*`, `llm.*`; audit existing routes (import, delete). Test: audit rows written, chain verifies. | DONE | 2026-12-02 | §6, §9.2 | Audit mounted first in `createApp` (`auditStore` for tests); case/phi/llm rules in `security.js` (accepted local edit). llm.js must record `llm.case_data_sent` itself (F2c). 3 tests, 3 breakage fails. |
 | B2c | B2a | Read-only connection: `DATABASE_READONLY_URL`, `REQUIRE_READONLY`; add `llm_consent` to `db-readonly.sql` REVOKE (`--accept-local`). Test: read-only pool rejects INSERT. | TODO |  | §6, §10 |  |
 | B2d | B2b, B2c | Permission-matrix test: every route x role (anon, viewer, analyst, admin) returns the expected status. Test only, fix gaps found. | TODO |  |  | Test row |
 | B3a | B1 | `synthetic.js`: add `profile` option plumbing and profiles `rich-chronic`, `sparse`. Default output must be byte-identical to today (test). | TODO |  | §4, §5 | grep generator entry only |
