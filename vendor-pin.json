@@ -21,7 +21,8 @@
     },
     "db-readonly.sql": {
       "upstream": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4",
-      "local": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4"
+      "local": "ea5a678da88294ae3e634b4d1c6d879f6c1049005b5cdb91f22d793e819bfa5f",
+      "localEdit": "B2c: revoke llm_consent and case_sets from the read-only role"
     }
   }
 }
