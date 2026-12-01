@@ -234,7 +234,7 @@ function makePool(env = process.env) {
   });
 }
 
-function createApp({ pool, env = process.env, logger = console, authStore = null } = {}) {
+function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null } = {}) {
   if (!pool) throw new Error('createApp needs a pool');
   const app = express();
   const IMPORT_TOKEN = crypto.randomBytes(32).toString('hex');   // for the future FHIR connector, which imports over loopback
@@ -242,7 +242,12 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Sign-in gate (row B2a): every /api/* call needs a session except login, me and logout. It is registered first, so an
   // anonymous request never reaches the import password gate or has its body read. `authStore` is for tests (in-memory store).
-  const authMod = require('./security').auth(app, () => pool, { importToken: IMPORT_TOKEN, store: authStore || undefined, env, logger });
+  const security = require('./security');
+  // The audit recorder goes FIRST so it also sees what the gate refuses; the viewer routes (`audit:read`) come after the gate.
+  const auditMod = security.audit(app, () => pool, { store: auditStore || undefined, env, logger });
+  const authMod = security.auth(app, () => pool, { importToken: IMPORT_TOKEN, store: authStore || undefined, env, logger, audit: auditMod });
+  auditMod.routes();
+  app.locals.audit = auditMod;   // other modules record events with req.app.locals.audit.record({ req, action, category, outcome, details })
   app.locals.auth = authMod;   // main() calls app.locals.auth.ready() once the database is reachable
 
   // Password lock for anything that adds or deletes data. Fails closed: no IMPORT_PASSWORD set = refused. It runs BEFORE the
@@ -465,8 +470,8 @@ async function main() {
   const app = createApp({ pool });
   try { await pool.query(SCHEMA_SQL); console.log('Database schema initialized successfully'); }
   catch (err) { console.error('Schema initialization failed (retry with POST /api/init-schema):', err.message); }
-  try { await app.locals.auth.ready(); } catch (err) { console.error('Sign-in setup failed:', err.message); process.exit(1); }
-  console.warn('NOTE: the audit log and the read-only connection arrive with rows B2b and B2c.');
+  try { await app.locals.audit.ready(); await app.locals.auth.ready(); } catch (err) { console.error('Sign-in or audit setup failed:', err.message); process.exit(1); }
+  console.warn('NOTE: the read-only database connection arrives with row B2c.');
   const port = parseInt(process.env.PORT || '3056', 10);
   const srv = app.listen(port, () => console.log(`Case app running at http://localhost:${port}`));
   srv.requestTimeout = 0; srv.headersTimeout = 120000; srv.keepAliveTimeout = 65000;

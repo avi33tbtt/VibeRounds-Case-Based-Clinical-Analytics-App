@@ -23,7 +23,7 @@ let touched = 0;
 const pool = { query: async () => { touched++; return { rows: [{ v: 'PG', db: 'd', usr: 'u', table_name: 't' }] }; } };
 
 async function serve(env) {
-  const app = S.createApp({ pool, env, logger: quiet, authStore: memStore() });
+  const app = S.createApp({ pool, env, logger: quiet, authStore: memStore(), auditStore: { async init() {}, async append() {} } });
   await app.locals.auth.ready();
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   const base = `http://127.0.0.1:${srv.address().port}`;
