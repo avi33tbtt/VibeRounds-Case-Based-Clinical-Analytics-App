@@ -12,7 +12,7 @@ Reference repo (read-only source of modules and patterns): https://github.com/av
 | Phase | Rows | DONE | Next row |
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
-| B Data in and database | 4 | 0 | B1 |
+| B Data in and database | 4 | 1 | B2 |
 | C Explorer and case basket | 5 | 0 | |
 | D Case engine and analytics | 9 | 0 | |
 | E Templates | 5 | 0 | |
@@ -23,13 +23,14 @@ Reference repo (read-only source of modules and patterns): https://github.com/av
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) | |
 | K Cohort-app links | 2 | 0 (LOCKED) | |
 
-Last delivered zip: `case-A3-2026-12-02.zip`. Last commit pushed to the project repo: `cbba267` (A2 pushed; A3 not yet pushed). Cohort pin: `1589e5c`.
+Last delivered zip: `case-B1-2026-12-02.zip`. Last commit pushed to the project repo: `0987d1a` (A3 pushed; B1 not yet pushed). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
-| 2026-12-02 | A3 | case-A3-2026-12-02.zip | `scripts/sync-from-cohort.js`, 5 modules vendored at cohort 1589e5c, `vendor-pin.json`, staleness test | 14 of 14 pass (Node 22); 3 breakage checks seen; vendored selftests pass | |
+| 2026-12-02 | B1 | case-B1-2026-12-02.zip | `server.js` (schema, `/api/init-schema`, `/api/import-fhir`, `/api/db-overview`, batch and group delete), `test/server.test.js` | 24 of 24 pass (Node 22, PostgreSQL 16, cohort checkout set); 3 breakage checks seen | |
+| 2026-12-02 | A3 | case-A3-2026-12-02.zip | `scripts/sync-from-cohort.js`, 5 modules vendored at cohort 1589e5c, `vendor-pin.json`, staleness test | 14 of 14 pass (Node 22); 3 breakage checks seen; vendored selftests pass | 0987d1a |
 | 2026-12-02 | A2 | case-A2-2026-12-02.zip | Scaffold: package.json, lockfile, .env.example, README, CI, scaffold test | 6 of 6 pass (Node 22); 3 breakage checks seen | cbba267 |
 | 2026-12-02 | A1 | case-A1-2026-12-02.zip | `DECISIONS.md` written (CD-1 to CD-11 accepted, 6 answers) | docs only, no tests | 06ba3ce |
 | 2026-12-02 | (plan) | | Section 3 answered (defaults; owner Avinash; de-identified, ethical, legal data only); CD-11 added | n/a | |
@@ -383,8 +384,8 @@ Why this order: the Explorer needs data; the engine needs the case scope; templa
 
 | ID | Needs | Task | Status | Date | Size | Notes |
 |----|-------|------|--------|------|------|-------|
-| B1 | A3 | `server.js`: `SCHEMA_SQL` (cohort FHIR tables plus section 6 tables), `/api/init-schema`, `/api/import-fhir` into per-batch tables, `/api/db-overview`, batch delete. Cohort routes and tables (`cohorts`, snomed cohort builder) are **not** copied. | TODO | | 1 module + test | Read cohort `server.js` ranges only |
-| B2 | B1 | Wire `security.js`: sign-in, roles, audit, import password, read-only connection and `REQUIRE_READONLY`; add audit action names `case.*`, `phi.*`, `llm.*`; permission-matrix test. | TODO | | 1 module edit, 1 test | |
+| B1 | A3 | `server.js`: `SCHEMA_SQL` (cohort FHIR tables plus section 6 tables), `/api/init-schema`, `/api/import-fhir` into per-batch tables, `/api/db-overview`, batch delete. Cohort routes and tables (`cohorts`, snomed cohort builder) are **not** copied. | DONE | 2026-12-02 | 1 module + test | server.js: schema, init, import, overview, batch delete; import password fails closed. Max batch name 30 chars. Fixed cohort lockout bug (count reset on each miss). Node 22, PG 16. |
+| B2 | B1 | Wire `security.js`: sign-in, roles, audit, import password, read-only connection and `REQUIRE_READONLY`; add audit action names `case.*`, `phi.*`, `llm.*`; permission-matrix test. | TODO | | 1 module edit, 1 test | db-readonly.sql is vendored: add llm_consent to its REVOKE list with --accept-local (plan section 6). Wire sign-in and audit into createApp() in server.js. |
 | B3 | B1 | Synthetic generator **case richness profiles**: `rich-chronic`, `sparse`, `text-only (uncoded)`, `inpatient`, `no-dates`; plus a fixed **demo case pack** of 6 named synthetic patients (deterministic, same seed, same bundle). | TODO | | 1 module edit, 1 test | Option defaults must not change existing bundles |
 | B4 | B1, B3 | Import UI: file import (JSON bundle, NDJSON), HAPI fetch (`EHR_BASE_URL`), generator with profiles, data-use notice (de-identified, ethically approved, legally permitted data only) with an attestation checkbox that blocks import until ticked (CD-11). | TODO | | UI section, 1 test | HAPI is a shared test server: synthetic only |
 

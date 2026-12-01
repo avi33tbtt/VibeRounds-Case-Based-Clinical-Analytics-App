@@ -1,0 +1,496 @@
+'use strict';
+// VibeRounds Case Based Clinical Analytics App: server (row B1).
+// Prototype. Synthetic or de-identified, ethically approved and legally permitted data only. Not for clinical use.
+//
+// What is here (B1): schema (SCHEMA_SQL), /api/init-schema, /api/import-fhir into per-batch tables, /api/db-overview,
+// batch and batch-group delete. Same per-batch table shape as the cohort app (CD-4), so one imported batch works in both.
+// Cohort routes and tables (cohorts, concept_overrides, pico_templates, snomed cohort builder) are deliberately not copied.
+//
+// Not here yet: sign-in, roles, audit log, read-only connection (row B2), the UI (rows B4, C3). Until B2 only the
+// counts-only read routes are open; everything that adds or deletes data needs IMPORT_PASSWORD (fails closed).
+//
+// Run:  node server.js          Self-test (no database):  node server.js --selftest
+
+require('dotenv').config();
+const express = require('express');
+const crypto = require('crypto');
+const path = require('path');
+const fs = require('fs');
+const { Pool } = require('pg');
+const { from: copyFrom } = require('pg-copy-streams');
+const { pipeline } = require('stream/promises');
+const { Readable } = require('stream');
+
+// ---- Batch names -------------------------------------------------------------------------------------------------
+// PostgreSQL cuts identifiers at 63 bytes without a warning, so two long batch names could silently share tables.
+// The longest name built from a suffix is  idx_fhir_<suffix>_immunization_patient_id  (33 + suffix), hence 30.
+const MAX_SUFFIX = 30;
+// Lower-cased because PostgreSQL stores unquoted table names in lower case (same rule as the cohort app's population.js).
+const sanitizeBatchId = (v) => String(v == null ? '' : v).replace(/[^a-zA-Z0-9]/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
+const validSuffix = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_SUFFIX && /^[a-z0-9_]+$/.test(s);
+function assertSuffix(s) { if (!validSuffix(s)) { const e = new Error('Invalid batch id'); e.status = 400; throw e; } return s; }
+// group = every batch whose suffix is <base> or <base>_<number> (the "population" in the Explorer scope picker)
+const baseOf = (suffix) => String(suffix).replace(/(_\d+)$/, '');
+const groupMembers = (base, all) => all.filter(s => baseOf(s) === base);
+// case_sets.batch_scope keys: batch:<suffix> or group:<base>
+const keyExists = (key, all) => { const m = /^(group|batch):([a-z0-9_]+)$/.exec(key || ''); return !!m && (m[1] === 'batch' ? all.includes(m[2]) : all.some(s => baseOf(s) === m[2])); };
+const keysLostBy = (drop, all, keys) => { const gone = new Set(drop); const left = all.filter(s => !gone.has(s)); return keys.filter(k => keyExists(k, all) && !keyExists(k, left)); };
+
+// ---- Table definitions: one spec drives the base tables, the per-batch tables and their indexes ------------------------
+// Column order = order of values passed to emit() during import (after fhir_resource_type; see DEFS below).
+const FHIR_TABLES = [
+  { type: 'patient',      tbl: 'fhir_patient',      res: 'Patient',            extra: 'gender VARCHAR(50), birth_date DATE, address JSONB', idx: [] },
+  { type: 'encounter',    tbl: 'fhir_encounter',    res: 'Encounter',          extra: 'encounter_type VARCHAR(50), start_date TIMESTAMP, end_date TIMESTAMP', idx: [] },
+  { type: 'observation',  tbl: 'fhir_observation',  res: 'Observation',        extra: 'code VARCHAR(50), code_system VARCHAR(255), value NUMERIC, unit VARCHAR(50), effective_date TIMESTAMP', idx: ['code'] },
+  { type: 'diagnosis',    tbl: 'fhir_diagnosis',    res: 'Condition',          extra: 'code VARCHAR(50), code_system VARCHAR(255), onset_date DATE', idx: ['code'] },
+  { type: 'procedure',    tbl: 'fhir_procedure',    res: 'Procedure',          extra: 'code VARCHAR(50), performed_date TIMESTAMP', idx: [] },
+  { type: 'immunization', tbl: 'fhir_immunization', res: 'Immunization',       extra: 'vaccine_code VARCHAR(50), occurrence_date TIMESTAMP', idx: [] },
+  { type: 'medication',   tbl: 'fhir_medication',   res: 'MedicationStatement', extra: 'medication_code VARCHAR(50), prescribed_date TIMESTAMP', idx: [] },
+  { type: 'allergy',      tbl: 'fhir_allergy',      res: 'AllergyIntolerance', extra: 'substance VARCHAR(255), reaction VARCHAR(255), severity VARCHAR(50)', idx: [] }
+];
+const ORG_TABLE = 'fhir_organization';
+const BATCH_TABLE_TYPES = [...FHIR_TABLES.map(t => t.type), 'organization'];
+const LABELS = { patient: 'Patients', encounter: 'Encounters', observation: 'Observations', diagnosis: 'Conditions', procedure: 'Procedures', immunization: 'Immunizations', medication: 'Medications', allergy: 'Allergies' };
+
+const tableDdl = (t, sfx) => `CREATE TABLE IF NOT EXISTS ${t.tbl}${sfx ? '_' + sfx : ''} (
+  id SERIAL PRIMARY KEY,
+  fhir_resource_id VARCHAR(255) UNIQUE NOT NULL,
+  fhir_resource_type VARCHAR(50) NOT NULL DEFAULT '${t.res}',
+  patient_id VARCHAR(255) NOT NULL,
+  ${t.extra},
+  json_content JSONB,
+  imported_at TIMESTAMP DEFAULT NOW(),
+  ingestion_batch_id VARCHAR(255)
+);`;
+const orgDdl = (sfx) => `CREATE TABLE IF NOT EXISTS ${ORG_TABLE}_${sfx} (
+  id SERIAL PRIMARY KEY, fhir_resource_id VARCHAR(255) UNIQUE NOT NULL, name TEXT, city VARCHAR(255),
+  state VARCHAR(50), zip VARCHAR(20), phone VARCHAR(50), json_content JSONB, ingestion_batch_id VARCHAR(255));`;
+// One index name per table (the cohort app reused one name for every table, so most tables silently got no patient_id index).
+const indexDdl = (t, sfx) => {
+  const tbl = `${t.tbl}${sfx ? '_' + sfx : ''}`;
+  const nm = (col) => `idx_fhir_${sfx ? sfx + '_' : ''}${t.type}_${col}`;
+  return [`CREATE INDEX IF NOT EXISTS ${nm('patient_id')} ON ${tbl}(patient_id);`,
+    `CREATE INDEX IF NOT EXISTS ${nm('batch')} ON ${tbl}(ingestion_batch_id);`,
+    ...t.idx.map(c => `CREATE INDEX IF NOT EXISTS ${nm(c)} ON ${tbl}(${c});`)].join('\n');
+};
+const batchDdl = (sfx) => [...FHIR_TABLES.map(t => tableDdl(t, sfx) + '\n' + indexDdl(t, sfx)), orgDdl(sfx)];
+
+// ---- Schema (single source of truth for /api/init-schema and start-up) -------------------------------------------------
+// Reused as is from the cohort app: fhir_* base tables, app_settings, code_enrichment. New: the four case tables (plan section 6).
+// users, sessions and audit_log are created by security.js (row B2). No clinical data is stored in the case tables:
+// case_sets holds patient identifiers only.
+const SCHEMA_SQL = `
+-- Base FHIR tables (the per-batch tables fhir_*_<batch> have exactly this shape)
+${FHIR_TABLES.map(t => tableDdl(t, '') + '\n' + indexDdl(t, '')).join('\n')}
+
+-- App settings (OpenRouter key and model; plain text, fine for a local demo only)
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT,
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Code enrichment (V3 / V5): one decision per (domain, text_key), global across batches. Strings and codes only, no patient data.
+CREATE TABLE IF NOT EXISTS code_enrichment (
+  id SERIAL PRIMARY KEY,
+  domain VARCHAR(2) NOT NULL CHECK (domain IN ('dx','rx','ob','pr','al','im')),
+  text_key VARCHAR(500) NOT NULL,
+  system VARCHAR(200),
+  code VARCHAR(100),
+  display VARCHAR(500),
+  assertion VARCHAR(10) NOT NULL DEFAULT 'confirmed' CHECK (assertion IN ('confirmed','suspected','negated')),
+  status VARCHAR(10) NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','approved','edited','rejected')),
+  confidence NUMERIC(4,3) CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
+  model VARCHAR(100),
+  prompt_version VARCHAR(40),
+  reviewed_by VARCHAR(60),
+  reviewed_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  llm_pick JSONB,
+  bulk_approved BOOLEAN NOT NULL DEFAULT FALSE,
+  UNIQUE (domain, text_key),
+  CHECK (status NOT IN ('approved','edited') OR (code IS NOT NULL AND system IS NOT NULL AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL))
+);
+-- A database shared with the cohort app may hold an older code_enrichment without these two columns
+ALTER TABLE code_enrichment ADD COLUMN IF NOT EXISTS llm_pick JSONB;
+ALTER TABLE code_enrichment ADD COLUMN IF NOT EXISTS bulk_approved BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_code_enrichment_status ON code_enrichment(status);
+
+-- Case app tables (plan section 6)
+-- A saved basket: patient identifiers only (1 to 20), never clinical data
+CREATE TABLE IF NOT EXISTS case_sets (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  owner_id INTEGER,
+  batch_scope VARCHAR(255) NOT NULL CHECK (batch_scope ~ '^(group|batch):[a-z0-9_]+$'),
+  patient_ids TEXT[] NOT NULL CHECK (cardinality(patient_ids) BETWEEN 1 AND 20),
+  context JSONB,
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+-- User-saved or AI-drafted templates. A reviewed template must say who reviewed it and when (CD-8).
+CREATE TABLE IF NOT EXISTS case_templates (
+  id SERIAL PRIMARY KEY,
+  key VARCHAR(80) UNIQUE,
+  title TEXT,
+  body JSONB NOT NULL,
+  status VARCHAR(12) CHECK (status IN ('draft','reviewed','retired')),
+  origin VARCHAR(12) CHECK (origin IN ('starter','user','ai')),
+  reviewed_by VARCHAR(60),
+  reviewed_at TIMESTAMP,
+  CHECK (status IS DISTINCT FROM 'reviewed' OR (reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL))
+);
+-- Who accepted which version of the LLM disclaimer (written from row F2 on)
+CREATE TABLE IF NOT EXISTS llm_consent (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER,
+  disclaimer_version VARCHAR(20),
+  accepted_at TIMESTAMP DEFAULT NOW(),
+  session_hash CHAR(64)
+);
+-- Future library providers (phase J); empty in v1
+CREATE TABLE IF NOT EXISTS provider_registry (
+  id VARCHAR(80) PRIMARY KEY,
+  kind VARCHAR(12),
+  manifest JSONB,
+  enabled BOOLEAN DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS idx_case_sets_owner ON case_sets(owner_id, updated_at DESC);
+`;
+
+// ---- Import helpers: tolerant value extraction so one odd resource cannot abort a file -----------------------------------
+const stripRef = (r) => (typeof r === 'string' && r) ? r.replace(/^urn:uuid:/, '').replace(/^Patient\//, '') : null;
+const cleanStr = (v) => (v === undefined || v === null) ? null : String(v).replace(/\u0000/g, '');
+const safeDate = (v) => {
+  if (!v) return null;
+  const m = String(v).match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
+  if (!m) return null;
+  const mm = m[2] || '01', dd = m[3] || '01';
+  return (+mm >= 1 && +mm <= 12 && +dd >= 1 && +dd <= 31) ? `${m[1]}-${mm}-${dd}` : null;
+};
+const safeTs = (v) => {
+  if (!v) return null;
+  const d = safeDate(v); if (!d) return null;
+  const t = String(v).match(/T(\d{2}:\d{2}(?::\d{2})?)/);
+  return t ? `${d} ${t[1]}` : d;
+};
+const safeNum = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+const safeJson = (o) => JSON.stringify(o).replace(/\\u0000/g, '');
+
+// Column order is the order of values passed to emit(); `upd` = columns refreshed when a resource id is imported again.
+const DEFS = {
+  organization: { tbl: ORG_TABLE,          ts: false, cols: ['fhir_resource_id','name','city','state','zip','phone','json_content','ingestion_batch_id'], upd: ['name','city','state','zip','phone','json_content'] },
+  patient:      { tbl: 'fhir_patient',      ts: true,  cols: ['fhir_resource_id','fhir_resource_type','patient_id','gender','birth_date','address','json_content','ingestion_batch_id'], upd: ['gender','birth_date','address','json_content','ingestion_batch_id'] },
+  diagnosis:    { tbl: 'fhir_diagnosis',    ts: true,  cols: ['fhir_resource_id','fhir_resource_type','patient_id','code','code_system','onset_date','json_content','ingestion_batch_id'], upd: ['patient_id','code','code_system','onset_date','json_content','ingestion_batch_id'] },
+  observation:  { tbl: 'fhir_observation',  ts: true,  cols: ['fhir_resource_id','fhir_resource_type','patient_id','code','code_system','value','unit','effective_date','json_content','ingestion_batch_id'], upd: ['patient_id','code','code_system','value','unit','effective_date','json_content','ingestion_batch_id'] },
+  medication:   { tbl: 'fhir_medication',   ts: true,  cols: ['fhir_resource_id','fhir_resource_type','patient_id','medication_code','prescribed_date','json_content','ingestion_batch_id'], upd: ['patient_id','medication_code','prescribed_date','json_content','ingestion_batch_id'] },
+  encounter:    { tbl: 'fhir_encounter',    ts: true,  cols: ['fhir_resource_id','fhir_resource_type','patient_id','encounter_type','start_date','end_date','json_content','ingestion_batch_id'], upd: ['patient_id','encounter_type','start_date','end_date','json_content','ingestion_batch_id'] },
+  procedure:    { tbl: 'fhir_procedure',    ts: true,  cols: ['fhir_resource_id','fhir_resource_type','patient_id','code','performed_date','json_content','ingestion_batch_id'], upd: ['patient_id','code','performed_date','json_content','ingestion_batch_id'] },
+  immunization: { tbl: 'fhir_immunization', ts: true,  cols: ['fhir_resource_id','fhir_resource_type','patient_id','vaccine_code','occurrence_date','json_content','ingestion_batch_id'], upd: ['patient_id','vaccine_code','occurrence_date','json_content','ingestion_batch_id'] },
+  allergy:      { tbl: 'fhir_allergy',      ts: true,  cols: ['fhir_resource_id','fhir_resource_type','patient_id','substance','reaction','severity','json_content','ingestion_batch_id'], upd: ['patient_id','substance','reaction','severity','json_content','ingestion_batch_id'] }
+};
+const upsertSet = (d) => d.upd.map(c => `${c} = EXCLUDED.${c}`).join(', ') + (d.ts ? ', imported_at = NOW()' : '');
+const csvField = (v) => (v === null || v === undefined) ? '' : '"' + String(v).replace(/"/g, '""') + '"';   // NULL = unquoted empty, everything else quoted
+
+// One FHIR resource -> [defKey, values, counterName], or null for resource types the app does not store.
+function mapResource(resource, resourceId, jsonContent, batchId) {
+  const subj = () => stripRef(resource.subject?.reference) || stripRef(resource.patient?.reference) || 'unknown';
+  switch (resource.resourceType) {
+    case 'Organization': {
+      const a = resource.address?.[0] || {};
+      return ['organization', [resourceId, cleanStr(resource.name), cleanStr(a.city), cleanStr(a.state), cleanStr(a.postalCode), cleanStr(resource.telecom?.[0]?.value), jsonContent, batchId], 'organizations'];
+    }
+    case 'Patient':
+      return ['patient', [resourceId, 'Patient', resourceId, resource.gender || 'unknown', safeDate(resource.birthDate), resource.address ? JSON.stringify(resource.address[0]) : null, jsonContent, batchId], 'patients'];
+    case 'Condition':
+      return ['diagnosis', [resourceId, 'Condition', subj(), resource.code?.coding?.[0]?.code || null, resource.code?.coding?.[0]?.system || null, safeTs(resource.onsetDateTime || resource.recordedDate), jsonContent, batchId], 'conditions'];
+    case 'Observation':
+      return ['observation', [resourceId, 'Observation', subj(), resource.code?.coding?.[0]?.code || null, resource.code?.coding?.[0]?.system || null,
+        safeNum(resource.valueQuantity?.value ?? resource.valueInteger ?? resource.valueString), resource.valueQuantity?.unit || null, safeTs(resource.effectiveDateTime || resource.issued), jsonContent, batchId], 'observations'];
+    case 'MedicationStatement':
+    case 'MedicationRequest':
+      return ['medication', [resourceId, resource.resourceType, subj(), cleanStr(resource.medicationCodeableConcept?.coding?.[0]?.code) || null, safeTs(resource.effectiveDateTime || resource.authoredOn), jsonContent, batchId], 'medications'];
+    case 'Encounter':
+      return ['encounter', [resourceId, 'Encounter', subj(), resource.class?.code || null, safeTs(resource.period?.start), safeTs(resource.period?.end), jsonContent, batchId], 'encounters'];
+    case 'Procedure':
+      return ['procedure', [resourceId, 'Procedure', subj(), resource.code?.coding?.[0]?.code || null, safeTs(resource.performedDateTime || resource.performedPeriod?.start), jsonContent, batchId], 'procedures'];
+    case 'Immunization':
+      return ['immunization', [resourceId, 'Immunization', stripRef(resource.patient?.reference) || stripRef(resource.subject?.reference) || 'unknown', resource.vaccineCode?.coding?.[0]?.code || null, safeTs(resource.occurrenceDateTime || resource.occurrenceString), jsonContent, batchId], 'immunizations'];
+    case 'AllergyIntolerance':
+      return ['allergy', [resourceId, 'AllergyIntolerance', resource.patient?.reference?.replace('Patient/', '') || null, resource.code?.coding?.[0]?.display || resource.code?.text || null,
+        resource.reaction?.[0]?.manifestation?.[0]?.coding?.[0]?.display || null, resource.reaction?.[0]?.severity || null, jsonContent, batchId], 'allergies'];
+    default: return null;
+  }
+}
+
+// ---- The app ---------------------------------------------------------------------------------------------------------
+function makePool(env = process.env) {
+  const dbUrl = env.DATABASE_URL;
+  const useSsl = env.DB_SSL === 'true' || (env.DB_SSL !== 'false' && !!dbUrl && /\.render\.com/.test(dbUrl));
+  return new Pool(dbUrl ? { connectionString: dbUrl, ssl: useSsl ? { rejectUnauthorized: false } : false } : {
+    user: env.DB_USER || 'user', host: env.DB_HOST || 'localhost', database: env.DB_NAME || 'case_app',
+    password: env.DB_PASSWORD || 'password', port: parseInt(env.DB_PORT || '5432', 10), ssl: env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false
+  });
+}
+
+function createApp({ pool, env = process.env, logger = console } = {}) {
+  if (!pool) throw new Error('createApp needs a pool');
+  const app = express();
+  const IMPORT_TOKEN = crypto.randomBytes(32).toString('hex');   // for the future FHIR connector, which imports over loopback
+  app.locals.importToken = IMPORT_TOKEN;
+
+  // Password lock for anything that adds or deletes data. Fails closed: no IMPORT_PASSWORD set = refused. It runs BEFORE the
+  // body parser, so an unauthenticated request never has its body read. 10 wrong passwords lock that address for 5 minutes.
+  const gated = (req) => (req.method === 'POST' && (req.path === '/api/import-fhir' || req.path === '/api/init-schema'))
+    || (req.method === 'DELETE' && /^\/api\/(batches|batch-groups)\//.test(req.path));
+  const sha = v => crypto.createHash('sha256').update(String(v)).digest();
+  const same = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
+  const fails = new Map();
+  app.use((req, res, next) => {
+    if (!gated(req)) return next();
+    const expected = env.IMPORT_PASSWORD;
+    if (!expected) return res.status(503).json({ success: false, error: 'Imports and deletes are locked: set IMPORT_PASSWORD on the server and restart.' });
+    const ip = req.ip || (req.socket && req.socket.remoteAddress) || '?';
+    const tok = req.get('x-import-token');
+    if (tok && same(tok, IMPORT_TOKEN)) return next();
+    const f = fails.get(ip);
+    if (f && f.until > Date.now()) return res.status(429).json({ success: false, error: 'Too many wrong passwords. Try again in a few minutes.' });
+    const given = req.get('x-import-password');
+    if (given && same(given, expected)) { fails.delete(ip); return next(); }
+    const expired = f && f.until > 0 && f.until <= Date.now();   // the count restarts only after a lock has run out (the cohort app reset it on every miss, so it never locked)
+    const n = ((expired ? 0 : f && f.n) || 0) + 1;
+    fails.set(ip, { n, until: n >= 10 ? Date.now() + 5 * 60 * 1000 : 0 });
+    return res.status(401).json({ success: false, code: 'IMPORT_PASSWORD_REQUIRED', error: given ? 'Wrong import password.' : 'Import password required.' });
+  });
+  app.use(express.json({ limit: env.IMPORT_MAX_BYTES || '512mb' }));
+  // Bad JSON and similar parser errors: a JSON 400, not an HTML page
+  app.use((err, req, res, next) => (err && err.status && err.status < 500) ? res.status(err.status).json({ success: false, error: 'Bad request: ' + (err.type || err.message) }) : next(err));
+
+  const listBatchSuffixes = async (db = pool) => {
+    const r = await db.query("SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1");
+    return r.rows.map(x => x.suffix).filter(validSuffix);
+  };
+  const countsOf = async (db, suffix) => {
+    assertSuffix(suffix);
+    const out = {};
+    for (const t of FHIR_TABLES) {
+      try { out[LABELS[t.type]] = (await db.query(`SELECT COUNT(*)::int AS n FROM ${t.tbl}_${suffix}`)).rows[0].n; } catch (e) { out[LABELS[t.type]] = 0; }
+    }
+    return out;
+  };
+  const sumCounts = (list) => { const o = {}; for (const l of Object.values(LABELS)) o[l] = list.reduce((a, c) => a + (c[l] || 0), 0); return o; };
+  const fail = (res, what, err) => { logger.error(what + ':', err.message); res.status(err.status || 500).json({ success: false, error: err.status ? err.message : what, details: err.status ? undefined : err.message }); };
+
+  app.get('/api/db-info', async (req, res) => {
+    try {
+      const v = await pool.query('SELECT version() AS v, current_database() AS db, current_user AS usr');
+      const t = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1");
+      res.json({ success: true, database: { version: v.rows[0].v, name: v.rows[0].db, user: v.rows[0].usr, tables: t.rows.map(r => r.table_name) } });
+    } catch (err) { fail(res, 'Failed to get database info', err); }
+  });
+
+  app.post('/api/init-schema', async (req, res) => {
+    try { await pool.query(SCHEMA_SQL); res.json({ success: true, message: 'Database schema initialized successfully' }); }
+    catch (err) { fail(res, 'Schema initialization failed', err); }
+  });
+
+  // ---- Import -------------------------------------------------------------------------------------------------------
+  app.post('/api/import-fhir', async (req, res) => {
+    const body = req.body || {};
+    const batchId = body.batchId;
+    let bundle = body.bundle;
+    // Accept a Bundle, a bare array of resources (NDJSON path) or a single resource
+    if (Array.isArray(bundle)) bundle = { resourceType: 'Bundle', entry: bundle.map(r => (r && r.resource) ? r : { resource: r }) };
+    else if (bundle && bundle.resourceType && bundle.resourceType !== 'Bundle') bundle = { resourceType: 'Bundle', entry: [{ resource: bundle }] };
+    if (!batchId || typeof batchId !== 'string') return res.status(400).json({ success: false, error: 'batchId is required' });
+    const suffix = sanitizeBatchId(batchId);
+    if (!validSuffix(suffix)) return res.status(400).json({ success: false, error: `batchId must contain letters or digits and give a name of at most ${MAX_SUFFIX} characters (letters, digits, underscore).` });
+    if (!bundle || !Array.isArray(bundle.entry)) return res.status(400).json({ success: false, error: 'Invalid FHIR Bundle format: expected a Bundle with an entry array, an array of resources, or a single resource' });
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['import:' + suffix]);   // two imports into one batch run one after the other
+      for (const stmt of batchDdl(suffix)) await client.query(stmt);
+
+      const counts = { patients: 0, conditions: 0, observations: 0, medications: 0, encounters: 0, procedures: 0, immunizations: 0, allergies: 0, organizations: 0, skipped: 0 };
+      const skippedErrors = [];
+      const insertSql = (d) => `INSERT INTO ${d.tbl}_${suffix} (${d.cols.join(', ')}${d.ts ? ', imported_at' : ''})
+        VALUES (${d.cols.map((_, i) => '$' + (i + 1)).join(', ')}${d.ts ? ', NOW()' : ''})
+        ON CONFLICT (fhir_resource_id) DO UPDATE SET ${upsertSet(d)}`;
+      // Bulk path: COPY rows into a temp staging table, then one set-based upsert into the real table
+      const bulkLoad = async (key, rows) => {
+        const d = DEFS[key], stg = `stg_${key}`;
+        await client.query(`DROP TABLE IF EXISTS ${stg}`);
+        await client.query(`CREATE TEMP TABLE ${stg} ON COMMIT DROP AS SELECT ${d.cols.join(', ')} FROM ${d.tbl}_${suffix} WITH NO DATA`);
+        const copyStream = client.query(copyFrom(`COPY ${stg} (${d.cols.join(', ')}) FROM STDIN WITH (FORMAT csv)`));
+        function* chunks() { const PER = 2000; for (let i = 0; i < rows.length; i += PER) yield rows.slice(i, i + PER).map(r => r.map(csvField).join(',')).join('\n') + '\n'; }
+        await pipeline(Readable.from(chunks()), copyStream);
+        // DISTINCT ON keeps the last occurrence of a duplicated resource id (same as the row-by-row upsert)
+        await client.query(`INSERT INTO ${d.tbl}_${suffix} (${d.cols.join(', ')}${d.ts ? ', imported_at' : ''})
+          SELECT DISTINCT ON (fhir_resource_id) ${d.cols.join(', ')}${d.ts ? ', NOW()' : ''} FROM ${stg}
+          ORDER BY fhir_resource_id, ctid DESC
+          ON CONFLICT (fhir_resource_id) DO UPDATE SET ${upsertSet(d)}`);
+        await client.query(`DROP TABLE ${stg}`);
+      };
+      // Fast mode (COPY) first; if anything fails the chunk is rolled back and replayed in safe mode, where each resource gets
+      // its own savepoint and bad ones are skipped and counted.
+      const runAll = async (safe) => {
+        for (const k of Object.keys(counts)) counts[k] = 0;
+        skippedErrors.length = 0;
+        const buf = {}; for (const k of Object.keys(DEFS)) buf[k] = [];
+        let seq = 0;
+        for (const entry of bundle.entry) {
+          const resource = entry && entry.resource;
+          if (!resource || !resource.resourceType) continue;
+          const resourceId = cleanStr(resource.id) || `unknown_${Date.now()}_${seq++}`;
+          if (safe) await client.query('SAVEPOINT res_sp');
+          try {
+            const m = mapResource(resource, resourceId, safeJson(resource), batchId);
+            if (m) {
+              if (safe) await client.query(insertSql(DEFS[m[0]]), m[1]); else buf[m[0]].push(m[1]);
+              counts[m[2]]++;
+            }
+            if (safe) await client.query('RELEASE SAVEPOINT res_sp');
+          } catch (rowErr) {
+            if (!safe) throw rowErr;
+            await client.query('ROLLBACK TO SAVEPOINT res_sp');
+            counts.skipped++;
+            if (skippedErrors.length < 5) skippedErrors.push(`${resource.resourceType}/${resourceId}: ${rowErr.message}`);
+          }
+        }
+        if (!safe) for (const key of Object.keys(DEFS)) if (buf[key].length) await bulkLoad(key, buf[key]);
+      };
+      await client.query('SAVEPOINT chunk_sp');
+      try { await runAll(false); await client.query('RELEASE SAVEPOINT chunk_sp'); }
+      catch (fastErr) { logger.warn('Fast import failed, replaying in safe mode:', fastErr.message); await client.query('ROLLBACK TO SAVEPOINT chunk_sp'); await runAll(true); }
+      await client.query('COMMIT');
+      res.json({ success: true, batchId, batchSuffix: suffix, tables: BATCH_TABLE_TYPES, imported: counts, skippedSamples: skippedErrors,
+        message: `Successfully imported FHIR data batch ${batchId} into batch-specific tables` });
+    } catch (err) {
+      try { await client.query('ROLLBACK'); } catch (e) { /* connection already gone */ }
+      fail(res, 'Import failed', err);
+    } finally { client.release(); }
+  });
+
+  // ---- Overview ----------------------------------------------------------------------------------------------------------
+  app.get('/api/db-overview', async (req, res) => {
+    try {
+      if (req.query.batchId) {
+        const suffix = assertSuffix(sanitizeBatchId(req.query.batchId));
+        return res.json({ success: true, overview: await countsOf(pool, suffix), batchId: req.query.batchId });
+      }
+      const all = await listBatchSuffixes();
+      const batches = [];
+      for (const s of all) { const o = await countsOf(pool, s); batches.push({ batchId: s, originalBatchId: s, overview: o, empty: Object.values(o).every(n => n === 0) }); }
+      const groups = new Map();
+      for (const b of batches) { const base = baseOf(b.batchId); if (!groups.has(base)) groups.set(base, []); groups.get(base).push(b); }
+      const batchGroups = [...groups].map(([baseName, list]) => ({ baseName, batchCount: list.length, batches: list.map(b => b.batchId), overview: sumCounts(list.map(b => b.overview)) }));
+      let caseSets = 0;
+      try { caseSets = (await pool.query('SELECT COUNT(*)::int AS n FROM case_sets')).rows[0].n; } catch (e) { /* schema not initialised yet */ }
+      res.json({ success: true, batches, batchGroups, overview: { ...sumCounts(batches.map(b => b.overview)), CaseSets: caseSets }, totalBatches: batches.length, totalBatchGroups: batchGroups.length });
+    } catch (err) { fail(res, 'Failed to fetch database overview', err); }
+  });
+
+  // ---- Delete -------------------------------------------------------------------------------------------------------------
+  const CASE_LOCK = 7340212;
+  // Saved case sets whose population stops existing when `drop` disappears (a batch key dies with its batch, a group key with its last batch)
+  const caseSetsLostBy = async (db, drop, all) => {
+    const r = await db.query('SELECT id, name, batch_scope FROM case_sets');
+    const lost = new Set(keysLostBy(drop, all, [...new Set(r.rows.map(x => x.batch_scope))]));
+    return r.rows.filter(x => lost.has(x.batch_scope));
+  };
+  const dropBatch = async (client, suffix) => { assertSuffix(suffix); for (const t of BATCH_TABLE_TYPES) await client.query(`DROP TABLE IF EXISTS "fhir_${t}_${suffix}"`); };
+  const deleteSuffixes = async (res, drop, label) => {
+    const client = await pool.connect();
+    try {
+      const all = await listBatchSuffixes();
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1)', [CASE_LOCK]);
+      const lost = await caseSetsLostBy(client, drop, all);
+      if (lost.length) await client.query('DELETE FROM case_sets WHERE id = ANY($1)', [lost.map(r => r.id)]);
+      for (const s of drop) await dropBatch(client, s);
+      await client.query('COMMIT');
+      res.json({ success: true, deleted: drop, deletedCaseSets: lost.map(r => ({ id: r.id, name: r.name })), message: `${label} deleted` + (lost.length ? ` together with ${lost.length} saved case set(s) bound to it` : '') });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); fail(res, 'Delete failed', err); }
+    finally { client.release(); }
+  };
+  // Preview for the delete confirmation: which saved case sets would go with this population (value: 'group:<base>' or a batch suffix)
+  app.get('/api/populations/:value/case-sets', async (req, res) => {
+    try {
+      const all = await listBatchSuffixes();
+      const raw = String(req.params.value || '');
+      const drop = /^group:/i.test(raw) ? groupMembers(sanitizeBatchId(raw.slice(6)), all) : all.filter(s => s === sanitizeBatchId(raw.replace(/^batch:/i, '')));
+      if (!drop.length) return res.status(404).json({ success: false, error: 'Population not found' });
+      res.json({ success: true, caseSets: (await caseSetsLostBy(pool, drop, all)).map(r => ({ id: r.id, name: r.name })) });
+    } catch (err) { fail(res, 'Failed to look up the case sets of this population', err); }
+  });
+  app.delete('/api/batches/:batchId', async (req, res) => {
+    const suffix = sanitizeBatchId(req.params.batchId || '');
+    try {
+      const all = await listBatchSuffixes();
+      if (!validSuffix(suffix) || !all.includes(suffix)) return res.status(404).json({ success: false, error: 'Batch not found' });
+      await deleteSuffixes(res, [suffix], `Batch ${suffix}`);
+    } catch (err) { fail(res, 'Failed to delete batch', err); }
+  });
+  app.delete('/api/batch-groups/:baseName', async (req, res) => {
+    const base = sanitizeBatchId(req.params.baseName || '');
+    try {
+      const members = groupMembers(base, await listBatchSuffixes());
+      if (!members.length) return res.status(404).json({ success: false, error: 'Batch group not found' });
+      await deleteSuffixes(res, members, `Batch group ${base} (${members.length} batch(es))`);
+    } catch (err) { fail(res, 'Failed to delete batch group', err); }
+  });
+
+  // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
+  app.get(['/', '/index.html'], (req, res) => {
+    const f = path.join(__dirname, 'index.html');
+    if (fs.existsSync(f)) return res.sendFile(f);
+    res.type('text/plain').send('VibeRounds Case Based Clinical Analytics App (prototype). The UI arrives with rows B4 and C3; the API is up.');
+  });
+
+  return app;
+}
+
+// Start-up: create the schema, then listen (no request timeout, so long imports are not cut off)
+async function main() {
+  const pool = makePool();
+  pool.on('error', e => console.error('Database pool error:', e.message));
+  const app = createApp({ pool });
+  try { await pool.query(SCHEMA_SQL); console.log('Database schema initialized successfully'); }
+  catch (err) { console.error('Schema initialization failed (retry with POST /api/init-schema):', err.message); }
+  console.warn('NOTE: sign-in, audit log and the read-only connection arrive with row B2. Run this server on a trusted machine only until then.');
+  const port = parseInt(process.env.PORT || '3056', 10);
+  const srv = app.listen(port, () => console.log(`Case app running at http://localhost:${port}`));
+  srv.requestTimeout = 0; srv.headersTimeout = 120000; srv.keepAliveTimeout = 65000;
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { srv.close(); pool.end().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); });
+}
+
+module.exports = { createApp, makePool, SCHEMA_SQL, FHIR_TABLES, MAX_SUFFIX, sanitizeBatchId, validSuffix, baseOf, groupMembers, keysLostBy, batchDdl, mapResource };
+
+module.exports.selftest = () => {
+  const assert = require('assert');
+  assert.strictEqual(sanitizeBatchId('Demo Pack-1'), 'demo_pack_1');
+  assert.strictEqual(sanitizeBatchId("a'; DROP TABLE x;--"), 'a___drop_table_x');
+  assert.ok(!validSuffix('') && !validSuffix('x'.repeat(MAX_SUFFIX + 1)) && validSuffix('x'.repeat(MAX_SUFFIX)) && !validSuffix('a-b'));
+  const all = ['a_1', 'a_2', 'ab_1', 'a', 'b'];
+  assert.deepStrictEqual(groupMembers('a', all), ['a_1', 'a_2', 'a']);   // not ab_1
+  assert.deepStrictEqual(keysLostBy(['a_1'], all, ['group:a', 'batch:a_1', 'batch:b']), ['batch:a_1']);
+  assert.deepStrictEqual(keysLostBy(['a_1', 'a_2', 'a'], all, ['group:a', 'batch:a_1']).sort(), ['batch:a_1', 'group:a']);
+  assert.deepStrictEqual(keysLostBy(['b'], all, ['batch:gone', 'bad key']), []);
+  // every identifier the DDL builds for the longest allowed batch name fits PostgreSQL's 63-byte limit
+  const names = batchDdl('x'.repeat(MAX_SUFFIX)).join('\n').match(/(?:TABLE IF NOT EXISTS|INDEX IF NOT EXISTS) (\w+)/g).map(s => s.split(' ').pop());
+  assert.ok(names.length > 20 && names.every(n => n.length <= 63), 'identifier too long');
+  assert.strictEqual(new Set(names).size, names.length, 'duplicate identifier in batch DDL');
+  const m = mapResource({ resourceType: 'Observation', subject: { reference: 'urn:uuid:p1' }, code: { coding: [{ code: '4548-4', system: 's' }] }, valueQuantity: { value: '7.1', unit: '%' }, effectiveDateTime: '2024-03-05T10:20:30Z' }, 'o1', '{}', 'B');
+  assert.deepStrictEqual(m.slice(0, 1).concat([m[1].slice(0, 8)]), ['observation', ['o1', 'Observation', 'p1', '4548-4', 's', 7.1, '%', '2024-03-05 10:20:30']]);
+  assert.strictEqual(mapResource({ resourceType: 'Unknown' }, 'x', '{}', 'B'), null);
+  assert.strictEqual(safeDate('2024-13-40'), null);
+  assert.ok(!/cohorts|pico_templates|concept_overrides/.test(SCHEMA_SQL), 'cohort tables must not be created here');
+  assert.ok(/case_sets/.test(SCHEMA_SQL) && /llm_consent/.test(SCHEMA_SQL) && /provider_registry/.test(SCHEMA_SQL) && /case_templates/.test(SCHEMA_SQL));
+  console.log('server.js self-test: all checks passed');
+  return module.exports;
+};
+
+if (require.main === module) { if (process.argv.includes('--selftest')) module.exports.selftest(); else main(); }
