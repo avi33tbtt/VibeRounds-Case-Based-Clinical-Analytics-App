@@ -1,0 +1,119 @@
+// Checks for row B2d: permission matrix. Every route the app registers is listed in POLICY below, and each is called as
+// four actors: anonymous, a signed-in user whose role has no permissions ("viewer"), a reviewer, and an admin.
+// A NEW route that is not in POLICY fails the test, so no route can ship without a decision. No database needed.
+const test = require('node:test');
+const assert = require('node:assert');
+const S = require('../server');
+const { auth } = require('../security');
+
+const quiet = { log() {}, warn() {}, error() {} };
+const PW = 'a very long password';
+const ENV = { ADMIN_EMAIL: 'admin@example.org', ADMIN_PASSWORD: PW, IMPORT_PASSWORD: 'imp' };
+
+// public: no sign-in needed | me: own 401 | app (includes change-password): needs app:access | app: needs app:access | admin: needs '*' | page: html page, redirects when anonymous
+const POLICY = {
+  'GET /login': 'public', 'POST /api/auth/login': 'public', 'POST /api/auth/logout': 'public', 'GET /api/auth/me': 'me',
+  'POST /api/auth/change-password': 'app',
+  'GET /api/audit': 'admin', 'GET /api/audit/facets': 'admin', 'GET /api/audit/verify': 'admin', 'GET /api/audit/export.csv': 'admin',
+  'GET /api/db-info': 'app', 'GET /api/db-overview': 'app', 'GET /api/populations/:value/case-sets': 'app',
+  'POST /api/init-schema': 'admin', 'POST /api/import-fhir': 'admin',
+  'DELETE /api/batches/:batchId': 'admin', 'DELETE /api/batch-groups/:baseName': 'admin',
+  'GET /': 'page', 'GET /index.html': 'page'
+};
+
+function memAuth() {
+  const users = [], sessions = new Map();
+  return { users, async init() {}, async purgeExpired() {}, async countUsers() { return users.length; },
+    async findByEmail(e) { return users.find(u => u.email === e) || null; },
+    async createUser({ email, hash, role }) { users.push({ id: users.length + 1, email, password_hash: hash, role, is_active: true }); return users.length; },
+    async setPassword(id, hash) { users.find(u => u.id === id).password_hash = hash; }, async touchLogin() {},
+    async createSession({ tokenHash, userId }) { sessions.set(tokenHash, userId); },
+    async findSession(th) { const id = sessions.get(th); const u = users.find(x => x.id === id); return u && u.is_active ? { id: u.id, email: u.email, role: u.role } : null; },
+    async deleteSession(th) { sessions.delete(th); },
+    async deleteUserSessions(id, except) { for (const [k, v] of sessions) if (v === id && k !== except) sessions.delete(k); } };
+}
+const pool = { query: async () => ({ rows: [] }), connect: async () => { throw new Error('no db'); } };
+
+function routesOf(app) {
+  const out = [];
+  for (const l of (app.router || app._router).stack) {
+    if (!l.route) continue;
+    for (const p of [].concat(l.route.path)) for (const m of Object.keys(l.route.methods)) out.push(`${m.toUpperCase()} ${p}`);
+  }
+  return out;
+}
+
+async function setup() {
+  const store = memAuth();
+  const app = S.createApp({ pool, env: ENV, logger: quiet, authStore: store, auditStore: { async init() {}, async append() {} }, readonlyPool: pool });
+  await app.locals.auth.ready();
+  const hash = await auth.pure.hashPassword(PW);
+  await store.createUser({ email: 'viewer@example.org', hash, role: 'viewer' });         // not in ROLES: no permissions at all
+  await store.createUser({ email: 'reviewer@example.org', hash, role: 'reviewer' });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const send = async (method, path, cookie) => {
+    const res = await fetch(base + path, { method, redirect: 'manual', headers: { 'content-type': 'application/json', 'x-import-password': 'imp', ...(cookie ? { cookie } : {}) }, body: ['POST', 'PUT'].includes(method) ? '{}' : undefined });
+    let json = null; try { json = await res.json(); } catch (e) { /* not JSON */ }
+    return { status: res.status, code: json && json.code, location: res.headers.get('location') };
+  };
+  const login = async email => {
+    const res = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PW }) });
+    assert.strictEqual(res.status, 200, 'login ' + email); return res.headers.get('set-cookie').split(';')[0];
+  };
+  const cookies = { anon: null, viewer: await login('viewer@example.org'), reviewer: await login('reviewer@example.org'), admin: await login('admin@example.org') };
+  return { app, send, cookies, close: () => new Promise(r => srv.close(r)) };
+}
+
+const blockedByGate = r => (r.status === 401 && r.code === 'AUTH_REQUIRED') || (r.status === 403 && r.code === 'FORBIDDEN');
+
+test('every registered route has an entry in POLICY (and POLICY has no stale entries)', async () => {
+  const s = await setup();
+  try {
+    const routes = routesOf(s.app);
+    assert.deepStrictEqual(routes.filter(r => !POLICY[r]), [], 'routes with no permission decision: add them to POLICY');
+    assert.deepStrictEqual(Object.keys(POLICY).filter(k => !routes.includes(k)), [], 'POLICY entries for routes that no longer exist');
+  } finally { await s.close(); }
+});
+
+test('permission matrix: route x actor', async () => {
+  const s = await setup();
+  try {
+    const miss = [];
+    // logout kills the session it is called with, so it goes last
+    const entries = Object.entries(POLICY).sort(([a], [b]) => (a === 'POST /api/auth/logout') - (b === 'POST /api/auth/logout'));
+    for (const [key, kind] of entries) {
+      const [method, tpl] = key.split(' ');
+      const p = tpl.replace(/:[A-Za-z]+/g, 'x');
+      for (const actor of ['anon', 'viewer', 'reviewer', 'admin']) {
+        const r = await s.send(method, p, s.cookies[actor]);
+        let want;                                                                    // expected outcome label
+        if (kind === 'public') want = r.status !== 403 && !(r.status === 401 && r.code === 'AUTH_REQUIRED' && actor !== 'anon') ? 'ok' : 'bad';
+        else if (kind === 'me') want = actor === 'anon' ? (r.status === 401 ? 'ok' : 'bad') : (r.status === 200 ? 'ok' : 'bad');
+        else if (kind === 'page') {
+          if (actor === 'anon') want = r.status === 302 && /\/login$/.test(r.location || '') ? 'ok' : 'bad';
+          else if (actor === 'viewer') want = r.status === 403 && r.code === 'FORBIDDEN' ? 'ok' : 'bad';
+          else want = !blockedByGate(r) && r.status !== 302 ? 'ok' : 'bad';
+        } else if (actor === 'anon') want = r.status === 401 && r.code === 'AUTH_REQUIRED' ? 'ok' : 'bad';
+        else if (kind === 'signed-in') want = !blockedByGate(r) ? 'ok' : 'bad';
+        else if (kind === 'app') want = actor === 'viewer' ? (r.status === 403 && r.code === 'FORBIDDEN' ? 'ok' : 'bad') : (!blockedByGate(r) ? 'ok' : 'bad');
+        else if (kind === 'admin') want = actor === 'admin' ? (!blockedByGate(r) ? 'ok' : 'bad') : (r.status === 403 && r.code === 'FORBIDDEN' ? 'ok' : 'bad');
+        if (want !== 'ok') miss.push(`${actor} ${key} [${kind}] -> ${r.status} ${r.code || ''}`);
+      }
+    }
+    assert.deepStrictEqual(miss, []);
+  } finally { await s.close(); }
+});
+
+test('a reviewer cannot import, init the schema or delete batches even with the import password', async () => {
+  const s = await setup();
+  try {
+    for (const [m, p] of [['POST', '/api/import-fhir'], ['POST', '/api/init-schema'], ['DELETE', '/api/batches/demo'], ['DELETE', '/api/batch-groups/demo']]) {
+      const r = await s.send(m, p, s.cookies.reviewer);
+      assert.strictEqual(r.status, 403, `${m} ${p}`); assert.strictEqual(r.code, 'FORBIDDEN');
+    }
+    assert.strictEqual(auth.pure.requiredPermission('POST', '/api/import-fhir'), 'data:import');
+    assert.strictEqual(auth.pure.requiredPermission('DELETE', '/api/batches/demo'), 'data:delete');
+    assert.strictEqual(auth.can({ role: 'reviewer' }, 'data:import'), false); assert.strictEqual(auth.can({ role: 'admin' }, 'data:import'), true);
+  } finally { await s.close(); }
+});

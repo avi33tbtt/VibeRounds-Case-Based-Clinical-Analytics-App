@@ -204,6 +204,8 @@ const DEFAULT_ROLE = 'admin';
 //   ['DELETE', /^\/api\/(batches|batch-groups|cohorts)\//, 'data:delete'],
 const ROUTE_PERMISSIONS = [
   ['*', /^\/api\/audit(\/|$)/, 'audit:read'],          // the audit log: admin only today (admin has '*')
+  ['POST', /^\/api\/(import-fhir|init-schema)$/, 'data:import'],               // B2d: only a role that holds data:import (admin today) may load data or init the schema
+  ['DELETE', /^\/api\/(batches|batch-groups)\//, 'data:delete'],                 // B2d: only a role that holds data:delete (admin today) may delete batches
   ['POST', /^\/api\/patterns\/[^/]+\/(status|certainty)$/, 'patterns:review']   // pattern review: reviewer or admin (patterns.js checks again)
 ];
 
