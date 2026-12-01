@@ -11,7 +11,7 @@ const quiet = { log() {}, warn() {}, error() {} };
 const PW = 'test-import-password';
 
 async function serve(pool, env) {
-  const app = S.createApp({ pool, env, logger: quiet });
+  const app = S.createApp({ pool, env: { AUTH_DISABLED: 'true', ...env }, logger: quiet });
   const srv = await new Promise(r => { const s = app.listen(0, () => r(s)); });
   const base = `http://127.0.0.1:${srv.address().port}`;
   const call = async (method, path, body, headers = {}) => {
