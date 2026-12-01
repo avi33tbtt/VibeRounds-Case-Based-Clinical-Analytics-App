@@ -1,0 +1,47 @@
+# DECISIONS: VibeRounds Case Based Clinical Analytics App
+
+Prototype. Synthetic or de-identified, ethically approved and legally permitted data only. Not for clinical use.
+
+Written by row A1 on 2026-12-02. Source: `CASE_APP_PLAN_AND_TRACKER.md` section 2 and section 3.
+Status of every decision below: **ACCEPTED** by the repo owner on 2026-12-02 ("default is good", plus the answers recorded in section 3).
+Rule for changes: never edit a row after it is accepted. Add a new row that supersedes it (`CD-12 supersedes CD-6`) and say why.
+
+## Decisions
+
+| ID | Decision | Accepted position |
+|----|----------|-------------------|
+| CD-1 | What is a "case"? | One patient in one batch. A **Case Set** is 1 to 20 cases. An optional **index event** (a diagnosis or admission) plus window narrows the time frame inside a case. Per-case analytics, side-by-side comparison; no pooled statistics. |
+| CD-2 | New repo or extend the cohort app? | **New repo** `VibeRounds-Case-Based-Clinical-Analytics-App`. Copy needed modules from the cohort app with a pinned commit and a staleness test (the Studio's ED-11 pattern, no submodules). The cohort app's modules are huge (`analytics.js` 3,690 lines); do not drag cohort features along. |
+| CD-3 | Stack | Same as the cohort app: Node 18+, Express 5, `pg`, `dotenv`, one `index.html`, no build step, each module has `--selftest`, `npm test` and `npm run smoke`. No new dependency without your OK. |
+| CD-4 | Database | **Same table shape as the cohort app** (`fhir_*_<batch>`), so one imported batch works in both apps. You may point both apps at one database or use a separate one. Case app adds only its own small tables (section 6). |
+| CD-5 | Three intelligence sources, one contract | A single `Provider` interface (section 7). Templates, LLM and the future library all return the same `Result` shape, so the Output, report and compare views never care where a result came from. |
+| CD-6 | LLM data policy | **LLM case-data features are OFF by default** (`LLM_CASE_DATA_ENABLED=false`). Two tiers: *Query tier* sends only the question and the table/column list, SQL runs locally; *Case-data tier* sends case data. Case-data tier needs a per-session acceptance of the disclaimer, a data preview, de-identification options and an audit row. Section 9. |
+| CD-7 | Mode meaning | V1 to V5 mean exactly what they mean in the cohort app (README "The five modes"). In the LLM case-data tier the mode also sets **what is sent**: V1 text only, V2 codes without dates, V4 codes with dates. Mode is data minimisation too. |
+| CD-8 | Clinical content | All clinical wording, thresholds and template content are **demo content** until the named content owner, **Avinash**, reviews it (same rule as ED-2 in the Studio). Thresholds in templates ship `enabled: false` except obvious data-quality checks. Review is recorded per template (`reviewed_by`, `reviewed_at`). |
+| CD-9 | FHIR | FHIR is the **input** format of this app (as in the cohort app). Inside the Studio ecosystem FHIR is not an internal format (ED-20), so the library adapter (phase J) is a deliberate translation step, not a shortcut. |
+| CD-10 | Small-cell rule | The cohort app hides groups under 5 patients. For a single case that rule does not apply; the privacy control moves to the **LLM egress** (section 9). The optional "case versus population" context (row K2) keeps the small-cell rule. |
+| CD-11 | Data-use rule | **Only de-identified, ethically approved and legally permitted data may be used.** Import tab: notice plus attestation checkbox that blocks import until ticked. LLM panel: same statement in the disclaimer plus attestation. The app's own de-identification options reduce what is sent; they are data minimisation, **not** a certification that data is de-identified, and the user remains responsible for the attestation. |
+
+## Answers to the open questions (from plan section 3)
+
+| # | Question | Your answer |
+|---|----------|-------------|
+| 1 | Case = patient or episode? | **Default:** a case is a patient; an index-event window covers episodes (CD-1). |
+| 2 | Same database as the cohort app? | **Default:** separate database, same table shape (CD-4). |
+| 3 | Named owner for template content | **Avinash.** He is the content owner and marks each template `reviewed`. Until he does, a template stays `starter`/`draft`, thresholds stay disabled, and the banner "not clinician reviewed" stays (CD-8). |
+| 4 | LLM gateway | **Default:** OpenRouter, model chosen in settings (CD-6). |
+| 5 | Hosting | **Default:** Render (section 10). |
+| 6 | Real patient data? | **Only de-identified, ethically approved and legally permitted data.** The app tells the user this in the Import tab and in the LLM disclaimer (section 9.1), and asks for an attestation before import and before case data is sent to an LLM (CD-11). |
+
+## Consequences for later rows
+
+- **B4, F2** (import and LLM): the attestation checkbox (CD-11) is a hard gate, not a banner.
+- **E3, E4**: template review is recorded per template by Avinash (CD-8); an unreviewed template can run but carries the "not clinician reviewed" banner and has thresholds disabled.
+- **F1**: `LLM_CASE_DATA_ENABLED` defaults to false (CD-6); the server refuses case-data calls when it is false, without consent, or without a preview.
+- **D1, E4**: the `Provider` contract and the disabled Marketplace tab exist from v1 (CD-5), so phase J needs no rework.
+- **A3, B1**: modules are copied from the cohort app at a pinned commit, not linked (CD-2); cohort-only routes and tables are not copied.
+
+## Not decided here
+
+- Legal wording of the LLM disclaimer (`DISC-1`): drafted by Claude, needs review by someone with a legal or ethics role before any use beyond synthetic data.
+- Whether the Marketplace/CCIS adapter (phase J) matches the CCIS contract: confirmed in row J0.
