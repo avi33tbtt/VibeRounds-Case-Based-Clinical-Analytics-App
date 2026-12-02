@@ -504,12 +504,51 @@ async function safetyV2(params, ctx) {
   ], notes };
 }
 
+// D3b2a: V4 from prescribed dates only. No stop dates, so no overlap is claimed: a pair is listed when both drugs have a dated record on or before the
+// as-of date, with the first and last prescribed date of each and the days between their first records. Polypharmacy is the count of distinct coded drugs
+// with such a record. Assumed supply overlap is a separate row (D3b2b).
+async function safetyV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { drugs: new Map(), no: 0, after: 0, undated: 0, gone: 0 }]));
+  for (const r of capRows((await ctx.query(SQL4.rx, [asOf])).slice().sort(cmpCase), notes, 'drug')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    t.after += r.n_after; t.undated += r.n_undated;
+    if (!hasCode(r.code)) { t.no += r.n_asof + r.n_undated + r.n_after; continue; }
+    if (r.n_asof + r.n_undated === 0) { t.gone++; continue; }
+    const code = String(r.code).trim(), m = MEDS.get(code), k = m ? m.key : 'code:' + code;
+    const d = t.drugs.get(k) || { key: m ? m.key : null, dated: 0, first: null, last: null };
+    d.dated += r.n_asof; if (r.first_date && (d.first === null || r.first_date < d.first)) d.first = r.first_date; if (r.last_date && (d.last === null || r.last_date > d.last)) d.last = r.last_date;
+    t.drugs.set(k, d);
+  }
+  const overview = [], pairs = [];
+  for (const id of ids) {
+    const t = st.get(id), dated = [...t.drugs.values()].filter(d => d.dated > 0), keys = new Set([...t.drugs.values()].filter(d => d.key).map(d => d.key));
+    const both = pairsOf(keys); let withUndated = 0;
+    for (const p of both) {
+      const a = t.drugs.get(p.ak), b = t.drugs.get(p.bk);
+      if (a.dated === 0 || b.dated === 0) { withUndated++; continue; }
+      pairs.push([id, p.a.display, p.b.display, a.first, a.last, b.first, b.last, days(a.first, b.first) === null ? null : Math.abs(days(a.first, b.first)), p.note]);
+    }
+    overview.push([id, dated.length, both.length - withUndated, withUndated, t.after, t.undated, t.no]);
+    if (t.no > 0) notes.push(`${id}: ${t.no} drug record(s) have no code, so V4 cannot read them (V1 reads their text).`);
+    if (t.gone > 0) notes.push(`${id}: ${t.gone} coded drug(s) have records only after ${asOf}, so they are left out.`);
+    if (t.undated > 0) notes.push(`${id}: ${t.undated} drug record(s) have no date; they are counted but cannot be placed in time.`);
+  }
+  pairs.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }) || cmp(a[3] || '', b[3] || '') || cmp(a[1], b[1]));
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}: records dated after it are left out and counted; an undated record is kept and counted apart.` : 'V4 uses codes and record dates. No as-of date was given, so no record is left out for being late.')
+    + ' A drug record has one date, the prescribed date: the source has no stop date, period or days supply, so no overlap is claimed; "days between first records" is only the distance between two first prescribed dates. A drug counts toward polypharmacy when it has a dated record on or before the as-of date; a pair with a drug that has only undated records is counted apart and not listed. ' + SAFETY_NOTE);
+  return { sections: [
+    { id: 'overview', title: 'Medication safety', kind: 'table', cols: ['Case', 'Distinct coded drugs (dated, on or before as-of)', 'Risky pairs listed', 'Risky pairs with a drug that has only undated records (not listed)', 'Records after as-of (left out)', 'Undated drug records', 'Drug records without a code'], rows: overview },
+    { id: 'pairs', title: 'Risky pairs (demo list) by first prescribed date', kind: 'table', cols: ['Case', 'Drug A', 'Drug B', 'A first prescribed', 'A last prescribed', 'B first prescribed', 'B last prescribed', 'Days between first records', 'Note (demo text)'], rows: pairs }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
-  { id: 'medication-safety', title: 'Medication safety', version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2 }
+  { id: 'medication-safety', title: 'Medication safety', version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 }
 ];
 
 function registerAll(engine) {
@@ -517,7 +556,7 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
