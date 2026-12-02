@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D3c3-2026-12-03.zip`. Repo HEAD when cloned: `80b99fa` (code for D3c2 is present in it). Cohort pin: `1589e5c`.
+Last delivered zip: `case-fix-timezone-2026-12-03.zip`. Repo HEAD when cloned: `80b99fa` (code for D3c2 is present in it). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (fix) | case-fix-timezone-2026-12-03.zip | `test/server.test.js`: import test reads `birth_date` as text, so it no longer shifts a day in timezones ahead of UTC; test only, no app code changed | Tests not run yet; syntax check only | |
 | 2026-12-03 | D3c3 | case-D3c3-2026-12-03.zip | `case-catalog.js` (`allergyV2`, `SQL_AL2`; `allergy-profile` version 2, V1 and V2, `text: ['v2']`), `test/case-allergy.test.js` (V2 stub test, real-DB test extended), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Full suite 297, PostgreSQL 16, Node 22, TZ=UTC: 296 pass, 0 fail, 1 skip (cohort checkout); TZ=Asia/Katmandu: the older `server.test.js` birth-date check fails; selftests pass | |
 | 2026-12-03 | D3c2 | case-D3c2-2026-12-03.zip | `case-catalog.js` (analytic `allergy-profile` V1: `allergyV1`; selftest allows it V1 only), `test/case-allergy.test.js` (new), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Full suite 296, PostgreSQL 16, Node 22, TZ=UTC: 295 pass, 0 fail, 1 skip (cohort checkout); in TZ=Asia/Katmandu 1 older `server.test.js` date check fails (also on `ea35f4d`); selftests pass | |
 | 2026-12-02 | D3c1 | case-D3c1-2026-12-02.zip | `case-scope.js` (`TEXT_COLS.al`: code, code_system, recorded_date with `{text:true}`; selftest extended), `test/case-scope.test.js` (1 stub + 1 real-DB test, D1d2 test updated for `al`); tracker: D3b3 option (a) recorded, D3b2a/D3b2b row cells repaired | 12 pass in the file on PostgreSQL 16 (incl. 2 real-DB); related set 138 tests, 137 pass, 0 fail, 1 skip (cohort checkout); selftests pass; 5 breakage checks, all caught | |
