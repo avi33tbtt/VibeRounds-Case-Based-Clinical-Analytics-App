@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 57 | 39 | D6b |
+| D Case engine and analytics | 57 | 40 | D7 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D6a2-2026-12-03.zip`. Repo HEAD when cloned: `9cfb6f8` (D5b4 is present; earlier snapshot said `990b706`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D6b-2026-12-03.zip`. Repo HEAD when cloned: `9cfb6f8` (D5b4 is present; earlier snapshot said `990b706`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D6b | case-D6b-2026-12-03.zip | `case-catalog.js` (`changedV4`, `sinceOf`, analytic `what-changed` V4 only; selftest allows it), `test/case-changed.test.js` (4 stub tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | `test/case-changed.test.js`: 4 of 4 pass; catalog selftest passes; Node 22. Mode-list tests and rest of suite NOT run yet (zip first) | |
 | 2026-12-03 | D6a2 | case-D6a2-2026-12-03.zip | Tracker only: option a (V1 not offered) recorded, row DONE; no code | docs only, no tests. D6a1 tests: 5 pass (see D6a1 line); rest of suite not run | |
 | 2026-12-03 | D6a1 | case-D6a1-2026-12-03.zip | `case-catalog.js` (`pathwayV4`, analytic `case-pathway` V4 only; selftest allows it), `test/case-pathway.test.js` (5 stub tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js`; D6a2 set to option a | `test/case-pathway.test.js`: 5 of 5 pass; catalog selftest passes; Node 22. Mode-list tests and the rest of the suite NOT run yet (you asked for the zip first) | |
 | 2026-12-03 | (split) | case-D6a-split-2026-12-03.zip | D6a split into D6a1 (V4 swimlane data: problem, first drug, labs, admissions, day gaps) and D6a2 (V1, needs your choice a, b or c); D9b now needs D6a1 and D6a2 (tracker only). Found: text records carry no order, so V1 "order of mentions" has no source | n/a | |
@@ -253,7 +254,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D6a | D3a2, D5a2, D5a5 | (split 2026-12-03: V4 is a clear chunk, but V1 "order of mentions" has no source: the text columns of `dx`, `rx`, `ob`, `en` carry no sequence, row number or date, so no order can be read; V1 needs your decision) | SPLIT | 2026-12-03 | §5.1 row 11 | Replaced by D6a1 and D6a2. Ref: V2 not offered; V4 swimlane with day gaps. |
 | D6a1 | D3a2, D5a2 | Analytic 11 Case pathway `case-pathway`, V4 only (V2 not offered, V1 in D6a2): per case four lanes from dates as stored, up to as-of (after-as-of and undated counted): first coded problem, first coded drug (first prescribed), labs (first and last dated lab record), admissions (`IMP` start dates). Table of lane events in date order with day gaps to the previous event and from the first event; plain dates, no causal claim. Test. | DONE | 2026-12-03 | §5.1 row 11 | `pathwayV4` in `case-catalog.js`: 4 lanes, dated events, day gaps, as-of cut, V4 only (selftest allows it). Own tests pass; mode lists not yet run. |
 | D6a2 | D6a1, D5a5 | Case pathway V1. **(YOU decided: option a)** Not offered: text records have no order, so V1 is not built. | DONE | 2026-12-03 | §5.1 row 11 | No code. `case-pathway` offers V4 only; the V4 note says text has no order. D6a1 already did this. |
-| D6b | D2a, D3a2, D4a2 | Analytic 12 What changed since (V4 only). | TODO |  | §5.1 |  |
+| D6b | D2a, D3a2, D4a2 | Analytic 12 What changed since (V4 only). | DONE | 2026-12-03 | §5.1 row 12 | `changedV4`: needs `params.since`; new problems and drugs, drugs with no record since (not a stop), lab changes; V4 only. Own tests pass; mode lists not yet run. |
 | D7 | D2a | Analytic 13 Data quality of the case. | TODO |  | §5.1 |  |
 | D8a | D1c3, B4a | Output renderer part 1: Output tab, text and table sections, egress badge slot, hide/show. | TODO |  | §8 | Read cohort Output section ranges only (grep ids) |
 | D8b | D8a | Output renderer part 2: line and bar charts as plain SVG. | TODO |  | §8 |  |

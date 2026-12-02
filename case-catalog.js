@@ -1258,6 +1258,60 @@ async function pathwayV4(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 12: What changed since (D6b: V4 only) ----
+// Compares the record as of `params.since` (required, YYYY-MM-DD) with the record up to the as-of date (the end; no as-of means no end). Dates only, coded records only:
+// a problem or drug is NEW when its first record is after `since`; a drug has NO RECORD SINCE when its last record is on or before `since` (the data has no stop date, so this
+// is not a stop); a lab or vital code CHANGED when it has a numeric day after `since`; the value then is the latest day on or before `since`. V1 and V2 have no dates.
+function sinceOf(params, asOf) {
+  const v = params && params.since;
+  if (typeof v !== 'string' || realDate(v) === null) throw new EngineError(400, 'BAD_REQUEST', 'params.since is required: a real date as YYYY-MM-DD.');
+  if (asOf && v >= asOf) throw new EngineError(400, 'BAD_REQUEST', 'params.since must be before the as-of date.');
+  return v;
+}
+async function changedV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, since = sinceOf(params, asOf), notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { after: 0, undated: 0, np: 0, nd: 0, stale: 0, nl: 0 }])), prob = [], drug = [];
+  for (const [dom, sql, out] of [['dx', SQL4.dx, prob], ['rx', SQL4.rx, drug]]) {
+    for (const r of capRows((await ctx.query(sql, [asOf])).slice().sort(cmpCase), notes, dom === 'dx' ? 'problem' : 'drug')) {
+      const t = st.get(r.patient_id); if (!t) continue;
+      t.after += r.n_after; t.undated += r.n_undated;
+      const f = realDate(r.first_date), l = realDate(r.last_date); if (!hasCode(r.code) || r.n_asof === 0 || f === null) continue;
+      const code = String(r.code), name = (dom === 'dx' ? NAMES.dx : NAMES.rx).get(code) || null;
+      if (f > since) { if (dom === 'dx') { t.np++; out.push([r.patient_id, code, text(r.code_system), name, f, days(since, f)]); } else { t.nd++; out.push([r.patient_id, 'New since', code, name, f, l]); } }
+      else if (dom === 'rx' && l !== null && l <= since) { t.stale++; out.push([r.patient_id, 'No record since', code, name, f, l]); }
+    }
+  }
+  const lab = new Map();
+  for (const r of capRows((await ctx.query(SQL_OB4)).slice().sort(cmpCase), notes, 'lab and vital record')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    const d = realDate(r.d);
+    if (d === null) { t.undated += r.n; continue; }
+    if (asOf !== null && d > asOf) { t.after += r.n; continue; }
+    if (!hasCode(r.code) || r.v === null || r.v === undefined || !Number.isFinite(Number(r.v))) continue;
+    const k = JSON.stringify([r.patient_id, String(r.code), text(r.code_system), text(r.unit)]);
+    const e = lab.get(k) || { id: r.patient_id, code: String(r.code), sys: text(r.code_system), unit: text(r.unit), days: new Map() }; lab.set(k, e);
+    const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += Number(r.v) * r.n; x.n += r.n; e.days.set(d, x);
+  }
+  const res = [];
+  for (const e of [...lab.values()].sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || cmp(a.code, b.code) || cmp(a.sys || '', b.sys || '') || cmp(a.unit || '', b.unit || ''))) {
+    const ds = [...e.days.keys()].sort(), then = ds.filter(d => d <= since).pop() ?? null, now = ds.filter(d => d > since).pop() ?? null; if (now === null) continue;
+    const mean = d => round4(e.days.get(d).sum / e.days.get(d).n), v0 = then === null ? null : mean(then), v1 = mean(now);
+    st.get(e.id).nl++; res.push([e.id, e.code, e.sys, (!e.sys || e.sys === T.SYSTEMS.loinc ? LAB_NAMES.get(e.code) : null) || null, e.unit, then, v0, now, v1, v0 === null ? null : round4(v1 - v0) + 0, ds.filter(d => d > since).reduce((a, d) => a + e.days.get(d).n, 0)]);
+  }
+  for (const id of ids) {
+    const t = st.get(id);
+    if (t.after > 0) notes.push(`${id}: ${t.after} record(s) are dated after ${asOf}, so they are left out.`);
+    if (t.undated > 0) notes.push(`${id}: ${t.undated} record(s) have no usable date, so they cannot be placed before or after ${since}.`);
+  }
+  notes.unshift(`V4 compares the record up to ${since} with the record after it${asOf ? ', up to ' + asOf : ' (no as-of date, so no end)'}. Dates only, coded records only. A problem or drug is new when its first record in the source is after ${since}, which may be later than the true start. "No record since" means a drug's last prescribed date is on or before ${since}: the source has no stop date, so this is not proof it was stopped. Results compare the latest numeric day on or before ${since} with the latest day after it, as stored, with no unit conversion; a code with no value before is listed without a change. Problem status is not compared (the source keeps only the current status).`);
+  return { sections: [
+    { id: 'overview', title: `What changed since ${since}`, kind: 'table', cols: ['Case', 'New problems', 'New drugs', 'Drugs with no record since', 'Lab or vital codes with a value since', 'Records after as-of (left out)', 'Undated records (not placed)'], rows: ids.map(id => { const t = st.get(id); return [id, t.np, t.nd, t.stale, t.nl, t.after, t.undated]; }) },
+    { id: 'problems', title: 'New problems', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'First recorded', 'Days after the since date'], rows: prob },
+    { id: 'drugs', title: 'New drugs and drugs with no record since', kind: 'table', cols: ['Case', 'Change', 'Code', 'Name (demo dictionary)', 'First prescribed', 'Last prescribed'], rows: drug },
+    { id: 'results', title: 'Lab and vital results since', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Last day on or before since', 'Value then', 'Latest day since', 'Latest value', 'Change', 'Numeric records since'], rows: res }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -1269,7 +1323,8 @@ const ANALYTICS = [
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
   { id: 'care-gaps', title: 'Care gaps and screening', version: '3', text: ['v1'], v1: careGapsV1, v3: careGapsV2, v4: careGapsV4 },
-  { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 }
+  { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
+  { id: 'what-changed', title: 'What changed since', version: '1', v4: changedV4 }
 ];
 
 function registerAll(engine) {
@@ -1277,12 +1332,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'case-pathway' ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
