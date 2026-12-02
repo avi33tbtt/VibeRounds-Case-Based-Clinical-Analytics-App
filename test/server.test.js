@@ -105,7 +105,7 @@ dbTest('case table constraints: basket 1 to 20, scope key shape, reviewed templa
 
 dbTest('batch tables have exactly the shape of the base fhir_* tables, each with its own patient_id index', () => withApp(async (s, h, pool) => {
   await s.call('POST', '/api/init-schema', {}, h);
-  const r = await s.call('POST', '/api/import-fhir', { batchId: 'Shape Check', bundle: { resourceType: 'Bundle', entry: [] } }, h);
+  const r = await s.call('POST', '/api/import-fhir', { attested: true, batchId: 'Shape Check', bundle: { resourceType: 'Bundle', entry: [] } }, h);
   assert.strictEqual(r.status, 200); assert.strictEqual(r.json.batchSuffix, 'shape_check');
   const cols = async (t) => (await pool.query("SELECT column_name, data_type, character_maximum_length, is_nullable, column_default IS NOT NULL AS d FROM information_schema.columns WHERE table_name=$1 ORDER BY ordinal_position", [t])).rows.map(x => JSON.stringify(x).replace(/nextval[^"]*/g, '')).join('|');
   for (const t of S.FHIR_TABLES) assert.strictEqual(await cols(`${t.tbl}_shape_check`), await cols(t.tbl), `${t.tbl} shape differs`);
@@ -135,7 +135,7 @@ dbTest('import: counts, columns, idempotent re-import, duplicates (last wins), b
     entry({ resourceType: 'Device', id: 'd1' }),
     { fullUrl: 'no resource here' }
   ] };
-  const r = await s.call('POST', '/api/import-fhir', { batchId: 'imp1', bundle }, h);
+  const r = await s.call('POST', '/api/import-fhir', { attested: true, batchId: 'imp1', bundle }, h);
   assert.strictEqual(r.status, 200, JSON.stringify(r.json));
   assert.deepStrictEqual(r.json.imported, { patients: 1, conditions: 1, observations: 2, medications: 1, encounters: 1, procedures: 1, immunizations: 1, allergies: 1, organizations: 1, skipped: 1 });
   assert.match(r.json.skippedSamples[0], /AllergyIntolerance\/a2/);
@@ -149,7 +149,7 @@ dbTest('import: counts, columns, idempotent re-import, duplicates (last wins), b
   assert.strictEqual((await q('SELECT severity FROM fhir_allergy_imp1'))[0].severity, 'severe');
   assert.strictEqual((await q('SELECT count(*)::int n FROM fhir_allergy_imp1'))[0].n, 1, 'the bad allergy row is not stored');
   // re-import the same bundle: same rows, nothing doubled
-  const again = await s.call('POST', '/api/import-fhir', { batchId: 'IMP1', bundle }, h);
+  const again = await s.call('POST', '/api/import-fhir', { attested: true, batchId: 'IMP1', bundle }, h);
   assert.strictEqual(again.status, 200); assert.strictEqual(again.json.batchSuffix, 'imp1');
   for (const t of ['patient', 'diagnosis', 'observation', 'medication', 'encounter', 'procedure', 'immunization', 'allergy', 'organization'])
     assert.strictEqual((await q(`SELECT count(*)::int n FROM fhir_${t}_imp1`))[0].n, 1, t + ' doubled on re-import');
@@ -157,15 +157,15 @@ dbTest('import: counts, columns, idempotent re-import, duplicates (last wins), b
 
 dbTest('import: a bare array and a single resource are accepted; a hostile batch name cannot reach SQL', () => withApp(async (s, h, pool) => {
   await s.call('POST', '/api/init-schema', {}, h);
-  const a = await s.call('POST', '/api/import-fhir', { batchId: 'arr1', bundle: [{ resourceType: 'Patient', id: 'x1' }, { resourceType: 'Patient', id: 'x2' }] }, h);
+  const a = await s.call('POST', '/api/import-fhir', { attested: true, batchId: 'arr1', bundle: [{ resourceType: 'Patient', id: 'x1' }, { resourceType: 'Patient', id: 'x2' }] }, h);
   assert.strictEqual(a.json.imported.patients, 2);
-  const one = await s.call('POST', '/api/import-fhir', { batchId: 'arr1', bundle: { resourceType: 'Patient', id: 'x3' } }, h);
+  const one = await s.call('POST', '/api/import-fhir', { attested: true, batchId: 'arr1', bundle: { resourceType: 'Patient', id: 'x3' } }, h);
   assert.strictEqual(one.json.imported.patients, 1);
   assert.strictEqual((await pool.query('SELECT count(*)::int n FROM fhir_patient_arr1')).rows[0].n, 3);
-  const evil = await s.call('POST', '/api/import-fhir', { batchId: "a'; DROP TABLE fhir_patient; --", bundle: [{ resourceType: 'Patient', id: 'z' }] }, h);
+  const evil = await s.call('POST', '/api/import-fhir', { attested: true, batchId: "a'; DROP TABLE fhir_patient; --", bundle: [{ resourceType: 'Patient', id: 'z' }] }, h);
   assert.strictEqual(evil.status, 200); assert.strictEqual(evil.json.batchSuffix, 'a___drop_table_fhir_patient');
   assert.ok((await tableList(pool, 'fhir_patient')).includes('fhir_patient'), 'base table survived');
-  assert.ok(!(await s.call('POST', '/api/import-fhir', { batchId: 'p'.repeat(40), bundle: [] }, h)).json.success);
+  assert.ok(!(await s.call('POST', '/api/import-fhir', { attested: true, batchId: 'p'.repeat(40), bundle: [] }, h)).json.success);
 }));
 
 dbTest('a synthetic bundle imports cleanly and the overview, groups and per-batch counts add up', () => withApp(async (s, h, pool) => {
@@ -173,8 +173,8 @@ dbTest('a synthetic bundle imports cleanly and the overview, groups and per-batc
   const g = generateBundle({ count: 12, seed: 'b1', endDate: '2026-01-01' });
   const expected = {}; for (const e of g.bundle.entry) expected[e.resource.resourceType] = (expected[e.resource.resourceType] || 0) + 1;
   const half = Math.ceil(g.bundle.entry.length / 2);
-  const r1 = await s.call('POST', '/api/import-fhir', { batchId: 'grp_0', bundle: { resourceType: 'Bundle', entry: g.bundle.entry.slice(0, half) } }, h);
-  const r2 = await s.call('POST', '/api/import-fhir', { batchId: 'grp_1', bundle: { resourceType: 'Bundle', entry: g.bundle.entry.slice(half) } }, h);
+  const r1 = await s.call('POST', '/api/import-fhir', { attested: true, batchId: 'grp_0', bundle: { resourceType: 'Bundle', entry: g.bundle.entry.slice(0, half) } }, h);
+  const r2 = await s.call('POST', '/api/import-fhir', { attested: true, batchId: 'grp_1', bundle: { resourceType: 'Bundle', entry: g.bundle.entry.slice(half) } }, h);
   assert.ok(r1.json.success && r2.json.success);
   assert.strictEqual(r1.json.imported.skipped + r2.json.imported.skipped, 0, 'synthetic data imports without skips');
   assert.strictEqual(r1.json.imported.patients + r2.json.imported.patients, expected.Patient);
@@ -194,7 +194,7 @@ dbTest('a synthetic bundle imports cleanly and the overview, groups and per-batc
 
 dbTest('delete: batch and group removal drop the tables and exactly the case sets that lose their population', () => withApp(async (s, h, pool) => {
   await s.call('POST', '/api/init-schema', {}, h);
-  for (const b of ['del_0', 'del_1', 'keep_1']) await s.call('POST', '/api/import-fhir', { batchId: b, bundle: [{ resourceType: 'Patient', id: b + 'p' }] }, h);
+  for (const b of ['del_0', 'del_1', 'keep_1']) await s.call('POST', '/api/import-fhir', { attested: true, batchId: b, bundle: [{ resourceType: 'Patient', id: b + 'p' }] }, h);
   const mk = async (name, scope) => (await pool.query("INSERT INTO case_sets (name, batch_scope, patient_ids) VALUES ($1,$2,ARRAY['p']) RETURNING id", [name, scope])).rows[0].id;
   await mk('on-del_0', 'batch:del_0'); await mk('group-del', 'group:del'); await mk('on-keep', 'batch:keep_1'); await mk('group-keep', 'group:keep');
   const prev = (await s.call('GET', '/api/populations/del_0/case-sets')).json;
