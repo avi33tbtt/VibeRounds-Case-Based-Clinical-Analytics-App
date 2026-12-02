@@ -349,8 +349,30 @@ function applyUncoded(entries, rng2, mode) {
 // term list of a medication code in the demo dictionary (for the occasional "<term> daily" wording)
 const MED_TERMS = Object.fromEntries(Object.values(T.MEDICATIONS).map(d => [d.code, d.terms || []]));
 
+// Case richness profiles (tracker B3). A profile only supplies option defaults (explicit options win) and, for
+// `sparse`, a final trimming pass on its own random stream. No profile (or 'default') leaves output byte-identical.
+const PROFILES = {
+  'rich-chronic': { defaults: { years: 12, inpatient: true, enrich: true } },
+  sparse: { defaults: { years: 3 }, keep: 0.35 },
+};
+const PROFILE_NAMES = Object.keys(PROFILES);
+function profileOf(name) {
+  if (name === undefined || name === null || name === '' || name === 'default') return null;
+  if (!Object.prototype.hasOwnProperty.call(PROFILES, name)) throw new Error(`Unknown profile "${name}". Known: ${PROFILE_NAMES.join(', ')}`);
+  return { name, ...PROFILES[name] };
+}
+// Drop a share of non-Patient resources (deterministic per resource id); recount stats from what is left.
+function trimSparse(entries, rng2, keep, stats) {
+  const kept = entries.filter(e => e.resource.resourceType === 'Patient' || rng2(`profile:sparse:${e.resource.id}`)() < keep);
+  entries.length = 0; entries.push(...kept);
+  const by = { Condition: 'conditions', Encounter: 'encounters', Observation: 'observations', MedicationRequest: 'medications', Procedure: 'procedures', AllergyIntolerance: 'allergies', Immunization: 'immunizations' };
+  for (const k of Object.values(by)) stats[k] = 0;
+  for (const e of entries) { const k = by[e.resource.resourceType]; if (k) stats[k]++; }
+}
+
 function generateBundle(opts = {}) {
-  const o = { count: 100, seed: 42, years: 8, endDate: new Date(), ...opts };
+  const prof = profileOf(opts.profile);
+  const o = { count: 100, seed: 42, years: 8, endDate: new Date(), ...(prof ? prof.defaults : {}), ...opts };
   o.count = clamp(parseInt(o.count, 10) || 100, 1, 5000);
   o.years = clamp(parseInt(o.years, 10) || 8, 1, 20);
   const end = +new Date(o.endDate);
@@ -709,13 +731,15 @@ function generateBundle(opts = {}) {
   const uncodedMode = /^(partial|all)$/i.test(String(o.uncoded)) ? String(o.uncoded).toLowerCase() : 'none';
   const uncodedInfo = uncodedMode !== 'none' ? applyUncoded(entries, rng2, uncodedMode) : null;
 
+  if (prof && prof.keep) trimSparse(entries, rng2, prof.keep, stats);
+
   return {
     bundle: { resourceType: 'Bundle', type: 'collection', meta: { tag: [{ code: 'synthetic', display: 'Synthetic data - not real patients' }] }, entry: entries },
-    summary: { ...stats, resources: entries.length, seed: o.seed, years: o.years, endDate: isoDate(end), ...(enrich ? { enrich: enrichInfo } : {}), ...(inpatient ? { inpatient: inpatientInfo } : {}), ...(messy ? { messy: messyInfo } : {}), ...(uncodedInfo ? { uncoded: uncodedInfo } : {}) },
+    summary: { ...stats, resources: entries.length, seed: o.seed, years: o.years, endDate: isoDate(end), ...(prof ? { profile: prof.name } : {}), ...(enrich ? { enrich: enrichInfo } : {}), ...(inpatient ? { inpatient: inpatientInfo } : {}), ...(messy ? { messy: messyInfo } : {}), ...(uncodedInfo ? { uncoded: uncodedInfo } : {}) },
   };
 }
 
-module.exports = { generateBundle };
+module.exports = { generateBundle, PROFILE_NAMES };
 
 // ---------- self-test ----------
 if (require.main === module && process.argv.includes('--selftest')) {
