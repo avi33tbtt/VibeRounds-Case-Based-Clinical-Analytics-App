@@ -6,7 +6,7 @@
 //   - validateAnalytic: the shape of one catalog analytic (plan section 5.1): an id, a title and the v1 / v3 / v4 functions it has.
 //   - validateResult: the Result shape every provider returns. Output, report and compare views render only this.
 // V3 and V5 (enriched codes) are listed but refused until phase G joins approved enrichment (NOT_READY below); source codes always win.
-// Later part: D1c adds the result cache and the catalog endpoint.
+// Part 3 (row D1c1): result cache. Later: D1c2 adds the catalog and run routes, D1c3 the first analytic.
 // Self-test:  node case-analytics.js --selftest
 
 const MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];
@@ -117,7 +117,43 @@ const SUFFIX_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS s
 class EngineError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 const validDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
 
-function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = () => crypto.randomUUID() } = {}) {
+// ---- Part 3 (tracker row D1c1): the result cache. In memory only (a Result holds patient-derived values, so it is never written to disk). ----
+// createResultCache({ max = 200, ttlMs = 600000, maxBytes = 1000000, now }) -> { get, set, delete, clear, size, stats }
+//   Least-recently-used with a time limit. get() and set() copy the value (structuredClone), so a caller can never change what is cached.
+//   A Result bigger than maxBytes (as JSON) is not cached. Only successful runs are ever stored.
+// cacheKey({ analyticId, version, scope, cases, mode, params, asOf, enrich, stamp }) -> SHA-256 hex over a canonical form: object keys sorted,
+//   case ids sorted. `enrich` is the enrichment version (V3/V5 results change when approved codes change); `stamp` is the data stamp the
+//   engine reads from the scoped tables inside the run's own transaction, so an import or delete makes the old entry unreachable.
+function stableStringify(v) {
+  if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
+  if (isObj(v)) return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function cacheKey({ analyticId, version = null, scope, cases, mode, params = {}, asOf = null, enrich = 'none', stamp = '' }) {
+  return crypto.createHash('sha256').update(stableStringify({ analyticId, version, scope, cases: [...cases].sort(), mode, params, asOf, enrich, stamp })).digest('hex');
+}
+function createResultCache({ max = 200, ttlMs = 600000, maxBytes = 1000000, now = Date.now } = {}) {
+  if (!Number.isInteger(max) || max < 1 || max > 10000) throw new Error('max must be 1 to 10000');
+  if (!Number.isInteger(ttlMs) || ttlMs < 1) throw new Error('ttlMs must be a positive integer');
+  const m = new Map(), st = { hits: 0, misses: 0 };
+  const get = key => {
+    const e = m.get(key);
+    if (!e || e.at + ttlMs <= now()) { if (e) m.delete(key); st.misses++; return undefined; }
+    m.delete(key); m.set(key, e); st.hits++;                       // most recently used goes last
+    return structuredClone(e.value);
+  };
+  const set = (key, value) => {
+    if (JSON.stringify(value).length > maxBytes) return false;
+    m.delete(key); m.set(key, { at: now(), value: structuredClone(value) });
+    while (m.size > max) m.delete(m.keys().next().value);          // oldest unused goes first
+    return true;
+  };
+  return { get, set, delete: k => m.delete(k), clear: () => m.clear(), size: () => m.size, stats: () => ({ ...st }) };
+}
+const STAMP_SQL = 'SELECT ' + ['p', 'dx', 'ob', 'rx', 'pr', 'en', 'al', 'im'].map(v => `(SELECT count(*) FROM ${v})::int AS ${v}`).join(', ');
+
+function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = () => crypto.randomUUID(), cache = null, enrichVersion = () => 'none' } = {}) {
+  if (cache !== null && !(cache && typeof cache.get === 'function' && typeof cache.set === 'function')) throw new Error('cache must have get and set');
   if (typeof getPool !== 'function') throw new Error('createEngine needs getPool');
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600000) throw new Error('timeoutMs must be 1 to 600000');
   const catalog = new Map();
@@ -138,6 +174,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
     if (asOf !== null && !validDate(asOf)) throw new EngineError(400, 'BAD_REQUEST', 'asOf must be a real YYYY-MM-DD date.');
     const params = r.params === undefined ? {} : r.params;
     if (!isObj(params)) throw new EngineError(400, 'BAD_REQUEST', 'params must be an object.');
+    if (stableStringify(params).length > 8192) throw new EngineError(400, 'BAD_REQUEST', 'params are too large.');
     const pool = getPool(), client = await pool.connect();
     let views, caught = null;
     try {
@@ -154,6 +191,13 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
         await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(left))}`);
         return (await client.query(`${views.with} ${select}`, [views.params[0], ...values])).rows;
       };
+      let key = null;
+      if (cache) {                                                  // the stamp is read in this same transaction, so key and result describe one snapshot
+        const row = (await query(STAMP_SQL))[0] || {};
+        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, enrich: String(enrichVersion()), stamp: Object.values(row).join('.') });
+        const hit = r.refresh === true ? undefined : cache.get(key);
+        if (hit) return { ...hit, cached: true };
+      }
       const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query });
       const o = isObj(out) ? out : {};
       const result = { provider: 'case-analytics', runId: newRunId(), mode: m.mode, scope: { cases: views.params[0].slice(), asOf },
@@ -161,7 +205,8 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
         egress: { sent: false, categories: [], bytes: 0, payloadHash: null } };
       const v = validateResult(result);
       if (!v.ok) throw new EngineError(500, 'INTERNAL', `Analytic "${a.id}" returned a bad result: ${v.errors.slice(0, 3).join('; ')}`);
-      return result;
+      if (cache) cache.set(key, result);
+      return { ...result, cached: false };
     } catch (e) {
       caught = e;
       if (e instanceof EngineError) throw e;
@@ -175,7 +220,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
   return { register, list, run };
 }
 
-module.exports = { MODES, FN, ENRICHED, NOT_READY, DEFAULT_MODE, PROVIDER_KINDS, EGRESS_LEVELS, SECTION_KINDS, hasMode, modesOf, parseMode, validateProvider, validateAnalytic, validateResult, createEngine, EngineError };
+module.exports = { MODES, FN, ENRICHED, NOT_READY, DEFAULT_MODE, PROVIDER_KINDS, EGRESS_LEVELS, SECTION_KINDS, hasMode, modesOf, parseMode, validateProvider, validateAnalytic, validateResult, createEngine, EngineError, createResultCache, cacheKey, stableStringify };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
@@ -209,6 +254,11 @@ module.exports.selftest = () => {
     { ...r, egress: { sent: false, categories: [], bytes: -1 } }, { ...r, egress: { sent: true, categories: [], bytes: 5 } }, { ...r, egress: { sent: false, categories: ['x'], bytes: 0 } },
     { ...r, egress: { sent: false, categories: [], bytes: 0, payloadHash: 'abc' } }, { ...r, egress: undefined }];
   for (const b of bads) assert.ok(!M.validateResult(b).ok, JSON.stringify(b).slice(0, 80));
+  // cache
+  const k = { analyticId: 'a', scope: 'batch:d', cases: ['p2', 'p1'], mode: 'v2', params: { a: 1, b: 2 } };
+  assert.strictEqual(M.cacheKey(k), M.cacheKey({ ...k, cases: ['p1', 'p2'], params: { b: 2, a: 1 } })); assert.notStrictEqual(M.cacheKey(k), M.cacheKey({ ...k, mode: 'v4' }));
+  let t = 0; const c = M.createResultCache({ max: 1, ttlMs: 10, now: () => t }); c.set('x', { v: 1 }); c.set('y', { v: 2 });
+  assert.ok(c.get('x') === undefined && c.get('y').v === 2); t = 10; assert.strictEqual(c.get('y'), undefined);
   console.log('case-analytics.js self-test: all checks passed');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();

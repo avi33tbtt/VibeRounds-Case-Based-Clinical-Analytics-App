@@ -11,8 +11,8 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 13 | C5b (needs D1c3; first runnable: D1c1) |
-| D Case engine and analytics | 24 | 2 | D1c1 |
+| C Explorer and case basket | 15 | 13 | C5b (needs D1c3; first runnable: D1c2) |
+| D Case engine and analytics | 24 | 3 | D1c2 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D1c-split-2026-12-02.zip` (tracker only). Last commit pushed to the project repo: `93e08f7` (D1b, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D1c1-2026-12-02.zip`. Last commit pushed to the project repo: `be7b956` (D1c split, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | D1c1 | case-D1c1-2026-12-02.zip | `case-analytics.js` (`createResultCache`, `cacheKey`, engine `cache` option), `test/case-analytics-cache.test.js` | 7 new pass (6 stub + 1 real-DB); with case-analytics, run, case-scope, cases, readonly, permissions, scaffold, vendor 65 pass, 1 skip, PostgreSQL 16, Node 22; 19 breakage checks seen (all caught) | |
 | 2026-12-02 | (split) | case-D1c-split-2026-12-02.zip | D1c split into D1c1 (cache), D1c2 (catalog and run routes), D1c3 (Case snapshot V2); dependents C5b, D1d, D8a, F1b, F3a, G1a now need D1c3 (tracker only) | n/a | |
 | 2026-12-02 | D1b | case-D1b-2026-12-02.zip | `case-analytics.js` (runner: `createEngine`, `EngineError`), `test/case-analytics-run.test.js` | 10 new pass (9 stub + 1 real-DB); with case-analytics, case-scope, cases, explorer-list, readonly, permissions, scaffold, vendor 67 pass, 1 skip, PostgreSQL 16, Node 22; 17 breakage checks seen (1 equivalent) | |
 | 2026-12-02 | D1a | case-D1a-2026-12-02.zip | `case-analytics.js` (new, pure, `--selftest`), `test/case-analytics.test.js` | 12 new pass; with case-scope, cases, scaffold, vendor, permissions 45 pass, 1 skip, Node 22; selftests pass; 13 breakage checks seen (1 survived, test added) | |
@@ -157,7 +158,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D1a | C1b | `case-analytics.js` part 1 (pure): Provider contract, `Result` shape validator, `FN` mode map, mode parsing (default V2, unknown mode 400); selftest. | DONE | 2026-12-02 | §7, §5 | V3/V5 listed but refused (400) until phase G; no mode means V2. Validators for Provider, analytic and Result; templates must declare egress none, LLM never none. Not wired to a route yet. |
 | D1b | D1a | `case-analytics.js` part 2: scoped-view CTE runner on read-only connection, 60 s timeout, `run()` dispatch with a dummy analytic; test. | DONE | 2026-12-02 | §4, §7 | `createEngine({getPool,timeoutMs})`: one READ ONLY transaction per run, scoped views, `ctx.query` one SELECT, 60 s budget, always ROLLBACK, errors 400/404/504/500. No route yet; dummy analytic in test |
 | D1c | D1b | (split 2026-12-02: cache, a route family with permission/audit/matrix test, and a first analytic file are three concerns; more than 2 source files) | SPLIT | 2026-12-02 | §5.1 row 1, §10 | Replaced by D1c1 to D1c3. |
-| D1c1 | D1b | `case-analytics.js` part 3 (pure): result cache `createResultCache({max,ttlMs})` keyed by sorted case ids + scope + mode + params + as-of + enrichment version + a data stamp; `createEngine({cache})` uses it on `run`; results held in memory only, never written to disk. Test. | TODO |  | §5.1, §10 | Data stamp: engine reads row counts of the scoped tables so an import or delete misses the cache. |
+| D1c1 | D1b | `case-analytics.js` part 3 (pure): result cache `createResultCache({max,ttlMs})` keyed by sorted case ids + scope + mode + params + as-of + enrichment version + a data stamp; `createEngine({cache})` uses it on `run`; results held in memory only, never written to disk. Test. | DONE | 2026-12-02 | §5.1, §10 | LRU+TTL in-memory cache; key = sorted cases, scope, mode, params, as-of, enrich version, data stamp (row counts read in the run's own transaction). `refresh` bypasses. Run results now carry `cached`. |
 | D1c2 | D1c1, B2b | `/api/case-analytics/catalog` (GET: id, title, modes) and `/api/case-analytics/run` (POST: id, mode, args, cases, context; owner-checked basket, 400/404/504 from `EngineError`), registered from `case-analytics.js`, mounted in `server.js`; `security.js` permission (`case:run`) and audit (`case.run`) rules; add both routes to the permission-matrix test. Test. | TODO |  | §10, §6 | One endpoint family. Uses `app.locals.readonly.pool`. No analytic registered yet (empty catalog is valid). |
 | D1c3 | D1c2 | `case-catalog.js` (new): analytic 1 **Case snapshot** V2 (age, sex, coded problems, drugs, allergies) registered into the engine at start; test with the stub pool plus one real-database check on the demo pack. | TODO |  | §5.1 row 1 | V1 and V4 follow in D1d. |
 | D1d | D1c3 | Case snapshot V1 and V4 (as-of status). | TODO |  | §5.1 row 1 |  |
