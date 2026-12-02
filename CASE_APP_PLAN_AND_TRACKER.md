@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 46 | 28 | D5a |
+| D Case engine and analytics | 51 | 28 | D5a1 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D4b-2026-12-03.zip`. Repo HEAD when cloned: `f0a06c0` (D4a5 is present in it). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D5a-split-2026-12-03.zip`. Repo HEAD when cloned: `4a58ac2` (D4b is present in it; its tests have not been run yet). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (split) | case-D5a-split-2026-12-03.zip | D5a split into D5a1 (V2 class codes), D5a2 (V4 dated encounters, stays, ED visits, admissions), D5a3 (V4 30-day readmission flag), D5a4 (views `en` text, needs your OK), D5a5 (V1); D6a now needs D5a2 and D5a5 (tracker only). Found: the `en` view has only class code, start and end date; visit type text exists only in `json_content` | n/a | |
 | 2026-12-03 | D4b | case-D4b-2026-12-03.zip | `case-catalog.js` (analytic `chronic-control`: `controlV1`, `controlV2`, `controlV4`, `MEASURES`; `text: ['v1']`), `test/case-control.test.js` (7 stub tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Not run yet (you asked for the zip first); only `node --check` on the 4 files passed | |
 | 2026-12-03 | D4a5 | case-D4a5-2026-12-03.zip | `case-catalog.js` (`SQL_OB2F`, `SQL_OB4F`, flag helpers; `labsV2` and `labsV4` gain 2 flag columns each, notes extended; `lab-trends` version 4, `text: ['v1','v2','v4']`), `test/case-labs.test.js` (2 new stub tests, 3 existing updated, real-DB test extended with a flagged observation) | Labs, catalog, routes, analytics, run, scope, allergy, medications, readiness, permissions, readonly, scaffold, vendor: 123 tests, 107 pass, 0 fail, 16 skip (real-DB, no PostgreSQL), Node 22; selftests pass; 1 note bug found by the tests and fixed | |
 | 2026-12-03 | D4a4 | case-D4a4-2026-12-03.zip | `case-catalog.js` (`labsV1`, `labMentions`, `SQL1.ob`; `lab-trends` version 3, V1, V2, V4, `text: ['v1']`; selftest generic), `test/case-labs.test.js` (4 V1 stub tests, real-DB test extended), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Labs, catalog, routes, analytics, run, scope, allergy, medications, readiness, permissions, readonly, scaffold, vendor: 121 tests, 105 pass, 0 fail, 16 skip (real-DB, no PostgreSQL), Node 22; selftests pass | |
@@ -224,9 +225,14 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D4a4 | D4a3 | Lab and vital trends V1: tests named in text (demo dictionary words, simple negation), value only if written in the text. Test. | DONE | 2026-12-03 | §5.1 row 4 | `labsV1`: demo words and negation as D3a1; a number only if written right after the test word, as written, no conversion. Text columns only in V1. Stub tests pass; real-DB not run. |
 | D4a5 | D4a2, D4a3 | Lab and vital trends abnormal flag as stored in the source (V2 counts, V4 latest). No flag is computed from thresholds. Test. | DONE | 2026-12-03 | §5.1 row 4, §2 CD-8 | Source flag only: V2 per code and unit counts as stored; V4 flags on the last used day and used records flagged. Separate queries; `text` now V1, V2, V4. Stub tests pass; real-DB not run. |
 | D4b | D4a4, D4a5 | Analytic 5 Chronic disease control (V1, V2, V4); demo thresholds `enabled:false` (CD-8). | DONE | 2026-12-03 | §2 CD-8, §5.1 | `chronic-control`: 3 demo measures; goals OFF unless `params.demoThresholds` true; dictionary unit only; V4 last value, months to as-of. Tests not yet run. |
-| D5a | D2a | Analytic 6 Encounter history (V1, V2, V4). | TODO |  | §5.1 |  |
+| D5a | D2a | (split 2026-12-03: V1 needs visit type text, but the `en` view has only `encounter_type` (class code), `start_date` and `end_date`; a views change plus three analytic parts exceed the guard) | SPLIT | 2026-12-03 | §5.1 row 6, §4 | Replaced by D5a1 to D5a5. |
+| D5a1 | D2a | Analytic 6 Encounter history `encounter-history`, V2: per case, encounters by class code as stored (`AMB`, `EMER`, `IMP`...; no invented class names, CD-8), records, records without a class. No dates, so no length of stay (that is V4). Test. | TODO |  | §5.1 row 6 |  |
+| D5a2 | D5a1 | Encounter history V4: dated encounters up to as-of (start date; after-as-of and undated counted), timeline table, length of stay in days where start and end both exist, counts of `EMER` visits and `IMP` admissions as stored. No readmission yet. Test. | TODO |  | §5.1 row 6 |  |
+| D5a3 | D5a2 | Encounter history V4: 30-day readmission flag (`params.readmitDays`, default 30, 1 to 365): an `IMP` start within N days after an earlier `IMP` end; dates only, labelled as a plain date rule. Test. | TODO |  | §5.1 row 6 |  |
+| D5a4 | D5a1 | **(YOU: OK needed)** `case-scope.js`: with `{text:true}` the `en` view gains derived columns display (visit type text, 200) and note (400, tags removed), never `json_content` itself. Selftest and test. | TODO |  | §4, §10 |  |
+| D5a5 | D5a4, D5a1 | Encounter history V1: visit types named in text (demo words such as emergency, office visit, admission; simple negation), no codes or dates. Set the analytic `text` list. Test. | TODO |  | §5.1 row 6 |  |
 | D5b | D2a | Analytic 10 Care gaps and screening (V1, V2, V4). | TODO |  | §5.1 |  |
-| D6a | D3a2, D5a | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |
+| D6a | D3a2, D5a2, D5a5 | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |
 | D6b | D2a, D3a2, D4a2 | Analytic 12 What changed since (V4 only). | TODO |  | §5.1 |  |
 | D7 | D2a | Analytic 13 Data quality of the case. | TODO |  | §5.1 |  |
 | D8a | D1c3, B4a | Output renderer part 1: Output tab, text and table sections, egress badge slot, hide/show. | TODO |  | §8 | Read cohort Output section ranges only (grep ids) |
