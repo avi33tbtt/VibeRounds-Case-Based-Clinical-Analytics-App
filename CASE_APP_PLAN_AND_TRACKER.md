@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 29 | 11 | D3a1 |
+| D Case engine and analytics | 29 | 12 | D3a2 (YOU: decide), D3c |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D3a-split-2026-12-02.zip`. Last commit pushed to the project repo: `0fe7eca` (D2b, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D3a1-2026-12-02.zip`. Last commit pushed to the project repo: `1409572` (D3a split, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | D3a1 | case-D3a1-2026-12-02.zip | `case-catalog.js` (analytic `medication-history` V1 and V2: `medsV1`, `medsV2`; `capRows` takes a label; matcher shared with analytic 9; selftest accepts V1+V2 only), `test/case-medications.test.js` (new), `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` (catalog lists it) | 6 new pass (5 stub + 1 real-DB, incl. V1 vs V2 drug agreement on the demo pack); with comorbidity, problems, catalog, analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 148 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 10 breakage checks seen (1 survived, test strengthened) | |
 | 2026-12-02 | (split) | case-D3a-split-2026-12-02.zip | D3a split into D3a1 (V1 and V2) and D3a2 (V4, needs your decision on episodes); D3b, D6a and D6b now need D3a2 (tracker only) | n/a | |
 | 2026-12-02 | D2b | case-D2b-2026-12-02.zip | `case-catalog.js` (analytic `comorbidity-burden`: `comorbidV1`, `comorbidV2`, `comorbidV4`), `test/case-comorbidity.test.js` (new), `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` (catalog lists it) | 8 new pass (7 stub + 1 real-DB); with problems, catalog, analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 142 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 12 breakage checks seen (11 caught, 1 equivalent); 2 bugs found and fixed while testing (`-0` pair count, negation across "but"); tracker: D1d4 row set DONE (code and log already present) | |
 | 2026-12-02 | D2a | case-D2a-2026-12-02.zip | `case-catalog.js` (analytic `problem-list`: `problemsV1`, `problemsV2`, `problemsV4`), `test/case-problems.test.js` (new), `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` (catalog lists it) | 7 new pass (6 stub + 1 real-DB); with analytics, run, cache, routes, catalog, case-scope, readiness, cases, explorer, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 137 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 16 breakage checks seen (1 survived, test strengthened) | |
@@ -181,7 +182,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D2a | D1d4 | Analytic 2 Problem list and chronology (V1, V2, V4). | DONE | 2026-12-02 | §5.1 | `problem-list` in `case-catalog.js`. V4 table ordered by first recorded date (undated last), status, days to as-of; no drawn timeline yet (D8c). Later analytics can reuse its helpers. |
 | D2b | D2a | Analytic 9 Comorbidity and burden (V1, V2, V4). | DONE | 2026-12-02 | §5.1 | `comorbidity-burden`: chronic = demo dictionary flag (CD-8); V1 words + negation, V2 codes and pairs, V4 accrual order and gaps. Burden is a plain count, no score. |
 | D3a | D2a | (split 2026-12-02: a medication record has one date only (`prescribed_date`), no stop date, period or days supply, and the dictionary has no drug class; start/stop episodes, overlaps and class cannot be read, so V4 needs a decision and V1/V2 are separate chunks) | SPLIT | 2026-12-02 | §5.1 | Replaced by D3a1 and D3a2. |
-| D3a1 | D2a | Analytic 3 Medication history, V1 and V2: V1 drugs named in text (dictionary words, simple negation as in D2b), V2 coded drugs with demo names and record counts. **No drug class** (not in the dictionary; CD-8). Test. | TODO |  | §5.1 | Reuse `SQL1.rx`, `SQL.rx`, `NAMES.rx`, `chronicMentions`-style matcher |
+| D3a1 | D2a | Analytic 3 Medication history, V1 and V2: V1 drugs named in text (dictionary words, simple negation as in D2b), V2 coded drugs with demo names and record counts. **No drug class** (not in the dictionary; CD-8). Test. | TODO | DONE | 2026-12-02 | Reuse `SQL1.rx`, `SQL.rx`, `NAMES.rx`, `chronicMentions`-style matcher | `medication-history` V1 and V2 in `case-catalog.js`: demo-dictionary words with negation, coded drugs with demo names. No class, dates or episodes. Shared `capRows` label and matcher. 
 | D3a2 | D3a1 | **(YOU: decide)** Medication history V4 from prescription dates only: per drug first/last prescribed, number of records, days between consecutive records, status as stored, cut at as-of. Start/stop episodes, overlaps and duration are NOT offered unless you choose a rule (for example an assumed supply length parameter, demo value, off by default). Test. | TODO |  | §5.1 | Say in the notes that stop dates are not in the data |
 | D3b | D3a2 | Analytic 7 Medication safety (V1, V2, V4); risky pairs from `terminology.js` demo data. | TODO |  | §5.1 |  |
 | D3c | D2a | Analytic 8 Allergy profile (V1, V2, V4). | TODO |  | §5.1 |  |

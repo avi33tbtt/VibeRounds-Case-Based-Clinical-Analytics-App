@@ -172,7 +172,7 @@ async function snapshotV4(params, ctx) {
 const days = (a, b) => (a && b ? Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5) : null);
 const statusOf = (r, ended) => (r.n_active > 0 ? 'active' : r.n_ended > 0 ? ended : null);
 const caseOrder = ids => { const o = new Map(ids.map((id, i) => [id, i])); return (a, b) => (o.get(a.patient_id) ?? 1e9) - (o.get(b.patient_id) ?? 1e9); };
-const capRows = (rows, notes) => { if (rows.length > MAX_ROWS) { notes.push(`Only the first ${MAX_ROWS} problem rows are listed; more exist.`); return rows.slice(0, MAX_ROWS); } return rows; };
+const capRows = (rows, notes, what = 'problem') => { if (rows.length > MAX_ROWS) { notes.push(`Only the first ${MAX_ROWS} ${what} rows are listed; more exist.`); return rows.slice(0, MAX_ROWS); } return rows; };
 async function patients(ctx, notes) {                               // one row per case id, with the "not found" and "several batches" notes
   const pat = new Map(), dup = new Set();
   for (const r of await ctx.query(SQL.p, [ctx.asOf || null])) { if (pat.has(r.patient_id)) dup.add(r.patient_id); else pat.set(r.patient_id, r); }
@@ -242,11 +242,13 @@ const CHRONIC = new Map();                                       // SNOMED code 
 for (const [key, d] of Object.entries(T.CONDITIONS)) if (d && d.chronic === true && d.code) CHRONIC.set(String(d.code), { key, display: d.display, terms: Array.isArray(d.terms) ? d.terms : [] });
 const chronicOf = (code, sys) => (hasCode(code) && (!text(sys) || sys === T.SYSTEMS.snomed) ? CHRONIC.get(String(code)) || null : null);
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const CH_RE = [...CHRONIC.values()].filter(c => c.terms.length).map(c => ({ c, re: new RegExp('\\b(?:' + c.terms.map(reEsc).join('|') + ')\\b', 'gi') }));
+const wordRes = list => [...list].filter(c => c.terms.length).map(c => ({ c, re: new RegExp('\\b(?:' + c.terms.map(reEsc).join('|') + ')\\b', 'gi') }));
+const CH_RE = wordRes(CHRONIC.values());
 const NEG_BEFORE = /\b(?:no|not|denies|denied|without|negative for|ruled out|free of)\b[^.;,]{0,25}$/i;
-function chronicMentions(label) {                                // [{ c, neg }]: neg is true when every mention has a negation word just before it
+const chronicMentions = label => mentionsOf(label, CH_RE);
+function mentionsOf(label, res) {                                // [{ c, neg }]: neg is true when every mention has a negation word just before it
   const s = String(label).toLowerCase(), out = [];
-  for (const { c, re } of CH_RE) { re.lastIndex = 0; let m, pos = false, neg = false; while ((m = re.exec(s))) { if (NEG_BEFORE.test(s.slice(0, m.index).split(/\bbut\b|\bhowever\b|\balthough\b|\bexcept\b/).pop())) neg = true; else pos = true; } if (pos || neg) out.push({ c, neg: !pos }); }
+  for (const { c, re } of res) { re.lastIndex = 0; let m, pos = false, neg = false; while ((m = re.exec(s))) { if (NEG_BEFORE.test(s.slice(0, m.index).split(/\bbut\b|\bhowever\b|\balthough\b|\bexcept\b/).pop())) neg = true; else pos = true; } if (pos || neg) out.push({ c, neg: !pos }); }
   return out;
 }
 const COMORBID_NOTE = 'Which problems count as chronic comes from the demo dictionary (a chronic flag), not from a clinician-reviewed list; a problem outside it is counted apart, which does not mean it is not chronic. Burden is a plain count of distinct chronic conditions and of pairs of them, not a validated score.';
@@ -345,10 +347,63 @@ async function comorbidV4(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 3: Medication history (V1 text, V2 codes; V4 follows in row D3a2) ----
+// A medication record has one date only (prescribed_date) and no stop date, so there are no episodes, overlaps or durations here, and the demo dictionary
+// has no drug class, so none is shown (CD-8). V1 searches drug text for the demo dictionary words (simple negation as in analytic 9); V2 lists codes.
+const MEDS = new Map();                                          // RxNorm code -> { key, display, terms }
+for (const [key, d] of Object.entries(T.MEDICATIONS)) if (d && d.code) MEDS.set(String(d.code), { key, display: d.display, terms: Array.isArray(d.terms) ? d.terms : [] });
+const MED_RE = wordRes(MEDS.values());
+
+async function medsV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { dr: new Map(), neg: 0, no: 0, other: 0 }])), other = [];
+  for (const r of capRows((await ctx.query(SQL1.rx)).slice().sort(cmpCase), notes, 'drug')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!text(r.label)) { t.no += r.n; continue; }
+    const ms = mentionsOf(r.label, MED_RE);
+    if (!ms.length) { t.other += r.n; other.push([r.patient_id, String(r.label), r.source === 'name' ? 'name' : 'narrative', r.n]); continue; }
+    if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
+    for (const m of ms) if (!m.neg) t.dr.set(m.c.key, { c: m.c, n: ((t.dr.get(m.c.key) || {}).n || 0) + r.n });
+  }
+  const drugs = [];
+  for (const id of ids) {
+    const t = st.get(id);
+    for (const e of [...t.dr.values()].sort((a, b) => b.n - a.n || cmp(a.c.display, b.c.display))) drugs.push([id, e.c.display, e.n]);
+    if (t.neg > 0) notes.push(`${id}: ${t.neg} drug record(s) mention a drug only after a negation word (such as "no" or "denies"), so they are left out.`);
+    if (t.no > 0) notes.push(`${id}: ${t.no} drug record(s) have no text, so V1 cannot read them (V2 reads their codes).`);
+  }
+  other.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }) || b[3] - a[3] || cmp(a[1], b[1]));
+  notes.unshift('V1 reads text only: drug names and narrative (cut to 120 characters) are searched for the demo dictionary words of each drug, with a simple check for a negation word just before the match. Other text is listed as written. No codes and no dates, so there is no order in time, no start or stop and no drug class. Names and words come from demo data, not a reviewed list.');
+  return { sections: [
+    { id: 'overview', title: 'Medication history', kind: 'table', cols: ['Case', 'Drugs named in text', 'Drug records with other text', 'Records with a negated mention (left out)', 'Drug records without text'], rows: ids.map(id => { const t = st.get(id); return [id, t.dr.size, t.other, t.neg, t.no]; }) },
+    { id: 'drugs', title: 'Drugs named in text', kind: 'table', cols: ['Case', 'Drug (demo dictionary)', 'Records'], rows: drugs },
+    { id: 'other', title: 'Other drug text (not in the demo dictionary)', kind: 'table', cols: ['Case', 'Text', 'Read from', 'Records'], rows: other }
+  ], notes };
+}
+
+async function medsV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { n: 0, known: 0, no: 0 }])), list = [];
+  for (const r of capRows((await ctx.query(SQL.rx)).slice().sort(cmpCase), notes, 'drug')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const name = NAMES.rx.get(String(r.code)) || null; t.n++; if (name) t.known++;
+    list.push({ id: r.patient_id, code: String(r.code), name, n: r.n });
+  }
+  list.sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || b.n - a.n || cmp(a.code, b.code));
+  for (const id of ids) { const t = st.get(id); if (t.no > 0) notes.push(`${id}: ${t.no} drug record(s) have no code, so V2 cannot list them (V1 reads their text).`); }
+  notes.unshift('V2 uses codes only: no record dates are read, so there is no order in time, no start or stop and no gaps. There is no drug class: the demo dictionary has none. Names come from the demo dictionary; a code it does not know shows an empty name.');
+  return { sections: [
+    { id: 'overview', title: 'Medication history', kind: 'table', cols: ['Case', 'Coded drugs', 'Of which named in the demo dictionary', 'Drug records without a code'], rows: ids.map(id => { const t = st.get(id); return [id, t.n, t.known, t.no]; }) },
+    { id: 'drugs', title: 'Coded drugs', kind: 'table', cols: ['Case', 'Code', 'Name (demo dictionary)', 'Records'], rows: list.map(x => [x.id, x.code, x.name, x.n]) }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
-  { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 }
+  { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
+  { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1'], v1: medsV1, v3: medsV2 }
 ];
 
 function registerAll(engine) {
@@ -356,12 +411,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) assert.deepStrictEqual(A.modesOf(a), ['v1', 'v2', 'v4']);
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }   // V4 may follow later for one analytic (medication-history, row D3a2)
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
