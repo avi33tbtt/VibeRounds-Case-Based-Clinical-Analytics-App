@@ -354,6 +354,9 @@ const MED_TERMS = Object.fromEntries(Object.values(T.MEDICATIONS).map(d => [d.co
 const PROFILES = {
   'rich-chronic': { defaults: { years: 12, inpatient: true, enrich: true } },
   sparse: { defaults: { years: 3 }, keep: 0.35 },
+  'text-only': { defaults: { uncoded: 'all' }, textReactions: true },        // narrative kept, every code removed (V1 only; V3/V5 need enrichment)
+  inpatient: { defaults: { inpatient: true } },         // admissions with stay detail
+  'no-dates': { noDates: true },                        // codes and text kept, every clinical date removed (V2 only)
 };
 const PROFILE_NAMES = Object.keys(PROFILES);
 function profileOf(name) {
@@ -365,9 +368,28 @@ function profileOf(name) {
 function trimSparse(entries, rng2, keep, stats) {
   const kept = entries.filter(e => e.resource.resourceType === 'Patient' || rng2(`profile:sparse:${e.resource.id}`)() < keep);
   entries.length = 0; entries.push(...kept);
-  const by = { Condition: 'conditions', Encounter: 'encounters', Observation: 'observations', MedicationRequest: 'medications', Procedure: 'procedures', AllergyIntolerance: 'allergies', Immunization: 'immunizations' };
+  const by = { Condition: 'conditions', Encounter: 'encounters', Observation: 'observations', MedicationStatement: 'medications', Procedure: 'procedures', AllergyIntolerance: 'allergies', Immunization: 'immunizations' };
   for (const k of Object.values(by)) stats[k] = 0;
   for (const e of entries) { const k = by[e.resource.resourceType]; if (k) stats[k]++; }
+}
+
+// Remove every clinical date but keep birthDate (age). Narratives carry no dates (checked in test).
+const DATE_KEY = /DateTime$|^period$|^recordedDate$|^issued$|^authoredOn$|^date$/;
+function stripDates(entries) {
+  let n = 0;
+  for (const e of entries) {
+    const x = e.resource;
+    if (x.resourceType === 'Patient') continue;
+    for (const k of Object.keys(x)) if (DATE_KEY.test(k)) { delete x[k]; n++; }
+    if (x.meta && x.meta.lastUpdated) { delete x.meta.lastUpdated; n++; }
+  }
+  return n;
+}
+
+// Allergy reaction manifestations carry SNOMED codes that `uncoded` leaves alone; text-only turns them into text.
+function textReactions(entries) {
+  for (const e of entries) for (const r of e.resource.reaction || []) for (const m of r.manifestation || [])
+    if (m.coding && m.coding.length) { m.text = m.text || m.coding[0].display; delete m.coding; }
 }
 
 function generateBundle(opts = {}) {
@@ -732,6 +754,8 @@ function generateBundle(opts = {}) {
   const uncodedInfo = uncodedMode !== 'none' ? applyUncoded(entries, rng2, uncodedMode) : null;
 
   if (prof && prof.keep) trimSparse(entries, rng2, prof.keep, stats);
+  if (prof && prof.textReactions) textReactions(entries);
+  if (prof && prof.noDates) stripDates(entries);
 
   return {
     bundle: { resourceType: 'Bundle', type: 'collection', meta: { tag: [{ code: 'synthetic', display: 'Synthetic data - not real patients' }] }, entry: entries },
