@@ -548,6 +548,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Case analytics (rows D1c1, D1c2): catalog and run routes; the engine reads through the read-only pool; audited as case.run by the rule in security.js
   require('./case-analytics').register(app, { pool });
 
+  // Case analytic catalog (row D1c3): puts the analytics (today Case snapshot, V2) into the engine created just above
+  require('./case-catalog').registerAll(app.locals.caseAnalytics);
+
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
     const f = path.join(__dirname, 'index.html');
