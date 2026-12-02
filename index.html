@@ -524,6 +524,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <!-- BEGIN:workspace -->
 <section class="tab" id="tab-workspace" role="tabpanel" hidden>
   <h2>Case workspace</h2>
+  <h3 class="bkh">Case snapshot</h3>
+  <div class="exrow"><label>Case <select id="snPick" aria-label="Case shown in the snapshot" disabled></select></label><button id="snRefresh" type="button" disabled>Refresh</button></div>
+  <p id="snMsg" class="muted" role="status">Add a case to the basket to see its snapshot.</p>
+  <div id="snBody" class="snbody" aria-label="Case snapshot"></div>
   <h3 class="bkh">Case basket</h3>
   <p class="muted">The cases you picked in the Patient Data Explorer. A basket holds 1 to 20 cases from one batch or group. Saved case sets keep patient ids, so they are yours alone.</p>
   <p id="bkLoaded" class="muted" role="status">No saved case set loaded.</p>
@@ -558,13 +562,15 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <button id="ctxClear" type="button" disabled>Clear saved context</button>
   </div>
   <p id="ctxMsg" class="muted" role="status">Load or save a case set to keep its context. The form still applies to this session.</p>
-  <p class="note">Case snapshot, readiness and the intelligence panels arrive with rows C5a to C5c and E4a.</p>
+  <p class="note">Readiness and the intelligence panels arrive with rows C5b, C5c and E4a.</p>
 </section>
 <style>
 .bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
 .bklist li { display:flex; gap:6px; align-items:center; border:1px solid var(--line); border-radius:6px; padding:2px 6px; background:var(--bg); }
 #bkTable { border-collapse:collapse; width:100%; } #bkTable th, #bkTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); } #bkTable td button { margin-right:4px; }
 #basketChip { cursor:pointer; }
+.snbody { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; } .snitem { border:1px solid var(--line); border-radius:6px; padding:6px 10px; background:var(--bg); }
+.snitem strong { display:block; font-size:12px; color:var(--muted); } .snitem ul { margin:2px 0; padding-left:18px; }
 </style>
 <script>
 (() => {
@@ -710,6 +716,71 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     document.addEventListener('case-set-loaded', e => fill(e.detail && e.detail.context));
     document.addEventListener('mode-changed', () => { showMode(); sync(); });
     enable(); showMode(); sync();
+  });
+})();
+</script>
+<script>
+(() => {
+  'use strict';
+  // Case snapshot header (row C5a): age, sex, key problems, active drugs, allergies and date range of ONE case of the basket, read from
+  // /api/explorer/patient (an audited patient-data read). Only what the source says (CD-8): a problem or drug counts as active when its source
+  // status is "active"; if no row of that kind has a status, all rows are listed and the page says so. Page text is set with textContent.
+  const CAP = 8, sn = { key: null, token: 0 };
+  const say = (t, bad) => { const m = $('snMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+  const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const idOf = k => k.slice(k.indexOf('/') + 1), scopeOf = k => k.slice(0, k.indexOf('/'));
+  function urlOf(key) {
+    const scope = scopeOf(key), i = scope.indexOf(':'), q = new URLSearchParams();
+    q.set('id', idOf(key)); q.set(scope.slice(0, i) === 'group' ? 'batchGroup' : 'batchId', scope.slice(i + 1));
+    return '/api/explorer/patient?' + q;
+  }
+  function pick(rows) {
+    const known = rows.filter(r => r.status);
+    if (!known.length) return { shown: rows, note: rows.length ? 'Status not recorded in the data, so all are listed.' : '', none: 'None recorded.' };
+    const shown = rows.filter(r => String(r.status).toLowerCase() === 'active');
+    return { shown, note: rows.length > shown.length ? `${rows.length - shown.length} not shown (not active, or no status).` : '', none: 'None recorded as active.' };
+  }
+  const label = r => (r.display || r.code || 'unnamed') + (r.status ? ` (${r.status})` : '');
+  function bullets(texts, note, none) {
+    const box = el('div');
+    if (!texts.length) box.appendChild(el('span', none));
+    else { const ul = el('ul'); for (const t of texts.slice(0, CAP)) ul.appendChild(el('li', t)); if (texts.length > CAP) ul.appendChild(el('li', `and ${texts.length - CAP} more`)); box.appendChild(ul); }
+    if (note) box.appendChild(el('span', note));
+    return box;
+  }
+  function range(d) {
+    const dates = d.timeline.flatMap(e => [e.date, e.end].filter(Boolean)).sort(); if (!dates.length) return 'No dated records.';
+    const und = Object.values(d.undated || {}).reduce((a, b) => a + b, 0);
+    return `${dates[0]} to ${dates[dates.length - 1]}` + (d.truncated && d.truncated.timeline ? ' (timeline truncated)' : '') + (und ? `; ${und} undated record(s)` : '');
+  }
+  function render(d) {
+    const body = $('snBody'), p = d.patient, probs = pick(d.conditions), drugs = pick(d.medications); clear(body);
+    const add = (name, node) => { const box = el('div'); box.className = 'snitem'; box.appendChild(el('strong', name)); box.appendChild(node); body.appendChild(box); };
+    add('Case', el('span', `${p.id} (${d.scope})`));
+    add('Age and sex', el('span', `${p.ageYears === null ? 'age not recorded' : p.ageYears + ' years'}, ${p.gender || 'sex not recorded'}`));
+    add('Key problems', bullets(probs.shown.map(label), probs.note, probs.none));
+    add('Active drugs', bullets(drugs.shown.map(label), drugs.note, drugs.none));
+    add('Allergies', bullets(d.allergies.map(a => [a.substance || 'unnamed', a.reaction, a.severity].filter(Boolean).join(', ')), '', 'None recorded.'));
+    add('Date range', el('span', range(d)));
+  }
+  async function load(key) {
+    const t = ++sn.token; sn.key = key; say('Loading...');
+    try { const d = await api(urlOf(key)); if (t !== sn.token) return; render(d); say(''); }
+    catch (e) { if (t !== sn.token) return; clear($('snBody')); say(e.message, true); }
+  }
+  function sync() {   // after any basket change: keep the shown case if it is still in the basket, else show the first
+    const sel = $('snPick'), keys = S.basket; clear(sel);
+    for (const k of keys) { const o = el('option', `${idOf(k)} (${scopeOf(k)})`); o.value = k; sel.appendChild(o); }
+    sel.disabled = keys.length < 2; $('snRefresh').disabled = !keys.length;
+    if (!keys.length) { sn.token++; sn.key = null; clear($('snBody')); say('Add a case to the basket to see its snapshot.'); return; }
+    const target = keys.includes(sn.key) ? sn.key : keys[0]; sel.value = target;
+    if (target !== sn.key) return load(target);
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('snPick').addEventListener('change', e => load(e.target.value));
+    $('snRefresh').addEventListener('click', () => { if (sn.key) return load(sn.key); });
+    document.addEventListener('basket-changed', sync); sync();
   });
 })();
 </script>
