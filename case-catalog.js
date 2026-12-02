@@ -1206,6 +1206,58 @@ async function careGapsV1(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 11: Case pathway (D6a1: V4 only) ----
+// Lane events from dates as stored, for the swimlane drawing (row D8c). Lanes: first coded problem, first coded drug (first prescribed date), lab and vital records
+// (first and last dated record) and admissions (class code exactly IMP, each start date). Dates only: no cause, no sequence of care is claimed. V2 has no dates and V1
+// has no order to read, so only V4 is offered (D6a2).
+const LANES = ['Problem', 'Drug', 'Labs', 'Admission'];
+async function pathwayV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { dx: null, rx: null, lo: null, hi: null, adm: new Set(), after: 0, undated: 0 }]));
+  const early = (cur, d) => (d !== null && (cur === null || d < cur) ? d : cur);
+  for (const [dom, sql] of [['dx', SQL4.dx], ['rx', SQL4.rx]]) {
+    for (const r of capRows((await ctx.query(sql, [asOf])).slice().sort(cmpCase), notes, dom === 'dx' ? 'problem' : 'drug')) {
+      const t = st.get(r.patient_id); if (!t) continue;
+      t.after += r.n_after; t.undated += r.n_undated;
+      if (hasCode(r.code) && r.n_asof > 0) t[dom] = early(t[dom], realDate(r.first_date));
+    }
+  }
+  for (const r of capRows((await ctx.query(SQL_OB4)).slice().sort(cmpCase), notes, 'lab and vital')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    const d = realDate(r.d);
+    if (d === null) { t.undated += r.n; continue; }
+    if (asOf !== null && d > asOf) { t.after += r.n; continue; }
+    t.lo = early(t.lo, d); if (t.hi === null || d > t.hi) t.hi = d;
+  }
+  for (const r of capRows((await ctx.query(SQL_EN4)).slice().sort(cmpCase), notes, 'encounter')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    const s = realDate(r.s);
+    if (s === null) { t.undated += r.n; continue; }
+    if (asOf !== null && s > asOf) { t.after += r.n; continue; }
+    if (text(r.cls) === 'IMP') t.adm.add(s);
+  }
+  const overview = [], events = [];
+  for (const id of ids) {
+    const t = st.get(id), ev = [];
+    if (t.dx) ev.push([t.dx, 0, 'First coded problem']);
+    if (t.rx) ev.push([t.rx, 1, 'First coded drug prescribed']);
+    if (t.lo) ev.push([t.lo, 2, 'First lab or vital record']);
+    if (t.hi && t.hi > t.lo) ev.push([t.hi, 2, 'Last lab or vital record']);
+    for (const s of t.adm) ev.push([s, 3, 'Admission start (class IMP)']);
+    ev.sort((a, b) => cmp(a[0], b[0]) || a[1] - b[1] || cmp(a[2], b[2]));
+    ev.forEach((e, i) => events.push([id, i + 1, e[0], LANES[e[1]], e[2], i ? days(ev[i - 1][0], e[0]) : null, days(ev[0][0], e[0])]));
+    overview.push([id, ev.length, t.dx, t.rx, t.lo, t.hi, t.adm.size, ev.length ? ev[0][0] : null, ev.length ? ev[ev.length - 1][0] : null, ev.length > 1 ? days(ev[0][0], ev[ev.length - 1][0]) : null, t.after, t.undated]);
+    if (t.after > 0) notes.push(`${id}: ${t.after} record(s) are dated after ${asOf}, so they are left out.`);
+    if (t.undated > 0) notes.push(`${id}: ${t.undated} record(s) have no usable date; they are counted but cannot be placed in the pathway.`);
+  }
+  notes.unshift((asOf ? `V4 uses record dates, cut at ${asOf}: records dated after it are left out and counted.` : 'V4 uses record dates. No as-of date was given, so no record is left out for being late.')
+    + ' Each lane shows dates as stored: the first coded problem record, the first coded drug prescribed date, the first and last lab or vital record, and each admission start (class code exactly IMP). A first record may be later than the true start. Days are plain date differences; they show order and spacing in the data, not cause or a care plan. Records without a code (problems, drugs) and undated records are not placed (V1 reads text, but text has no order).');
+  return { sections: [
+    { id: 'overview', title: 'Case pathway', kind: 'table', cols: ['Case', 'Events placed', 'First coded problem', 'First coded drug prescribed', 'First lab or vital record', 'Last lab or vital record', 'Admissions (distinct start dates)', 'First event', 'Last event', 'Days from first to last event', 'Records after as-of (left out)', 'Undated records (not placed)'], rows: overview },
+    { id: 'events', title: 'Pathway events in date order', kind: 'table', cols: ['Case', 'Order', 'Date', 'Lane', 'Event', 'Days since previous event', 'Days since first event'], rows: events }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -1216,7 +1268,8 @@ const ANALYTICS = [
   { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
-  { id: 'care-gaps', title: 'Care gaps and screening', version: '3', text: ['v1'], v1: careGapsV1, v3: careGapsV2, v4: careGapsV4 }
+  { id: 'care-gaps', title: 'Care gaps and screening', version: '3', text: ['v1'], v1: careGapsV1, v3: careGapsV2, v4: careGapsV4 },
+  { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 }
 ];
 
 function registerAll(engine) {
@@ -1224,12 +1277,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'case-pathway' ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
