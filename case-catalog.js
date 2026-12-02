@@ -707,6 +707,58 @@ async function labsV2(params, ctx) {
   ], notes };
 }
 
+// D4a2: Lab and vital trends V4. Per case, test code, code system and unit: the numeric values with a real record date on or before the as-of date, one value per day
+// (the mean when a day has several), first and last day, change, and least-squares slope per year. Records after as-of, without a date, without a number or without a code
+// are counted, never used. Units are never converted. No reference range, goal or abnormal flag (D4a5, D4b). The as-of cut and all arithmetic are done in JS.
+const SQL_OB4 = `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, code, code_system, unit, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
+const round4 = x => Math.round(x * 1e4) / 1e4;
+function slopePerYear(pts) {                                      // pts: [{ day (number of days from the first day), v }], at least two different days
+  const n = pts.length, mx = pts.reduce((a, p) => a + p.day, 0) / n, my = pts.reduce((a, p) => a + p.v, 0) / n;
+  let sxy = 0, sxx = 0; for (const p of pts) { sxy += (p.day - mx) * (p.v - my); sxx += (p.day - mx) ** 2; }
+  return sxx > 0 ? round4(sxy / sxx * 365.25) + 0 : null;       // + 0 turns -0 into 0
+}
+
+async function labsV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { tests: new Map(), no: 0, after: 0, undated: 0, nonNum: 0, used: 0, gone: 0 }]));
+  for (const r of capRows((await ctx.query(SQL_OB4)).slice().sort(cmpCase), notes, 'lab and vital record')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const sys = text(r.code_system), unit = text(r.unit), key = JSON.stringify([String(r.code), sys, unit]), d = realDate(r.d);
+    const e = t.tests.get(key) || { code: String(r.code), sys, unit, days: new Map(), after: 0, undated: 0, nonNum: 0 };
+    t.tests.set(key, e);
+    if (d !== null && asOf !== null && d > asOf) { e.after += r.n; t.after += r.n; }
+    else if (d === null) { e.undated += r.n; t.undated += r.n; }
+    else if (r.v === null || r.v === undefined || !Number.isFinite(Number(r.v))) { e.nonNum += r.n; t.nonNum += r.n; }
+    else { const x = e.days.get(d) || { sum: 0, n: 0, vals: new Set() }; x.sum += Number(r.v) * r.n; x.n += r.n; x.vals.add(Number(r.v)); e.days.set(d, x); t.used += r.n; }
+  }
+  const overview = [], tests = [], series = [];
+  for (const id of ids) {
+    const t = st.get(id); let withTrend = 0;
+    const list = [...t.tests.values()].sort((a, b) => cmp(a.code, b.code) || cmp(a.sys || '', b.sys || '') || cmp(a.unit || '', b.unit || ''));
+    for (const e of list) {
+      if (e.days.size === 0 && e.undated === 0 && e.nonNum === 0) { t.gone++; continue; }
+      const sys = e.sys, name = (!sys || sys === T.SYSTEMS.loinc ? LAB_NAMES.get(e.code) : null) || null;
+      const ds = [...e.days.keys()].sort(), pts = ds.map(d => ({ d, day: days(ds[0], d), v: round4(e.days.get(d).sum / e.days.get(d).n), n: e.days.get(d).n, many: e.days.get(d).vals.size > 1 }));
+      const f = pts[0] || null, l = pts[pts.length - 1] || null, trend = pts.length >= 2;
+      if (trend) withTrend++;
+      tests.push([id, e.code, sys, name, e.unit, pts.reduce((a, p) => a + p.n, 0), pts.length, f ? f.d : null, f ? f.v : null, l ? l.d : null, l ? l.v : null,
+        trend ? round4(l.v - f.v) + 0 : null, trend ? l.day : null, trend ? slopePerYear(pts) : null, pts.filter(p => p.many).length, e.nonNum, e.undated, e.after]);
+      for (const p of pts) series.push([id, e.code, sys, e.unit, p.d, p.v, p.n]);
+    }
+    overview.push([id, list.length - t.gone, withTrend, t.used, t.after, t.undated, t.nonNum, t.no]);
+    if (t.gone > 0) notes.push(`${id}: ${t.gone} test code(s) have records only after ${asOf}, so they are left out.`);
+    if (t.no > 0) notes.push(`${id}: ${t.no} lab or vital record(s) have no code, so V4 cannot list them.`);
+  }
+  notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}: records dated after it are left out and counted.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so no record is left out for being late.')
+    + ' Records without a usable date or without a stored number are counted but not used. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. A day with several values is shown as their mean (the count of such days is listed). A trend needs numeric values on at least two different days. Change is last minus first day value; slope is a least-squares line over the day values, per year. These describe the stored numbers only: no reference range, goal or abnormal flag is applied, and no judgement of control is made. Only the single value of a record is read (values held in components are not). Names come from the demo dictionary; a code it does not know shows an empty name.');
+  return { sections: [
+    { id: 'overview', title: 'Lab and vital trends', kind: 'table', cols: ['Case', 'Test code and unit rows', 'Rows with a trend (2 or more days)', 'Numeric records used', 'Records after as-of (left out)', 'Records without a usable date', 'Dated records without a number', 'Records without a code'], rows: overview },
+    { id: 'tests', title: 'Trend by test code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Numeric records used', 'Days with a value', 'First day', 'First value', 'Last day', 'Last value', 'Change (last minus first)', 'Days first to last', 'Slope per year', 'Days with several values', 'Dated records without a number', 'Records without a usable date', 'Records after as-of (left out)'], rows: tests },
+    { id: 'series', title: 'Values by day', kind: 'table', cols: ['Case', 'Code', 'System', 'Unit (as stored)', 'Day', 'Value (mean of the day)', 'Records that day'], rows: series }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -714,7 +766,7 @@ const ANALYTICS = [
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
   { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
-  { id: 'lab-trends', title: 'Lab and vital trends', version: '1', v3: labsV2 }
+  { id: 'lab-trends', title: 'Lab and vital trends', version: '2', v3: labsV2, v4: labsV4 }
 ];
 
 function registerAll(engine) {
@@ -722,12 +774,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV2 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV2, labsV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'lab-trends' ? m.join() === 'v2' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'lab-trends' ? m.join() === 'v2,v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
