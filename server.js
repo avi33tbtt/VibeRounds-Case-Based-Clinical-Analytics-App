@@ -539,6 +539,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   const listenPort = port || parseInt(env.PORT || '3056', 10);
   require('./knowledge').fhirConnect(app, pool, { port: listenPort, importToken: IMPORT_TOKEN });
 
+  // Patient Data Explorer (row C2a): reads through the read-only pool (app.locals.readonly), audited as phi.list by the rule in security.js
+  require('./explorer').register(app, { pool });
+
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
     const f = path.join(__dirname, 'index.html');
