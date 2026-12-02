@@ -94,7 +94,60 @@ function validateTemplate(t, known = knownAnalytics()) {
   return { ok: errors.length === 0, errors };
 }
 
-module.exports = { validateTemplate, knownAnalytics, STATUSES, DATA_KINDS, PLACEHOLDERS, LIMITS };
+// ---- E1b: matcher and deterministic suggestion ----
+// The facts about a case are given in, never read here:  { conditions: [text], data: { problems: n, drugs: n, ... } }
+//   conditions  names of the case's conditions (the caller takes them from the problem list analytic, which already leaves out negated mentions)
+//   data        how many records of each kind the case has (whole numbers; a kind left out counts as 0)
+// A template applies when (it names no condition, or at least one of its conditions is found in the case's conditions) AND every minData kind has at least 1 record.
+// A condition is found when its words appear in a case condition as whole words ("diabetes" is found in "Type 2 diabetes mellitus", not in "prediabetes").
+// Suggestion order: most conditions matched first, then templates that need more kinds of data, then key (generic ones have no match, so they come last) (a to z). Same input, same order.
+const FACT_LIMITS = { conditions: 200, text: 200, templates: 200 };
+const norm = s => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
+const hasWords = (hay, term) => new RegExp('(^|[^a-z0-9])' + norm(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])').test(norm(hay));
+
+function checkFacts(f) {
+  const errors = [];
+  if (!isObj(f)) return { ok: false, errors: ['facts must be a plain object'] };
+  for (const k of Object.keys(f)) if (!['conditions', 'data'].includes(k)) errors.push(`facts: unknown field "${k}"`);
+  if (!Array.isArray(f.conditions) || f.conditions.length > FACT_LIMITS.conditions || !f.conditions.every(c => isText(c, FACT_LIMITS.text))) errors.push(`facts.conditions must be a list of up to ${FACT_LIMITS.conditions} texts of 1 to ${FACT_LIMITS.text} characters`);
+  if (!isObj(f.data)) errors.push('facts.data must be an object of counts');
+  else for (const [k, v] of Object.entries(f.data)) { if (!DATA_KINDS.includes(k)) errors.push(`facts.data: "${k.slice(0, 30)}" is not a data kind`); else if (!Number.isInteger(v) || v < 0) errors.push(`facts.data.${k} must be a whole number of 0 or more`); }
+  return { ok: errors.length === 0, errors };
+}
+
+// One template against one case. Returns { matches, generic, matched: [template conditions found], missingData: [kinds with no records], reasons: [text] }.
+function matchTemplate(t, facts, known = knownAnalytics()) {
+  const v = validateTemplate(t, known); if (!v.ok) throw new TypeError('invalid template: ' + v.errors[0]);
+  const c = checkFacts(facts); if (!c.ok) throw new TypeError('invalid facts: ' + c.errors[0]);
+  const { conditions, minData } = t.appliesWhen, generic = conditions.length === 0;
+  const matched = conditions.filter(w => facts.conditions.some(h => hasWords(h, w)));
+  const missingData = minData.filter(k => !(facts.data[k] > 0)), reasons = [];
+  if (generic) reasons.push('names no condition, so it applies to any case');
+  else if (matched.length) reasons.push(`condition found: ${matched.join(', ')}`); else reasons.push(`none of its conditions (${conditions.join(', ')}) is in the case`);
+  if (missingData.length) reasons.push(`no records of: ${missingData.join(', ')}`);
+  return { matches: (generic || matched.length > 0) && missingData.length === 0, generic, matched, missingData, reasons };
+}
+
+// Many templates against one case. A draft never runs, so it is never suggested. Returns { suggestions: [...in order], notSuggested: [{ key, reasons }] }.
+function suggestTemplates(templates, facts, known = knownAnalytics()) {
+  if (!Array.isArray(templates) || templates.length > FACT_LIMITS.templates) throw new TypeError(`templates must be a list of at most ${FACT_LIMITS.templates}`);
+  const c = checkFacts(facts); if (!c.ok) throw new TypeError('invalid facts: ' + c.errors[0]);
+  const seen = new Set(), ok = [], notSuggested = [];
+  for (const t of templates) {
+    const v = validateTemplate(t, known), key = isObj(t) && typeof t.key === 'string' ? t.key.slice(0, 40) : '(no key)';
+    if (!v.ok) { notSuggested.push({ key, reasons: ['invalid template: ' + v.errors[0]] }); continue; }
+    if (seen.has(t.key)) { notSuggested.push({ key, reasons: ['another template has the same key'] }); continue; }
+    seen.add(t.key);
+    if (t.status === 'draft') { notSuggested.push({ key, reasons: ['a draft cannot run until a person marks it reviewed'] }); continue; }
+    const m = matchTemplate(t, facts, known);
+    if (!m.matches) notSuggested.push({ key, reasons: m.reasons }); else ok.push({ key: t.key, title: t.title, status: t.status, generic: m.generic, matched: m.matched, needs: t.appliesWhen.minData.length, reasons: m.reasons });
+  }
+  const suggestions = ok.sort((a, b) => b.matched.length - a.matched.length || b.needs - a.needs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  notSuggested.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return { suggestions, notSuggested };
+}
+
+module.exports = { validateTemplate, knownAnalytics, checkFacts, matchTemplate, suggestTemplates, STATUSES, DATA_KINDS, PLACEHOLDERS, LIMITS, FACT_LIMITS };
 
 module.exports.selftest = () => {
   const assert = require('assert'), known = new Map([['problem-list', ['v1', 'v2', 'v4']], ['case-pathway', ['v4']]]);
@@ -104,6 +157,11 @@ module.exports.selftest = () => {
   assert.deepStrictEqual(validateTemplate(ok(), known), { ok: true, errors: [] });
   const t = ok(); t.steps[1].modes = ['v2']; assert.match(validateTemplate(t, known).errors.join(), /case-pathway is not offered in v2/);
   const u = ok(); u.steps[0].analytic = 'nope'; assert.match(validateTemplate(u, known).errors.join(), /not in the catalog/);
+  const facts = { conditions: ['Type 2 diabetes mellitus'], data: { problems: 3 } };
+  assert.strictEqual(matchTemplate(ok(), facts, known).matches, true);
+  const d = ok(); d.key = 'diabetes'; d.appliesWhen.conditions = ['diabetes'];
+  assert.deepStrictEqual(suggestTemplates([ok(), d], facts, known).suggestions.map(s => s.key), ['diabetes', 'generic']);
+  assert.strictEqual(matchTemplate(d, { conditions: ['Prediabetes'], data: { problems: 1 } }, known).matches, false);
   console.log('templates selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();
