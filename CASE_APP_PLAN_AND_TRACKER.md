@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 46 | 24 | D4a3 |
+| D Case engine and analytics | 46 | 25 | D4a4 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D4a2-2026-12-03.zip`. Repo HEAD when cloned: `e2305a7` (D4a1 is present in it). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D4a3-2026-12-03.zip`. Repo HEAD when cloned: `5563791` (D4a2 is present in it). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D4a3 | case-D4a3-2026-12-03.zip | `case-scope.js` (`TEXT_COLS.ob`: display, note, abnormal_flag with `{text:true}`; selftest extended), `test/case-scope.test.js` (1 stub + 1 real-DB test; D1d2 test updated for `ob`), `test/case-catalog.test.js` (V1 views now carry 3 note columns) | Scope, catalog, analytics, run, routes, labs, allergy, medications, readiness, permissions, readonly, scaffold, vendor: stub tests pass, real-DB skipped (no PostgreSQL), Node 22; selftests pass; 1 stale count fixed | |
 | 2026-12-03 | D4a2 | case-D4a2-2026-12-03.zip | `case-catalog.js` (`labsV4`, `SQL_OB4`; `lab-trends` version 2, V2 and V4; selftest allows V2+V4), `test/case-labs.test.js` (4 V4 stub tests, real-DB test extended), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | 3 touched files plus case-allergy, case-scope, permissions: see chat run (no PostgreSQL, real-DB tests skipped), Node 22; selftest passes; 2 expectation typos in my tests fixed | |
 | 2026-12-03 | D4a1 | case-D4a1-2026-12-03.zip | `case-catalog.js` (analytic `lab-trends` V2: `labsV2`; selftest allows it V2 only), `test/case-labs.test.js` (new), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js`; OK for D4a3 recorded | Full suite 305, PostgreSQL 16, Node 22, in Asia/Katmandu and UTC: 304 pass, 0 fail, 1 skip (cohort checkout); selftests pass | |
 | 2026-12-03 | (split) | case-D4a-split-2026-12-03.zip | D4a split into D4a1 (V2), D4a2 (V4), D4a3 (views `ob` text and flag, needs your OK), D4a4 (V1), D4a5 (source flags); D4b now needs D4a4 and D4a5, D6b needs D4a2 (tracker only) | n/a | |
@@ -216,7 +217,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D4a | D2a | (split 2026-12-03: three modes exceed the guard, and the `ob` view has only code, value, unit and date: no test name, narrative or abnormal flag, so V1 and flags need a views change) | SPLIT | 2026-12-03 | §5.1 row 4, §4 | Replaced by D4a1 to D4a5. |
 | D4a1 | D2a | Analytic 4 Lab and vital trends, V2: per code and unit: demo name, records, numeric n, min, max, records without a numeric value or code. No dates, so "last" is left to V4. Test. | DONE | 2026-12-03 | §5.1 row 4 | `lab-trends` V2 (`labsV2`): per code, system, unit; no unit conversion, no flags. Tests pass. |
 | D4a2 | D4a1 | Lab and vital trends V4: per code and unit over dated numeric values up to as-of: series, first and last value, change, slope per year; undated and after-as-of counted. Test. | DONE | 2026-12-03 | §5.1 row 4 | `labsV4`: day mean, first/last, change, slope per year (JS); counts after as-of, undated, no number, no code. No flag or goal (D4a5, D4b). Stub tests pass; real-DB not run. |
-| D4a3 | D4a1 | **(YOU: OK given 2026-12-03)** `case-scope.js`: with `{text:true}` the `ob` view gains derived columns display, note (as dx and rx) and the source abnormal flag (first interpretation code), never `json_content` itself. Selftest and test. | TODO |  | §4, §10 |  |
+| D4a3 | D4a1 | **(YOU: OK given 2026-12-03)** `case-scope.js`: with `{text:true}` the `ob` view gains derived columns display, note (as dx and rx) and the source abnormal flag (first interpretation code), never `json_content` itself. Selftest and test. | DONE | 2026-12-03 | §4, §10 | `TEXT_COLS.ob`: display (200), note (400, tags out), abnormal_flag (first interpretation code as stored, 50); only with `text`. Nothing computed. Stub tests pass; real-DB not run. |
 | D4a4 | D4a3 | Lab and vital trends V1: tests named in text (demo dictionary words, simple negation), value only if written in the text. Test. | TODO |  | §5.1 row 4 |  |
 | D4a5 | D4a2, D4a3 | Lab and vital trends abnormal flag as stored in the source (V2 counts, V4 latest). No flag is computed from thresholds. Test. | TODO |  | §5.1 row 4, §2 CD-8 |  |
 | D4b | D4a4, D4a5 | Analytic 5 Chronic disease control (V1, V2, V4); demo thresholds `enabled:false` (CD-8). | TODO |  | §2 CD-8, §5.1 |  |
