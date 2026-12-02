@@ -349,6 +349,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <thead><tr><th scope="col">Patient</th><th scope="col">Batch</th><th scope="col">Age</th><th scope="col">Sex</th><th scope="col">Records</th><th scope="col">Richness</th><th scope="col">Mode fit</th></tr></thead>
     <tbody id="exBody"></tbody>
   </table></div>
+  <aside id="exDrawer" class="exdrawer" aria-label="Patient record preview" hidden>
+    <div class="exrow"><strong id="exDrawerTitle">Patient</strong><button id="exClose" type="button">Close</button></div>
+    <p id="exRecMsg" class="muted" role="status"></p>
+    <div id="exTabs" class="exrow" role="tablist" aria-label="Record domains"></div>
+    <div class="extable"><table><thead><tr id="exRecHead"></tr></thead><tbody id="exRecBody"></tbody></table></div>
+  </aside>
   <div class="exrow"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted"></span><button id="exNext" type="button" disabled>Next</button></div>
 </section>
 <style>
@@ -356,6 +362,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 .exrow input[type="number"] { width:70px; } .extable { overflow-x:auto; } #exTable { border-collapse:collapse; width:100%; } #exTable th, #exTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
 .exbars { display:flex; gap:3px; align-items:flex-end; height:22px; } .exbar { width:10px; background:var(--accent); min-height:2px; border-radius:2px 2px 0 0; }
 .fit { margin-right:3px; } .fit.off { opacity:.45; text-decoration:line-through; }
+.exdrawer { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:10px 0; background:var(--bg); } .exdrawer th, .exdrawer td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); }
+.exdrawer button[aria-selected="true"] { border-color:var(--accent); font-weight:600; }
 #exBody tr { cursor:pointer; } #exBody tr:hover { background:var(--bg); }
 </style>
 <script>
@@ -376,6 +384,48 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const td = document.createElement('td');
     for (const [k, n] of FITS) { const ok = !!(fit && fit[k]), c = document.createElement('span'); c.className = 'chip fit' + (ok ? ' ok' : ' off'); c.textContent = n; c.title = n + (ok ? ' ready' : ' not available for this patient'); td.appendChild(c); }
     tr.appendChild(td);
+  }
+  // Record tabs: domain key (as the server names it), label, then [column title, field reader] pairs. Text only.
+  const v = x => (x === null || x === undefined ? '' : String(x));
+  const D = (k, f) => [f || 'Date', r => v(r[k || 'date'])];
+  const TABS = [
+    ['conditions', 'Conditions', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)], ['Status', r => v(r.status)], ['Note', r => v(r.note)]]],
+    ['medications', 'Medications', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)], ['Status', r => v(r.status)], ['Dosage', r => v(r.dosage)]]],
+    ['labs', 'Observations', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)], ['Value', r => (r.value !== null && r.value !== undefined ? v(r.value) + (r.unit ? ' ' + r.unit : '') : v(r.textValue))], ['Flag', r => v(r.flag)]]],
+    ['procedures', 'Procedures', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)]]],
+    ['encounters', 'Encounters', [D('start', 'Start'), D('end', 'End'), ['Class', r => v(r.class)], ['Type', r => v(r.type)], ['Reason', r => v(r.reason)], ['Status', r => v(r.status)]]],
+    ['allergies', 'Allergies', [['Substance', r => v(r.substance)], ['Reaction', r => v(r.reaction)], ['Severity', r => v(r.severity)]]],
+    ['immunizations', 'Immunizations', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)]]],
+  ];
+  const dr = { rec: null, tab: 'conditions', token: 0 };
+  const clear = el => { while (el.firstChild) el.removeChild(el.firstChild); };
+  function drawTabs() {
+    const box = $('exTabs'); clear(box);
+    for (const [k, label] of TABS) {
+      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === dr.tab));
+      b.textContent = `${label} (${(dr.rec.counts && dr.rec.counts[k]) || 0})`; b.addEventListener('click', () => { dr.tab = k; drawRecords(); }); box.appendChild(b);
+    }
+  }
+  function drawRecords() {
+    drawTabs();
+    const [k, , cols] = TABS.find(t => t[0] === dr.tab), head = $('exRecHead'), body = $('exRecBody'); clear(head); clear(body);
+    for (const [title] of cols) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = title; head.appendChild(th); }
+    const rows = dr.rec[k] || [];
+    for (const r of rows) { const tr = document.createElement('tr'); for (const [, f] of cols) cell(tr, f(r)); body.appendChild(tr); }
+    const notes = []; if (!rows.length) notes.push('No records in this domain.');
+    if (dr.rec.truncated && dr.rec.truncated[k]) notes.push('Only the first rows are shown.');
+    $('exRecMsg').textContent = notes.join(' ');
+  }
+  async function openPatient(p, scope) {
+    const t = ++dr.token, i = scope.indexOf(':'), q = new URLSearchParams();
+    q.set('id', p.patientId); q.set(scope.slice(0, i) === 'group' ? 'batchGroup' : 'batchId', scope.slice(i + 1));
+    if (scope.slice(0, i) === 'group' && p.batch) q.set('batch', p.batch);
+    $('exDrawer').hidden = false; $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody'));
+    try {
+      const r = await api('/api/explorer/patient?' + q.toString());
+      if (t !== dr.token) return;                 // a newer click won
+      dr.rec = r; dr.tab = 'conditions'; drawRecords();
+    } catch (e) { if (t === dr.token) $('exRecMsg').textContent = e.message; }
   }
   const say = (t, bad) => { const m = $('exMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   async function loadScopes() {
@@ -402,14 +452,16 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (!ex.scope) { say('Choose a scope to list patients.'); return; }
     say('Loading...');
     try {
-      const r = await api('/api/explorer/patients?' + queryString());
+      const r = await api('/api/explorer/patients?' + queryString()); ex.loadedScope = ex.scope;
       while (body.firstChild) body.removeChild(body.firstChild);
       const max = {}; for (const [k] of BARS) max[k] = Math.max(0, ...(r.patients || []).map(p => (p.counts && p.counts[k]) || 0));
       for (const p of r.patients || []) {
         const tr = document.createElement('tr');
         cell(tr, p.patientId + (p.inMultipleBatches ? ' (several batches)' : '')); cell(tr, p.batch || ''); cell(tr, p.ageYears === null ? '' : String(p.ageYears));
         cell(tr, p.gender || ''); cell(tr, String(p.counts ? p.counts.records : 0));
-        richnessCell(tr, p.counts || {}, max); fitCell(tr, p.modeFit); body.appendChild(tr);
+        richnessCell(tr, p.counts || {}, max); fitCell(tr, p.modeFit);
+        tr.tabIndex = 0; const sc = ex.loadedScope, open = () => openPatient(p, sc); tr.addEventListener('click', open); tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
+        body.appendChild(tr);
       }
       ex.total = r.total || 0;
       const from = ex.total ? ex.offset + 1 : 0, to = ex.offset + (r.patients || []).length;
@@ -421,6 +473,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const search = () => { ex.offset = 0; ex.scope = $('exScope').value; return load(); };
   document.addEventListener('DOMContentLoaded', () => {
     $('exSearch').addEventListener('click', search);
+    $('exClose').addEventListener('click', () => { dr.token++; $('exDrawer').hidden = true; });
     $('exScope').addEventListener('change', search);
     $('exPrev').addEventListener('click', () => { ex.offset = Math.max(0, ex.offset - PAGE); return load(); });
     $('exNext').addEventListener('click', () => { ex.offset += PAGE; return load(); });
