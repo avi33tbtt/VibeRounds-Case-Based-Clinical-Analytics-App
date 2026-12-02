@@ -46,7 +46,7 @@ test('V2 gives one row per case, coded problems and drugs with demo names, aller
     p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }, { patient_id: 'p2', gender: 'male', age_years: null }],
     dx: [{ patient_id: 'p2', code: 'ZZZ', code_system: null, n: 1 }, { patient_id: 'outsider', code: 'X', code_system: null, n: 9 }, { patient_id: 'p1', code: DM.code, code_system: 'http://snomed.info/sct', n: 3 }, { patient_id: 'p1', code: null, code_system: null, n: 2 }, { patient_id: 'p1', code: '  ', code_system: null, n: 1 }],
     rx: [{ patient_id: 'p1', code: MET.code, n: 2 }, { patient_id: 'p2', code: null, n: 4 }],
-    al: [{ patient_id: 'p1', substance: PEN.code, reaction: 'rash', severity: 'mild', n: 1 }, { patient_id: 'p1', substance: 'free text', reaction: null, severity: null, n: 2 }]
+    al: [{ patient_id: 'p1', substance: 'Penicillin allergy', code: PEN.code, code_system: 'http://snomed.info/sct', reaction: 'rash', severity: 'mild', n: 1 }, { patient_id: 'p1', substance: 'free text', reaction: null, severity: null, n: 2 }]
   });
   const r = await s.eng.run(req({ asOf: '2026-01-31' }));
   const [ov, pb, dr, al] = r.sections;
@@ -55,7 +55,7 @@ test('V2 gives one row per case, coded problems and drugs with demo names, aller
   assert.ok(!JSON.stringify(r).includes('outsider'), 'rows for a patient outside the basket are ignored');
   assert.deepStrictEqual(pb.rows, [['p1', DM.code, 'http://snomed.info/sct', DM.display, 3], ['p2', 'ZZZ', null, null, 1]], 'cases in basket order, names only from the demo dictionary');
   assert.deepStrictEqual(dr.rows, [['p1', MET.code, MET.display, 2]]);
-  assert.deepStrictEqual(al.rows, [['p1', PEN.code, PEN.display, 'rash', 'mild', 1], ['p1', 'free text', null, null, null, 2]]);
+  assert.deepStrictEqual(al.rows, [['p1', 'Penicillin allergy', PEN.display, 'rash', 'mild', 1], ['p1', 'free text', null, null, null, 2]]);
   assert.match(r.notes[0], /codes only.*no record dates.*status.*not part of V2.*as of 2026-01-31/);
   assert.ok(r.notes.includes('p1: 3 problem record(s) have no code, so V2 cannot list them (V1 reads their text).'));
   assert.ok(r.notes.includes('p2: 4 drug record(s) have no code, so V2 cannot list them (V1 reads their text).'));
@@ -138,7 +138,7 @@ test('V4 lists codes with first and last recorded date, leaves out records after
       d4('p1', '555', 0, null, null, { n_after: 2 }), d4('p1', null, 0, null, null, { n_after: 1, n_undated: 2 })],
     rx4: [d4('p1', MET.code, 4, '2020-01-01', '2020-12-01', { n_after: 1, n_ended: 2 }), d4('p2', null, 3, '2020-01-01', '2020-01-09')],
     en4: [{ patient_id: 'p1', last_date: '2020-12-24' }, { patient_id: 'p2', last_date: null }],
-    al: [{ patient_id: 'p1', substance: PEN.code, reaction: 'rash', severity: 'mild', n: 1 }]
+    al: [{ patient_id: 'p1', substance: 'Penicillin allergy', code: PEN.code, code_system: null, reaction: 'rash', severity: 'mild', n: 1 }]
   });
   const r = await s.eng.run(req4({ asOf: '2021-01-01' }));
   const [ov, pb, dr, al] = r.sections;
@@ -146,7 +146,7 @@ test('V4 lists codes with first and last recorded date, leaves out records after
   assert.deepStrictEqual(ov.rows, [['p1', 41, 'female', 1, 3, 1, 0, 1, '2020-12-24', 7, 3], ['p2', 30, 'male', 1, 0, 0, 3, 0, null, 0, 0]]);
   assert.deepStrictEqual(pb.rows, [['p1', DM.code, 'http://snomed.info/sct', DM.display, 2, '2019-05-01', '2020-06-07', 1, 'active'], ['p2', 'ZZZ', null, null, 1, '2021-02-03', '2021-02-03', 0, 'resolved']]);
   assert.deepStrictEqual(dr.rows, [['p1', MET.code, MET.display, 4, '2020-01-01', '2020-12-01', 0, 'ended']]);
-  assert.deepStrictEqual(al.rows, [['p1', PEN.code, PEN.display, 'rash', 'mild', 1]]);
+  assert.deepStrictEqual(al.rows, [['p1', 'Penicillin allergy', PEN.display, 'rash', 'mild', 1]]);
   assert.ok(!JSON.stringify(r).includes('outsider'));
   assert.match(r.notes[0], /codes and record dates.*dated after 2021-01-01 are left out and counted.*not rebuilt as of the date.*Allergy records carry no date/);
   assert.ok(r.notes.includes('p1: 1 coded problem(s) and 0 coded drug(s) have records only after 2021-01-01, so they are left out.'));
@@ -302,14 +302,14 @@ test('V1 lists problems and drugs by their text, counts records without text, sh
   assert.ok(!/\d{4}-\d{2}-\d{2}/.test(JSON.stringify(r.sections)), 'no date in the output');
 });
 
-test('V1 and V4 ask for the text columns, V2 does not; V1 SQL names no code or date column and no raw FHIR', async () => {
+test('all three modes ask for the extra view columns, V2 selects no free text; V1 SQL names no code or date column and no raw FHIR', async () => {
   const s = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] });
   await s.eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
   const w1 = viewsWith(s); assert.strictEqual((w1.match(/ AS note/g) || []).length, 2); assert.ok(/ AS display/.test(w1));
   const body1 = s.log.filter(q => / FROM (dx|rx) GROUP BY/.test(q.sql)).map(q => q.sql.slice(q.sql.lastIndexOf(') SELECT ') + 2));
   assert.strictEqual(body1.length, 2);
   for (const q of body1) { assert.ok(!/json_content|\bcode\b|medication_code|onset_date|prescribed_date/.test(q), q); assert.ok(/\$1|GROUP BY 1, 2, 3/.test(q)); assert.ok(q.includes('left(btrim(note), 120)') && !q.includes('400'), 'a narrative is cut to 120 characters'); }
-  { const t = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] }); await t.eng.run(req({ mode: 'v2', patientIds: ['p1'] })); assert.ok(!/ AS note| AS display| AS status/.test(viewsWith(t)), 'V2 views have no text columns'); }
+  { const t = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] }); await t.eng.run(req({ mode: 'v2', patientIds: ['p1'] })); assert.ok(/ AS code_system/.test(viewsWith(t)), 'V2 views have the allergy code columns'); for (const q of t.log.filter(x => / FROM (dx|rx|al) GROUP BY/.test(x.sql))) assert.ok(!/\b(note|display|status|recorded_date|json_content)\b/.test(q.sql.slice(q.sql.lastIndexOf(') SELECT ') + 2)), 'V2 selects no free text or allergy date'); }
   { const t = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] }); await t.eng.run(req({ mode: 'v4', patientIds: ['p1'], asOf: '2026-01-31' })); assert.ok(/ AS status/.test(viewsWith(t)), 'V4 views have the status column'); }
   assert.ok(!/json_content/.test(w1.split(' AS note').join('').replace(/json_content->/g, '')), 'json_content only inside the fixed text expressions');
 });
@@ -386,5 +386,28 @@ test('on a real database the V4 status of the six demo cases agrees with the sto
       assert.strictEqual(x[7], m.includes('active') ? 'active' : m.some(v => ['completed', 'stopped', 'cancelled'].includes(v)) ? 'ended' : null, x[0] + ' ' + x[1]);
     }
     assert.ok(active > 0, 'the pack has an active problem');
+  } finally { await new Promise(r => srv.close(r)); await pool.end(); }
+});
+
+test('on a real database the V2 and V4 snapshots name every demo allergen from its stored code (row D3c5)', { skip: DB ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
+  const { Pool } = require('pg'), S = require('../server'), { buildDemoPack } = require('../demo-pack'), T = require('../terminology');
+  const pool = new Pool({ connectionString: DB });
+  for (const x of (await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND (table_name LIKE 'fhir\\_%' OR table_name IN ('case_sets','case_templates','llm_consent'))")).rows) await pool.query(`DROP TABLE IF EXISTS "${x.table_name}" CASCADE`);
+  const app = S.createApp({ pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'pw' }, logger: quiet, auditStore: { async init() {}, async append() {} } });
+  const srv = await new Promise(r => { const x = app.listen(0, () => r(x)); });
+  const call = (path, body) => fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-import-password': 'pw' }, body: JSON.stringify(body) });
+  try {
+    assert.strictEqual((await call('/api/init-schema', {})).status, 200);
+    const pack = buildDemoPack(), ids = pack.cases.map(c => c.patientId), names = new Map(Object.values(T.ALLERGENS).map(a => [a.code, a.display]));
+    assert.strictEqual((await call('/api/import-fhir', { attested: true, batchId: 'dbx', bundle: pack.bundle })).status, 200);
+    for (const mode of ['v2', 'v4']) {
+      const body = await (await call('/api/case-analytics/run', { id: 'case-snapshot', mode, cases: ids.map(id => `batch:dbx/${id}`), context: { asOf: '2026-03-01' } })).json();
+      const rows = body.result.sections.find(x => x.id === 'allergies').rows; let named = 0;
+      for (const id of ids) {
+        const q = (await pool.query("SELECT json_content->'code'->'coding'->0->>'code' AS code, count(*)::int AS n FROM fhir_allergy_dbx WHERE patient_id = $1 GROUP BY 1", [id])).rows;
+        for (const [code, name] of names) { const want = q.filter(x => x.code === code).reduce((a, x) => a + x.n, 0); assert.strictEqual(rows.filter(x => x[0] === id && x[2] === name).reduce((a, x) => a + x[5], 0), want, `${mode} ${id} ${name}`); named += want; }
+      }
+      assert.ok(named > 0, mode + ': the pack has coded allergies');
+    }
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
 });
