@@ -134,7 +134,7 @@ test('D5a4: en gains display and note only with text, existing columns stay, jso
   const plain = one({ aliases: ['en'] }).with, tx = one({ aliases: ['en'], text: true }).with;
   assert.ok(!/json_content| AS (display|note)\b/.test(plain), 'without text the en view is unchanged');
   assert.strictEqual(one({ aliases: ['en'], text: false }).with, plain);
-  for (const c of ['display', 'note']) assert.strictEqual((tx.match(new RegExp(` AS ${c}\b`, 'g')) || []).length, 1, c);
+  for (const c of ['display', 'note']) assert.strictEqual((tx.match(new RegExp(` AS ${c}\\b`, 'g')) || []).length, 1, c);
   assert.ok(/encounter_type, start_date, end_date/.test(tx), 'existing columns stay'); assert.ok(!/ AS (status|abnormal_flag|code)\b/.test(tx));
   assert.ok(!Object.values(C2.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), tx).includes('json_content'));
   const [d, n] = C2.TEXT_COLS.en.map(x => x[1]);
@@ -150,7 +150,7 @@ test('D5b3: pr gains display and note only with text, existing columns stay, jso
   const plain = one({ aliases: ['pr'] }).with, tx = one({ aliases: ['pr'], text: true }).with;
   assert.ok(!/json_content| AS (display|note)\b/.test(plain), 'without text the pr view is unchanged');
   assert.strictEqual(one({ aliases: ['pr'], text: false }).with, plain);
-  for (const c of ['display', 'note']) assert.strictEqual((tx.match(new RegExp(` AS ${c}\b`, 'g')) || []).length, 1, c);
+  for (const c of ['display', 'note']) assert.strictEqual((tx.match(new RegExp(` AS ${c}\\b`, 'g')) || []).length, 1, c);
   assert.ok(/code, performed_date/.test(tx), 'existing columns stay'); assert.ok(!/ AS (status|abnormal_flag|code)\b/.test(tx));
   assert.ok(!Object.values(C2.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), tx).includes('json_content'));
   const [d, n] = C2.TEXT_COLS.pr.map(x => x[1]);
