@@ -46,7 +46,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       <option value="v5">V5 Enriched codes + time</option>
     </select>
   </label>
-  <span id="basketChip" class="chip" title="Case basket (1 to 20 cases)">0 cases</span>
+  <span id="basketChip" class="chip" role="button" tabindex="0" title="Case basket (1 to 20 cases). Open it in the Case workspace.">0 cases</span>
   <span id="llmBadge" class="chip llm hidden" title="Case data may be sent to an LLM this session">LLM case data ON</span>
 </header>
 <nav class="tabs" role="tablist" aria-label="Sections" id="tabBar">
@@ -522,7 +522,130 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </script>
 <!-- END:explorer -->
 <!-- BEGIN:workspace -->
-<section class="tab" id="tab-workspace" role="tabpanel" hidden><h2>Case workspace</h2><p class="note">Case snapshot, context, readiness and the intelligence panels arrive with rows C5a to C5c and E4a.</p></section>
+<section class="tab" id="tab-workspace" role="tabpanel" hidden>
+  <h2>Case workspace</h2>
+  <h3 class="bkh">Case basket</h3>
+  <p class="muted">The cases you picked in the Patient Data Explorer. A basket holds 1 to 20 cases from one batch or group. Saved case sets keep patient ids, so they are yours alone.</p>
+  <p id="bkLoaded" class="muted" role="status">No saved case set loaded.</p>
+  <p id="bkEmpty" class="muted">The basket is empty. Add cases from the Patient Data Explorer.</p>
+  <ul id="bkList" class="bklist" aria-label="Cases in the basket"></ul>
+  <div class="exrow">
+    <label>Case set name <input id="bkName" maxlength="255" placeholder="for example Diabetes review" aria-label="Case set name"></label>
+    <button id="bkSave" type="button" disabled>Save as new</button>
+    <button id="bkUpdate" type="button" disabled>Save changes to loaded set</button>
+    <button id="bkClear" type="button" disabled>Clear basket</button>
+  </div>
+  <p id="bkMsg" class="muted" role="status"></p>
+  <h3 class="bkh">Saved case sets</h3>
+  <p id="bkSetsMsg" class="muted" role="status"></p>
+  <div class="extable"><table id="bkTable">
+    <thead><tr><th scope="col">Name</th><th scope="col">Scope</th><th scope="col">Cases</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
+    <tbody id="bkBody"></tbody>
+  </table></div>
+  <p class="note">Case snapshot, context, readiness and the intelligence panels arrive with rows C4c, C5a to C5c and E4a.</p>
+</section>
+<style>
+.bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
+.bklist li { display:flex; gap:6px; align-items:center; border:1px solid var(--line); border-radius:6px; padding:2px 6px; background:var(--bg); }
+#bkTable { border-collapse:collapse; width:100%; } #bkTable th, #bkTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); } #bkTable td button { margin-right:4px; }
+#basketChip { cursor:pointer; }
+</style>
+<script>
+(() => {
+  'use strict';
+  // Case basket panel and saved case sets (/api/cases, owner-only). The basket itself stays in memory (S.basket); only the user's own
+  // case sets are stored, on the server. A saved set holds patient ids only, never names, dates or record content. Page text via textContent.
+  const scopeOf = k => k.slice(0, k.indexOf('/')), idOf = k => k.slice(k.indexOf('/') + 1);
+  const bk = { sets: [], current: null, loadedKeys: [], confirm: null, rename: null, token: 0 };
+  const say = (t, bad) => { const m = $('bkMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+  const btn = (text, label, fn) => { const b = el('button', text); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
+  const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const same = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
+  const forget = () => { bk.current = null; bk.loadedKeys = []; };
+
+  function renderBasket() {
+    const list = $('bkList'); clear(list);
+    for (const k of S.basket) {
+      const li = el('li'); li.appendChild(el('span', idOf(k))); li.appendChild(el('span', '(' + scopeOf(k) + ')'));
+      li.appendChild(btn('Remove', 'Remove ' + idOf(k) + ' from the basket', () => { setBasket(S.basket.filter(x => x !== k)); renderBasket(); }));
+      list.appendChild(li);
+    }
+    $('bkEmpty').hidden = S.basket.length > 0;
+    $('bkSave').disabled = $('bkClear').disabled = !S.basket.length;
+    $('bkUpdate').disabled = !bk.current || !S.basket.length;
+    $('bkLoaded').textContent = bk.current ? `Loaded case set: ${bk.current.name}${same(S.basket, bk.loadedKeys) ? '.' : ' (the basket has changed since; not saved).'}` : 'No saved case set loaded.';
+  }
+
+  function renderSets() {
+    const body = $('bkBody'); clear(body);
+    $('bkSetsMsg').textContent = bk.sets.length ? '' : 'No saved case sets yet.';
+    for (const s of bk.sets) {
+      const tr = el('tr'), nameTd = el('td'), act = el('td');
+      if (bk.rename === s.id) {
+        const inp = el('input'); inp.value = s.name; inp.maxLength = 255; inp.setAttribute('aria-label', 'New name for ' + s.name); nameTd.appendChild(inp);
+        act.appendChild(btn('Save name', 'Save the new name', () => rename(s, inp.value))); act.appendChild(btn('Cancel', 'Cancel renaming', () => { bk.rename = null; renderSets(); }));
+      } else {
+        nameTd.textContent = s.name;
+        act.appendChild(btn('Load', 'Load ' + s.name, () => load(s)));
+        act.appendChild(btn('Rename', 'Rename ' + s.name, () => { bk.rename = s.id; bk.confirm = null; renderSets(); }));
+        if (bk.confirm === s.id) { act.appendChild(btn('Confirm delete', 'Confirm deleting ' + s.name, () => remove(s))); act.appendChild(btn('Cancel', 'Cancel deleting', () => { bk.confirm = null; renderSets(); })); }
+        else act.appendChild(btn('Delete', 'Delete ' + s.name, () => { bk.confirm = s.id; renderSets(); }));
+      }
+      tr.appendChild(nameTd); tr.appendChild(el('td', s.scope)); tr.appendChild(el('td', String(s.patientCount))); tr.appendChild(el('td', (s.updatedAt || '').slice(0, 10))); tr.appendChild(act); body.appendChild(tr);
+    }
+  }
+
+  async function refreshSets() {
+    try { const d = await api('/api/cases'); bk.sets = d.cases || []; renderSets(); } catch (e) { say(e.message, true); }
+  }
+  async function save() {
+    const name = $('bkName').value.trim();
+    if (!S.basket.length) return say('Add at least one case to the basket first.', true);
+    if (!name) return say('Give the case set a name.', true);
+    try {
+      const d = await api('/api/cases', { method: 'POST', body: { name, keys: S.basket.slice() } });
+      bk.current = { id: d.case.id, name: d.case.name }; bk.loadedKeys = S.basket.slice(); say(`Saved "${d.case.name}".`); await refreshSets(); renderBasket();
+    } catch (e) { say(e.message, true); }
+  }
+  async function update() {
+    if (!bk.current || !S.basket.length) return;
+    try { await api('/api/cases/' + bk.current.id, { method: 'PUT', body: { keys: S.basket.slice() } }); bk.loadedKeys = S.basket.slice(); say(`Updated "${bk.current.name}".`); await refreshSets(); }
+    catch (e) { if (e.status === 404) { forget(); await refreshSets(); } say(e.message, true); }
+    renderBasket();
+  }
+  async function load(s) {
+    const t = ++bk.token;
+    try {
+      const d = await api('/api/cases/' + s.id); if (t !== bk.token) return;
+      const c = d.case, o = c.orphans || [], gone = d.scopeExists === false;
+      setBasket(c.keys.slice()); bk.current = { id: c.id, name: c.name }; bk.loadedKeys = c.keys.slice(); $('bkName').value = c.name;
+      document.dispatchEvent(new CustomEvent('case-set-loaded', { detail: { id: c.id, name: c.name, context: c.context || null } }));
+      say(gone ? `Loaded "${c.name}", but its batch or group is no longer in the database.` : o.length ? `Loaded "${c.name}". ${o.length} patient(s) are no longer in the data: ${o.slice(0, 5).join(', ')}${o.length > 5 ? ', ...' : ''}.` : `Loaded "${c.name}" (${c.keys.length} case(s)).`, gone || o.length > 0);
+      renderBasket();
+    } catch (e) { if (t === bk.token) say(e.message, true); }
+  }
+  async function rename(s, value) {
+    const name = String(value).trim(); if (!name) return say('Give the case set a name.', true);
+    try { await api('/api/cases/' + s.id, { method: 'PUT', body: { name } }); if (bk.current && bk.current.id === s.id) bk.current.name = name; bk.rename = null; say(`Renamed to "${name}".`); await refreshSets(); renderBasket(); }
+    catch (e) { say(e.message, true); }
+  }
+  async function remove(s) {
+    try { await api('/api/cases/' + s.id, { method: 'DELETE' }); if (bk.current && bk.current.id === s.id) forget(); bk.confirm = null; say(`Deleted "${s.name}". The basket was not changed.`); await refreshSets(); renderBasket(); }
+    catch (e) { say(e.message, true); }
+  }
+  const openPanel = () => { showTab('workspace'); return refreshSets(); };
+  document.addEventListener('DOMContentLoaded', () => {
+    $('bkSave').addEventListener('click', save); $('bkUpdate').addEventListener('click', update);
+    $('bkClear').addEventListener('click', () => { setBasket([]); forget(); say('Basket cleared.'); renderBasket(); });
+    $('basketChip').addEventListener('click', openPanel);
+    $('basketChip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPanel(); } });
+    document.addEventListener('basket-changed', renderBasket);
+    document.querySelector('#tabBar [data-tab="workspace"]').addEventListener('click', refreshSets);
+    renderBasket(); return refreshSets();
+  });
+})();
+</script>
 <!-- END:workspace -->
 <!-- BEGIN:output -->
 <section class="tab" id="tab-output" role="tabpanel" hidden><h2>Output</h2><p class="note">Results as tables and charts arrive with rows D8a to D8d.</p></section>
