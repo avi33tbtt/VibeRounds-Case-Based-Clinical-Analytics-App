@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 55 | 37 | D6a |
+| D Case engine and analytics | 57 | 37 | D6a1 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D5b4-2026-12-03.zip`. Repo HEAD when cloned: `990b706` (D5b3 is present). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D6a-split-2026-12-03.zip`. Repo HEAD when cloned: `9cfb6f8` (D5b4 is present; earlier snapshot said `990b706`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (split) | case-D6a-split-2026-12-03.zip | D6a split into D6a1 (V4 swimlane data: problem, first drug, labs, admissions, day gaps) and D6a2 (V1, needs your choice a, b or c); D9b now needs D6a1 and D6a2 (tracker only). Found: text records carry no order, so V1 "order of mentions" has no source | n/a | |
 | 2026-12-03 | (fix) | case-fix-scope-tests-2026-12-03.zip | `test/case-scope.test.js`: the D5a4 and D5b3 tests wrote `\b` inside a template string (a backspace, not a word boundary); now `\\b`. Test only, no app code changed | Full suite 350, 320 pass, 0 fail, 30 skip, Node 22; first run showed exactly these 2 failures | |
 | 2026-12-03 | D5b4 | case-D5b4-2026-12-03.zip | `case-catalog.js` (`careGapsV1`, `SQL1.pr`, `SCREEN_RULES` gain `terms`; `care-gaps` version 3, V1 added, `text: ['v1']`; selftest `PARTIAL` removed), `test/case-caregaps.test.js` (3 V1 stub tests, mode test replaced), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Full suite run on D5b4 tree: 350 tests, 320 pass, 0 fail, 30 skip (no PostgreSQL, cohort checkout), Node 22; selftests pass; care-gaps and encounters tests also pass in UTC and Asia/Katmandu. 2 of my own D5a4/D5b3 tests had an escaping slip (fixed) | |
 | 2026-12-03 | D5b3 | case-D5b3-2026-12-03.zip | `case-scope.js` (`TEXT_COLS.pr`: display, note with `{text:true}`; selftest extended), `test/case-scope.test.js` (1 new stub test; D1d2 count now 10), `test/case-catalog.test.js` (note-column count now 5) | Full suite run on D5b4 tree: 350 tests, 320 pass, 0 fail, 30 skip (no PostgreSQL, cohort checkout), Node 22; selftests pass; care-gaps and encounters tests also pass in UTC and Asia/Katmandu. 2 of my own D5a4/D5b3 tests had an escaping slip (fixed) | |
@@ -247,7 +248,9 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D5b2 | D5b1 | Care gaps V4: per screening, eligible at the as-of date (age then), last recorded date up to as-of (after-as-of and undated counted), status `inside interval` / `overdue` / `never recorded` by `windowYears`, days since last. Plain date rule, labelled. Test. | DONE | 2026-12-03 | §5.1 row 10 | `careGapsV4`: last recorded up to as-of, due = last + windowYears (29 Feb to 28 Feb), inside interval / overdue / no record / only undated. No as-of: no status. Tests not yet run. |
 | D5b3 | D5b1 | **(YOU: OK given 2026-12-03)** `case-scope.js`: with `{text:true}` the `pr` view gains derived columns display (procedure name, 200) and note (400, tags removed), never `json_content` itself. Selftest and test. | DONE | 2026-12-03 | §4, §10 | `TEXT_COLS.pr`: display (code coding display, else code text, 200), note (400, tags out); only with `text`. Also fixed 2 note-column counts left stale by D5a4. Tests not yet run. |
 | D5b4 | D5b3, D5b1 | Care gaps V1: screening named in text (demo words from `PROCEDURES` terms, simple negation), no codes or dates; set the analytic `text` list. Test. | DONE | 2026-12-03 | §5.1 row 10 | `careGapsV1`: demo words of each screening procedure in the procedure name or narrative, whole words, negation; eligible by age and sex; `text: ['v1']`, version 3. Tests not yet run. |
-| D6a | D3a2, D5a2, D5a5 | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |
+| D6a | D3a2, D5a2, D5a5 | (split 2026-12-03: V4 is a clear chunk, but V1 "order of mentions" has no source: the text columns of `dx`, `rx`, `ob`, `en` carry no sequence, row number or date, so no order can be read; V1 needs your decision) | SPLIT | 2026-12-03 | §5.1 row 11 | Replaced by D6a1 and D6a2. Ref: V2 not offered; V4 swimlane with day gaps. |
+| D6a1 | D3a2, D5a2 | Analytic 11 Case pathway `case-pathway`, V4 only (V2 not offered, V1 in D6a2): per case four lanes from dates as stored, up to as-of (after-as-of and undated counted): first coded problem, first coded drug (first prescribed), labs (first and last dated lab record), admissions (`IMP` start dates). Table of lane events in date order with day gaps to the previous event and from the first event; plain dates, no causal claim. Test. | TODO |  | §5.1 row 11 |  |
+| D6a2 | D6a1, D5a5 | **(YOU: decision needed)** Case pathway V1. Text records have no order, so "order of mentions" cannot be read from the views. Options: (a) not offered, as V2 (readiness shows why); (b) lanes with mention counts per lane, explicitly NO order; (c) order only inside one narrative (position of words in a single `note`), labelled weak. Say a, b or c. | TODO |  | §5.1 row 11 |  |
 | D6b | D2a, D3a2, D4a2 | Analytic 12 What changed since (V4 only). | TODO |  | §5.1 |  |
 | D7 | D2a | Analytic 13 Data quality of the case. | TODO |  | §5.1 |  |
 | D8a | D1c3, B4a | Output renderer part 1: Output tab, text and table sections, egress badge slot, hide/show. | TODO |  | §8 | Read cohort Output section ranges only (grep ids) |
@@ -255,7 +258,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D8c | D8a | Output renderer part 3: timeline and swimlane as plain SVG. | TODO |  | §8 |  |
 | D8d | D8a | Output renderer part 4: download and upload of output JSON. | TODO |  | §8 |  |
 | D9a | D1d4, D2b, D3b2b, D3c4, D8a | `npm run smoke` part 1: harness over the demo pack; analytics 1, 2, 3, 7, 8, 9; value checks (counts add up, ordered timelines, no date past as-of). | TODO |  | §14 |  |
-| D9b | D9a, D4b, D5b4, D6b, D7 | `npm run smoke` part 2: analytics 4, 5, 6, 10, 11, 12, 13. | TODO |  | §14 |  |
+| D9b | D9a, D4b, D5b4, D6a1, D6a2, D6b, D7 | `npm run smoke` part 2: analytics 4, 5, 6, 10, 11, 12, 13. | TODO |  | §14 |  |
 
 ## PHASE E: Templates
 
