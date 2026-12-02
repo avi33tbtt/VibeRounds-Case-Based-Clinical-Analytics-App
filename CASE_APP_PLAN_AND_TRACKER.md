@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 60 | 48 | D9b |
+| D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D9a-2026-12-03.zip`. Repo HEAD when cloned: `ef7ec7f` (D7c is present; earlier snapshot said `9cfb6f8`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D9b-2026-12-03.zip`. Repo HEAD when cloned: `ef7ec7f` (D7c is present; earlier snapshot said `9cfb6f8`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D9b | case-D9b-2026-12-03.zip | `smoke.js` (analytics 4, 5, 6, 10, 11, 12, 13: `PART2`, `SUMS`, `sumProblems`, `dqProblems`, order checks for encounter timeline and pathway; what-changed gets `args.since`), `test/smoke.test.js` (5 new tests, 1 changed, DB test counts part 2) | Not run yet (you asked for the zip first); only `node --check` on the 2 files passed. Found: the run route reads analytic params from `args`, not `params`. Real-DB run may still show wrong rules of mine | |
 | 2026-12-03 | D9a | case-D9a-2026-12-03.zip | `smoke.js` (new: pure checks plus harness), `package.json` (`smoke` script runs it), `test/smoke.test.js` (10 tests) | smoke, scaffold, vendor, permissions tests with PostgreSQL 16: 27 tests, 26 pass, 0 fail, 1 skip (cohort checkout); `npm run smoke` on the demo pack: 28 ok, 0 failed; 11 checker breaks caught by the unit tests, 1 wrong analytic caught by the real run. Found: undated rows have no Order (rule written to match). Full suite not run | |
 | 2026-12-03 | D8d | case-D8d-2026-12-03.zip | `index.html` (Output: Download JSON, Load a saved output file, `checkOutputFile`, data-use note), `test/output-ui.test.js` (6 new tests) | Output, ui-shell, permissions, scaffold, readiness-ui, case-snapshot-ui, explorer-ui: 83 tests, 83 pass, 0 fail, Node 22; 6 breakage checks seen, all caught. Full suite not run; file download and picker not tried in a real browser | |
 | 2026-12-03 | D8c | case-D8c-2026-12-03.zip | `index.html` (Output: `timeline` sections as SVG, up to 8 lanes, 500 events each; `dayOf` now rejects dates that do not exist), `test/output-ui.test.js` (5 new tests, graph note test changed) | Output, ui-shell, permissions, scaffold, readiness-ui, case-snapshot-ui, explorer-ui: 77 tests, 77 pass, 0 fail, Node 22; 5 breakage checks seen, all caught. Found by the tests: 30 Feb was accepted as a date (fixed). Full suite not run; not run in a real browser | |
@@ -273,7 +274,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D8c | D8a | Output renderer part 3: timeline and swimlane as plain SVG. | DONE | 2026-12-03 | §8 | `timeline` section `{asOf?, lanes:[{name, events:[{date, label}]}]}`: one lane timeline, several lanes swimlane; as-of line; bad dates counted. Also fixed 30 Feb as a date. |
 | D8d | D8a | Output renderer part 4: download and upload of output JSON. | DONE | 2026-12-03 | §8 | Download JSON button; file picker checks the Result rules, 5 MB cap, shows as loaded from a file, egress marked as stated in the file. Client side only; no server call. |
 | D9a | D1d4, D2b, D3b2b, D3c4, D8a | `npm run smoke` part 1: harness over the demo pack; analytics 1, 2, 3, 7, 8, 9; value checks (counts add up, ordered timelines, no date past as-of). | DONE | 2026-12-03 | §14 | `smoke.js`: needs `SMOKE_DATABASE_URL`, temporary batch deleted, never drops. 28 checks pass on PostgreSQL 16. D9b adds analytics 4, 5, 6, 10, 11, 12, 13 to `PART1`-style lists. |
-| D9b | D9a, D4b, D5b4, D6a1, D6a2, D6b, D7a, D7b, D7c | `npm run smoke` part 2: analytics 4, 5, 6, 10, 11, 12, 13. | TODO |  | §14 |  |
+| D9b | D9a, D4b, D5b4, D6a1, D6a2, D6b, D7a, D7b, D7c | `npm run smoke` part 2: analytics 4, 5, 6, 10, 11, 12, 13. | DONE | 2026-12-03 | §14 | `smoke.js` part 2: analytics 4, 5, 6, 10, 11, 12, 13; sum, row and order checks; pathway and what-changed V4 only. Run route reads params as `args`. Not run yet. |
 
 ## PHASE E: Templates
 
