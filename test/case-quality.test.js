@@ -26,10 +26,10 @@ const req = (o = {}) => ({ analyticId: 'data-quality', scope: 'batch:demo', pati
 const tail = sql => sql.slice(sql.lastIndexOf(') SELECT ') + 2);   // the query itself, after the scoped-views WITH clause
 const run = async (s, o) => { const r = await s.eng.run(req(o)); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; ')); return r; };
 
-test('offered in V2 and V4 for now (V1 comes in D7c) and asks for the derived columns', async () => {
+test('offered in V1, V2 and V4 and asks for the derived columns', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'data-quality');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v2', 'v4']); assert.deepStrictEqual(a.text, ['v2', 'v4']);
-  for (const mode of ['v1']) await assert.rejects(() => stub().eng.run(req({ mode })), e => e.status === 400 && /not offered in mode/i.test(e.message));
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1', 'v2', 'v4']);
+  for (const mode of ['v3', 'v5']) await assert.rejects(() => stub().eng.run(req({ mode })), e => e.status === 400);
 });
 
 test('counts coded records per domain and splits systems into known, other and not stated', async () => {
@@ -132,4 +132,52 @@ test('V4 ignores other cases and reports missing ones and more than 2000 year ro
   assert.ok(r.notes.includes('ghost: not found in this scope.') && r.notes.some(n => /Only the first 2000 problems rows are listed; more exist\./.test(n)));
   assert.ok(!JSON.stringify(r).includes('outsider'));
   assert.strictEqual(r.sections[2].rows.length, 2000);
+});
+
+// ---- D7c: V1 narrative coverage ----
+function stub1(by = {}, p = P) {
+  const log = [];
+  const client = { async query(sql, params) {
+    log.push({ sql, params });
+    if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+    if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: p.map(r => ({ patient_id: r.patient_id })) };
+    if (/ FROM p ORDER BY patient_id$/.test(sql)) return { rows: p };
+    const m = /FROM (dx|ob|rx|pr|en) GROUP BY patient_id ORDER BY patient_id LIMIT/.exec(sql); if (m) return { rows: by[m[1]] || [] };
+    return { rows: [] };
+  }, release() {} };
+  const eng = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(eng);
+  return { eng, log };
+}
+const tx = (id, n, name, note, both) => ({ patient_id: id, n, n_name: name, n_note: note, n_both: both });
+const run1 = async (s, o) => { const r = await s.eng.run(req({ mode: 'v1', ...o })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; ')); return r; };
+
+test('V1 counts names, narratives, both and neither per record type and rates five types', async () => {
+  const s = stub1({ dx: [tx('p1', 10, 8, 4, 3)], ob: [tx('p1', 5, 5, 0, 0)], rx: [tx('p1', 2, 0, 0, 0)], en: [tx('p1', 4, 1, 3, 1), tx('outsider', 9, 9, 9, 9)] });
+  const r = await run1(s);
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'domains']);
+  assert.deepStrictEqual(r.sections[1].rows.filter(x => x[0] === 'p1'), [
+    ['p1', 'Problems', 10, 8, 4, 3, 1, 90],
+    ['p1', 'Observations', 5, 5, 0, 0, 0, 100],
+    ['p1', 'Medications', 2, 0, 0, 0, 2, 0],
+    ['p1', 'Procedures', 0, 0, 0, 0, 0, null],
+    ['p1', 'Encounters', 4, 1, 3, 1, 1, 75]
+  ]);
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 21, 14, 7, 4, 81], ['p2', 0, 0, 0, 0, null]]);
+  assert.match(r.notes[0], /Allergy and immunization records have no text columns/);
+  assert.ok(!JSON.stringify(r).includes('outsider'));
+});
+
+test('V1 shows counts only: no code, no date, no text; queries read just the two text columns', async () => {
+  const s = stub1({ dx: [tx('p1', 1, 1, 1, 1)] });
+  const r = await run1(s);
+  assert.ok(!/code|date/i.test(JSON.stringify(r.sections.map(x => x.cols))), 'no code or date column');
+  const q = s.log.filter(x => /GROUP BY patient_id ORDER BY patient_id LIMIT/.test(x.sql)); assert.strictEqual(q.length, 5);
+  for (const x of q) { const t = tail(x.sql); assert.ok(!/json_content|;|_date|\bcode\b/i.test(t) && /display/.test(t) && /note/.test(t), t); }
+  assert.ok(!s.log.some(x => /FROM (al|im) GROUP BY/.test(x.sql)), 'allergy and immunization are not read');
+});
+
+test('V1 reports missing cases and more than 2000 rows', async () => {
+  const s = stub1({ dx: Array.from({ length: 2001 }, () => tx('p1', 1, 1, 0, 0)) }, [P[0]]);
+  const r = await run1(s, { patientIds: ['p1', 'ghost'] });
+  assert.ok(r.notes.includes('ghost: not found in this scope.') && r.notes.some(n => /Only the first 2000 problems rows are listed; more exist\./.test(n)));
 });

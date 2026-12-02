@@ -1312,7 +1312,7 @@ async function changedV4(params, ctx) {
   ], notes };
 }
 
-// ---- Analytic 13: Data quality of the case (D7a: V2; D7b: V4 further down; D7c: V1) ----
+// ---- Analytic 13: Data quality of the case (D7a: V2; D7b: V4 and D7c: V1, both further down) ----
 // V2 reads codes only: per case and domain, how many records carry a code, and for the domains that store a code system (problems, observations, allergies) whether the system is
 // one the demo dictionary knows (`T.SYSTEMS`), another system, or not stated. Medication, procedure and immunization records store no system. A known system says nothing about
 // whether the code itself is valid. No text and no dates are read. Allergy codes need the derived columns of the views, so the analytic asks for them (`text`).
@@ -1392,6 +1392,36 @@ async function qualityV4(params, ctx) {
   ], notes };
 }
 
+// D7c: V1 narrative coverage. Text only: per record type, how many records have a name (the `display` column) and how many have a narrative (the `note` column, tags removed, cut at
+// 400 characters); no code, no date and no text content is shown, only counts. Only problems, observations, medications, procedures and encounters have text columns in the views;
+// allergy and immunization records have none, so they are not rated here.
+const DQ_TEXT = [['dx', 'Problems'], ['ob', 'Observations'], ['rx', 'Medications'], ['pr', 'Procedures'], ['en', 'Encounters']];
+const SQL_DQ1 = Object.fromEntries(DQ_TEXT.map(([v]) => [v, `SELECT patient_id, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE NULLIF(btrim(display), '') IS NOT NULL)::int AS n_name, COUNT(*) FILTER (WHERE NULLIF(btrim(note), '') IS NOT NULL)::int AS n_note, COUNT(*) FILTER (WHERE NULLIF(btrim(display), '') IS NOT NULL AND NULLIF(btrim(note), '') IS NOT NULL)::int AS n_both FROM ${v} GROUP BY patient_id ORDER BY patient_id LIMIT ${MAX_ROWS + 1}`]));
+async function qualityV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, new Map(DQ_TEXT.map(([v]) => [v, { n: 0, name: 0, note: 0, both: 0 }]))]));
+  for (const [v, label] of DQ_TEXT) {
+    for (const r of capRows((await ctx.query(SQL_DQ1[v])).slice().sort(cmpCase), notes, label.toLowerCase())) {
+      const d = st.get(r.patient_id) && st.get(r.patient_id).get(v); if (!d) continue;
+      d.n += r.n; d.name += r.n_name; d.note += r.n_note; d.both += r.n_both;
+    }
+  }
+  const overview = [], domains = [];
+  for (const id of ids) {
+    let n = 0, name = 0, note = 0, none = 0;
+    for (const [v, label] of DQ_TEXT) {
+      const d = st.get(id).get(v), neither = d.n - d.name - d.note + d.both; n += d.n; name += d.name; note += d.note; none += neither;
+      domains.push([id, label, d.n, d.name, d.note, d.both, neither, pct1(d.n - neither, d.n)]);
+    }
+    overview.push([id, n, name, note, none, pct1(n - none, n)]);
+  }
+  notes.unshift('V1 reads text only: a record has a name when its display text is not empty and a narrative when its note (tags removed, first 400 characters) is not empty. No code, date or text is shown, only counts. Allergy and immunization records have no text columns in the views, so they are not rated here (V2 and V4 count them). "With any text" is the share of records with a name or a narrative.');
+  return { sections: [
+    { id: 'overview', title: 'Data quality of the case: text', kind: 'table', cols: ['Case', 'Records rated (problems, observations, medications, procedures, encounters)', 'With a name', 'With a narrative', 'With neither', 'With any text (% of records)'], rows: overview },
+    { id: 'domains', title: 'Text coverage by record type', kind: 'table', cols: ['Case', 'Record type', 'Records', 'With a name', 'With a narrative', 'With both', 'With neither', 'With any text (% of records)'], rows: domains }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -1405,7 +1435,7 @@ const ANALYTICS = [
   { id: 'care-gaps', title: 'Care gaps and screening', version: '3', text: ['v1'], v1: careGapsV1, v3: careGapsV2, v4: careGapsV4 },
   { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
   { id: 'what-changed', title: 'What changed since', version: '1', v4: changedV4 },
-  { id: 'data-quality', title: 'Data quality of the case', version: '2', text: ['v2', 'v4'], v3: qualityV2, v4: qualityV4 }
+  { id: 'data-quality', title: 'Data quality of the case', version: '3', text: ['v1', 'v2', 'v4'], v1: qualityV1, v3: qualityV2, v4: qualityV4 }
 ];
 
 function registerAll(engine) {
@@ -1413,12 +1443,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'data-quality' ? m.join() === 'v2,v4' : ['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
