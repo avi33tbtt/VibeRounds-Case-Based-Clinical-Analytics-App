@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 27 | 5 | D1d1 |
+| D Case engine and analytics | 27 | 6 | D1d2 (needs your OK) |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D1d-split-2026-12-02.zip`. Last commit pushed to the project repo: `fa4c695` (C5c, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D1d1-2026-12-02.zip`. Last commit pushed to the project repo: `b4a8b6c` (D1d split, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | D1d1 | case-D1d1-2026-12-02.zip | `case-catalog.js` (`snapshotV4`, V4 offered), `test/case-catalog.test.js`, `test/case-analytics-routes.test.js` and `test/case-readiness.test.js` (V4 now offered) | 6 new pass (5 stub + 1 real-DB, plus a boundary check in the DB test); with analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor 110 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 12 breakage checks seen (2 survived, tests strengthened) | |
 | 2026-12-02 | (split) | case-D1d-split-2026-12-02.zip | D1d split into D1d1 (V4 dates), D1d2 (views text columns, needs your OK), D1d3 (V1), D1d4 (V4 status); D2a and D9a now need D1d4 (tracker only) | n/a | |
 | 2026-12-02 | C5c | case-C5c-2026-12-02.zip | `index.html` (Case workspace: readiness strip, chips V1 to V5, reasons on hover and click), `test/readiness-ui.test.js` | 8 new pass; with case-snapshot-ui, case-context-ui, case-sets-ui, ui-shell, explorer-ui, permissions, scaffold, case-readiness, vendor 92 pass, 2 skip, Node 22; 9 breakage checks seen (all caught) | |
 | 2026-12-02 | C5b | case-C5b-2026-12-02.zip | `cases.js` (`GET /api/cases/:id/readiness`, `buildReadiness`), `explorer.js` (internal `ids` filter), `test/case-readiness.test.js`, `test/permissions.test.js` (matrix entry) | 9 new pass (8 stub + 1 real-DB); with cases, cases-db, explorer-list, explorer-db, permissions, audit, auth, readonly, scaffold, vendor, case-scope, case-catalog, case-analytics-routes 78 pass, 1 skip, PostgreSQL 16, Node 22; selftests pass; 13 breakage checks seen (2 survived, tests strengthened) | |
@@ -167,7 +168,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D1c2 | D1c1, B2b | `/api/case-analytics/catalog` (GET: id, title, modes) and `/api/case-analytics/run` (POST: id, mode, args, cases, context; owner-checked basket, 400/404/504 from `EngineError`), registered from `case-analytics.js`, mounted in `server.js`; `security.js` permission (`case:run`) and audit (`case.run`) rules; add both routes to the permission-matrix test. Test. | DONE | 2026-12-02 | §10, §6 | Catalog and run routes; body {id, cases (keys), mode, args, context}. No new permission (app:access, as Explorer); no owner check (keys, not sets). Every patient must exist (404). Audit case.run. |
 | D1c3 | D1c2 | `case-catalog.js` (new): analytic 1 **Case snapshot** V2 (age, sex, coded problems, drugs, allergies) registered into the engine at start; test with the stub pool plus one real-database check on the demo pack. | DONE | 2026-12-02 | §5.1 row 1 | `case-catalog.js` (`ANALYTICS`, `registerAll`), mounted in `server.js`. Snapshot V2: per-case overview, coded problems and drugs with demo names, allergies; no dates. V1/V4 refused until D1d. |
 | D1d | D1c3 | (split 2026-12-02: the scoped views have no `json_content`, so V1 narrative text and active/resolved status cannot be read; a views change plus two analytic versions exceed the guard) | SPLIT | 2026-12-02 | §5.1 row 1, §4 | Replaced by D1d1 to D1d4. |
-| D1d1 | D1c3 | Case snapshot V4 from the views as they are: codes with first and last recorded date up to the as-of date, records after as-of left out and counted in a note, undated counted. No active/resolved yet. Test. | TODO |  | §5.1 row 1 | Dates only, no safeguard change |
+| D1d1 | D1c3 | Case snapshot V4 from the views as they are: codes with first and last recorded date up to the as-of date, records after as-of left out and counted in a note, undated counted. No active/resolved yet. Test. | DONE | 2026-12-02 | §5.1 row 1 | `snapshotV4` in `case-catalog.js`: codes with first/last date, inclusive as-of cut, after-as-of and undated counted, last encounter. No status; allergies undated. |
 | D1d2 | D1c3 | **(YOU: OK needed)** `case-scope.js` views gain derived text columns only (display name, clinical status, narrative cut to 400 characters, tags removed), never `json_content` itself; reads go through the audited read-only pool. Selftest and test. | TODO |  | §4, §10 | Free text can hold names; same limits as the Explorer drawer |
 | D1d3 | D1d2, D1d1 | Case snapshot V1: age, sex, problems, drugs and allergies named in text, from the new columns; V1 notes say it reads text only. Test. | TODO |  | §5.1 row 1 |  |
 | D1d4 | D1d3 | Case snapshot V4 gains active/resolved status as of the date (from the new status column). Test. | TODO |  | §5.1 row 1 |  |
