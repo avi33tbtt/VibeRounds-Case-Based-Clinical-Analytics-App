@@ -144,6 +144,17 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <button id="synImp" type="button" disabled>Import generated data</button>
   <span id="synMsg" role="status" class="muted"></span>
   <pre id="synInfo" class="muted"></pre>
+  <h3>FHIR server (HAPI)</h3>
+  <div class="note" id="ehrWarn"><strong>Synthetic data only.</strong> Use this with a public test server such as the HAPI test server, which holds synthetic or test records. Do not point it at a hospital or any system with real patient records. It uses the confirmation box, batch name and import password above.</div>
+  <p>
+    <label>Server URL <input id="ehrUrl" style="width:24em" placeholder="https://hapi.fhir.org/baseR4"></label>
+    <label>Patients <input id="ehrCount" type="number" min="1" max="2000" value="25" style="width:5em"></label>
+  </p>
+  <p id="ehrRes"><span class="muted">Resources: </span></p>
+  <button id="ehrGo" type="button" disabled>Fetch and import</button>
+  <button id="ehrCancel" type="button" disabled>Cancel</button>
+  <span id="ehrMsg" role="status" class="muted"></span>
+  <pre id="ehrProgress" class="muted"></pre>
 </section>
 <script>
 (() => {
@@ -246,6 +257,73 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('synImp').addEventListener('click', importHeld);
     $('impAttest').addEventListener('change', gate);
     loadProfiles(); gate();
+  });
+})();
+</script>
+<script>
+(() => {
+  let defaultUrl = '', maxPatients = 2000, jobId = null, boxes = [];
+  const say = (t, bad) => { const m = $('ehrMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const gate = () => { $('ehrGo').disabled = !$('impAttest').checked || !!jobId; $('ehrCancel').disabled = !jobId; };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const progress = j => `${j.status} (${j.phase}): patients ${j.patientsDone}/${j.patientsTotal}, resources imported ${j.imported}` + (j.errors && j.errors.length ? `, ${j.errors.length} problem(s), first: ${j.errors[0]}` : '');
+  async function loadInfo() {
+    try {
+      const r = await api('/api/ehr/info');
+      defaultUrl = r.baseUrl || ''; maxPatients = r.maxPatients || 2000;
+      $('ehrUrl').value = defaultUrl; $('ehrCount').max = String(maxPatients);
+      boxes = [];
+      for (const name of r.resources || []) {
+        const lab = document.createElement('label'), inp = document.createElement('input');
+        inp.type = 'checkbox'; inp.checked = true; inp.value = name; lab.appendChild(inp); lab.appendChild(document.createTextNode(' ' + name + ' '));
+        $('ehrRes').appendChild(lab); boxes.push(inp);
+      }
+    } catch (e) { say('Could not load connector settings: ' + e.message, true); }
+  }
+  async function poll(id) {
+    while (jobId === id) {
+      try {
+        const j = (await api('/api/ehr/jobs/' + encodeURIComponent(id))).job;
+        $('ehrProgress').textContent = progress(j);
+        if (j.status !== 'running') {
+          jobId = null;
+          say(j.message || j.status, j.status === 'error');
+          if (j.status === 'done') $('impResult').textContent = `Batch ${j.batchSuffix || j.batchId}: ${j.imported} resources from ${j.server || 'the server'}`;
+          break;
+        }
+      } catch (e) { jobId = null; say(e.message, true); break; }
+      await sleep(1500);
+    }
+    gate();
+  }
+  async function start() {
+    if (!$('impAttest').checked) { say('Tick the data-use confirmation first.', true); return; }
+    if (jobId) { say('A fetch is already running.', true); return; }
+    const url = $('ehrUrl').value.trim(), batch = $('impBatch').value.trim(), pw = $('impPw').value;
+    const n = Number($('ehrCount').value), resources = boxes.filter(b => b.checked).map(b => b.value);
+    if (!url) { say('Enter the server URL.', true); return; }
+    if (!Number.isInteger(n) || n < 1 || n > maxPatients) { say(`Patients must be a whole number from 1 to ${maxPatients}.`, true); return; }
+    if (!resources.length) { say('Pick at least one resource type.', true); return; }
+    if (!batch) { say('Enter a batch name.', true); return; }
+    if (!pw) { say('Enter the import password.', true); return; }
+    try {
+      say('Starting...'); $('ehrProgress').textContent = '';
+      const r = await api('/api/ehr/fetch', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, connection: { baseUrl: url }, maxPatients: n, resources, attested: true } });
+      jobId = r.jobId; say(url !== defaultUrl ? 'Fetching from a server other than the default: make sure it holds synthetic or test data only.' : 'Fetching...');
+      $('impPw').value = ''; gate();
+      poll(jobId);
+    } catch (e) { say(e.message, true); $('impPw').value = ''; gate(); }
+  }
+  async function cancel() {
+    if (!jobId) return;
+    try { await api('/api/ehr/jobs/' + encodeURIComponent(jobId) + '/cancel', { method: 'POST', body: {} }); say('Cancel requested.'); }
+    catch (e) { say(e.message, true); }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('ehrGo').addEventListener('click', start);
+    $('ehrCancel').addEventListener('click', cancel);
+    $('impAttest').addEventListener('change', gate);
+    loadInfo(); gate();
   });
 })();
 </script>
