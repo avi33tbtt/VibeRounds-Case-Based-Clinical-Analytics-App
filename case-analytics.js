@@ -58,6 +58,7 @@ function validateAnalytic(a) {
   if (!isText(a.title)) bad('title is required');
   for (const f of ['v1', 'v3', 'v4']) if (a[f] !== undefined && typeof a[f] !== 'function') bad(`${f} must be a function`);
   if (!['v1', 'v3', 'v4'].some(f => typeof a[f] === 'function')) bad('at least one of v1, v3, v4 is required');
+  if (a.text !== undefined && typeof a.text !== 'boolean' && !(Array.isArray(a.text) && a.text.length > 0 && a.text.every(m => MODES.includes(m)))) bad('text must be true, false or a list of modes');
   if (a.only !== undefined && (!Array.isArray(a.only) || a.only.some(m => !MODES.includes(m)))) bad('only must be a list of modes');
   if (errors.length === 0 && modesOf(a).length === 0) bad('no offered mode: check the functions and `only`');
   return { ok: errors.length === 0, errors };
@@ -181,7 +182,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       const names = (await client.query(SUFFIX_SQL)).rows.map(x => x.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x));
       if (!CS.parseScope(r.scope)) throw new EngineError(400, 'BAD_REQUEST', 'Invalid scope.');
       if (!CS.scopeExists(r.scope, names)) throw new EngineError(404, 'SCOPE_NOT_FOUND', 'That batch or group does not exist.');
-      try { views = CS.buildScopedViews(r.scope, names, r.patientIds); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
+      try { views = CS.buildScopedViews(r.scope, names, r.patientIds, { text: a.text === true || (Array.isArray(a.text) && a.text.includes(m.mode)) }); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
       const deadline = now() + timeoutMs;
       await client.query('BEGIN READ ONLY');
       const query = async (select, values = []) => {

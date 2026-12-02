@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows D1c3 and D1d1: case-catalog.js, analytic 1 "Case snapshot" in V2 and V4. Stub pool for the logic and the routes; one real-database test at the end.
+// Checks for rows D1c3, D1d1 and D1d3: case-catalog.js, analytic 1 "Case snapshot" in V1, V2 and V4. Stub pool for the logic and the routes; one real-database test at the end.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -32,11 +32,11 @@ function stub({ p = [], dx = [], rx = [], al = [], dx4 = [], rx4 = [], en4 = [],
 const req = (o = {}) => ({ analyticId: 'case-snapshot', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
 const snapQueries = s => s.log.filter(q => /SELECT patient_id/.test(q.sql) && !/DISTINCT/.test(q.sql));
 
-test('the analytic is valid, offers V2 and V4, and registers once', () => {
+test('the analytic is valid, offers V1, V2 and V4, and registers once', () => {
   for (const a of C.ANALYTICS) assert.ok(E.validateAnalytic(a).ok, a.id);
-  assert.deepStrictEqual(C.ANALYTICS.map(a => [a.id, E.modesOf(a)]), [['case-snapshot', ['v2', 'v4']]]);
+  assert.deepStrictEqual(C.ANALYTICS.map(a => [a.id, E.modesOf(a)]), [['case-snapshot', ['v1', 'v2', 'v4']]]);
   const eng = E.createEngine({ getPool: () => null }); C.registerAll(eng);
-  assert.deepStrictEqual(eng.list(), [{ id: 'case-snapshot', title: 'Case snapshot', modes: ['v2', 'v4'] }]);
+  assert.deepStrictEqual(eng.list(), [{ id: 'case-snapshot', title: 'Case snapshot', modes: ['v1', 'v2', 'v4'] }]);
   assert.throws(() => C.registerAll(eng), /already registered/);
   assert.throws(() => C.registerAll({}), /needs an engine/);
 });
@@ -96,9 +96,9 @@ test('a section is capped at 2000 rows with a note', async () => {
   assert.ok(r.notes.some(n => /Only the first 2000 problem rows are listed; more exist\./.test(n)));
 });
 
-test('V1 is refused until its row is built, and V3/V5 are refused as before', async () => {
+test('V3/V5 and unknown modes are refused, and no mode means V2', async () => {
   const s = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] });
-  for (const [mode, status, code] of [['v1', 400, 'MODE_NOT_OFFERED'], ['v3', 400, 'BAD_MODE'], ['v5', 400, 'BAD_MODE'], ['v9', 400, 'BAD_MODE']])
+  for (const [mode, status, code] of [['v3', 400, 'BAD_MODE'], ['v5', 400, 'BAD_MODE'], ['v9', 400, 'BAD_MODE']])
     await assert.rejects(s.eng.run(req({ mode, patientIds: ['p1'] })), e => e.status === status && e.code === code, mode);
   assert.strictEqual(snapQueries(s).length, 0, 'nothing was read');
   assert.strictEqual((await s.eng.run(req({ mode: undefined, patientIds: ['p1'] }))).mode, 'v2', 'no mode means V2');
@@ -114,13 +114,16 @@ test('the server registers the snapshot at start and the run route returns its R
   const call = async (method, path, body) => { const res = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: res.status, json: await res.json() }; };
   try {
     const cat = await call('GET', '/api/case-analytics/catalog');
-    assert.deepStrictEqual(cat.json.analytics, [{ id: 'case-snapshot', title: 'Case snapshot', modes: ['v2', 'v4'] }]);
+    assert.deepStrictEqual(cat.json.analytics, [{ id: 'case-snapshot', title: 'Case snapshot', modes: ['v1', 'v2', 'v4'] }]);
     const a = await call('POST', '/api/case-analytics/run', { id: 'case-snapshot', cases: ['batch:demo/p1'], context: { asOf: '2026-01-31' } });
     assert.strictEqual(a.status, 200, JSON.stringify(a.json));
     assert.deepStrictEqual([a.json.result.mode, a.json.result.sections[0].rows, a.json.result.cached], ['v2', [['p1', 30, 'female', 0, 0, 0, 0, 0]], false]);
     assert.ok(E.validateResult(a.json.result).ok);
     const b = await call('POST', '/api/case-analytics/run', { id: 'case-snapshot', cases: ['batch:demo/p1'], mode: 'v1' });
-    assert.deepStrictEqual([b.status, b.json.code], [400, 'MODE_NOT_OFFERED']);
+    assert.strictEqual(b.status, 200, JSON.stringify(b.json));
+    assert.deepStrictEqual([b.json.result.mode, b.json.result.sections[0].rows, b.json.result.cached], ['v1', [['p1', 30, 'female', 0, 0, 0, 0, 0]], false]); assert.ok(E.validateResult(b.json.result).ok);
+    const c = await call('POST', '/api/case-analytics/run', { id: 'case-snapshot', cases: ['batch:demo/p1'], mode: 'v3' });
+    assert.deepStrictEqual([c.status, c.json.code], [400, 'BAD_MODE']);
   } finally { await new Promise(r => srv.close(r)); }
 });
 
@@ -267,5 +270,82 @@ test('on a real database the V4 snapshot of the six demo cases matches the base 
     const edge = await (await call('/api/case-analytics/run', { id: 'case-snapshot', mode: 'v4', cases: ids.map(id => `batch:dbx/${id}`), context: { asOf: pick.d } })).json();
     const hit = edge.result.sections[1].rows.find(x => x[0] === pick.patient_id && x[1] === pick.code); assert.ok(hit && hit[6] === pick.d, 'a record dated exactly on the as-of day is included');
     assert.ok(dated > 0, 'the pack has dated coded problems'); assert.ok(!JSON.stringify(body.result).includes('Demo Case'), 'no patient name in the output');
+  } finally { await new Promise(r => srv.close(r)); await pool.end(); }
+});
+
+// ---- row D1d3: V1 reads text only ----
+const viewsWith = s => s.log.find(q => /WITH /.test(q.sql) && / FROM p /.test(q.sql)).sql;
+test('V1 lists problems and drugs by their text, counts records without text, shows no code and no date', async () => {
+  const s = stub({ p: [{ patient_id: 'p1', gender: 'female', age_years: 52 }, { patient_id: 'p2', gender: null, age_years: null }],
+    dx: [{ patient_id: 'p2', label: 'asthma', source: 'name', n: 1 }, { patient_id: 'p1', label: 'type 2 diabetes', source: 'name', n: 2 }, { patient_id: 'p1', label: 'review for cough', source: 'narrative', n: 1 }, { patient_id: 'p1', label: null, source: 'narrative', n: 4 }],
+    rx: [{ patient_id: 'p1', label: 'metformin 500 mg', source: 'name', n: 3 }, { patient_id: 'p1', label: 'started for nausea', source: 'narrative', n: 1 }, { patient_id: 'p1', label: '', source: 'narrative', n: 2 }],
+    al: [{ patient_id: 'p1', substance: 'penicillin', reaction: 'rash', severity: 'mild', n: 2 }] });
+  const r = await s.eng.run(req({ mode: 'v1', asOf: '2026-01-31' }));
+  assert.strictEqual(r.mode, 'v1'); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  const [ov, pb, dr, al] = r.sections;
+  assert.deepStrictEqual(ov.rows, [['p1', 52, 'female', 2, 4, 2, 2, 2], ['p2', null, null, 1, 0, 0, 0, 0]]);
+  assert.deepStrictEqual(pb.rows, [['p1', 'review for cough', 'narrative', 1], ['p1', 'type 2 diabetes', 'name', 2], ['p2', 'asthma', 'name', 1]]);
+  assert.deepStrictEqual(dr.rows, [['p1', 'metformin 500 mg', 'name', 3], ['p1', 'started for nausea', 'narrative', 1]]);
+  assert.deepStrictEqual(al.rows, [['p1', 'penicillin', 'rash', 'mild', 2]]);
+  assert.match(r.notes[0], /^V1 reads text only/); assert.ok(r.notes.some(n => /p1: 4 problem record\(s\) have no text/.test(n)) && r.notes.some(n => /p1: 2 drug record\(s\) have no text/.test(n)));
+  assert.ok(!/\d{4}-\d{2}-\d{2}/.test(JSON.stringify(r.sections)), 'no date in the output');
+});
+
+test('only V1 asks for the text columns; V2 and V4 views are unchanged; V1 SQL names no code or date column and no raw FHIR', async () => {
+  const s = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] });
+  await s.eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
+  const w1 = viewsWith(s); assert.strictEqual((w1.match(/ AS note/g) || []).length, 2); assert.ok(/ AS display/.test(w1));
+  const body1 = s.log.filter(q => / FROM (dx|rx) GROUP BY/.test(q.sql)).map(q => q.sql.slice(q.sql.lastIndexOf(') SELECT ') + 2));
+  assert.strictEqual(body1.length, 2);
+  for (const q of body1) { assert.ok(!/json_content|\bcode\b|medication_code|onset_date|prescribed_date/.test(q), q); assert.ok(/\$1|GROUP BY 1, 2, 3/.test(q)); assert.ok(q.includes('left(btrim(note), 120)') && !q.includes('400'), 'a narrative is cut to 120 characters'); }
+  for (const mode of ['v2', 'v4']) { const t = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] }); await t.eng.run(req({ mode, patientIds: ['p1'], asOf: '2026-01-31' })); assert.ok(!/ AS note| AS display/.test(viewsWith(t)), mode + ' views have no text columns'); }
+  assert.ok(!/json_content/.test(w1.split(' AS note').join('').replace(/json_content->/g, '')), 'json_content only inside the fixed text expressions');
+});
+
+test('the text flag is checked, and a V1 run with a bad asOf or empty scope reads nothing', async () => {
+  for (const bad of ['yes', 1, null]) assert.ok(!E.validateAnalytic({ id: 'x', title: 'x', v1() {}, text: bad }).ok, String(bad));
+  for (const bad of [[], ['v9'], ['v1', 5]]) assert.ok(!E.validateAnalytic({ id: 'x', title: 'x', v1() {}, text: bad }).ok, JSON.stringify(bad));
+  for (const good of [true, false, ['v1'], ['v1', 'v4']]) assert.ok(E.validateAnalytic({ id: 'x', title: 'x', v1() {}, text: good }).ok, JSON.stringify(good));
+  const s = stub({ p: [] });
+  await assert.rejects(s.eng.run(req({ mode: 'v1', asOf: 'nope' })), e => e.status === 400);
+  const r = await s.eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', null, null, 0, 0, 0, 0, 0]]); assert.ok(r.notes.some(n => /p1: not found/.test(n)));
+});
+
+test('V1 caps a section at 2000 rows with a note', async () => {
+  const dx = Array.from({ length: 2001 }, (_, i) => ({ patient_id: 'p1', label: 'problem ' + String(i).padStart(4, '0'), source: 'name', n: 1 }));
+  const r = await stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }], dx }).eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
+  assert.strictEqual(r.sections[1].rows.length, 2000); assert.ok(r.notes.some(n => /first 2000 problem rows/.test(n)));
+});
+
+test('on a real database the V1 snapshot of the six demo cases agrees with the base tables and reads the text-only case', { skip: DB ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
+  const { Pool } = require('pg'), S = require('../server'), { buildDemoPack } = require('../demo-pack');
+  const pool = new Pool({ connectionString: DB });
+  for (const x of (await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND (table_name LIKE 'fhir\\_%' OR table_name IN ('case_sets','case_templates','llm_consent'))")).rows) await pool.query(`DROP TABLE IF EXISTS "${x.table_name}" CASCADE`);
+  const app = S.createApp({ pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'pw' }, logger: quiet, auditStore: { async init() {}, async append() {} } });
+  const srv = await new Promise(r => { const x = app.listen(0, () => r(x)); });
+  const call = (path, body) => fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-import-password': 'pw' }, body: JSON.stringify(body) });
+  try {
+    assert.strictEqual((await call('/api/init-schema', {})).status, 200);
+    const pack = buildDemoPack(), ids = pack.cases.map(c => c.patientId);
+    assert.strictEqual((await call('/api/import-fhir', { attested: true, batchId: 'dbx', bundle: pack.bundle })).status, 200);
+    const run = async mode => { const r = await call('/api/case-analytics/run', { id: 'case-snapshot', mode, cases: ids.map(id => `batch:dbx/${id}`), context: { asOf: '2026-03-01' } }); const j = await r.json(); assert.strictEqual(r.status, 200, JSON.stringify(j)); return j.result; };
+    const body = await run('v1'); assert.ok(E.validateResult(body).ok, E.validateResult(body).errors.join('; '));
+    const [ov, pb, dr] = body.sections; assert.strictEqual(ov.rows.length, 6);
+    const LABEL = "COALESCE(NULLIF(btrim(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text')), ''), NULLIF(left(btrim(left(regexp_replace(regexp_replace(COALESCE(json_content->'text'->>'div', ''), '<[^>]*>', ' ', 'g'), '\\s+', ' ', 'g'), 400)), 120), ''))";
+    let listedAny = 0;
+    for (const row of ov.rows) {
+      const id = row[0], one = async sql => (await pool.query(sql, [id])).rows[0];
+      const dx = await one(`SELECT count(*) FILTER (WHERE ${LABEL} IS NOT NULL)::int AS withText, count(*) FILTER (WHERE ${LABEL} IS NULL)::int AS without FROM fhir_diagnosis_dbx WHERE patient_id = $1`);
+      const mine = pb.rows.filter(x => x[0] === id);
+      assert.strictEqual(mine.reduce((n, x) => n + x[3], 0), dx.withtext, id + ' problem records with text'); assert.strictEqual(row[4], dx.without, id + ' problem records without text');
+      listedAny += mine.length;
+    }
+    assert.ok(listedAny > 0 && dr.rows.length > 0, 'the pack has problems and drugs named in text');
+    const textOnly = ov.rows.find(x => /textonly/.test(x[0])); assert.ok(textOnly && textOnly[3] > 0, 'the text-only case has problems named in text');
+    const v2 = await run('v2'); assert.strictEqual(v2.sections[0].rows.find(x => /textonly/.test(x[0]))[3], 0, 'V2 sees no codes for the text-only case');
+    const out = JSON.stringify(body); assert.ok(!/\d{4}-\d{2}-\d{2}/.test(out.replace(/2026-03-01/g, '')), 'no record date in V1'); assert.ok(!out.includes('Demo Case'), 'no patient name in the output');
+    assert.ok(!/<[a-z]/i.test(JSON.stringify([pb.rows, dr.rows])), 'tags are stripped from narrative text');
+    for (const x of [...pb.rows, ...dr.rows]) assert.ok(x[1].length <= (x[2] === 'narrative' ? 120 : 200) && ['name', 'narrative'].includes(x[2]), 'text is cut to its limit: ' + x[1]);
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
 });
