@@ -341,11 +341,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label>to <input id="exAgeMax" type="number" min="0" max="130" aria-label="Maximum age"></label>
     <label>Has dates <select id="exHasDates" aria-label="Has dates"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
     <label>Has codes <select id="exHasCodes" aria-label="Has codes"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
+    <label>Sort <select id="exSort" aria-label="Sort order"><option value="">Patient id</option><option value="richness">Richness (most records first)</option></select></label>
     <button id="exSearch" type="button">Search</button>
   </div>
   <p id="exMsg" class="muted" role="status">Choose a scope to list patients.</p>
   <div class="extable"><table id="exTable">
-    <thead><tr><th scope="col">Patient</th><th scope="col">Batch</th><th scope="col">Age</th><th scope="col">Sex</th><th scope="col">Records</th></tr></thead>
+    <thead><tr><th scope="col">Patient</th><th scope="col">Batch</th><th scope="col">Age</th><th scope="col">Sex</th><th scope="col">Records</th><th scope="col">Richness</th><th scope="col">Mode fit</th></tr></thead>
     <tbody id="exBody"></tbody>
   </table></div>
   <div class="exrow"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted"></span><button id="exNext" type="button" disabled>Next</button></div>
@@ -353,6 +354,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <style>
 .exrow { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:end; margin:8px 0; } .exrow label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:2px; }
 .exrow input[type="number"] { width:70px; } .extable { overflow-x:auto; } #exTable { border-collapse:collapse; width:100%; } #exTable th, #exTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
+.exbars { display:flex; gap:3px; align-items:flex-end; height:22px; } .exbar { width:10px; background:var(--accent); min-height:2px; border-radius:2px 2px 0 0; }
+.fit { margin-right:3px; } .fit.off { opacity:.45; text-decoration:line-through; }
 #exBody tr { cursor:pointer; } #exBody tr:hover { background:var(--bg); }
 </style>
 <script>
@@ -361,6 +364,19 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const PAGE = 25;
   const ex = { offset: 0, total: 0, scope: '' };
   const cell = (tr, text) => { const td = document.createElement('td'); td.textContent = text; tr.appendChild(td); };
+  const BARS = [['conditions', 'Conditions'], ['medications', 'Medications'], ['labs', 'Labs'], ['encounters', 'Encounters'], ['allergies', 'Allergies']];
+  const FITS = [['v1', 'V1'], ['v2', 'V2'], ['v4', 'V4']];
+  function richnessCell(tr, c, max) {
+    const td = document.createElement('td'), box = document.createElement('div');
+    box.className = 'exbars'; box.title = BARS.map(([k, n]) => `${n}: ${c[k] || 0}`).join(', ');
+    for (const [k] of BARS) { const b = document.createElement('div'); b.className = 'exbar'; b.style.height = (max[k] ? Math.round(100 * (c[k] || 0) / max[k]) : 0) + '%'; box.appendChild(b); }
+    td.appendChild(box); tr.appendChild(td);
+  }
+  function fitCell(tr, fit) {
+    const td = document.createElement('td');
+    for (const [k, n] of FITS) { const ok = !!(fit && fit[k]), c = document.createElement('span'); c.className = 'chip fit' + (ok ? ' ok' : ' off'); c.textContent = n; c.title = n + (ok ? ' ready' : ' not available for this patient'); td.appendChild(c); }
+    tr.appendChild(td);
+  }
   const say = (t, bad) => { const m = $('exMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   async function loadScopes() {
     try {
@@ -375,7 +391,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const [kind, name] = [ex.scope.slice(0, ex.scope.indexOf(':')), ex.scope.slice(ex.scope.indexOf(':') + 1)];
     const p = new URLSearchParams();
     p.set(kind === 'group' ? 'batchGroup' : 'batchId', name);
-    for (const [k, id] of [['q', 'exQ'], ['concept', 'exConcept'], ['gender', 'exGender'], ['ageMin', 'exAgeMin'], ['ageMax', 'exAgeMax'], ['hasDates', 'exHasDates'], ['hasCodes', 'exHasCodes']]) {
+    for (const [k, id] of [['q', 'exQ'], ['concept', 'exConcept'], ['gender', 'exGender'], ['ageMin', 'exAgeMin'], ['ageMax', 'exAgeMax'], ['hasDates', 'exHasDates'], ['hasCodes', 'exHasCodes'], ['sort', 'exSort']]) {
       const v = String($(id).value || '').trim(); if (v) p.set(k, v);
     }
     p.set('limit', String(PAGE)); p.set('offset', String(ex.offset));
@@ -388,10 +404,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     try {
       const r = await api('/api/explorer/patients?' + queryString());
       while (body.firstChild) body.removeChild(body.firstChild);
+      const max = {}; for (const [k] of BARS) max[k] = Math.max(0, ...(r.patients || []).map(p => (p.counts && p.counts[k]) || 0));
       for (const p of r.patients || []) {
         const tr = document.createElement('tr');
         cell(tr, p.patientId + (p.inMultipleBatches ? ' (several batches)' : '')); cell(tr, p.batch || ''); cell(tr, p.ageYears === null ? '' : String(p.ageYears));
-        cell(tr, p.gender || ''); cell(tr, String(p.counts ? p.counts.records : 0)); body.appendChild(tr);
+        cell(tr, p.gender || ''); cell(tr, String(p.counts ? p.counts.records : 0));
+        richnessCell(tr, p.counts || {}, max); fitCell(tr, p.modeFit); body.appendChild(tr);
       }
       ex.total = r.total || 0;
       const from = ex.total ? ex.offset + 1 : 0, to = ex.offset + (r.patients || []).length;
