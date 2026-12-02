@@ -26,7 +26,7 @@ test('catalog lists the analytics and the offered modes', async () => {
   const s = await setup(); try {
     const r = await s.call('GET', '/api/case-analytics/catalog');
     assert.strictEqual(r.status, 200);
-    assert.deepStrictEqual(r.json, { success: true, analytics: [{ id: 'count', title: 'Count', modes: ['v2', 'v4'] }], modes: ['v1', 'v2', 'v4'], defaultMode: 'v2' });
+    assert.deepStrictEqual(r.json, { success: true, analytics: [{ id: 'case-snapshot', title: 'Case snapshot', modes: ['v2'] }, { id: 'count', title: 'Count', modes: ['v2', 'v4'] }], modes: ['v1', 'v2', 'v4'], defaultMode: 'v2' });
   } finally { await s.close(); }
 });
 
