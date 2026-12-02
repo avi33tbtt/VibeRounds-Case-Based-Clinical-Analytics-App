@@ -11,7 +11,7 @@ const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[
 const IDS = ['outMsg', 'outHead', 'outMeta', 'outEgress', 'outToggleAll', 'outNotes', 'outSections'];
 
 function makeDom() {
-  const mk = tag => {
+  const mk = (tag, ns) => {
     const e = { tag, value: '', textContent: '', className: '', disabled: false, children: [], attrs: {}, listeners: {}, type: '',
       setAttribute(k, x) { this.attrs[k] = x; }, appendChild(c) { this.children.push(c); }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
       get firstChild() { return this.children[0] || null; },
@@ -27,7 +27,7 @@ function makeDom() {
   };
   const els = {}; for (const id of IDS) els[id] = mk('div');
   els.outHead.cls.add('hidden'); els.outNotes.cls.add('hidden');
-  const doc = { l: [], getElementById: id => els[id], createElement: mk, addEventListener(t, f) { doc.l.push([t, f]); },
+  const doc = { l: [], getElementById: id => els[id], createElement: mk, createElementNS: (ns, tag) => mk(tag, ns), addEventListener(t, f) { doc.l.push([t, f]); },
     dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
   return { doc, els };
 }
@@ -107,11 +107,11 @@ test('hide and show one section, then all', async () => {
   assert.strictEqual(bodyOf(s0).cls.has('hidden'), false); assert.strictEqual(bodyOf(s1).cls.has('hidden'), false); assert.strictEqual(d.els.outToggleAll.textContent, 'Hide all');
 });
 
-test('series, timeline and graph sections are listed with a not-drawn-yet note', async () => {
+test('timeline and graph sections are listed with a not-drawn-yet note', async () => {
   const { d, show } = await boot();
-  show(result({ sections: [{ id: 'a', title: 'Trend', kind: 'series' }, { id: 'b', title: 'Line', kind: 'timeline' }, { id: 'c', title: 'Net', kind: 'graph' }] }));
+  show(result({ sections: [{ id: 'b', title: 'Line', kind: 'timeline' }, { id: 'c', title: 'Net', kind: 'graph' }] }));
   const t = d.els.outSections.children.map(s => texts(s).join('|'));
-  assert.match(t[0], /series section is drawn by row D8b/); assert.match(t[1], /timeline section is drawn by row D8c/); assert.match(t[2], /graph section is drawn by row D8c/);
+  assert.match(t[0], /timeline section is drawn by row D8c/); assert.match(t[1], /graph section is drawn by row D8c/);
 });
 
 test('a new result replaces the old one; result-ready event feeds the renderer and S.result', async () => {
@@ -122,4 +122,70 @@ test('a new result replaces the old one; result-ready event feeds the renderer a
   assert.strictEqual(d.els.outSections.children.length, 1); assert.strictEqual(vm.runInContext('S.result.runId', sb), 'r2');
   d.doc.dispatchEvent({ type: 'result-ready', detail: null });
   assert.strictEqual(d.els.outSections.children.length, 0); assert.strictEqual(d.els.outMsg.cls.has('hidden'), false);
+});
+
+// ---- D8b: line and bar charts as plain SVG ----
+const chartOf = (d, i = 0) => walk(d.els.outSections.children[i]).find(x => x.tag === 'svg');
+const of = (svg, tag) => walk(svg).filter(x => x.tag === tag);
+const ser = (over = {}) => result({ sections: [{ id: 's', title: 'HbA1c', kind: 'series', chart: 'line', xLabel: 'Day', yLabel: 'Value', series: [{ name: 'A', points: [{ x: '2025-01-01', y: 7 }, { x: '2025-03-01', y: 8 }, { x: '2025-02-01', y: 7.5 }] }], ...over }] });
+
+test('line chart: svg with label, one polyline, points sorted by date, circles carry values', async () => {
+  const { d, show } = await boot(); show(ser());
+  const svg = chartOf(d); assert.ok(svg); assert.strictEqual(svg.attrs['aria-label'], 'HbA1c (line chart)'); assert.strictEqual(svg.attrs.role, 'img');
+  const pl = of(svg, 'polyline'); assert.strictEqual(pl.length, 1);
+  const xs = pl[0].attrs.points.split(' ').map(p => Number(p.split(',')[0])); assert.deepStrictEqual(xs, [...xs].sort((a, b) => a - b));
+  const ys = pl[0].attrs.points.split(' ').map(p => Number(p.split(',')[1])); assert.ok(ys[0] > ys[1] && ys[1] > ys[2], 'higher value is higher on screen (smaller y)'); // 7, 7.5, 8 after sorting
+  assert.strictEqual(of(svg, 'circle').length, 3);
+  assert.ok(texts(svg).includes('2025-01-01') && texts(svg).includes('2025-03-01') && texts(svg).includes('Day') && texts(svg).includes('Value'));
+  assert.ok(of(svg, 'title').some(t => t.textContent === 'A: 2025-02-01, 7.5'));
+});
+
+test('line chart: numeric x axis, two series with legend and dashes, y labels span the data', async () => {
+  const { d, show } = await boot();
+  show(ser({ series: [{ name: 'A', points: [{ x: 1, y: 10 }, { x: 5, y: 20 }] }, { name: 'B', points: [{ x: 2, y: 15 }, { x: 4, y: 12 }] }] }));
+  const svg = chartOf(d), pl = of(svg, 'polyline');
+  assert.strictEqual(pl.length, 2); assert.notStrictEqual(pl[0].attrs.stroke, pl[1].attrs.stroke); assert.notStrictEqual(pl[0].attrs['stroke-dasharray'], pl[1].attrs['stroke-dasharray']);
+  assert.ok(texts(svg).includes('10') && texts(svg).includes('20') && texts(svg).includes('1') && texts(svg).includes('5'));
+  assert.ok(texts(d.els.outSections.children[0]).some(t => /B \(dashed\)/.test(t)));
+});
+
+test('bar chart: bars start at zero, negatives go below, grouped by category', async () => {
+  const { d, show } = await boot();
+  show(ser({ chart: 'bar', series: [{ name: 'A', points: [{ x: 'a', y: 4 }, { x: 'b', y: -2 }] }, { name: 'B', points: [{ x: 'a', y: 2 }] }] }));
+  const rects = of(chartOf(d), 'rect'); assert.strictEqual(rects.length, 3);
+  const r = rects.map(x => ({ y: Number(x.attrs.y), h: Number(x.attrs.height), x: Number(x.attrs.x) }));
+  assert.ok(r[0].h > r[2].h, 'value 4 is taller than 2'); assert.ok(Math.abs(r[0].h / r[2].h - 2) < 0.05);
+  assert.ok(r[1].y > r[0].y + r[0].h - 0.2, 'negative bar hangs below the zero line'); assert.ok(r[0].x < r[2].x, 'second series is beside the first');
+});
+
+test('bad points: no number is skipped and counted; nothing to draw says so; extra series capped', async () => {
+  const { d, show } = await boot();
+  show(ser({ series: [{ name: 'A', points: [{ x: 1, y: 1 }, { x: 2, y: null }, { x: 3, y: '5' }, { x: 4 }, null] }] }));
+  assert.strictEqual(of(chartOf(d), 'circle').length, 1); assert.ok(texts(d.els.outSections.children[0]).some(t => /4 point\(s\) without a number not drawn/.test(t)));
+  show(ser({ series: [{ name: 'A', points: [{ x: 1, y: NaN }] }] }));
+  assert.strictEqual(chartOf(d), undefined); assert.ok(texts(d.els.outSections.children[0]).includes('No numeric points to draw.'));
+  show(ser({ series: 'x' })); assert.ok(texts(d.els.outSections.children[0]).includes('No numeric points to draw.'));
+  show(ser({ series: Array.from({ length: 8 }, (_, i) => ({ name: 's' + i, points: [{ x: i, y: i }] })) }));
+  assert.strictEqual(of(chartOf(d), 'circle').length, 6); assert.ok(texts(d.els.outSections.children[0]).some(t => /Only the first 6 series/.test(t)));
+});
+
+test('chart text is plain text (a markup name is not interpreted); one flat value does not divide by zero', async () => {
+  const { d, show } = await boot();
+  show(ser({ title: 'T', series: [{ name: '<img onerror=x>', points: [{ x: 1, y: 5 }, { x: 2, y: 5 }] }] }));
+  const svg = chartOf(d); assert.ok(of(svg, 'title').some(t => t.textContent.startsWith('<img onerror=x>:')));
+  for (const c of of(svg, 'circle')) assert.ok(Number.isFinite(Number(c.attrs.cy)) && Number.isFinite(Number(c.attrs.cx)));
+});
+
+test('static: chart code builds nodes, no innerHTML', () => { assert.doesNotMatch(index.slice(index.indexOf('<!-- BEGIN:output -->'), index.indexOf('<!-- END:output -->')), /innerHTML|insertAdjacentHTML/); });
+
+test('bar chart: bars of 100 and 110 are nearly the same height (axis starts at zero, not at the minimum)', async () => {
+  const { d, show } = await boot();
+  show(ser({ chart: 'bar', series: [{ name: 'A', points: [{ x: 'a', y: 100 }, { x: 'b', y: 110 }] }] }));
+  const h = of(chartOf(d), 'rect').map(x => Number(x.attrs.height)); assert.ok(h[0] > 0 && Math.abs(h[1] / h[0] - 1.1) < 0.02, String(h));
+});
+
+test('bar chart: every bar stays inside the plot area (nothing drawn below the axis)', async () => {
+  const { d, show } = await boot();
+  show(ser({ chart: 'bar', series: [{ name: 'A', points: [{ x: 'a', y: 100 }, { x: 'b', y: 110 }] }] }));
+  for (const r of of(chartOf(d), 'rect')) { const y = Number(r.attrs.y), h = Number(r.attrs.height); assert.ok(y >= 12 - 0.1 && y + h <= 216 + 0.1, `y=${y} h=${h}`); }
 });
