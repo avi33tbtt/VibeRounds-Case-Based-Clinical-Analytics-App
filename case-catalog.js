@@ -684,26 +684,35 @@ async function allergyV4(params, ctx) {
 const LAB_NAMES = nameMap('LABS');
 const SQL_OB2 = `SELECT patient_id, code, code_system, unit, COUNT(*)::int AS n, COUNT(value)::int AS n_num, MIN(value)::float8 AS lo, MAX(value)::float8 AS hi FROM ob GROUP BY patient_id, code, code_system, unit ORDER BY patient_id, code, code_system, unit LIMIT ${MAX_ROWS + 1}`;
 
+// D4a5: the abnormal flag exactly as the SOURCE stored it (first interpretation code, view column abnormal_flag, text option). Never computed from a value, range or threshold;
+// a record without a stored flag has none. Separate queries, so the V2 and V4 counts above keep their meaning.
+const SQL_OB2F = `SELECT patient_id, code, code_system, unit, btrim(abnormal_flag) AS flag, COUNT(*)::int AS n FROM ob WHERE NULLIF(btrim(abnormal_flag), '') IS NOT NULL GROUP BY patient_id, code, code_system, unit, btrim(abnormal_flag) ORDER BY patient_id, code, code_system, unit, btrim(abnormal_flag) LIMIT ${MAX_ROWS + 1}`;
+const SQL_OB4F = `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, btrim(abnormal_flag) AS flag, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND effective_date IS NOT NULL AND NULLIF(btrim(abnormal_flag), '') IS NOT NULL GROUP BY patient_id, code, code_system, unit, effective_date::date, btrim(abnormal_flag) ORDER BY patient_id, code, code_system, unit, effective_date::date, btrim(abnormal_flag) LIMIT ${MAX_ROWS + 1}`;
+const flagKey = (id, c, sys, unit) => JSON.stringify([id, String(c), text(sys), text(unit)]);
+const flagText = m => (m && m.size ? [...m.entries()].sort((a, b) => cmp(a[0], b[0])).map(([f, n]) => (n > 1 ? `${f} (x${n})` : f)).join('; ') : null);
+const flagTotal = m => (m ? [...m.values()].reduce((a, n) => a + n, 0) : 0);
+
 async function labsV2(params, ctx) {
   const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
-  const st = new Map(ids.map(id => [id, { tests: 0, codes: new Set(), num: 0, nonNum: 0, no: 0 }])), listed = [];
+  const st = new Map(ids.map(id => [id, { tests: 0, codes: new Set(), num: 0, nonNum: 0, no: 0 }])), listed = [], fl = new Map();
+  for (const r of capRows((await ctx.query(SQL_OB2F)).slice().sort(cmpCase), notes, 'lab and vital flag')) { if (!st.has(r.patient_id) || !hasCode(r.code)) continue; const k = flagKey(r.patient_id, r.code, r.code_system, r.unit), m = fl.get(k) || new Map(); m.set(String(r.flag), (m.get(String(r.flag)) || 0) + r.n); fl.set(k, m); }
   const rows = capRows((await ctx.query(SQL_OB2)).slice().sort((a, b) => cmpCase(a, b) || cmp(String(a.code ?? ''), String(b.code ?? '')) || cmp(String(a.code_system ?? ''), String(b.code_system ?? '')) || cmp(String(a.unit ?? ''), String(b.unit ?? ''))), notes, 'lab and vital');
   for (const r of rows) {
     const t = st.get(r.patient_id); if (!t) continue;
     if (!hasCode(r.code)) { t.no += r.n; continue; }
     const sys = text(r.code_system), name = (!sys || sys === T.SYSTEMS.loinc ? LAB_NAMES.get(String(r.code)) : null) || null;
     t.tests++; t.codes.add(JSON.stringify([String(r.code), sys])); t.num += r.n_num; t.nonNum += r.n - r.n_num;
-    listed.push([r.patient_id, String(r.code), sys, name, text(r.unit), r.n, r.n_num, r.n_num > 0 ? Number(r.lo) : null, r.n_num > 0 ? Number(r.hi) : null]);
+    listed.push([r.patient_id, String(r.code), sys, name, text(r.unit), r.n, r.n_num, r.n_num > 0 ? Number(r.lo) : null, r.n_num > 0 ? Number(r.hi) : null, flagTotal(fl.get(flagKey(r.patient_id, r.code, r.code_system, r.unit))), flagText(fl.get(flagKey(r.patient_id, r.code, r.code_system, r.unit)))]);
   }
   for (const id of ids) {
     const t = st.get(id);
     if (t.no > 0) notes.push(`${id}: ${t.no} lab or vital record(s) have no code, so V2 cannot list them.`);
     if (t.nonNum > 0) notes.push(`${id}: ${t.nonNum} coded record(s) have no stored number; they are counted but are not part of the lowest or highest value.`);
   }
-  notes.unshift('V2 uses codes only: no record dates and no text, so there is no "last" value and no trend. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. Only the single value of a record is read (values held in components are not). Lowest and highest are not judged: no reference range, goal or abnormal flag is applied. Names come from the demo dictionary; a code it does not know shows an empty name.');
+  notes.unshift('V2 uses codes only: no record dates and no text, so there is no "last" value and no trend. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. Only the single value of a record is read (values held in components are not). Lowest and highest are not judged: no reference range, goal or abnormal flag is applied. Names come from the demo dictionary; a code it does not know shows an empty name. The flag columns show only a flag the source itself stored (the last day lists the flags on that day, as stored); none is worked out here, and a record without a stored flag has none.');
   return { sections: [
     { id: 'overview', title: 'Lab and vital trends', kind: 'table', cols: ['Case', 'Test code and unit rows', 'Distinct test codes', 'Coded records with a number', 'Coded records without a number', 'Records without a code'], rows: ids.map(id => { const t = st.get(id); return [id, t.tests, t.codes.size, t.num, t.nonNum, t.no]; }) },
-    { id: 'tests', title: 'Tests by code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Records', 'Numeric values', 'Lowest', 'Highest'], rows: listed }
+    { id: 'tests', title: 'Tests by code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Records', 'Numeric values', 'Lowest', 'Highest', 'Records with a source flag', 'Flags as stored (records)'], rows: listed }
   ], notes };
 }
 
@@ -732,6 +741,11 @@ async function labsV4(params, ctx) {
     else if (r.v === null || r.v === undefined || !Number.isFinite(Number(r.v))) { e.nonNum += r.n; t.nonNum += r.n; }
     else { const x = e.days.get(d) || { sum: 0, n: 0, vals: new Set() }; x.sum += Number(r.v) * r.n; x.n += r.n; x.vals.add(Number(r.v)); e.days.set(d, x); t.used += r.n; }
   }
+  const fm = new Map();
+  for (const r of capRows((await ctx.query(SQL_OB4F)).slice().sort(cmpCase), notes, 'lab and vital flag')) {
+    const d = realDate(r.d); if (!st.has(r.patient_id) || !hasCode(r.code) || d === null || (asOf !== null && d > asOf)) continue;
+    const k = flagKey(r.patient_id, r.code, r.code_system, r.unit), m = fm.get(k) || new Map(), dm = m.get(d) || new Map(); dm.set(String(r.flag), (dm.get(String(r.flag)) || 0) + r.n); m.set(d, dm); fm.set(k, m);
+  }
   const overview = [], tests = [], series = [];
   for (const id of ids) {
     const t = st.get(id); let withTrend = 0;
@@ -741,9 +755,10 @@ async function labsV4(params, ctx) {
       const sys = e.sys, name = (!sys || sys === T.SYSTEMS.loinc ? LAB_NAMES.get(e.code) : null) || null;
       const ds = [...e.days.keys()].sort(), pts = ds.map(d => ({ d, day: days(ds[0], d), v: round4(e.days.get(d).sum / e.days.get(d).n), n: e.days.get(d).n, many: e.days.get(d).vals.size > 1 }));
       const f = pts[0] || null, l = pts[pts.length - 1] || null, trend = pts.length >= 2;
+      const fk = fm.get(flagKey(id, e.code, e.sys, e.unit)), flagged = fk ? [...fk.entries()].filter(([d]) => e.days.has(d)).reduce((a, [, dm]) => a + flagTotal(dm), 0) : 0, lastFlag = l && fk && fk.get(l.d) ? flagText(fk.get(l.d)) : null;
       if (trend) withTrend++;
       tests.push([id, e.code, sys, name, e.unit, pts.reduce((a, p) => a + p.n, 0), pts.length, f ? f.d : null, f ? f.v : null, l ? l.d : null, l ? l.v : null,
-        trend ? round4(l.v - f.v) + 0 : null, trend ? l.day : null, trend ? slopePerYear(pts) : null, pts.filter(p => p.many).length, e.nonNum, e.undated, e.after]);
+        trend ? round4(l.v - f.v) + 0 : null, trend ? l.day : null, trend ? slopePerYear(pts) : null, pts.filter(p => p.many).length, e.nonNum, e.undated, e.after, flagged, lastFlag]);
       for (const p of pts) series.push([id, e.code, sys, e.unit, p.d, p.v, p.n]);
     }
     overview.push([id, list.length - t.gone, withTrend, t.used, t.after, t.undated, t.nonNum, t.no]);
@@ -751,10 +766,10 @@ async function labsV4(params, ctx) {
     if (t.no > 0) notes.push(`${id}: ${t.no} lab or vital record(s) have no code, so V4 cannot list them.`);
   }
   notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}: records dated after it are left out and counted.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so no record is left out for being late.')
-    + ' Records without a usable date or without a stored number are counted but not used. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. A day with several values is shown as their mean (the count of such days is listed). A trend needs numeric values on at least two different days. Change is last minus first day value; slope is a least-squares line over the day values, per year. These describe the stored numbers only: no reference range, goal or abnormal flag is applied, and no judgement of control is made. Only the single value of a record is read (values held in components are not). Names come from the demo dictionary; a code it does not know shows an empty name.');
+    + ' Records without a usable date or without a stored number are counted but not used. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. A day with several values is shown as their mean (the count of such days is listed). A trend needs numeric values on at least two different days. Change is last minus first day value; slope is a least-squares line over the day values, per year. These describe the stored numbers only: no reference range, goal or abnormal flag is applied, and no judgement of control is made. Only the single value of a record is read (values held in components are not). Names come from the demo dictionary; a code it does not know shows an empty name. The flag columns show only a flag the source itself stored (the last day lists the flags on that day, as stored); none is worked out here, and a record without a stored flag has none.');
   return { sections: [
     { id: 'overview', title: 'Lab and vital trends', kind: 'table', cols: ['Case', 'Test code and unit rows', 'Rows with a trend (2 or more days)', 'Numeric records used', 'Records after as-of (left out)', 'Records without a usable date', 'Dated records without a number', 'Records without a code'], rows: overview },
-    { id: 'tests', title: 'Trend by test code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Numeric records used', 'Days with a value', 'First day', 'First value', 'Last day', 'Last value', 'Change (last minus first)', 'Days first to last', 'Slope per year', 'Days with several values', 'Dated records without a number', 'Records without a usable date', 'Records after as-of (left out)'], rows: tests },
+    { id: 'tests', title: 'Trend by test code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Numeric records used', 'Days with a value', 'First day', 'First value', 'Last day', 'Last value', 'Change (last minus first)', 'Days first to last', 'Slope per year', 'Days with several values', 'Dated records without a number', 'Records without a usable date', 'Records after as-of (left out)', 'Records used with a source flag', 'Flag on the last day (as stored)'], rows: tests },
     { id: 'series', title: 'Values by day', kind: 'table', cols: ['Case', 'Code', 'System', 'Unit (as stored)', 'Day', 'Value (mean of the day)', 'Records that day'], rows: series }
   ], notes };
 }
@@ -819,7 +834,7 @@ const ANALYTICS = [
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
   { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
-  { id: 'lab-trends', title: 'Lab and vital trends', version: '3', text: ['v1'], v1: labsV1, v3: labsV2, v4: labsV4 }
+  { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 }
 ];
 
 function registerAll(engine) {
