@@ -1,0 +1,78 @@
+'use strict';
+// Checks for row B4a (index.html shell). No browser and no new dependency: static checks, a vm run of the api() helper, and GET /.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const S = require('../server');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const TABS = ['connect', 'import', 'explorer', 'workspace', 'output', 'compare', 'report', 'audit', 'architecture', 'capabilities', 'about'];
+const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
+
+test('every tab has a button and one section wrapped in BEGIN/END markers, in the same order', () => {
+  const buttons = [...html.matchAll(/<button role="tab" data-tab="([a-z]+)"/g)].map(m => m[1]);
+  const begins = [...html.matchAll(/<!-- BEGIN:([a-z]+) -->/g)].map(m => m[1]);
+  const ends = [...html.matchAll(/<!-- END:([a-z]+) -->/g)].map(m => m[1]);
+  assert.deepStrictEqual(buttons, TABS);
+  assert.deepStrictEqual(begins, TABS);
+  assert.deepStrictEqual(ends, TABS);
+  for (const t of TABS) {
+    const block = html.slice(html.indexOf(`<!-- BEGIN:${t} -->`), html.indexOf(`<!-- END:${t} -->`));
+    assert.ok(block.includes(`id="tab-${t}"`), 'section for ' + t + ' sits inside its markers');
+    assert.strictEqual((block.match(/<section /g) || []).length, 1);
+  }
+});
+
+test('header has the db badge, user, mode selector V1 to V5 (V2 default), basket chip and a hidden LLM badge', () => {
+  for (const id of ['dbBadge', 'userBadge', 'modeSelect', 'basketChip', 'llmBadge']) assert.ok(html.includes(`id="${id}"`), id);
+  const opts = [...html.matchAll(/<option value="(v\d)"( selected)?>/g)];
+  assert.deepStrictEqual(opts.map(m => m[1]), ['v1', 'v2', 'v3', 'v4', 'v5']);
+  assert.strictEqual(opts.find(m => m[2]).at(1), 'v2');
+  assert.match(html, /id="llmBadge" class="chip llm hidden"/, 'LLM badge starts hidden');
+});
+
+test('safe by construction: no browser storage, no external resources, prototype banner present, page is self-contained', () => {
+  assert.doesNotMatch(html, /localStorage|sessionStorage|indexedDB/);
+  assert.doesNotMatch(html, /(src|href)="https?:/);
+  assert.doesNotMatch(html, /innerHTML|document\.write|eval\(/);
+  assert.match(html, /Not for clinical use/);
+});
+
+test('api(): sends JSON, returns data, reports the server error message, and sends 401 to /login', async () => {
+  const calls = [];
+  const queue = [];
+  const sandbox = {
+    document: { getElementById() { return {}; }, addEventListener() {} }, window: { addEventListener() {} }, history: {}, CustomEvent: class {},
+    location: { assign: u => calls.push(['assign', u]), hash: '' },
+    fetch: async (p, init) => { calls.push([p, init]); return queue.shift(); },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(script + '\nthis.api = api;', sandbox);
+  const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
+  queue.push(reply(200, { success: true }));
+  assert.deepStrictEqual(await sandbox.api('/api/x', { method: 'POST', body: { a: 1 } }), { success: true });
+  assert.strictEqual(calls[0][1].credentials, 'same-origin');
+  assert.strictEqual(calls[0][1].body, '{"a":1}');
+  assert.strictEqual(calls[0][1].headers['content-type'], 'application/json');
+  queue.push(reply(400, { error: 'Bad thing' }));
+  await assert.rejects(() => sandbox.api('/api/x'), e => e.message === 'Bad thing' && e.status === 400);
+  queue.push(reply(401, {}));
+  await assert.rejects(() => sandbox.api('/api/x'), /Not signed in/);
+  assert.deepStrictEqual(calls.at(-1), ['assign', '/login']);
+  queue.push(reply(401, { error: 'Wrong password' }));
+  await assert.rejects(() => sandbox.api('/api/auth/login', { method: 'POST', body: {} }), /Wrong password/);   // login failures stay on the page
+  assert.notDeepStrictEqual(calls.at(-1), ['assign', '/login']);
+});
+
+test('GET / serves the shell', async () => {
+  const boom = { query() { throw new Error('no db'); }, connect() { throw new Error('no db'); } };
+  const app = S.createApp({ pool: boom, env: { AUTH_DISABLED: 'true' }, logger: { log() {}, warn() {}, error() {} }, auditStore: { async init() {}, async append() {} } });
+  const srv = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.address().port}/`);
+    assert.strictEqual(res.status, 200);
+    assert.match(await res.text(), /BEGIN:explorer/);
+  } finally { await new Promise(r => srv.close(r)); }
+});
