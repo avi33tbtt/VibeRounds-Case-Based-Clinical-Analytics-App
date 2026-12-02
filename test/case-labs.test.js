@@ -1,5 +1,5 @@
 'use strict';
-// Checks for row D4a1: case-catalog.js, analytic 4 "Lab and vital trends" in V2. Stub pool for the logic; one real-database test at the end.
+// Checks for rows D4a1 and D4a2: case-catalog.js, analytic 4 "Lab and vital trends" in V2 and V4. Stub pool for the logic; one real-database test at the end.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -26,10 +26,10 @@ function stub({ p = P, rows = [] } = {}) {
 }
 const req = (o = {}) => ({ analyticId: 'lab-trends', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
 
-test('the analytic is registered with V2 only; V1 and V4 are refused', async () => {
+test('the analytic is registered with V2 and V4; V1 is refused', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'lab-trends');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v2']); assert.strictEqual(a.text, undefined);
-  for (const mode of ['v1', 'v4']) await assert.rejects(stub().eng.run(req({ mode })), e => e.status === 400 && e.code === 'MODE_NOT_OFFERED', mode);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v2', 'v4']); assert.strictEqual(a.text, undefined);
+  for (const mode of ['v1']) await assert.rejects(stub().eng.run(req({ mode })), e => e.status === 400 && e.code === 'MODE_NOT_OFFERED', mode);
 });
 
 test('V2 lists each code and unit apart with counts, lowest and highest, names LOINC codes only, counts records without a number or code, reads no date', async () => {
@@ -56,8 +56,56 @@ test('missing cases and more than 2000 rows are reported', async () => {
   assert.strictEqual(r.sections[1].rows.length, 2000); assert.ok(r.notes.includes('Only the first 2000 lab and vital rows are listed; more exist.')); assert.ok(r.notes.includes('p1: not found in this scope.'));
 });
 
+const o4 = (id, code, d, v, o = {}) => ({ patient_id: id, code, code_system: LOINC, unit: '%', d, v, n: 1, ...o });
+
+test('V4 builds one value per day, first and last day, change and slope per year, and keeps each unit apart', async () => {
+  const s = stub({ rows: [
+    o4('p1', L.hba1c.code, '2025-01-01', 8), o4('p1', L.hba1c.code, '2025-07-02', 7), o4('p1', L.hba1c.code, '2026-01-01', 6),
+    o4('p1', L.hba1c.code, '2026-01-01', 8), o4('p1', L.hba1c.code, '2026-01-01', 6, { unit: 'mmol/mol', n: 2 }),
+    o4('p1', L.sbp.code, '2025-03-01', 120, { unit: 'mmHg' })] });
+  const r = await s.eng.run(req({ mode: 'v4' })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'tests', 'series']);
+  const rows = r.sections[1].rows, h = rows.find(x => x[1] === L.hba1c.code && x[4] === '%'), m = rows.find(x => x[4] === 'mmol/mol'), b = rows.find(x => x[1] === L.sbp.code);
+  assert.deepStrictEqual(h.slice(0, 5), ['p1', L.hba1c.code, LOINC, L.hba1c.display, '%']);
+  assert.deepStrictEqual(h.slice(5, 15), [4, 3, '2025-01-01', 8, '2026-01-01', 7, -1, 365, -0.9998, 1], 'mean of the two 2026-01-01 values, 4 records on 3 days');
+  assert.deepStrictEqual(m.slice(5, 15), [2, 1, '2026-01-01', 6, '2026-01-01', 6, null, null, null, 0], 'one day: no change and no slope');
+  assert.deepStrictEqual(b.slice(5, 14), [1, 1, '2025-03-01', 120, '2025-03-01', 120, null, null, null]);
+  assert.deepStrictEqual(r.sections[2].rows.filter(x => x[3] === '%').map(x => x.slice(4)), [['2025-01-01', 8, 1], ['2025-07-02', 7, 1], ['2026-01-01', 7, 2]]);
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 3, 1, 7, 0, 0, 0, 0], ['p2', 0, 0, 0, 0, 0, 0, 0]]);
+  assert.match(r.notes[0], /^V4 uses codes, numbers and record dates.*never converted.*no reference range, goal or abnormal flag/);
+  const q = s.log.find(x => /effective_date::date, value ORDER/.test(x.sql)).sql; assert.ok(!/json_content/.test(q.slice(q.lastIndexOf(') SELECT '))), 'no raw FHIR');
+});
+
+test('V4 cuts at the as-of date and counts, never uses, records after it, undated, without a number or without a code', async () => {
+  const s = stub({ rows: [
+    o4('p1', L.hba1c.code, '2025-01-01', 9), o4('p1', L.hba1c.code, '2025-06-01', 7), o4('p1', L.hba1c.code, '2025-06-02', 5, { n: 2 }), o4('p1', L.hba1c.code, '2026-03-01', 4),
+    o4('p1', L.hba1c.code, null, 6, { n: 3 }), o4('p1', L.hba1c.code, '2025-02-01', null), o4('p1', L.hba1c.code, '2025-13-45', 3),
+    o4('p1', L.bmi.code, '2026-05-01', 30, { unit: 'kg/m2' }), o4('p1', null, '2025-01-01', 1, { n: 2 }), o4('outsider', L.hba1c.code, '2025-01-01', 1)] });
+  const r = await s.eng.run(req({ mode: 'v4', asOf: '2025-06-01' }));
+  const h = r.sections[1].rows.find(x => x[1] === L.hba1c.code);
+  assert.deepStrictEqual(h.slice(5, 14), [2, 2, '2025-01-01', 9, '2025-06-01', 7, -2, 151, -4.8377], 'the 2025-06-02 value is after as-of and is not used');
+  assert.deepStrictEqual(h.slice(15), [1, 4, 3], 'no number 1; undated 3 + one unreal date; after as-of 1 + 2');
+  assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 1, 1, 2, 4, 4, 1, 2], 'the BMI code has records only after as-of and is left out');
+  assert.ok(r.notes.includes('p1: 1 test code(s) have records only after 2025-06-01, so they are left out.')); assert.ok(r.notes.includes('p1: 2 lab or vital record(s) have no code, so V4 cannot list them.'));
+  assert.ok(!r.sections[1].rows.some(x => x[1] === L.bmi.code) && !JSON.stringify(r).includes('outsider'));
+  assert.match(r.notes[0], /cut at 2025-06-01/);
+});
+
+test('V4 slope is a least-squares line over days; a flat series is 0 and a rise is positive', async () => {
+  const flat = await stub({ rows: [o4('p1', L.hba1c.code, '2025-01-01', 7), o4('p1', L.hba1c.code, '2025-02-01', 7), o4('p1', L.hba1c.code, '2025-04-01', 7)] }).eng.run(req({ mode: 'v4' }));
+  assert.deepStrictEqual(flat.sections[1].rows[0].slice(11, 14), [0, 90, 0]); assert.ok(!Object.is(flat.sections[1].rows[0][13], -0));
+  const up = await stub({ rows: [o4('p1', L.hba1c.code, '2025-01-01', 1), o4('p1', L.hba1c.code, '2025-01-11', 2), o4('p1', L.hba1c.code, '2025-01-21', 3)] }).eng.run(req({ mode: 'v4' }));
+  assert.deepStrictEqual(up.sections[1].rows[0].slice(11, 14), [2, 20, 36.525]);
+});
+
+test('V4 reports missing cases and more than 2000 rows', async () => {
+  const rows = Array.from({ length: 2001 }, (_, i) => o4('p1', 'C' + String(i).padStart(4, '0'), '2025-01-01', 1));
+  const r = await stub({ p: [], rows }).eng.run(req({ mode: 'v4', patientIds: ['p1'] }));
+  assert.strictEqual(r.sections[1].rows.length, 2000); assert.ok(r.notes.includes('Only the first 2000 lab and vital record rows are listed; more exist.')); assert.ok(r.notes.includes('p1: not found in this scope.'));
+});
+
 const DB = process.env.TEST_DATABASE_URL;
-test('on a real database the V2 lab summary of the six demo cases agrees with the base table', { skip: DB ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
+test('on a real database the V2 and V4 lab results of the six demo cases agree with the base table', { skip: DB ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
   const { Pool } = require('pg'), S = require('../server'), { buildDemoPack } = require('../demo-pack');
   const pool = new Pool({ connectionString: DB });
   for (const x of (await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND (table_name LIKE 'fhir\\_%' OR table_name IN ('case_sets','case_templates','llm_consent'))")).rows) await pool.query(`DROP TABLE IF EXISTS "${x.table_name}" CASCADE`);
@@ -76,5 +124,13 @@ test('on a real database the V2 lab summary of the six demo cases agrees with th
       for (const w of q) { const row = mine.find(x => x[1] === w.code && x[4] === (w.unit || null)); assert.deepStrictEqual(row.slice(5), [w.n, w.m, w.lo, w.hi], `${id} ${w.code}`); numbers += w.m; }
     }
     assert.ok(numbers > 0, 'the pack has numeric results');
+    const res4 = await call('/api/case-analytics/run', { id: 'lab-trends', mode: 'v4', cases: ids.map(id => `batch:dbx/${id}`) }); const j4 = await res4.json(); assert.strictEqual(res4.status, 200, JSON.stringify(j4));
+    const out4 = j4.result || j4; let used = 0;
+    for (const id of ids) {
+      const w = (await pool.query("SELECT count(*)::int AS n FROM fhir_observation_dbx WHERE patient_id = $1 AND btrim(coalesce(code, '')) <> '' AND value IS NOT NULL AND effective_date IS NOT NULL", [id])).rows[0].n;
+      const o = out4.sections[0].rows.find(x => x[0] === id), sum = out4.sections[1].rows.filter(x => x[0] === id).reduce((a, x) => a + x[5], 0), ser = out4.sections[2].rows.filter(x => x[0] === id).reduce((a, x) => a + x[6], 0);
+      assert.deepStrictEqual([o[3], sum, ser], [w, w, w], id + ': records used agree in all three sections and with the base table'); used += w;
+    }
+    assert.ok(used > 0, 'the pack has dated numeric results');
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
 });
