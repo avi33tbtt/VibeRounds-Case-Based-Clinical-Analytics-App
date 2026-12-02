@@ -562,7 +562,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <button id="ctxClear" type="button" disabled>Clear saved context</button>
   </div>
   <p id="ctxMsg" class="muted" role="status">Load or save a case set to keep its context. The form still applies to this session.</p>
-  <p class="note">Readiness and the intelligence panels arrive with rows C5b, C5c and E4a.</p>
+  <h3 class="bkh">Readiness</h3>
+  <div class="exrow"><button id="rdRefresh" type="button" disabled>Refresh readiness</button></div>
+  <p id="rdMsg" class="muted" role="status">Load or save a case set to see which analyses can run.</p>
+  <div id="rdStrip" class="rdstrip" aria-label="Readiness by analysis mode"></div>
+  <div id="rdDetail" class="rddetail" aria-live="polite"></div>
+  <p class="note">The intelligence panels arrive with row E4a.</p>
 </section>
 <style>
 .bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
@@ -570,6 +575,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 #bkTable { border-collapse:collapse; width:100%; } #bkTable th, #bkTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); } #bkTable td button { margin-right:4px; }
 #basketChip { cursor:pointer; }
 .snbody { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; } .snitem { border:1px solid var(--line); border-radius:6px; padding:6px 10px; background:var(--bg); }
+.rdstrip { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; } .rdstrip button.chip { cursor:pointer; } .rddetail ul { margin:4px 0; padding-left:18px; }
 .snitem strong { display:block; font-size:12px; color:var(--muted); } .snitem ul { margin:2px 0; padding-left:18px; }
 </style>
 <script>
@@ -781,6 +787,58 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('snPick').addEventListener('change', e => load(e.target.value));
     $('snRefresh').addEventListener('click', () => { if (sn.key) return load(sn.key); });
     document.addEventListener('basket-changed', sync); sync();
+  });
+})();
+</script>
+<script>
+(function () {
+  // Readiness strip (row C5c): one chip per mode V1 to V5 from GET /api/cases/:id/readiness of the loaded (saved) case set. A chip says whether every
+  // analytic offered in that mode can run for every case; the reasons are in its hover text and, for keyboards and touch, in the list under the strip
+  // (click or Enter). V3 and V5 are shown as "later" until phase G. Nothing is stored; page text is set with textContent.
+  const MODES = ['v1', 'v2', 'v3', 'v4', 'v5'], rd = { id: null, token: 0, data: null, open: null };
+  const say = (t, bad) => { const m = $('rdMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+  const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const UP = m => m.toUpperCase();
+  function describe(m, list) {   // -> { text, cls, tip, lines }
+    if (!list) return { text: `${UP(m)} later`, cls: 'chip', tip: `${UP(m)} needs code enrichment (phase G) and is not available yet.`, lines: [`${UP(m)} needs code enrichment (phase G) and is not available yet.`] };
+    const offered = list.filter(a => a.offered), good = offered.filter(a => a.ok), bad = list.filter(a => !a.ok);
+    const lines = bad.map(a => `${a.title}: ${a.reasons.join(' ')}`);
+    if (!offered.length) return { text: `${UP(m)} none`, cls: 'chip', tip: `No catalog analytic is offered in ${UP(m)} yet.`, lines };
+    if (!bad.length) return { text: `${UP(m)} \u2713`, cls: 'chip ok', tip: `All ${list.length} analytics can run in ${UP(m)} for every case.`, lines: [`All ${list.length} analytics can run in ${UP(m)} for every case.`] };
+    const none = !good.length;
+    return { text: none ? `${UP(m)} \u2717` : `${UP(m)} ${good.length}/${list.length}`, cls: none ? 'chip bad' : 'chip', tip: lines.join('\n'), lines };
+  }
+  function showDetail() {
+    const box = $('rdDetail'); clear(box); if (!rd.data || !rd.open) return;
+    const d = describe(rd.open, rd.data.modes[rd.open]), h = el('strong', `${UP(rd.open)}: ${d.text}`); box.appendChild(h);
+    const ul = el('ul'); for (const l of d.lines) ul.appendChild(el('li', l)); box.appendChild(ul);
+  }
+  function render() {
+    const strip = $('rdStrip'); clear(strip); if (!rd.data) { showDetail(); return; }
+    for (const m of MODES) {
+      const d = describe(m, rd.data.modes[m]), b = el('button', d.text); b.className = d.cls;
+      b.setAttribute('type', 'button'); b.setAttribute('title', d.tip); b.setAttribute('aria-label', `${d.text}. ${d.tip.replace(/\n/g, ' ')}`);
+      b.addEventListener('click', () => { rd.open = rd.open === m ? null : m; showDetail(); });
+      strip.appendChild(b);
+    }
+    showDetail();
+  }
+  async function load() {
+    const cs = S.caseSet, t = ++rd.token; rd.data = null; rd.open = null; clear($('rdStrip')); clear($('rdDetail'));
+    $('rdRefresh').disabled = !cs;
+    if (!cs) { rd.id = null; say('Load or save a case set to see which analyses can run.'); return; }
+    rd.id = cs.id; say('Loading...');
+    try {
+      const d = await api(`/api/cases/${cs.id}/readiness`); if (t !== rd.token) return;
+      rd.data = d; render();
+      const gone = (d.orphans || []).length;
+      say(`Readiness of case set "${cs.name}" as saved` + (gone ? `; ${gone} case(s) are no longer in the data and are not counted` : '') + '. Save basket changes, then refresh.');
+    } catch (e) { if (t !== rd.token) return; say(e.message, true); }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('rdRefresh').addEventListener('click', load);
+    document.addEventListener('case-set-changed', load); load();
   });
 })();
 </script>
