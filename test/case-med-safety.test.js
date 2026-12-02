@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows D3b1 and D3b2a: case-catalog.js, analytic 7 "Medication safety" in V1, V2 and V4 (polypharmacy count, risky pairs from the demo list; V4 from prescribed dates, no overlap claimed). Stub pool for the logic; one real-database test at the end.
+// Checks for rows D3b1, D3b2a and D3b2b: case-catalog.js, analytic 7 "Medication safety" in V1, V2 and V4 (polypharmacy count, risky pairs from the demo list; V4 from prescribed dates, no overlap claimed). Stub pool for the logic; one real-database test at the end.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -67,6 +67,27 @@ test('V4 without an as-of date cuts nothing, and the default and V2 modes are un
   const r = await s.eng.run(req({ mode: 'v4' })); assert.match(r.notes[0], /No as-of date was given/);
   assert.deepStrictEqual(r.sections[1].rows[0].slice(3, 8), ['2024-01-01', '2024-01-01', '2024-01-01', '2024-02-01', 0]);
   const d = await s.eng.run(req({ mode: undefined })); assert.match(d.notes[0], /^V2 uses codes only/);
+});
+
+test('V4 with params.supplyDays adds a labelled assumed-overlap section (an upper bound, cut at as-of, zero when apart); without it the section is absent', async () => {
+  const rx4 = [
+    r4('p1', M.warfarin.code, { n_asof: 3, first_date: '2024-01-10', last_date: '2024-06-10' }), r4('p1', M.aspirin.code, { first_date: '2024-03-01', last_date: '2024-03-01' }),
+    r4('p2', M.lisinopril.code, { first_date: '2024-01-01', last_date: '2024-01-01' }), r4('p2', M.losartan.code, { first_date: '2024-06-01', last_date: '2024-06-01' })];
+  const off = await stub({ rx4 }).eng.run(req({ mode: 'v4', asOf: '2024-12-31' }));
+  assert.deepStrictEqual(off.sections.map(x => x.id), ['overview', 'pairs']); assert.match(off.notes[0], /Assumed supply is off/); assert.ok(!/ASSUMPTION/.test(off.notes[0]));
+  const on = await stub({ rx4 }).eng.run(req({ mode: 'v4', asOf: '2024-12-31', params: { supplyDays: 30 } })); assert.ok(E.validateResult(on).ok, E.validateResult(on).errors.join('; '));
+  assert.deepStrictEqual(on.sections.map(x => x.id), ['overview', 'pairs', 'overlap']); assert.deepStrictEqual(on.sections[1], off.sections[1], 'the observed pair table does not change');
+  assert.match(on.sections[2].title, /an assumption, not data/);
+  assert.deepStrictEqual(on.sections[2].rows, [['p1', M.warfarin.display, M.aspirin.display, '2024-07-10', '2024-03-31', 30], ['p2', M.lisinopril.display, M.losartan.display, '2024-01-31', '2024-07-01', 0]]);
+  assert.match(on.notes[0], /ASSUMPTION, not data: each record is taken to cover 30 day\(s\)/); assert.match(on.notes[0], /upper bound/); assert.match(on.notes[0], /not observed co-use/);
+  const cut = await stub({ rx4 }).eng.run(req({ mode: 'v4', asOf: '2024-03-20', params: { supplyDays: 30 } }));
+  assert.deepStrictEqual(cut.sections[2].rows[0], ['p1', M.warfarin.display, M.aspirin.display, '2024-03-20', '2024-03-20', 19], 'assumed ends are cut at the as-of date');
+  const none = await stub({ rx4 }).eng.run(req({ mode: 'v4', params: { supplyDays: 5 } })); assert.ok(none.sections[2].rows.length === 2, 'no as-of date: no cut');
+});
+
+test('V4 rejects a bad supplyDays with 400, as the medication history does', async () => {
+  for (const bad of [0, 366, 1.5, '30', true, [], {}]) await assert.rejects(stub().eng.run(req({ mode: 'v4', params: { supplyDays: bad } })), e => e.status === 400 && e.code === 'BAD_REQUEST', JSON.stringify(bad));
+  for (const ok of [undefined, null]) await stub().eng.run(req({ mode: 'v4', params: { supplyDays: ok } }));
 });
 
 test('V1 counts distinct drugs named in text and finds each demo risky pair, merging brand and generic, leaving out negated mentions', async () => {
