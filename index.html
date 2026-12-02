@@ -542,7 +542,23 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <thead><tr><th scope="col">Name</th><th scope="col">Scope</th><th scope="col">Cases</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
     <tbody id="bkBody"></tbody>
   </table></div>
-  <p class="note">Case snapshot, context, readiness and the intelligence panels arrive with rows C4c, C5a to C5c and E4a.</p>
+  <h3 class="bkh">Case context</h3>
+  <p class="muted">Why you are looking at this case and which part of its history matters. Only filled fields are kept. The context is saved with the loaded case set; the analysis mode is the one chosen in the header.</p>
+  <div class="exrow">
+    <label>Reason for review <textarea id="ctxReason" rows="2" maxlength="1000" aria-label="Reason for review"></textarea></label>
+    <label>Focus concepts (comma separated) <input id="ctxConcepts" aria-label="Focus concepts, comma separated" placeholder="for example E11, hypertension"></label>
+    <label>Index event <input id="ctxIndex" maxlength="200" aria-label="Index event" placeholder="a diagnosis or admission"></label>
+  </div>
+  <div class="exrow">
+    <label>Window: days before <input id="ctxBefore" type="number" min="0" max="36500" aria-label="Window, days before the index event"></label>
+    <label>days after <input id="ctxAfter" type="number" min="0" max="36500" aria-label="Window, days after the index event"></label>
+    <label>As of <input id="ctxAsOf" type="date" aria-label="As-of date"></label>
+    <span id="ctxMode" class="chip" role="status">Mode: V2 Codes</span>
+    <button id="ctxSave" type="button" disabled>Save context</button>
+    <button id="ctxClear" type="button" disabled>Clear saved context</button>
+  </div>
+  <p id="ctxMsg" class="muted" role="status">Load or save a case set to keep its context. The form still applies to this session.</p>
+  <p class="note">Case snapshot, readiness and the intelligence panels arrive with rows C5a to C5c and E4a.</p>
 </section>
 <style>
 .bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
@@ -562,7 +578,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const btn = (text, label, fn) => { const b = el('button', text); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
   const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
   const same = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
-  const forget = () => { bk.current = null; bk.loadedKeys = []; };
+  // The loaded set is also published as S.caseSet {id, name} (null when none) with a `case-set-changed` event, for the context form.
+  const setCurrent = c => { bk.current = c; S.caseSet = c ? { id: c.id, name: c.name } : null; document.dispatchEvent(new CustomEvent('case-set-changed', { detail: S.caseSet })); };
+  const forget = () => { setCurrent(null); bk.loadedKeys = []; };
 
   function renderBasket() {
     const list = $('bkList'); clear(list);
@@ -605,7 +623,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (!name) return say('Give the case set a name.', true);
     try {
       const d = await api('/api/cases', { method: 'POST', body: { name, keys: S.basket.slice() } });
-      bk.current = { id: d.case.id, name: d.case.name }; bk.loadedKeys = S.basket.slice(); say(`Saved "${d.case.name}".`); await refreshSets(); renderBasket();
+      setCurrent({ id: d.case.id, name: d.case.name }); bk.loadedKeys = S.basket.slice(); say(`Saved "${d.case.name}".`); await refreshSets(); renderBasket();
     } catch (e) { say(e.message, true); }
   }
   async function update() {
@@ -619,7 +637,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     try {
       const d = await api('/api/cases/' + s.id); if (t !== bk.token) return;
       const c = d.case, o = c.orphans || [], gone = d.scopeExists === false;
-      setBasket(c.keys.slice()); bk.current = { id: c.id, name: c.name }; bk.loadedKeys = c.keys.slice(); $('bkName').value = c.name;
+      setBasket(c.keys.slice()); setCurrent({ id: c.id, name: c.name }); bk.loadedKeys = c.keys.slice(); $('bkName').value = c.name;
       document.dispatchEvent(new CustomEvent('case-set-loaded', { detail: { id: c.id, name: c.name, context: c.context || null } }));
       say(gone ? `Loaded "${c.name}", but its batch or group is no longer in the database.` : o.length ? `Loaded "${c.name}". ${o.length} patient(s) are no longer in the data: ${o.slice(0, 5).join(', ')}${o.length > 5 ? ', ...' : ''}.` : `Loaded "${c.name}" (${c.keys.length} case(s)).`, gone || o.length > 0);
       renderBasket();
@@ -627,7 +645,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   }
   async function rename(s, value) {
     const name = String(value).trim(); if (!name) return say('Give the case set a name.', true);
-    try { await api('/api/cases/' + s.id, { method: 'PUT', body: { name } }); if (bk.current && bk.current.id === s.id) bk.current.name = name; bk.rename = null; say(`Renamed to "${name}".`); await refreshSets(); renderBasket(); }
+    try { await api('/api/cases/' + s.id, { method: 'PUT', body: { name } }); if (bk.current && bk.current.id === s.id) setCurrent({ id: s.id, name }); bk.rename = null; say(`Renamed to "${name}".`); await refreshSets(); renderBasket(); }
     catch (e) { say(e.message, true); }
   }
   async function remove(s) {
@@ -643,6 +661,55 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     document.addEventListener('basket-changed', renderBasket);
     document.querySelector('#tabBar [data-tab="workspace"]').addEventListener('click', refreshSets);
     renderBasket(); return refreshSets();
+  });
+})();
+</script>
+<script>
+(() => {
+  'use strict';
+  // Case context form (row C4c). S.context mirrors the form (null while the form is invalid) for later rows. It is stored only with the loaded
+  // case set (PUT /api/cases/:id, owner-only); nothing goes to browser storage. Window keys: daysBefore, daysAfter around the index event.
+  const MODES = { v1: 'V1 Text', v2: 'V2 Codes', v3: 'V3 Enriched codes', v4: 'V4 Codes + time', v5: 'V5 Enriched codes + time' };
+  const FIELDS = ['ctxReason', 'ctxConcepts', 'ctxIndex', 'ctxBefore', 'ctxAfter', 'ctxAsOf'];
+  const say = (t, bad) => { const m = $('ctxMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const realDate = s => { if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false; const d = new Date(s + 'T00:00:00Z'); return !isNaN(d) && d.toISOString().slice(0, 10) === s; };
+  const days = (id, label) => { const t = $(id).value.trim(); if (!t) return { none: true }; const n = Number(t); return Number.isInteger(n) && n >= 0 && n <= 36500 ? { n } : { error: `${label} must be a whole number of days from 0 to 36500.` }; };
+  function readForm() {   // mirrors the server limits so errors show at once; the server stays the authority
+    const reason = $('ctxReason').value.trim(), index = $('ctxIndex').value.trim(), asOf = $('ctxAsOf').value.trim(), c = { mode: S.mode };
+    const concepts = $('ctxConcepts').value.split(',').map(x => x.trim()).filter(Boolean);
+    if (reason.length > 1000) return { error: 'The reason can be at most 1000 characters.' };
+    if (index.length > 200) return { error: 'The index event can be at most 200 characters.' };
+    if (concepts.length > 20 || concepts.some(x => x.length > 64)) return { error: 'Use at most 20 focus concepts of at most 64 characters each.' };
+    const b = days('ctxBefore', 'Days before'), a = days('ctxAfter', 'Days after'); if (b.error || a.error) return { error: b.error || a.error };
+    if (asOf && !realDate(asOf)) return { error: 'As of must be a real date like 2026-01-31.' };
+    if (reason) c.reason = reason; if (index) c.indexEvent = index; if (concepts.length) c.focusConcepts = concepts; if (asOf) c.asOf = asOf;
+    if (!b.none || !a.none) c.window = { ...(b.none ? {} : { daysBefore: b.n }), ...(a.none ? {} : { daysAfter: a.n }) };
+    return { context: c };
+  }
+  const sync = () => { const r = readForm(); S.context = r.context || null; return r; };
+  const showMode = () => { $('ctxMode').textContent = 'Mode: ' + (MODES[S.mode] || S.mode); };
+  function setMode(m) { if (!MODES[m] || S.mode === m) return; S.mode = m; $('modeSelect').value = m; document.dispatchEvent(new CustomEvent('mode-changed', { detail: m })); }
+  function fill(c) {
+    c = c || {}; const w = c.window || {};
+    $('ctxReason').value = c.reason || ''; $('ctxIndex').value = c.indexEvent || ''; $('ctxConcepts').value = (c.focusConcepts || []).join(', ');
+    $('ctxBefore').value = w.daysBefore === undefined ? '' : String(w.daysBefore); $('ctxAfter').value = w.daysAfter === undefined ? '' : String(w.daysAfter); $('ctxAsOf').value = c.asOf || '';
+    if (c.mode) setMode(c.mode);
+    showMode(); sync();
+  }
+  const enable = () => { $('ctxSave').disabled = $('ctxClear').disabled = !S.caseSet; };
+  async function store(clear) {
+    const cs = S.caseSet; if (!cs) return say('Load or save a case set first; its context is stored with it.', true);
+    let ctx = null; if (!clear) { const r = sync(); if (r.error) return say(r.error, true); ctx = r.context; }
+    try { await api('/api/cases/' + cs.id, { method: 'PUT', body: { context: ctx } }); if (clear) fill(null); say(clear ? `Cleared the saved context of "${cs.name}".` : `Saved the context with "${cs.name}".`); }
+    catch (e) { say(e.message, true); }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    for (const id of FIELDS) $(id).addEventListener('input', sync);
+    $('ctxSave').addEventListener('click', () => store(false)); $('ctxClear').addEventListener('click', () => store(true));
+    document.addEventListener('case-set-changed', enable);
+    document.addEventListener('case-set-loaded', e => fill(e.detail && e.detail.context));
+    document.addEventListener('mode-changed', () => { showMode(); sync(); });
+    enable(); showMode(); sync();
   });
 })();
 </script>
