@@ -1312,6 +1312,43 @@ async function changedV4(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 13: Data quality of the case (D7a: V2; D7b: V4; D7c: V1) ----
+// V2 reads codes only: per case and domain, how many records carry a code, and for the domains that store a code system (problems, observations, allergies) whether the system is
+// one the demo dictionary knows (`T.SYSTEMS`), another system, or not stated. Medication, procedure and immunization records store no system. A known system says nothing about
+// whether the code itself is valid. No text and no dates are read. Allergy codes need the derived columns of the views, so the analytic asks for them (`text`).
+const KNOWN_SYS = new Set(Object.values(T.SYSTEMS));
+const DQ_DOMAINS = [['dx', 'Problems', 'code', 'code_system'], ['ob', 'Observations', 'code', 'code_system'], ['rx', 'Medications', 'medication_code', null], ['pr', 'Procedures', 'code', null], ['al', 'Allergies', 'code', 'code_system'], ['im', 'Immunizations', 'vaccine_code', null]];
+const SQL_DQ2 = Object.fromEntries(DQ_DOMAINS.map(([v, , code, sys]) => [v, `SELECT patient_id, ${sys ? `NULLIF(btrim(${sys}), '')` : 'NULL::text'} AS sys, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE NULLIF(btrim(${code}), '') IS NOT NULL)::int AS n_coded FROM ${v} GROUP BY patient_id${sys ? `, NULLIF(btrim(${sys}), '')` : ''} ORDER BY patient_id${sys ? `, NULLIF(btrim(${sys}), '')` : ''} LIMIT ${MAX_ROWS + 1}`]));
+const pct1 = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
+async function qualityV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, new Map(DQ_DOMAINS.map(([v]) => [v, { n: 0, coded: 0, known: 0, other: 0, none: 0, sys: new Map() }]))])), unknown = [];
+  for (const [v, label, , sysCol] of DQ_DOMAINS) {
+    for (const r of capRows((await ctx.query(SQL_DQ2[v])).slice().sort(cmpCase), notes, label.toLowerCase())) {
+      const t = st.get(r.patient_id); if (!t) continue;
+      const d = t.get(v), sys = text(r.sys); d.n += r.n; d.coded += r.n_coded;
+      if (!sysCol || r.n_coded === 0) continue;
+      if (sys === null) d.none += r.n_coded; else if (KNOWN_SYS.has(sys)) d.known += r.n_coded; else { d.other += r.n_coded; d.sys.set(sys, (d.sys.get(sys) || 0) + r.n_coded); }
+    }
+  }
+  const overview = [], domains = [];
+  for (const id of ids) {
+    let n = 0, coded = 0, other = 0;
+    for (const [v, label, , sysCol] of DQ_DOMAINS) {
+      const d = st.get(id).get(v); n += d.n; coded += d.coded; other += d.other;
+      domains.push([id, label, d.n, d.coded, d.n - d.coded, pct1(d.coded, d.n), sysCol ? d.known : null, sysCol ? d.other : null, sysCol ? d.none : null]);
+      for (const [sys, k] of [...d.sys.entries()].sort((a, b) => cmp(a[0], b[0]))) unknown.push([id, label, sys.length > 255 ? sys.slice(0, 255) : sys, k]);
+    }
+    overview.push([id, n, coded, n - coded, pct1(coded, n), other]);
+  }
+  notes.unshift(`V2 reads codes only: a record counts as coded when it has a non-empty code. Code systems are stored for problems, observations and allergies only; medication, procedure and immunization records store a code with no system, so their system columns are empty. A "known" system is one of the ${KNOWN_SYS.size} in the demo dictionary (SNOMED CT, LOINC, RxNorm, CVX); it says nothing about whether the code itself is valid. Coding percentages are of all records of the domain. No record date and no text is read (V4 reads dates, V1 text).`);
+  return { sections: [
+    { id: 'overview', title: 'Data quality of the case: coding', kind: 'table', cols: ['Case', 'Records', 'Records with a code', 'Records without a code', 'Coded (% of records)', 'Coded records with an unknown code system'], rows: overview },
+    { id: 'domains', title: 'Coding by record type', kind: 'table', cols: ['Case', 'Record type', 'Records', 'With a code', 'Without a code', 'Coded (% of records)', 'Coded, known system', 'Coded, other system', 'Coded, no system stated'], rows: domains },
+    { id: 'systems', title: 'Code systems not in the demo dictionary (as stored)', kind: 'table', cols: ['Case', 'Record type', 'Code system (as stored)', 'Coded records'], rows: unknown }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -1324,7 +1361,8 @@ const ANALYTICS = [
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
   { id: 'care-gaps', title: 'Care gaps and screening', version: '3', text: ['v1'], v1: careGapsV1, v3: careGapsV2, v4: careGapsV4 },
   { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
-  { id: 'what-changed', title: 'What changed since', version: '1', v4: changedV4 }
+  { id: 'what-changed', title: 'What changed since', version: '1', v4: changedV4 },
+  { id: 'data-quality', title: 'Data quality of the case', version: '1', text: ['v2'], v3: qualityV2 }
 ];
 
 function registerAll(engine) {
@@ -1332,12 +1370,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV2, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'data-quality' ? m.join() === 'v2' : ['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
