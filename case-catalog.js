@@ -959,6 +959,28 @@ async function controlV1(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 6: Encounter history (D5a1: V2 only so far; V4 comes in D5a2 and D5a3, V1 in D5a5) ----
+// V2 reads the class code of each encounter exactly as stored (for example AMB, EMER, IMP). The demo dictionary has no class names, so none are invented (CD-8).
+// No dates are read, so there is no length of stay, no order and no readmission here; those need V4.
+const SQL_EN2 = `SELECT patient_id, NULLIF(btrim(encounter_type), '') AS cls, COUNT(*)::int AS n FROM en GROUP BY patient_id, NULLIF(btrim(encounter_type), '') ORDER BY patient_id, NULLIF(btrim(encounter_type), '') LIMIT ${MAX_ROWS + 1}`;
+
+async function encountersV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { n: 0, no: 0, cls: new Set() }])), list = [];
+  for (const r of capRows((await ctx.query(SQL_EN2)).slice().sort((a, b) => cmpCase(a, b) || cmp(String(a.cls ?? ''), String(b.cls ?? ''))), notes, 'encounter')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    t.n += r.n;
+    if (!text(r.cls)) { t.no += r.n; continue; }
+    t.cls.add(String(r.cls)); list.push([r.patient_id, String(r.cls), r.n]);
+  }
+  for (const id of ids) { const t = st.get(id); if (t.no > 0) notes.push(`${id}: ${t.no} encounter record(s) have no class code, so V2 counts them but cannot list a class for them.`); }
+  notes.unshift('V2 uses the encounter class code only, exactly as stored (such as AMB, EMER or IMP); the demo dictionary has no class names, so none are given and a code is not interpreted. No record dates are read, so there is no length of stay, no order in time, no emergency visit or admission timeline and no readmission flag (V4 reads dates). Text is not read.');
+  return { sections: [
+    { id: 'overview', title: 'Encounter history', kind: 'table', cols: ['Case', 'Encounter records', 'Distinct class codes', 'Records without a class code'], rows: ids.map(id => { const t = st.get(id); return [id, t.n, t.cls.size, t.no]; }) },
+    { id: 'classes', title: 'Encounters by class code (as stored)', kind: 'table', cols: ['Case', 'Class code (as stored)', 'Records'], rows: list }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -967,7 +989,8 @@ const ANALYTICS = [
   { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
   { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 },
-  { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 }
+  { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
+  { id: 'encounter-history', title: 'Encounter history', version: '1', v3: encountersV2 }
 ];
 
 function registerAll(engine) {
@@ -975,12 +998,13 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV2 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  const PARTIAL = new Set(['encounter-history']);   // offered in fewer modes until D5a5; take this line out then
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(PARTIAL.has(a.id) ? m.length >= 1 && m.every(x => ['v1', 'v2', 'v4'].includes(x)) : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
