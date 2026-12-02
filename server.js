@@ -367,6 +367,8 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     const suffix = sanitizeBatchId(batchId);
     if (!validSuffix(suffix)) return res.status(400).json({ success: false, error: `batchId must contain letters or digits and give a name of at most ${MAX_SUFFIX} characters (letters, digits, underscore).` });
     if (!bundle || !Array.isArray(bundle.entry)) return res.status(400).json({ success: false, error: 'Invalid FHIR Bundle format: expected a Bundle with an entry array, an array of resources, or a single resource' });
+    // CD-11: only de-identified, ethically approved and legally permitted data. The caller must state that it confirmed this.
+    if (body.attested !== true) return res.status(400).json({ success: false, code: 'ATTESTATION_REQUIRED', error: 'Import refused: confirm the data-use statement (only de-identified, ethically approved and legally permitted data) and send attested:true.' });
 
     const client = await pool.connect();
     try {

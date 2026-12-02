@@ -119,7 +119,65 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </script>
 <!-- END:connect -->
 <!-- BEGIN:import -->
-<section class="tab" id="tab-import" role="tabpanel" hidden><h2>Import data</h2><p class="note">File import arrives with row B4c; synthetic generator and HAPI fetch with row B4d.</p></section>
+<section class="tab" id="tab-import" role="tabpanel" hidden>
+  <h2>Import data</h2>
+  <div class="note" id="impNotice"><strong>Data-use rule.</strong> Only de-identified, ethically approved and legally permitted data may be used here. The app's own de-identification options reduce what is sent to a model; they are data minimisation, not a certification that data is de-identified. You remain responsible for this confirmation.</div>
+  <p><label><input type="checkbox" id="impAttest"> I confirm the data I am importing is de-identified, ethically approved and legally permitted to use.</label></p>
+  <h3>FHIR file</h3>
+  <p class="muted">A JSON Bundle, a JSON array of resources, or NDJSON (one resource per line).</p>
+  <p><label>File <input type="file" id="impFile" accept=".json,.ndjson,.jsonl,application/json"></label></p>
+  <p><label>Batch name <input id="impBatch" maxlength="30" placeholder="letters, digits, underscore (max 30)"></label></p>
+  <p><label>Import password <input id="impPw" type="password" autocomplete="off"></label></p>
+  <button id="impGo" type="button" disabled>Import</button>
+  <span id="impMsg" role="status" class="muted"></span>
+  <p id="impResult" class="muted"></p>
+</section>
+<script>
+(() => {
+  // Accepts a Bundle, an array of resources, one resource, or NDJSON. Returns { bundle, count } or throws a readable error.
+  function parseFhirText(text, name) {
+    const body = String(text || '').replace(/^\uFEFF/, '').trim();
+    if (!body) throw new Error('The file is empty.');
+    const nd = /\.(ndjson|jsonl)$/i.test(name || '');
+    if (!nd) { try { const j = JSON.parse(body); return { bundle: j, count: Array.isArray(j) ? j.length : (j && Array.isArray(j.entry)) ? j.entry.length : 1 }; } catch (e) { if (!body.includes('\n')) throw new Error('Not valid JSON: ' + e.message); } }
+    const out = [], lines = body.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i].trim(); if (!ln) continue;
+      let r; try { r = JSON.parse(ln); } catch (e) { throw new Error(`Line ${i + 1} is not valid JSON.`); }
+      if (!r || typeof r !== 'object' || !r.resourceType) throw new Error(`Line ${i + 1} is not a FHIR resource.`);
+      out.push(r);
+    }
+    if (!out.length) throw new Error('No resources found in the file.');
+    return { bundle: out, count: out.length };
+  }
+  window.parseFhirText = parseFhirText;
+  const say = (t, bad) => { const m = $('impMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const gate = () => { $('impGo').disabled = !$('impAttest').checked; };
+  async function doImport() {
+    if (!$('impAttest').checked) { say('Tick the data-use confirmation first.', true); return; }
+    const file = $('impFile').files && $('impFile').files[0], batch = $('impBatch').value.trim(), pw = $('impPw').value;
+    if (!file) { say('Choose a file.', true); return; }
+    if (!batch) { say('Enter a batch name.', true); return; }
+    if (!pw) { say('Enter the import password.', true); return; }
+    $('impResult').textContent = '';
+    try {
+      say('Reading file...');
+      const parsed = parseFhirText(await file.text(), file.name);
+      say(`Importing ${parsed.count} resource(s)...`);
+      const r = await api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: parsed.bundle, attested: true } });
+      const c = r.imported || {};
+      say(r.message || 'Imported.');
+      $('impResult').textContent = `Batch ${r.batchSuffix}: ` + Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ');
+    } catch (e) { say(e.message, true); }
+    $('impPw').value = '';
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('impAttest').addEventListener('change', gate);
+    $('impGo').addEventListener('click', doImport);
+    gate();
+  });
+})();
+</script>
 <!-- END:import -->
 <!-- BEGIN:explorer -->
 <section class="tab" id="tab-explorer" role="tabpanel" hidden><h2>Patient Data Explorer</h2><p class="note">Find and choose cases. Arrives with rows C3a to C3d.</p></section>
