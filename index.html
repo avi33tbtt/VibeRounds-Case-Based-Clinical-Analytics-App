@@ -351,6 +351,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   </table></div>
   <aside id="exDrawer" class="exdrawer" aria-label="Patient record preview" hidden>
     <div class="exrow"><strong id="exDrawerTitle">Patient</strong><button id="exClose" type="button">Close</button></div>
+    <div class="exrow"><button id="exAdd" type="button" disabled>Add to basket</button><button id="exOpen" type="button" disabled>Open as single case</button><span id="exBasketMsg" class="muted" role="status"></span></div>
+    <div id="exTimeline" class="extable" aria-label="Timeline of dated records"></div>
+    <p id="exTimeNote" class="muted"></p>
     <p id="exRecMsg" class="muted" role="status"></p>
     <div id="exTabs" class="exrow" role="tablist" aria-label="Record domains"></div>
     <div class="extable"><table><thead><tr id="exRecHead"></tr></thead><tbody id="exRecBody"></tbody></table></div>
@@ -363,6 +366,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 .exbars { display:flex; gap:3px; align-items:flex-end; height:22px; } .exbar { width:10px; background:var(--accent); min-height:2px; border-radius:2px 2px 0 0; }
 .fit { margin-right:3px; } .fit.off { opacity:.45; text-decoration:line-through; }
 .exdrawer { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:10px 0; background:var(--bg); } .exdrawer th, .exdrawer td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); }
+.tl-lane { stroke:var(--line); } .tl-text { fill:var(--muted); font-size:10px; } .tl-dot { stroke:var(--panel); stroke-width:1; }
+.tl-condition { fill:#b42318; } .tl-medication { fill:#1f6feb; } .tl-lab { fill:#1a7f37; } .tl-procedure { fill:#9a6700; } .tl-encounter { fill:#8250df; } .tl-immunization { fill:#0a7d8c; }
 .exdrawer button[aria-selected="true"] { border-color:var(--accent); font-weight:600; }
 #exBody tr { cursor:pointer; } #exBody tr:hover { background:var(--bg); }
 </style>
@@ -416,15 +421,47 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (dr.rec.truncated && dr.rec.truncated[k]) notes.push('Only the first rows are shown.');
     $('exRecMsg').textContent = notes.join(' ');
   }
+  // Timeline: one lane per record type, dated records only, x = date. Plain SVG built with the DOM (text only).
+  const NS = 'http://www.w3.org/2000/svg', LANES = ['condition', 'medication', 'lab', 'procedure', 'encounter', 'immunization'];
+  const svgEl = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const [k, x] of Object.entries(attrs || {})) e.setAttribute(k, String(x)); if (text !== undefined) e.textContent = text; return e; };
+  function drawTimeline(rec) {
+    const box = $('exTimeline'); clear(box);
+    const ev = (rec.timeline || []).filter(e => LANES.includes(e.type) && Number.isFinite(Date.parse(e.date)));
+    const und = Object.entries(rec.undated || {}).map(([k, n]) => `${n} ${k}`).join(', ');
+    $('exTimeNote').textContent = (ev.length ? '' : 'No dated records to draw. ') + (und ? `Undated, not drawn: ${und}.` : '') + (rec.truncated && rec.truncated.timeline ? ' Timeline was cut at the server limit.' : '');
+    if (!ev.length) return;
+    const W = 720, L = 90, R = 12, LH = 20, H = 20 + LANES.length * LH + 18, t0 = Date.parse(ev[0].date), t1 = Date.parse(ev[ev.length - 1].date) || t0;
+    const xOf = d => (t1 === t0 ? (L + W - R) / 2 : L + (W - L - R) * (Date.parse(d) - t0) / (t1 - t0));
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': `Timeline of ${ev.length} dated records` });
+    LANES.forEach((k, i) => { const y = 20 + i * LH + LH / 2; svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: y, y2: y, class: 'tl-lane' })); svg.appendChild(svgEl('text', { x: 4, y: y + 3, class: 'tl-text' }, k)); });
+    for (const e of ev) {
+      const c = svgEl('circle', { cx: xOf(e.date).toFixed(1), cy: 20 + LANES.indexOf(e.type) * LH + LH / 2, r: 4, class: 'tl-dot tl-' + e.type });
+      c.appendChild(svgEl('title', {}, `${e.date}${e.end ? ' to ' + e.end : ''}: ${e.label}`)); svg.appendChild(c);
+    }
+    svg.appendChild(svgEl('text', { x: L, y: H - 4, class: 'tl-text' }, ev[0].date)); svg.appendChild(svgEl('text', { x: W - R, y: H - 4, class: 'tl-text', 'text-anchor': 'end' }, ev[ev.length - 1].date));
+    box.appendChild(svg);
+  }
+  // Basket rules mirror case-scope.js (the server stays the authority): max 20, one scope, no repeats. Keys are `<scope>/<patient id>`.
+  const MAX_BASKET = 20, scopeOf = k => k.slice(0, k.indexOf('/'));
+  const keyOf = () => (dr.rec && dr.rec.patient && dr.rec.patient.caseKey) || null;
+  const bmsg = t => { $('exBasketMsg').textContent = t; };
+  function addToBasket() {
+    const key = keyOf(); if (!key) { bmsg('This patient cannot be added (id not usable as a case key).'); return false; }
+    if (S.basket.includes(key)) { bmsg('Already in the basket.'); return true; }
+    if (S.basket.length && scopeOf(S.basket[0]) !== scopeOf(key)) { bmsg('All cases in a basket must come from the same batch or group. Clear the basket or open this patient as a single case.'); return false; }
+    if (S.basket.length >= MAX_BASKET) { bmsg(`A basket can hold at most ${MAX_BASKET} cases.`); return false; }
+    setBasket([...S.basket, key]); bmsg(`Added. ${S.basket.length} in the basket.`); return true;
+  }
+  function openSingle() { const key = keyOf(); if (!key) { bmsg('This patient cannot be opened as a case (id not usable as a case key).'); return; } setBasket([key]); bmsg('Opened as a single case.'); showTab('workspace'); }
   async function openPatient(p, scope) {
     const t = ++dr.token, i = scope.indexOf(':'), q = new URLSearchParams();
     q.set('id', p.patientId); q.set(scope.slice(0, i) === 'group' ? 'batchGroup' : 'batchId', scope.slice(i + 1));
     if (scope.slice(0, i) === 'group' && p.batch) q.set('batch', p.batch);
-    $('exDrawer').hidden = false; $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody'));
+    $('exDrawer').hidden = false; $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; $('exAdd').disabled = true; $('exOpen').disabled = true;
     try {
       const r = await api('/api/explorer/patient?' + q.toString());
       if (t !== dr.token) return;                 // a newer click won
-      dr.rec = r; dr.tab = 'conditions'; drawRecords();
+      dr.rec = r; dr.tab = 'conditions'; drawRecords(); drawTimeline(r); $('exAdd').disabled = !keyOf(); $('exOpen').disabled = !keyOf();
     } catch (e) { if (t === dr.token) $('exRecMsg').textContent = e.message; }
   }
   const say = (t, bad) => { const m = $('exMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
@@ -473,6 +510,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const search = () => { ex.offset = 0; ex.scope = $('exScope').value; return load(); };
   document.addEventListener('DOMContentLoaded', () => {
     $('exSearch').addEventListener('click', search);
+    $('exAdd').addEventListener('click', addToBasket); $('exOpen').addEventListener('click', openSingle);
     $('exClose').addEventListener('click', () => { dr.token++; $('exDrawer').hidden = true; });
     $('exScope').addEventListener('change', search);
     $('exPrev').addEventListener('click', () => { ex.offset = Math.max(0, ex.offset - PAGE); return load(); });
