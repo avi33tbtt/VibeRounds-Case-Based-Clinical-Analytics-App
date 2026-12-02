@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 34 | 13 | D3b1 (D3c1 and D3b3 wait for you) |
+| D Case engine and analytics | 34 | 14 | D3b2 (D3c1 and D3b3 wait for you) |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D3b-split-2026-12-02.zip`. Last commit pushed to the project repo: `d2987e5` (D3a1, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D3b1-2026-12-02.zip`. Last commit pushed to the project repo: `f47e3b7` (checked with git log; includes D3a2 code and tracker updates). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | D3b1 | case-D3b1-2026-12-02.zip | `case-catalog.js` (analytic `medication-safety` V1 and V2: `safetyV1`, `safetyV2`, `PAIRS`, `pairsOf`), `test/case-med-safety.test.js` (new), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | 9 new pass (8 stub + 1 real-DB); with catalog, routes, medications, analytics, run, cache, readiness, case-scope, permissions, audit, readonly, readiness-ui, scaffold, vendor all pass on PostgreSQL 16, Node 22; selftests pass; 7 breakage checks seen (1 survived, test strengthened) | |
 | 2026-12-02 | (split) | case-D3b-split-2026-12-02.zip | D3b split into D3b1 (V1 and V2 risky pairs, polypharmacy), D3b2 (V4 from prescribed dates, optional assumed supply), D3b3 (allergy conflicts, needs your choice on a demo allergen to drug mapping); D9a now needs D3b2 (tracker only). Also repaired the D3a1 row (stray TODO cell) | n/a | |
 | 2026-12-02 | (split) | case-D3c-split-2026-12-02.zip | D3c split into D3c1 (views `al` code and date, needs your OK), D3c2 (V1), D3c3 (V2), D3c4 (V4), D3c5 (snapshot allergy name fix, needs your OK); D9a now needs D3c4 (tracker only). Found on the demo pack: allergy `substance` is display text, so the snapshot's allergy name lookup by code is always empty | n/a | |
 | 2026-12-02 | D3a2 | case-D3a2-2026-12-02.zip | `case-catalog.js` (`medsV4`, `SQL4.rxGaps`; analytic `medication-history` now V1, V2, V4, text columns for V1 and V4; optional `params.supplyDays` 1 to 365 adds an assumed-supply section, off by default), `test/case-medications.test.js` (V4 stub and real-DB tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | 37 pass in the 3 touched files; full suite 277: 276 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 3 breakage checks (gap vs supply edges, as-of edge) caught after 2 first survived and tests were strengthened | |
