@@ -1,5 +1,5 @@
 'use strict';
-// Checks for row D5b1: case-catalog.js, analytic 10 "Care gaps and screening", V2 (demo screening rules, eligible by age and sex, procedure code ever recorded) and V4 (dates: inside interval, overdue, never). V1 comes in D5b4. Stub pool only.
+// Checks for row D5b1: case-catalog.js, analytic 10 "Care gaps and screening", V2 (demo screening rules, eligible by age and sex, procedure code ever recorded) V4 (dates: inside interval, overdue, never) and V1 (text). Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -11,13 +11,14 @@ const MAMMO_LABEL = 'Mammography (women 50-74, every 2 years)', COLON_LABEL = 'C
 const P = [{ patient_id: 'p1', gender: 'female', age_years: 55 }, { patient_id: 'p2', gender: 'male', age_years: 60 }];
 const pr = (id, code, n = 1) => ({ patient_id: id, code, n });
 
-function stub({ p = P, rows = [], rows4 = [] } = {}) {
+function stub({ p = P, rows = [], rows4 = [], rows1 = [] } = {}) {
   const log = [];
   const client = { async query(sql, params) {
     log.push({ sql, params });
     if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
     if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: p.map(r => ({ patient_id: r.patient_id })) };
     if (/ FROM p ORDER BY patient_id$/.test(sql)) return { rows: p };
+    if (/ FROM pr GROUP BY 1, 2, 3/.test(sql)) return { rows: rows1 };
     if (/ FROM pr GROUP BY patient_id, code, performed_date::date/.test(sql)) return { rows: rows4 };
     if (/ FROM pr GROUP BY patient_id, code/.test(sql)) return { rows };
     return { rows: [] };
@@ -27,10 +28,9 @@ function stub({ p = P, rows = [], rows4 = [] } = {}) {
 }
 const req = (o = {}) => ({ analyticId: 'care-gaps', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
 
-test('registered in V2 and V4 for now; V1 is refused with 400', async () => {
+test('registered in V1, V2 and V4; V1 asks for the text columns, V2 and V4 do not', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'care-gaps');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v2', 'v4']);
-  for (const mode of ['v1']) await assert.rejects(stub().eng.run(req({ mode })), e => e.status === 400 && e.code === 'MODE_NOT_OFFERED', mode);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1']);
 });
 
 test('V2 checks eligibility by the demo rules, counts coded records per screening, other procedures and records without a code, and ignores other cases', async () => {
@@ -114,4 +114,34 @@ test('the V4 query reads no text or raw FHIR; missing cases and more than 2000 r
   const r = await s.eng.run(req({ mode: 'v4', patientIds: ['p1'] }));
   assert.ok(r.notes.includes('Only the first 2000 procedure rows are listed; more exist.')); assert.ok(r.notes.includes('p1: not found in this scope.')); assert.strictEqual(r.sections[0].rows[0][9], 2000);
   const q = s.log.find(x => /performed_date::date ORDER BY/.test(x.sql)).sql; assert.ok(!/json_content|display|note/.test(q.slice(q.lastIndexOf(') SELECT '))));
+});
+
+const e1 = (id, label, source, n = 1) => ({ patient_id: id, label, source, n });
+
+test('V1 names screenings from text with whole-word demo words, leaves out negated mentions, counts other text and records without text', async () => {
+  const r = await stub({ rows1: [e1('p1', 'mammogram', 'name', 2), e1('p1', 'mammography follow-up', 'narrative'), e1('p1', 'no colonoscopy done', 'name', 3), e1('p1', 'chest x-ray', 'name', 4), e1('p1', null, 'narrative', 5),
+    e1('p2', 'colonoscopy but no mammogram', 'name', 2), e1('outsider', 'mammogram', 'name', 9)] }).eng.run(req({ mode: 'v1' }));
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'screenings']);
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 55, 'female', 2, 1, 1, 0, 3, 4, 5], ['p2', 60, 'male', 1, 1, 0, 0, 0, 0, 0]]);
+  assert.deepStrictEqual(r.sections[1].rows, [['p1', MAMMO_LABEL, 'yes', 3], ['p1', COLON_LABEL, 'yes', 0], ['p2', MAMMO_LABEL, 'no', 0], ['p2', COLON_LABEL, 'yes', 2]]);
+  assert.ok(r.notes.includes('p1: 3 procedure record(s) mention a screening only after a negation word (such as "no" or "denies"), so they are left out.'));
+  assert.ok(r.notes.includes('p1: 5 procedure record(s) have no text, so V1 cannot read them (V2 reads their codes).'));
+  assert.match(r.notes[0], /^V1 reads text only.*demo words.*negation word.*not clinical guidance.*does not show that the screening was not done.*No codes and no dates/); assert.ok(!JSON.stringify(r).includes('outsider'));
+});
+
+test('V1 does not match inside other words, gives unknown for a missing age or sex, and asks for the text columns without reading codes or dates', async () => {
+  const p = [{ patient_id: 'p1', gender: 'female', age_years: 55 }, { patient_id: 'p2', gender: null, age_years: null }];
+  const s = stub({ p, rows1: [e1('p1', 'mammograms', 'name', 2), e1('p1', 'colonoscopy', 'name')] }); const r = await s.eng.run(req({ mode: 'v1', asOf: '2025-01-01' }));
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 55, 'female', 2, 1, 1, 0, 0, 2, 0], ['p2', null, null, 0, 0, 0, 2, 0, 0, 0]]);
+  assert.deepStrictEqual(r.sections[1].rows.filter(x => x[0] === 'p2').map(x => x[2]), ['unknown', 'unknown']); assert.ok(r.notes.includes('p2: no birth date, so age rules cannot be checked.')); assert.match(r.notes[0], /age on 2025-01-01/);
+  const w = s.log.find(x => /WITH /.test(x.sql) && / FROM p /.test(x.sql)).sql; assert.ok(/ AS display\b/.test(w) && / AS note\b/.test(w), 'the views were built with the text columns');
+  const q = s.log.find(x => / FROM pr GROUP BY 1, 2, 3/.test(x.sql)).sql; assert.ok(!/performed_date|\bcode\b|json_content/.test(q.slice(q.lastIndexOf(') SELECT '))), 'no code, no date, no raw FHIR');
+  assert.ok(!s.log.some(x => / FROM pr GROUP BY patient_id, code/.test(x.sql)), 'V1 does not run the V2 or V4 query');
+});
+
+test('V1 reports more than 2000 rows and cases that are not found', async () => {
+  const s = stub({ p: [], rows1: Array.from({ length: 2001 }, (_, i) => e1('p1', 'visit ' + String(i).padStart(4, '0'), 'name')) });
+  const r = await s.eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
+  assert.ok(r.notes.includes('Only the first 2000 procedure rows are listed; more exist.')); assert.ok(r.notes.includes('p1: not found in this scope.')); assert.strictEqual(r.sections[0].rows[0][8], 2000);
 });
