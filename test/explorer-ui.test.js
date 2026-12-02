@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['exScope', 'exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort', 'exDrawer', 'exDrawerTitle', 'exClose', 'exRecMsg', 'exTabs', 'exRecHead', 'exRecBody', 'exSearch', 'exMsg', 'exBody', 'exPrev', 'exNext', 'exPage'];
+const IDS = ['exScope', 'exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort', 'exDrawer', 'exDrawerTitle', 'exClose', 'exRecMsg', 'exAdd', 'exOpen', 'exBasketMsg', 'exTimeline', 'exTimeNote', 'basketChip', 'exTabs', 'exRecHead', 'exRecBody', 'exSearch', 'exMsg', 'exBody', 'exPrev', 'exNext', 'exPage'];
 
 function makeDom() {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], style: {}, title: '', hidden: false, attrs: {}, setAttribute(k, x) { this.attrs[k] = x; }, listeners: {}, classList: { toggle() {}, add() {}, remove() {} },
@@ -19,7 +19,8 @@ function makeDom() {
   const els = {}; for (const id of IDS) els[id] = mk();
   els.exScope.children.push(mk());   // the placeholder option
   const tabBtn = mk();
-  const doc = { getElementById: id => els[id], createElement: () => mk(), querySelector: () => tabBtn, querySelectorAll: () => [], dispatchEvent() {}, addEventListener(t, f) { (doc.l = doc.l || []).push([t, f]); } };
+  const doc = { getElementById: id => els[id], createElement: () => mk(), createElementNS: (ns, tag) => ({ ...mk(), ns, tag }), querySelector: () => tabBtn,
+    querySelectorAll: sel => (sel.includes('data-tab') ? ['connect', 'explorer', 'workspace'].map(n => ({ dataset: { tab: n }, setAttribute() {} })) : []), dispatchEvent() {}, addEventListener(t, f) { (doc.l = doc.l || []).push([t, f]); } };
   return { doc, els, tabBtn };
 }
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
@@ -29,14 +30,14 @@ const rich = (id, c, fit) => row(id, { counts: { records: 12, conditions: 0, med
 
 async function boot(responder) {
   const d = makeDom(), calls = [];
-  const sb = { document: d.doc, window: {}, history: {}, CustomEvent: class {}, URLSearchParams, location: { hash: '', assign() {} },
+  const sb = { document: d.doc, window: {}, history: { replaceState() {} }, CustomEvent: class {}, URLSearchParams, location: { hash: '', assign() {} },
     fetch: async (p, init) => { calls.push(p); return responder(p, calls); } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')) + '\nthis.$ = $;', sb);
   d.doc.l = [];
   for (const code of scripts.filter(x => x.includes('exScope'))) vm.runInContext(code, sb);
   for (const [t, f] of d.doc.l) if (t === 'DOMContentLoaded') await f();
-  return { d, calls };
+  return { d, calls, S: () => vm.runInContext('S', sb) };
 }
 const cellsOf = d => d.els.exBody.children.map(tr => tr.children.map(td => td.textContent));
 
@@ -44,7 +45,7 @@ test('static: explorer section keeps one section inside its markers, no storage,
   const block = index.slice(index.indexOf('<!-- BEGIN:explorer -->'), index.indexOf('<!-- END:explorer -->'));
   assert.strictEqual((block.match(/<section /g) || []).length, 1);
   assert.match(block, /id="tab-explorer"/);
-  for (const id of IDS) assert.ok(block.includes(`id="${id}"`), id);
+  for (const id of IDS.filter(x => x !== 'basketChip')) assert.ok(block.includes(`id="${id}"`), id);
   assert.doesNotMatch(block, /innerHTML|localStorage|sessionStorage|eval\(/);
 });
 
@@ -219,4 +220,90 @@ test('drawer: a row opens in the scope it was listed under, even after a failed 
   await d.els.exBody.children[0].fire('click');
   const last = calls[calls.length - 1];
   assert.match(last, /batchId=demo_1/); assert.doesNotMatch(last, /batchGroup/);
+});
+
+// ---- C3d: timeline, Add to basket, Open as single case ----
+const TL = { ...DETAIL, patient: { id: 'p1', caseKey: 'batch:demo_1/p1' }, undated: { condition: 1, allergy: 1 }, truncated: {},
+  timeline: [{ date: '2020-01-01', type: 'condition', label: 'Diabetes', code: 'C', end: null }, { date: '2020-07-01', type: 'lab', label: 'HbA1c: 7.5 %', code: 'L', end: null },
+    { date: '2021-01-01', type: 'encounter', label: 'Inpatient', code: 'IMP', end: '2021-01-03' }] };
+const svgOf = d => d.els.exTimeline.children[0];
+const kids = (svg, tag) => svg.children.filter(c => c.tag === tag);
+async function opened(detail, patients, key) {
+  const b = await withList(detail, patients);
+  await b.d.els.exBody.children[0].fire('click'); return b;
+}
+
+test('timeline: plain SVG, one dot per dated record in its type lane, placed by date, with a text tooltip', async () => {
+  const { d } = await opened(TL);
+  const svg = svgOf(d); assert.strictEqual(svg.tag, 'svg');
+  const dots = kids(svg, 'circle');
+  assert.deepStrictEqual(dots.map(c => c.attrs.class), ['tl-dot tl-condition', 'tl-dot tl-lab', 'tl-dot tl-encounter']);
+  const xs = dots.map(c => Number(c.attrs.cx)); assert.ok(xs[0] < xs[1] && xs[1] < xs[2], 'ordered by date');
+  assert.ok(Math.abs((xs[1] - xs[0]) / (xs[2] - xs[0]) - 182 / 366) < 0.01, 'proportional to time');
+  const ys = dots.map(c => Number(c.attrs.cy)); assert.strictEqual(new Set(ys).size, 3, 'different lanes');
+  assert.deepStrictEqual(dots.map(c => c.children[0].textContent), ['2020-01-01: Diabetes', '2020-07-01: HbA1c: 7.5 %', '2021-01-01 to 2021-01-03: Inpatient']);
+  assert.deepStrictEqual(kids(svg, 'text').slice(-2).map(t => t.textContent), ['2020-01-01', '2021-01-01']);
+  assert.strictEqual(d.els.exTimeNote.textContent, 'Undated, not drawn: 1 condition, 1 allergy.');
+});
+
+test('timeline: nothing dated draws no chart and says so; one date sits mid-chart; a stale chart is cleared', async () => {
+  const none = await opened({ ...TL, timeline: [], undated: {} });
+  assert.strictEqual(none.d.els.exTimeline.children.length, 0); assert.match(none.d.els.exTimeNote.textContent, /No dated records to draw/);
+  const one = await opened({ ...TL, timeline: [TL.timeline[0]], truncated: { timeline: true } });
+  const dot = kids(svgOf(one.d), 'circle')[0]; assert.ok(Number(dot.attrs.cx) > 200 && Number(dot.attrs.cx) < 500);
+  assert.match(one.d.els.exTimeNote.textContent, /cut at the server limit/);
+  await one.d.els.exBody.children[0].fire('click');
+  assert.strictEqual(one.d.els.exTimeline.children.length, 1, 'redrawn, not stacked');
+  const bad = await opened(TL); await bad.d.els.exClose.fire('click');
+});
+
+test('basket buttons are disabled until a patient with a case key is loaded', async () => {
+  const nokey = await opened({ ...TL, patient: { id: 'p1', caseKey: null } });
+  assert.strictEqual(nokey.d.els.exAdd.disabled, true); assert.strictEqual(nokey.d.els.exOpen.disabled, true);
+  const ok = await opened(TL); assert.strictEqual(ok.d.els.exAdd.disabled, false); assert.strictEqual(ok.d.els.exOpen.disabled, false);
+  const err = await opened(() => reply(404, { error: 'nope' })); assert.strictEqual(err.d.els.exAdd.disabled, true);
+});
+
+test('Add to basket: adds the case key to the header chip, ignores repeats, and says so', async () => {
+  const b = await opened(TL);
+  await b.d.els.exAdd.fire('click');
+  assert.deepStrictEqual([...b.S().basket], ['batch:demo_1/p1']); assert.strictEqual(b.d.els.basketChip.textContent, '1 case');
+  await b.d.els.exAdd.fire('click');
+  assert.strictEqual(b.S().basket.length, 1); assert.strictEqual(b.d.els.exBasketMsg.textContent, 'Already in the basket.');
+});
+
+test('Add to basket: refuses a second scope and a 21st case, and leaves the basket as it was', async () => {
+  const b = await opened(TL);
+  b.S().basket.push('group:demo/zz');
+  await b.d.els.exAdd.fire('click');
+  assert.strictEqual(b.S().basket.length, 1); assert.match(b.d.els.exBasketMsg.textContent, /same batch or group/);
+  b.S().basket.length = 0; for (let i = 0; i < 20; i++) b.S().basket.push('batch:demo_1/q' + i);
+  await b.d.els.exAdd.fire('click');
+  assert.strictEqual(b.S().basket.length, 20); assert.match(b.d.els.exBasketMsg.textContent, /at most 20/);
+});
+
+test('Open as single case: the basket becomes exactly this case and the Case workspace opens', async () => {
+  const b = await opened(TL);
+  b.S().basket.push('batch:demo_1/other', 'batch:demo_1/more');
+  await b.d.els.exOpen.fire('click');
+  assert.deepStrictEqual([...b.S().basket], ['batch:demo_1/p1']); assert.strictEqual(b.d.els.basketChip.textContent, '1 case');
+  assert.strictEqual(b.S().tab, 'workspace');
+});
+
+test('basket is in memory only: no browser storage in the explorer section', () => {
+  const block = index.slice(index.indexOf('<!-- BEGIN:explorer -->'), index.indexOf('<!-- END:explorer -->'));
+  assert.doesNotMatch(block, /localStorage|sessionStorage|indexedDB|innerHTML/);
+});
+
+test('timeline: first and last dates sit at the chart ends; bad types and bad dates are skipped; a failed reload clears the old chart', async () => {
+  const b = await opened(TL);
+  const xs = kids(svgOf(b.d), 'circle').map(c => Number(c.attrs.cx)); assert.strictEqual(xs[0], 90); assert.strictEqual(xs[2], 708);
+  const odd = await opened({ ...TL, timeline: [...TL.timeline, { date: '2021-02-01', type: 'allergy', label: 'x' }, { date: 'not a date', type: 'lab', label: 'y' }] });
+  assert.strictEqual(kids(svgOf(odd.d), 'circle').length, 3);
+  let fail = false;
+  const c = await boot(p => p.startsWith('/api/explorer/patient?') ? (fail ? reply(500, { error: 'down' }) : reply(200, TL)) : p.startsWith('/api/explorer/patients') ? reply(200, { total: 1, patients: [row('p1')] }) : reply(200, OVERVIEW));
+  c.d.els.exScope.value = 'batch:demo_1'; await c.d.els.exSearch.fire('click');
+  await c.d.els.exBody.children[0].fire('click'); assert.strictEqual(c.d.els.exTimeline.children.length, 1);
+  fail = true; await c.d.els.exBody.children[0].fire('click');
+  assert.strictEqual(c.d.els.exTimeline.children.length, 0); assert.strictEqual(c.d.els.exTimeNote.textContent, ''); assert.strictEqual(c.d.els.exAdd.disabled, true);
 });
