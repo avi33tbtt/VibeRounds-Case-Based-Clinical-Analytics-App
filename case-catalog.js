@@ -2,7 +2,7 @@
 // Case analytic catalog (tracker row D1c3). The analytics themselves; the engine, routes and cache live in case-analytics.js.
 //   - ANALYTICS: the list registered at start. Today: 1 "Case snapshot" in V2 (codes, no record dates) and V4 (codes with record dates, row D1d1).
 //     V1 (text, row D1d3) reads the derived text columns of the views (display name, narrative cut to 120 characters); the analytic asks for them
-//     with `text: ['v1', 'v4']` (a list of modes, or true for all) and the engine builds its views with {text:true}. V4 (row D1d4) reads only the status column: active, or resolved/ended, as stored for records in the as-of window.
+//     with `text: ['v1', 'v2', 'v4']` (V2 and V4 need the allergy code columns, row D3c5; a list of modes, or true for all) and the engine builds its views with {text:true}. V4 (row D1d4) reads only the status column: active, or resolved/ended, as stored for records in the as-of window.
 //   - registerAll(engine): puts every analytic into the engine (server.js calls it once, right after case-analytics `register`).
 // An analytic is { id, title, version, v1?, v3?, v4? }. V2 runs the `v3` function (internal map in case-analytics.js: V2 -> v3).
 // It gets (params, ctx) and reads ONLY through ctx.query(select, values) over the case-scoped views p dx ob rx pr en al im ref
@@ -32,8 +32,10 @@ const SQL = {
   p:  "SELECT patient_id, gender, CASE WHEN birth_date IS NULL THEN NULL ELSE date_part('year', age(COALESCE($2::date, CURRENT_DATE), birth_date))::int END AS age_years FROM p ORDER BY patient_id",
   dx: `SELECT patient_id, code, code_system, COUNT(*)::int AS n FROM dx GROUP BY patient_id, code, code_system ORDER BY patient_id, code, code_system LIMIT ${MAX_ROWS + 1}`,
   rx: `SELECT patient_id, medication_code AS code, COUNT(*)::int AS n FROM rx GROUP BY patient_id, medication_code ORDER BY patient_id, medication_code LIMIT ${MAX_ROWS + 1}`,
-  al: `SELECT patient_id, substance, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, substance, reaction, severity ORDER BY patient_id, substance, reaction, severity LIMIT ${MAX_ROWS + 1}`
+  al: `SELECT patient_id, substance, code, code_system, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, substance, code, code_system, reaction, severity ORDER BY patient_id, substance, code, code_system, reaction, severity LIMIT ${MAX_ROWS + 1}`
 };
+// D3c5: the demo allergen name comes from the code (`substance` is display text), for a SNOMED CT code or one with no system.
+const allergenName = r => (hasCode(r.code) && (!text(r.code_system) || r.code_system === T.SYSTEMS.snomed) ? NAMES.al.get(String(r.code).trim()) : null) || null;
 
 // V4 queries: per code, records on or before the as-of date, first and last such date, undated records, records after the as-of date.
 const inAsOf = c => `($2::date IS NULL OR ${c}::date <= $2::date)`;
@@ -66,7 +68,7 @@ async function snapshotV2(params, ctx) {
   const problems = [], drugs = [], allergies = [];
   for (const r of dx) { const s = stat.get(r.patient_id); if (!s) continue; if (hasCode(r.code)) { s.dx++; problems.push([r.patient_id, String(r.code), text(r.code_system), NAMES.dx.get(String(r.code)) || null, r.n]); } else s.dxNo += r.n; }
   for (const r of rx) { const s = stat.get(r.patient_id); if (!s) continue; if (hasCode(r.code)) { s.rx++; drugs.push([r.patient_id, String(r.code), NAMES.rx.get(String(r.code)) || null, r.n]); } else s.rxNo += r.n; }
-  for (const r of al) { const s = stat.get(r.patient_id); if (!s) continue; s.al += r.n; allergies.push([r.patient_id, text(r.substance), (r.substance && NAMES.al.get(String(r.substance))) || null, text(r.reaction), text(r.severity), r.n]); }
+  for (const r of al) { const s = stat.get(r.patient_id); if (!s) continue; s.al += r.n; allergies.push([r.patient_id, text(r.substance), allergenName(r), text(r.reaction), text(r.severity), r.n]); }
 
   const overview = ids.map(id => {
     const p = pat.get(id), s = stat.get(id);
@@ -146,7 +148,7 @@ async function snapshotV4(params, ctx) {
   };
   for (const r of by(cut(dxRows, 'problem'))) { const s = stat.get(r.patient_id); if (s) place(r, s, 'dx', problems, [r.patient_id, String(r.code), text(r.code_system), NAMES.dx.get(String(r.code)) || null, r.n_asof, r.first_date || null, r.last_date || null, r.n_undated, stat4(r, 'resolved')]); }
   for (const r of by(cut(rxRows, 'drug'))) { const s = stat.get(r.patient_id); if (s) place(r, s, 'rx', drugs, [r.patient_id, String(r.code), NAMES.rx.get(String(r.code)) || null, r.n_asof, r.first_date || null, r.last_date || null, r.n_undated, stat4(r, 'ended')]); }
-  for (const r of by(cut(alRows, 'allergy'))) { const s = stat.get(r.patient_id); if (!s) continue; s.al += r.n; allergies.push([r.patient_id, text(r.substance), (r.substance && NAMES.al.get(String(r.substance))) || null, text(r.reaction), text(r.severity), r.n]); }
+  for (const r of by(cut(alRows, 'allergy'))) { const s = stat.get(r.patient_id); if (!s) continue; s.al += r.n; allergies.push([r.patient_id, text(r.substance), allergenName(r), text(r.reaction), text(r.severity), r.n]); }
 
   const overview = ids.map(id => {
     const p = pat.get(id), s = stat.get(id);
@@ -678,7 +680,7 @@ async function allergyV4(params, ctx) {
 }
 
 const ANALYTICS = [
-  { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
+  { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
