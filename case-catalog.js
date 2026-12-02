@@ -981,6 +981,59 @@ async function encountersV2(params, ctx) {
   ], notes };
 }
 
+// D5a2: Encounter history V4. Per case, encounters with a real start date on or before the as-of date (later ones and undated ones are counted, not used). Length of stay is the
+// days from start to end, given only when both dates are real, the end is not before the start and the end is not after the as-of date. Emergency visits and admissions are the
+// records whose class code is exactly EMER or IMP as stored (nothing else is counted as either). D5a3: a readmission is an IMP encounter whose start is on the same day or up to
+// `params.readmitDays` (1 to 365, default 30) days after the end of an earlier IMP encounter that has a length (the nearest earlier end is used); a plain date rule. The as-of cut and all arithmetic are done in JS.
+const SQL_EN4 = `SELECT patient_id, NULLIF(btrim(encounter_type), '') AS cls, to_char(start_date::date, 'YYYY-MM-DD') AS s, to_char(end_date::date, 'YYYY-MM-DD') AS e, COUNT(*)::int AS n FROM en GROUP BY patient_id, NULLIF(btrim(encounter_type), ''), start_date::date, end_date::date ORDER BY patient_id, start_date::date, NULLIF(btrim(encounter_type), ''), end_date::date LIMIT ${MAX_ROWS + 1}`;
+
+function readmitOf(params) {
+  const v = params && params.readmitDays; if (v === undefined || v === null) return 30;
+  if (!Number.isInteger(v) || v < 1 || v > 365) throw new EngineError(400, 'BAD_REQUEST', 'readmitDays must be a whole number from 1 to 365 (or left out).');
+  return v;
+}
+async function encountersV4(params, ctx) {
+  const readmit = readmitOf(params), ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { used: 0, after: 0, undated: 0, ed: 0, adm: 0, first: null, last: null, noEnd: 0, oddEnd: 0, cls: new Map(), tl: [], ips: [], re: 0 }]));
+  for (const r of capRows((await ctx.query(SQL_EN4)).slice().sort(cmpCase), notes, 'encounter')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    const s = realDate(r.s), e = realDate(r.e), cls = text(r.cls);
+    if (s === null) { t.undated += r.n; continue; }
+    if (asOf !== null && s > asOf) { t.after += r.n; continue; }
+    t.used += r.n; if (t.first === null || s < t.first) t.first = s; if (t.last === null || s > t.last) t.last = s;
+    if (cls === 'EMER') t.ed += r.n; if (cls === 'IMP') t.adm += r.n;
+    let los = null;
+    if (e === null) t.noEnd += r.n; else if (e < s || (asOf !== null && e > asOf)) t.oddEnd += r.n; else los = days(s, e);
+    const c = t.cls.get(cls) || { n: 0, first: s, last: s, stays: 0, sum: 0, max: null }; t.cls.set(cls, c);
+    c.n += r.n; if (s < c.first) c.first = s; if (s > c.last) c.last = s;
+    if (los !== null) { c.stays += r.n; c.sum += los * r.n; c.max = c.max === null || los > c.max ? los : c.max; }
+    t.tl.push({ s, e, cls, n: r.n, los });
+    if (cls === 'IMP') t.ips.push({ s, e, n: r.n, ok: los !== null });
+  }
+  const overview = [], timeline = [], classes = [], readm = [];
+  for (const id of ids) {
+    const t = st.get(id);
+    for (const a of t.ips.slice().sort((x, y) => cmp(x.s, y.s) || cmp(x.e ?? '\uffff', y.e ?? '\uffff'))) {
+      let prev = null;
+      for (const d of t.ips) if (d.ok && d.s < a.s && d.e <= a.s && (prev === null || d.e > prev.e || (d.e === prev.e && d.s > prev.s))) prev = d;
+      if (prev !== null && days(prev.e, a.s) <= readmit) { t.re += a.n; readm.push([id, a.s, a.e, a.n, prev.s, prev.e, days(prev.e, a.s)]); }
+    }
+    overview.push([id, t.used, t.ed, t.adm, t.first, t.last, asOf !== null && t.last !== null ? days(t.last, asOf) : null, t.after, t.undated, t.noEnd, t.oddEnd, t.re]);
+    t.tl.sort((a, b) => cmp(a.s, b.s) || cmp(a.cls ?? '\uffff', b.cls ?? '\uffff') || cmp(a.e ?? '\uffff', b.e ?? '\uffff')).forEach((x, i) => timeline.push([id, i + 1, x.s, x.e, x.cls, x.n, x.los]));
+    for (const [cls, c] of [...t.cls.entries()].sort((a, b) => cmp(a[0] ?? '\uffff', b[0] ?? '\uffff'))) classes.push([id, cls, c.n, c.first, c.last, c.stays, c.stays ? round4(c.sum / c.stays) : null, c.max]);
+    if (t.after > 0) notes.push(`${id}: ${t.after} encounter record(s) start after ${asOf}, so they are left out.`);
+    if (t.undated > 0) notes.push(`${id}: ${t.undated} encounter record(s) have no usable start date, so they are counted but not placed in time.`);
+  }
+  notes.unshift((asOf ? `V4 uses class codes and dates, cut at ${asOf}: encounters that start after it are left out and counted.` : 'V4 uses class codes and dates. No as-of date was given, so no encounter is left out for being late and days since the last one cannot be given.')
+    + ` Length of stay is the days from the start date to the end date, given only when both are real dates, the end is not before the start and the end is not after the as-of date; a record without an end date, or with an end that is before the start or after the as-of date, is counted and has no length. Emergency visits and admissions are the records whose class code is exactly EMER or IMP as stored; any other code (such as ACUTE) is not counted as either, and the demo dictionary has no class names. A readmission is an admission (class IMP) that starts on the same day or up to ${readmit} days after the end of an earlier admission that has a length (the nearest earlier end is used); it is a plain date rule, not a clinical or quality definition, and it does not look at the reason. An admission without a usable end date cannot start a readmission window.`);
+  return { sections: [
+    { id: 'overview', title: 'Encounter history', kind: 'table', cols: ['Case', 'Encounters (start on or before as-of)', 'Emergency visits (class EMER)', 'Admissions (class IMP)', 'First encounter', 'Last encounter', 'Days from last encounter to as-of', 'Records after as-of (left out)', 'Records without a usable start date', 'Records without an end date', 'Records with an end before the start or after as-of', `Admissions that are readmissions (within ${readmit} days)`], rows: overview },
+    { id: 'timeline', title: 'Encounters in date order', kind: 'table', cols: ['Case', 'Order', 'Start', 'End', 'Class code (as stored)', 'Records', 'Length of stay (days)'], rows: timeline },
+    { id: 'classes', title: 'Encounters by class code', kind: 'table', cols: ['Case', 'Class code (as stored)', 'Records', 'First start', 'Last start', 'Records with a length', 'Mean length (days)', 'Longest (days)'], rows: classes },
+    { id: 'readmissions', title: `Readmissions within ${readmit} days (plain date rule)`, kind: 'table', cols: ['Case', 'Admission start', 'Admission end', 'Records', 'Earlier admission start', 'Earlier admission end', 'Days from that end to this start'], rows: readm }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -990,7 +1043,7 @@ const ANALYTICS = [
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
   { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
-  { id: 'encounter-history', title: 'Encounter history', version: '1', v3: encountersV2 }
+  { id: 'encounter-history', title: 'Encounter history', version: '2', v3: encountersV2, v4: encountersV4 }
 ];
 
 function registerAll(engine) {
@@ -998,12 +1051,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV2 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV2, encountersV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  const PARTIAL = new Set(['encounter-history']);   // offered in fewer modes until D5a5; take this line out then
+  const PARTIAL = new Set(['encounter-history']);   // offered without V1 until D5a5; take this line out then
   for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(PARTIAL.has(a.id) ? m.length >= 1 && m.every(x => ['v1', 'v2', 'v4'].includes(x)) : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
