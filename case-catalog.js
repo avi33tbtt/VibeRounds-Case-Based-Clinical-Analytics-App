@@ -14,6 +14,7 @@
 // Self-test:  node case-catalog.js --selftest
 
 const T = require('./terminology');
+const { EngineError } = require('./case-analytics');
 
 const MAX_ROWS = 2000;                                           // per section; a query asks for one more row so truncation can be told
 const hasCode = c => typeof c === 'string' && c.trim() !== '';
@@ -44,6 +45,10 @@ const SQL4 = {
   rx: datedSql('medication_code AS code', 'rx', 'medication_code', 'prescribed_date', ['active'], ['completed', 'stopped', 'cancelled']),
   en: `SELECT patient_id, to_char(MAX(start_date::date) FILTER (WHERE start_date IS NOT NULL AND ${inAsOf('start_date')}), 'YYYY-MM-DD') AS last_date FROM en GROUP BY patient_id ORDER BY patient_id`
 };
+
+// D3a2: gaps between consecutive prescription dates per drug (dated records on or before the as-of date). $3 is the optional assumed supply (days):
+// null means the supply columns are not asked for (off by default); the counts then come back as 0 and are not shown.
+SQL4.rxGaps = `SELECT patient_id, code, MIN(gap)::int AS min_gap, MAX(gap)::int AS max_gap, COUNT(*) FILTER (WHERE gap > $3::int)::int AS n_after_supply, COUNT(*) FILTER (WHERE gap < $3::int)::int AS n_overlap FROM (SELECT patient_id, medication_code AS code, (prescribed_date::date - lag(prescribed_date::date) OVER (PARTITION BY patient_id, medication_code ORDER BY prescribed_date::date)) AS gap FROM rx WHERE prescribed_date IS NOT NULL AND ${inAsOf('prescribed_date')}) g GROUP BY patient_id, code ORDER BY patient_id, code LIMIT ${MAX_ROWS + 1}`;
 
 // ---- Analytic 1: Case snapshot, V2 ----
 async function snapshotV2(params, ctx) {
@@ -399,11 +404,57 @@ async function medsV2(params, ctx) {
   ], notes };
 }
 
+// D3a2: V4 from prescription dates only. A medication record has one date (`prescribed_date`): no stop date, period or days supply, and no drug class in the
+// demo dictionary. So V4 lists, per coded drug, first and last prescribed, records, the shortest and longest gap between consecutive records and the
+// stored status. Start/stop episodes are OFF by default; only when the caller passes params.supplyDays (a whole number from 1 to 365, an assumption) a
+// separate section treats each record as covering that many days from its date. Stop dates are not in the data.
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+function supplyOf(params) {
+  const v = params && params.supplyDays; if (v === undefined || v === null) return null;
+  if (!Number.isInteger(v) || v < 1 || v > 365) throw new EngineError(400, 'BAD_REQUEST', 'supplyDays must be a whole number from 1 to 365 (or left out).');
+  return v;
+}
+async function medsV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), sup = supplyOf(params); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { n: 0, no: 0, after: 0, undated: 0, gone: 0 }])), list = [], key = (id, c) => id + '\u0000' + c;
+  for (const r of capRows((await ctx.query(SQL4.rx, [asOf])).slice().sort(cmpCase), notes, 'drug')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    t.after += r.n_after; t.undated += r.n_undated;
+    if (!hasCode(r.code)) { t.no += r.n_asof + r.n_undated + r.n_after; continue; }
+    if (r.n_asof + r.n_undated === 0) { t.gone++; continue; }
+    t.n++; list.push({ id: r.patient_id, code: String(r.code), name: NAMES.rx.get(String(r.code)) || null, n: r.n_asof, und: r.n_undated, first: r.first_date || null, last: r.last_date || null, status: statusOf(r, 'ended') });
+  }
+  const gaps = new Map(); for (const r of (await ctx.query(SQL4.rxGaps, [asOf, sup])).slice(0, MAX_ROWS)) gaps.set(key(r.patient_id, String(r.code)), r);
+  list.sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code));
+  const pos = new Map(), supply = [];
+  const rows = list.map(x => {
+    const k = x.first === null ? null : (pos.set(x.id, (pos.get(x.id) || 0) + 1), pos.get(x.id)), g = gaps.get(key(x.id, x.code)) || {};
+    if (sup !== null && x.last !== null) { const end = addDays(x.last, sup); supply.push([x.id, x.code, x.name, sup, 1 + (g.n_after_supply || 0), g.n_overlap || 0, end, asOf ? end >= asOf : null]); }
+    return [x.id, k, x.code, x.name, x.first, x.last, x.n, x.und, x.status, g.min_gap ?? null, g.max_gap ?? null, days(x.last, asOf)];
+  });
+  for (const id of ids) {
+    const t = st.get(id);
+    if (t.no > 0) notes.push(`${id}: ${t.no} drug record(s) have no code, so V4 cannot list them (V1 reads their text).`);
+    if (t.gone > 0) notes.push(`${id}: ${t.gone} coded drug(s) have records only after ${asOf}, so they are left out.`);
+    if (t.undated > 0) notes.push(`${id}: ${t.undated} drug record(s) have no date; they are counted but cannot be placed in time.`);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}: records dated after it are left out and counted; an undated record is kept and counted apart.` : 'V4 uses codes and record dates. No as-of date was given, so no record is left out for being late; an undated record is kept and counted apart.')
+    + ' A drug record has one date, the prescribed date: the source has no stop date, period or days supply, so start/stop episodes and overlaps are not read from it, and there is no drug class (the demo dictionary has none). A gap is the days between two consecutive records of the same drug (0 means the same day). Status is the status stored in the source (active wins if records disagree), not rebuilt as of the date. Drugs are ordered by first prescribed date (undated last).'
+    + (asOf ? '' : ' Days since last prescribed need an as-of date.')
+    + (sup === null ? ' Assumed supply length is off (no params.supplyDays), so no episodes are shown.' : ` ASSUMPTION, not data: each record is taken to cover ${sup} day(s) from its date. A new episode starts when the next record is more than ${sup} day(s) after the previous one; a record made less than ${sup} day(s) after the previous one counts as renewed early. The assumed end is the last prescribed date plus ${sup} day(s)${asOf ? '; covered means that end is on or after the as-of date' : '; covered needs an as-of date'}. It says nothing about what the person took.`));
+  const sections = [
+    { id: 'overview', title: 'Medication history', kind: 'table', cols: ['Case', 'Coded drugs', 'Drug records without a code', 'Records after as-of (left out)', 'Undated drug records'], rows: ids.map(id => { const t = st.get(id); return [id, t.n, t.no, t.after, t.undated]; }) },
+    { id: 'drugs', title: 'Coded drugs by first prescribed date', kind: 'table', cols: ['Case', 'Order', 'Code', 'Name (demo dictionary)', 'First prescribed', 'Last prescribed', 'Records (on or before as-of)', 'Undated records', 'Status (as stored)', 'Shortest gap between records (days)', 'Longest gap between records (days)', 'Days from last prescribed to as-of'], rows }
+  ];
+  if (sup !== null) sections.push({ id: 'supply', title: `Assumed supply of ${sup} day(s) per record (an assumption, not data)`, kind: 'table', cols: ['Case', 'Code', 'Name (demo dictionary)', 'Assumed supply per record (days)', 'Episodes', 'Records renewed early', 'Assumed end of last supply', 'Covered at as-of (assumed)'], rows: supply });
+  return { sections, notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
-  { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1'], v1: medsV1, v3: medsV2 }
+  { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 }
 ];
 
 function registerAll(engine) {
@@ -411,12 +462,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }   // V4 may follow later for one analytic (medication-history, row D3a2)
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
