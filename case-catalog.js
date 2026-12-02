@@ -1312,7 +1312,7 @@ async function changedV4(params, ctx) {
   ], notes };
 }
 
-// ---- Analytic 13: Data quality of the case (D7a: V2; D7b: V4; D7c: V1) ----
+// ---- Analytic 13: Data quality of the case (D7a: V2; D7b: V4 further down; D7c: V1) ----
 // V2 reads codes only: per case and domain, how many records carry a code, and for the domains that store a code system (problems, observations, allergies) whether the system is
 // one the demo dictionary knows (`T.SYSTEMS`), another system, or not stated. Medication, procedure and immunization records store no system. A known system says nothing about
 // whether the code itself is valid. No text and no dates are read. Allergy codes need the derived columns of the views, so the analytic asks for them (`text`).
@@ -1349,6 +1349,49 @@ async function qualityV2(params, ctx) {
   ], notes };
 }
 
+// D7b: V4 date quality. Per record type: dated and undated records, impossible dates by plain rules (before 1900, after today, before the case's birth date), records after the as-of date
+// (counted, not called wrong), encounters whose end is before the start, and records per calendar year. Allergy dates come from the derived text column as text, so they are read in
+// JavaScript (an unreal date counts as unusable), and the birth date rule is not applied to them. A date is never shown for a single record, only years and counts.
+const DQ_DATES = [['dx', 'Problems', 'onset_date'], ['ob', 'Observations', 'effective_date'], ['rx', 'Medications', 'prescribed_date'], ['pr', 'Procedures', 'performed_date'], ['en', 'Encounters', 'start_date'], ['im', 'Immunizations', 'occurrence_date']];
+const SQL_DQ4 = Object.fromEntries(DQ_DATES.map(([v, , c]) => [v, `SELECT x.patient_id, to_char(x.${c}::date, 'YYYY') AS yr, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE x.${c}::date < DATE '1900-01-01')::int AS ancient, COUNT(*) FILTER (WHERE x.${c}::date > CURRENT_DATE)::int AS future, COUNT(*) FILTER (WHERE $2::date IS NOT NULL AND x.${c}::date > $2::date)::int AS after_asof, COUNT(*) FILTER (WHERE x.${c}::date >= DATE '1900-01-01' AND x.${c}::date < (SELECT MIN(b.birth_date::date) FROM p b WHERE b.patient_id = x.patient_id))::int AS before_birth, ${v === 'en' ? 'COUNT(*) FILTER (WHERE x.end_date IS NOT NULL AND x.start_date IS NOT NULL AND x.end_date::date < x.start_date::date)::int' : '0::int'} AS end_before FROM ${v} x GROUP BY x.patient_id, to_char(x.${c}::date, 'YYYY') ORDER BY x.patient_id, to_char(x.${c}::date, 'YYYY') LIMIT ${MAX_ROWS + 1}`]));
+const SQL_DQ4AL = `SELECT patient_id, recorded_date AS d, COUNT(*)::int AS n FROM al GROUP BY patient_id, recorded_date ORDER BY patient_id, recorded_date LIMIT ${MAX_ROWS + 1}`;
+async function qualityV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), today = ctx.today || new Date().toISOString().slice(0, 10); await patients(ctx, notes);
+  const blank = () => ({ n: 0, dated: 0, undated: 0, unusable: 0, ancient: 0, future: 0, after: 0, birth: 0, endBad: 0, years: new Map() });
+  const st = new Map(ids.map(id => [id, new Map([...DQ_DATES.map(x => x[0]), 'al'].map(v => [v, blank()]))]));
+  for (const [v, label] of DQ_DATES) {
+    for (const r of capRows((await ctx.query(SQL_DQ4[v], [asOf])).slice().sort(cmpCase), notes, label.toLowerCase())) {
+      const d = st.get(r.patient_id) && st.get(r.patient_id).get(v); if (!d) continue;
+      d.n += r.n; d.ancient += r.ancient; d.future += r.future; d.after += r.after_asof; d.birth += r.before_birth; d.endBad += r.end_before;
+      if (text(r.yr) === null) d.undated += r.n; else { d.dated += r.n; d.years.set(r.yr, (d.years.get(r.yr) || 0) + r.n); }
+    }
+  }
+  for (const r of capRows((await ctx.query(SQL_DQ4AL, [asOf])).slice().sort(cmpCase), notes, 'allergies')) {
+    const d = st.get(r.patient_id) && st.get(r.patient_id).get('al'); if (!d) continue; d.n += r.n;
+    const x = text(r.d);
+    if (x === null) { d.undated += r.n; continue; }
+    if (realDate(x) === null) { d.unusable += r.n; continue; }
+    d.dated += r.n; d.years.set(x.slice(0, 4), (d.years.get(x.slice(0, 4)) || 0) + r.n);
+    if (x < '1900-01-01') d.ancient += r.n; if (x > today) d.future += r.n; if (asOf !== null && x > asOf) d.after += r.n;
+  }
+  const labels = Object.fromEntries([...DQ_DATES, ['al', 'Allergies']].map(([v, l]) => [v, l])), overview = [], domains = [], years = [];
+  for (const id of ids) {
+    let n = 0, dated = 0, bad = 0;
+    for (const v of [...DQ_DATES.map(x => x[0]), 'al']) {
+      const d = st.get(id).get(v), imp = d.ancient + d.future + d.birth + d.endBad; n += d.n; dated += d.dated; bad += imp;
+      domains.push([id, labels[v], d.n, d.dated, d.undated, v === 'al' ? d.unusable : null, pct1(d.dated, d.n), d.ancient, d.future, v === 'al' ? null : d.birth, d.after, v === 'en' ? d.endBad : null]);
+      for (const [y, k] of [...d.years.entries()].sort((a, b) => cmp(a[0], b[0]))) years.push([id, labels[v], y, k]);
+    }
+    overview.push([id, n, dated, n - dated, pct1(dated, n), bad]);
+  }
+  notes.unshift(`V4 reads record dates only (no text, no code). Impossible dates follow plain rules: before 1900, after today (${today}), before the case's birth date (not checked for allergies), and an encounter that ends before it starts; a record can break more than one rule, so the rule counts can add up to more than the records. Records dated after the as-of date${asOf ? ` (${asOf})` : ' (none given)'} are counted apart, not called wrong. Undated records have no date at all; allergy records can also carry a date that is not a real date ("unusable"). Dated percentages are of all records of the type. Years count dated records by calendar year, including impossible ones, and an encounter is placed by its start date.`);
+  return { sections: [
+    { id: 'overview', title: 'Data quality of the case: dates', kind: 'table', cols: ['Case', 'Records', 'Dated records', 'Records without a usable date', 'Dated (% of records)', 'Impossible-date findings (all rules)'], rows: overview },
+    { id: 'domains', title: 'Date quality by record type', kind: 'table', cols: ['Case', 'Record type', 'Records', 'Dated', 'Undated', 'Date not a real date (allergies)', 'Dated (% of records)', 'Before 1900', 'After today', 'Before birth date', 'After as-of date', 'Encounters ending before start'], rows: domains },
+    { id: 'years', title: 'Dated records per calendar year', kind: 'table', cols: ['Case', 'Record type', 'Year', 'Records'], rows: capRows(years, notes, 'year') }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -1362,7 +1405,7 @@ const ANALYTICS = [
   { id: 'care-gaps', title: 'Care gaps and screening', version: '3', text: ['v1'], v1: careGapsV1, v3: careGapsV2, v4: careGapsV4 },
   { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
   { id: 'what-changed', title: 'What changed since', version: '1', v4: changedV4 },
-  { id: 'data-quality', title: 'Data quality of the case', version: '1', text: ['v2'], v3: qualityV2 }
+  { id: 'data-quality', title: 'Data quality of the case', version: '2', text: ['v2', 'v4'], v3: qualityV2, v4: qualityV4 }
 ];
 
 function registerAll(engine) {
@@ -1370,12 +1413,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV2, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'data-quality' ? m.join() === 'v2' : ['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'data-quality' ? m.join() === 'v2,v4' : ['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
