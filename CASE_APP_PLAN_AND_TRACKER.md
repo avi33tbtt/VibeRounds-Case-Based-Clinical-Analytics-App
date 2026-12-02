@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 46 | 22 | D4a1 |
+| D Case engine and analytics | 46 | 23 | D4a2 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D4a-split-2026-12-03.zip`. Repo HEAD when cloned: `5beed34` (code for D3c5 is present in it). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D4a1-2026-12-03.zip`. Repo HEAD when cloned: `f99639e` (D4a split tracker is present in it). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D4a1 | case-D4a1-2026-12-03.zip | `case-catalog.js` (analytic `lab-trends` V2: `labsV2`; selftest allows it V2 only), `test/case-labs.test.js` (new), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js`; OK for D4a3 recorded | Full suite 305, PostgreSQL 16, Node 22, in Asia/Katmandu and UTC: 304 pass, 0 fail, 1 skip (cohort checkout); selftests pass | |
 | 2026-12-03 | (split) | case-D4a-split-2026-12-03.zip | D4a split into D4a1 (V2), D4a2 (V4), D4a3 (views `ob` text and flag, needs your OK), D4a4 (V1), D4a5 (source flags); D4b now needs D4a4 and D4a5, D6b needs D4a2 (tracker only) | n/a | |
 | 2026-12-03 | D3c5 | case-D3c5-2026-12-03.zip | `case-catalog.js` (snapshot allergy names in V2 and V4 from the code column; `case-snapshot` version 4, `text` adds v2), `test/case-catalog.test.js` (realistic stubs, 1 real-DB test) | Full suite 301, PostgreSQL 16, Node 22, in Asia/Katmandu and UTC: 300 pass, 0 fail, 1 skip (cohort checkout); selftests pass | |
 | 2026-12-03 | D3b3 | case-D3b3-2026-12-03.zip | `terminology.js` (demo `ALLERGY_DRUGS`: penicillin to amoxicillin; `vendor-pin.json`), `case-catalog.js` (`conflicts` section in `medication-safety` V2 and V4, version 2), `test/case-med-safety.test.js` | Full suite 300, PostgreSQL 16, Node 22, in Asia/Katmandu and UTC: 299 pass, 0 fail, 1 skip (cohort checkout); selftests pass | |
@@ -212,9 +213,9 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D3c4 | D3c3 | Allergy profile V4: recorded date per allergen (as-of cut, undated counted), order of recording. Relation to later prescriptions is left to D3b: it needs an allergen to drug mapping the demo dictionary does not have (CD-8). Test. | DONE | 2026-12-03 | §5.1 | `allergyV4`: first/last recorded per code, order, day gaps; as-of cut in JS (no SQL cast); unreal dates count as undated. Tests pass. |
 | D3c5 | D3c1 | **(YOU: OK given)** Case snapshot allergies in V2 and V4: name from the new code column. Finding: the lookup used display text as a key, so the demo name is always empty on real data; the stub test passed because it fed a code. Test on the demo pack. | DONE | 2026-12-03 | §5.1 row 1 | Bug fixed: demo name looked up by `code` (SNOMED or no system); V2 now asks for the `text` columns. Tests pass. |
 | D4a | D2a | (split 2026-12-03: three modes exceed the guard, and the `ob` view has only code, value, unit and date: no test name, narrative or abnormal flag, so V1 and flags need a views change) | SPLIT | 2026-12-03 | §5.1 row 4, §4 | Replaced by D4a1 to D4a5. |
-| D4a1 | D2a | Analytic 4 Lab and vital trends, V2: per code and unit: demo name, records, numeric n, min, max, records without a numeric value or code. No dates, so "last" is left to V4. Test. | TODO |  | §5.1 row 4 | No new view columns |
+| D4a1 | D2a | Analytic 4 Lab and vital trends, V2: per code and unit: demo name, records, numeric n, min, max, records without a numeric value or code. No dates, so "last" is left to V4. Test. | DONE | 2026-12-03 | §5.1 row 4 | `lab-trends` V2 (`labsV2`): per code, system, unit; no unit conversion, no flags. Tests pass. |
 | D4a2 | D4a1 | Lab and vital trends V4: per code and unit over dated numeric values up to as-of: series, first and last value, change, slope per year; undated and after-as-of counted. Test. | TODO |  | §5.1 row 4 | No new view columns. Goals are D4b |
-| D4a3 | D4a1 | **(YOU: OK needed)** `case-scope.js`: with `{text:true}` the `ob` view gains derived columns display, note (as dx and rx) and the source abnormal flag (first interpretation code), never `json_content` itself. Selftest and test. | TODO |  | §4, §10 |  |
+| D4a3 | D4a1 | **(YOU: OK given 2026-12-03)** `case-scope.js`: with `{text:true}` the `ob` view gains derived columns display, note (as dx and rx) and the source abnormal flag (first interpretation code), never `json_content` itself. Selftest and test. | TODO |  | §4, §10 |  |
 | D4a4 | D4a3 | Lab and vital trends V1: tests named in text (demo dictionary words, simple negation), value only if written in the text. Test. | TODO |  | §5.1 row 4 |  |
 | D4a5 | D4a2, D4a3 | Lab and vital trends abnormal flag as stored in the source (V2 counts, V4 latest). No flag is computed from thresholds. Test. | TODO |  | §5.1 row 4, §2 CD-8 |  |
 | D4b | D4a4, D4a5 | Analytic 5 Chronic disease control (V1, V2, V4); demo thresholds `enabled:false` (CD-8). | TODO |  | §2 CD-8, §5.1 |  |
