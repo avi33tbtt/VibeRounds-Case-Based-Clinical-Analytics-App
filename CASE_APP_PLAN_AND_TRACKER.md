@@ -10,7 +10,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | Phase | Rows | DONE | Next row |
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
-| B Data in and database | 12 | 9 | B4b |
+| B Data in and database | 12 | 10 | B4c |
 | C Explorer and case basket | 15 | 0 | C1a |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
@@ -21,13 +21,14 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-B4a-2026-12-02.zip`. Last commit pushed to the project repo: `79aebff` (B3c; B4a not yet pushed). Cohort pin: `1589e5c`.
+Last delivered zip: `case-B4b-2026-12-02.zip`. Last commit pushed to the project repo: `f324f49` (B4a; B4b not yet pushed). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
-| 2026-12-02 | B4a | case-B4a-2026-12-02.zip | `index.html` (shell), `test/ui-shell.test.js` | 5 of 5 new pass; with scaffold, auth, permissions, audit tests 20 pass, Node 22; 5 breakage checks seen | |
+| 2026-12-02 | B4b | case-B4b-2026-12-02.zip | `login.html`, `index.html` (Connect section, `api()` 401 fix), `test/connect-login.test.js`, `test/ui-shell.test.js` | 7 new pass; whole suite 51 pass, 9 skip (no PostgreSQL, cohort checkout), Node 22; 6 breakage checks seen | |
+| 2026-12-02 | B4a | case-B4a-2026-12-02.zip | `index.html` (shell), `test/ui-shell.test.js` | 5 of 5 new pass; with scaffold, auth, permissions, audit tests 20 pass, Node 22; 5 breakage checks seen |  f324f49 |
 | 2026-12-02 | B3c | case-B3c-2026-12-02.zip | `demo-pack.js` (+ `--selftest`), `test/demo-pack.test.js` | 5 of 5 new pass; with scaffold, vendor, profile tests 25 pass, 1 skip (cohort checkout), Node 22; 4 breakage checks seen |  79aebff |
 | 2026-12-02 | B3b | case-B3b-2026-12-02.zip | `synthetic.js` (profiles `text-only`, `inpatient`, `no-dates`; sparse med recount fix), `vendor-pin.json`, `test/synthetic-profiles.test.js` | 7 of 7 profile tests pass; with vendor tests 14 pass, 1 skip (cohort checkout), Node 22; 4 breakage checks seen |  4e28bc7 |
 | 2026-12-02 | B3a | case-B3a-2026-12-02.zip | `synthetic.js` (profiles `rich-chronic`, `sparse`), `vendor-pin.json`, `test/synthetic-profiles.test.js` | 4 of 4 new pass; vendor + synthetic selftest pass (11 pass, 1 skip cohort checkout), Node 22; 3 breakage checks seen | 33fb2df |
@@ -97,7 +98,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | B3b | B3a | `synthetic.js`: profiles `text-only` (narrative, no codes), `inpatient`, `no-dates`. | DONE | 2026-12-02 | §5 | text-only also turns allergy reaction codes to text. no-dates keeps birthDate. Also fixed B3a bug: sparse recounted MedicationRequest, not MedicationStatement. |
 | B3c | B3b | Demo case pack: 6 named deterministic synthetic patients (one per profile), fixed seed, determinism test (same bundle twice). | DONE | 2026-12-02 | | New `demo-pack.js` (`buildDemoPack()`): pinned seeds `demo-<profile>-N`, fixed end date 2026-01-01, aliases `Demo Case 1..6`. Not vendored. |
 | B4a | B1 | **UI shell**: `index.html` with header (db badge, user, mode selector, basket chip placeholder), tab bar, empty tab sections wrapped in `<!-- BEGIN:name -->` / `<!-- END:name -->` markers, shared CSS and a tiny `api()` helper. No features. | DONE | 2026-12-02 | §8, §1 | 11 tabs, markers per tab, `api()`, `showTab`, `setBasket`, `setLlmBadge`; in-memory state, no storage. Tested without jsdom (B4b needs your OK to add it). |
-| B4b | B4a, B2a | Connect tab + sign-in screen: init-schema button, db-overview display, login form. jsdom test (**needs your OK: new dev dependency `jsdom`**; else vm-based test like B4a). | TODO |  | §8 |  |
+| B4b | B4a, B2a | Connect tab + sign-in screen: init-schema button, db-overview display, login form. jsdom test (**needs your OK: new dev dependency `jsdom`**; else vm-based test like B4a). | DONE | 2026-12-02 | §8 | `login.html` + Connect section; vm tests, no jsdom added. Fixed B4a bug: `api()` sent every 401 to /login; now only `AUTH_REQUIRED`. Import password stays in page, cleared after use. |
 | B4c | B4b | Import tab part 1: JSON bundle and NDJSON file import, data-use notice and attestation checkbox; **server also rejects import without `attested:true`** (CD-11). Test both. | TODO |  | §2 CD-11 |  |
 | B4d | B4c, B3c | Import tab part 2: synthetic generator controls (profile, demo pack button) and HAPI fetch (`EHR_BASE_URL`, synthetic only warning). Test. | TODO |  | §8 |  |
 

@@ -64,7 +64,59 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </nav>
 <main>
 <!-- BEGIN:connect -->
-<section class="tab" id="tab-connect" role="tabpanel" hidden><h2>Connect</h2><p class="note">Database init and connection details arrive with row B4b.</p></section>
+<section class="tab" id="tab-connect" role="tabpanel" hidden>
+  <h2>Connect</h2>
+  <h3>Database</h3>
+  <div id="connInfo" class="muted">Not loaded yet.</div>
+  <h3>Initialize schema</h3>
+  <p class="muted">Creates the tables and locks the read-only role. Needs the import password, which stays in this page only.</p>
+  <label>Import password <input id="connPw" type="password" autocomplete="off"></label>
+  <button id="connInit" type="button">Initialize schema</button>
+  <span id="connMsg" role="status" class="muted"></span>
+  <h3>Contents</h3>
+  <button id="connRefresh" type="button">Refresh</button>
+  <p id="connBatches" class="muted"></p>
+  <table id="connTable"><thead><tr><th align="left">Resource</th><th align="right">Records</th></tr></thead><tbody></tbody></table>
+  <h3>Session</h3>
+  <button id="connSignout" type="button">Sign out</button>
+</section>
+<script>
+(() => {
+  const say = (t, bad) => { const m = $('connMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const h = (tag, text, align) => { const e = document.createElement(tag); e.textContent = text; if (align) e.align = align; return e; };
+  async function loadConnect() {
+    try {
+      const info = await api('/api/db-info'), d = info.database || {}, ro = info.readonly || {};
+      $('connInfo').textContent = `${d.name || '?'} as ${d.user || '?'}; ${(d.tables || []).length} tables; read-only role isolated: ${ro.isolated ? 'yes' : 'no'}${ro.required ? ' (required)' : ''}`;
+    } catch (e) { $('connInfo').textContent = 'Database unavailable: ' + e.message; }
+    try {
+      const o = await api('/api/db-overview'), body = document.querySelector('#connTable tbody');
+      while (body.firstChild) body.removeChild(body.firstChild);
+      for (const [k, n] of Object.entries(o.overview || {})) { const tr = document.createElement('tr'); tr.appendChild(h('td', k)); tr.appendChild(h('td', String(n), 'right')); body.appendChild(tr); }
+      $('connBatches').textContent = `${o.totalBatches || 0} batch(es) in ${o.totalBatchGroups || 0} group(s)`;
+    } catch (e) { $('connBatches').textContent = 'Contents unavailable: ' + e.message; }
+  }
+  async function initSchema() {
+    const pw = $('connPw').value;
+    if (!pw) { say('Enter the import password first.', true); return; }
+    say('Initializing...');
+    try { const r = await api('/api/init-schema', { method: 'POST', body: {}, headers: { 'x-import-password': pw } }); say(r.message || 'Schema initialized.'); await loadConnect(); }
+    catch (e) { say(e.message, true); }
+    $('connPw').value = '';
+  }
+  async function signOut() {
+    try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (e) { /* leave anyway */ }
+    location.assign('/login');
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('connInit').addEventListener('click', initSchema);
+    $('connRefresh').addEventListener('click', loadConnect);
+    $('connSignout').addEventListener('click', signOut);
+    document.querySelector('#tabBar [data-tab="connect"]').addEventListener('click', loadConnect);
+    return loadConnect();
+  });
+})();
+</script>
 <!-- END:connect -->
 <!-- BEGIN:import -->
 <section class="tab" id="tab-import" role="tabpanel" hidden><h2>Import data</h2><p class="note">File import arrives with row B4c; synthetic generator and HAPI fetch with row B4d.</p></section>
@@ -108,8 +160,9 @@ async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { ...(opts.headers || {}) } };
   if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body); }
   const res = await fetch(path, init);
-  if (res.status === 401 && !path.startsWith('/api/auth/')) { location.assign('/login'); throw new Error('Not signed in'); }
   let data = null; try { data = await res.json(); } catch (e) { /* not JSON */ }
+  // Only the sign-in gate's 401 (AUTH_REQUIRED) goes to /login; a wrong import password is also a 401 and must stay on the page.
+  if (res.status === 401 && data && data.code === 'AUTH_REQUIRED') { location.assign('/login'); throw new Error('Not signed in'); }
   if (!res.ok) { const err = new Error((data && (data.error || data.message)) || `HTTP ${res.status}`); err.status = res.status; err.data = data; throw err; }
   return data;
 }

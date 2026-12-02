@@ -9,7 +9,7 @@ const S = require('../server');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const TABS = ['connect', 'import', 'explorer', 'workspace', 'output', 'compare', 'report', 'audit', 'architecture', 'capabilities', 'about'];
-const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
+const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(x => x.includes('async function api'));
 
 test('every tab has a button and one section wrapped in BEGIN/END markers, in the same order', () => {
   const buttons = [...html.matchAll(/<button role="tab" data-tab="([a-z]+)"/g)].map(m => m[1]);
@@ -40,7 +40,7 @@ test('safe by construction: no browser storage, no external resources, prototype
   assert.match(html, /Not for clinical use/);
 });
 
-test('api(): sends JSON, returns data, reports the server error message, and sends 401 to /login', async () => {
+test('api(): sends JSON, returns data, reports the server error message, and sends only the sign-in 401 to /login', async () => {
   const calls = [];
   const queue = [];
   const sandbox = {
@@ -58,12 +58,15 @@ test('api(): sends JSON, returns data, reports the server error message, and sen
   assert.strictEqual(calls[0][1].headers['content-type'], 'application/json');
   queue.push(reply(400, { error: 'Bad thing' }));
   await assert.rejects(() => sandbox.api('/api/x'), e => e.message === 'Bad thing' && e.status === 400);
-  queue.push(reply(401, {}));
+  queue.push(reply(401, { code: 'AUTH_REQUIRED', error: 'Sign in required.' }));
   await assert.rejects(() => sandbox.api('/api/x'), /Not signed in/);
   assert.deepStrictEqual(calls.at(-1), ['assign', '/login']);
-  queue.push(reply(401, { error: 'Wrong password' }));
-  await assert.rejects(() => sandbox.api('/api/auth/login', { method: 'POST', body: {} }), /Wrong password/);   // login failures stay on the page
-  assert.notDeepStrictEqual(calls.at(-1), ['assign', '/login']);
+  calls.length = 0;
+  queue.push(reply(401, { code: 'IMPORT_PASSWORD_REQUIRED', error: 'Wrong import password.' }));   // other 401s stay on the page
+  await assert.rejects(() => sandbox.api('/api/init-schema', { method: 'POST', body: {} }), /Wrong import password/);
+  queue.push(reply(401, { code: 'BAD_CREDENTIALS', error: 'Wrong email or password.' }));
+  await assert.rejects(() => sandbox.api('/api/auth/login', { method: 'POST', body: {} }), /Wrong email/);
+  assert.ok(!calls.some(c => c[0] === 'assign'));
 });
 
 test('GET / serves the shell', async () => {
