@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows D5a1, D5a2 and D5a3: case-catalog.js, analytic 6 "Encounter history", V2 (class codes as stored, no dates) and V4 (dated). V1 comes in D5a5. Stub pool only.
+// Checks for rows D5a1, D5a2 and D5a3: case-catalog.js, analytic 6 "Encounter history", V1 (text), V2 (class codes as stored, no dates) and V4 (dated). Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -8,7 +8,7 @@ const C = require('../case-catalog');
 const P = [{ patient_id: 'p1', gender: 'female', age_years: 50 }, { patient_id: 'p2', gender: 'male', age_years: 60 }];
 const en = (id, cls, n = 1) => ({ patient_id: id, cls, n });
 
-function stub({ p = P, rows = [], rows4 = [] } = {}) {
+function stub({ p = P, rows = [], rows4 = [], rows1 = [] } = {}) {
   const log = [];
   const client = { async query(sql, params) {
     log.push({ sql, params });
@@ -17,6 +17,7 @@ function stub({ p = P, rows = [], rows4 = [] } = {}) {
     if (/ FROM p ORDER BY patient_id$/.test(sql)) return { rows: p };
     if (/AS s, to_char\(end_date/.test(sql)) return { rows: rows4 };
     if (/ FROM en GROUP BY patient_id, NULLIF/.test(sql)) return { rows };
+    if (/ FROM en GROUP BY 1, 2, 3/.test(sql)) return { rows: rows1 };
     return { rows: [] };
   }, release() {} };
   const eng = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(eng);
@@ -24,10 +25,9 @@ function stub({ p = P, rows = [], rows4 = [] } = {}) {
 }
 const req = (o = {}) => ({ analyticId: 'encounter-history', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
 
-test('registered in V2 and V4 for now; V1 is refused with 400', async () => {
+test('registered in V1, V2 and V4; V1 asks for the text columns, V2 and V4 do not', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'encounter-history');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v2', 'v4']);
-  for (const mode of ['v1']) await assert.rejects(stub().eng.run(req({ mode })), e => e.status === 400 && e.code === 'MODE_NOT_OFFERED', mode);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1']);
 });
 
 test('V2 counts encounters per class code as stored, counts records without a class, gives no class names and ignores other cases', async () => {
@@ -91,4 +91,34 @@ test('V4 readmitDays changes the window (31 adds a 31-day gap, 1 keeps only the 
   assert.deepStrictEqual(re(await run(31)).map(x => [x[1], x[6]]), [['2024-02-09', 30], ['2024-03-14', 31], ['2024-03-20', 0], ['2024-04-02', 13]]);
   const one = await run(1); assert.deepStrictEqual(re(one).map(x => [x[1], x[6]]), [['2024-03-20', 0]]); assert.match(one.sections[0].cols.at(-1), /within 1 days/);
   for (const bad of [0, 366, 1.5, '30', true, [], {}]) await assert.rejects(stub().eng.run(req({ mode: 'v4', params: { readmitDays: bad } })), e => e.status === 400 && e.code === 'BAD_REQUEST', JSON.stringify(bad));
+});
+
+const e1 = (id, label, source, n = 1) => ({ patient_id: id, label, source, n });
+const rows1 = () => [e1('p1', 'emergency department visit', 'name', 3), e1('p1', 'office visit', 'name', 2), e1('p1', 'outpatient follow-up', 'name', 1), e1('p1', 'no emergency visit this year', 'name', 4),
+  e1('p1', 'admitted for chest pain; no emergency room visit', 'narrative', 2), e1('p1', 'home visit', 'name', 5), e1('p1', 'telehealth', 'narrative', 1), e1('p1', null, 'narrative', 6), e1('outsider', 'admission', 'name', 9)];
+
+test('V1 names visit types from text with whole-word demo words, leaves out negated mentions, lists other text and counts records without text', async () => {
+  const r = await stub({ rows1: rows1() }).eng.run(req({ mode: 'v1' })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'types', 'other']);
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 24, 3, 8, 6, 4, 6], ['p2', 0, 0, 0, 0, 0, 0]]);
+  assert.deepStrictEqual(r.sections[1].rows, [['p1', 'Emergency visit', 3], ['p1', 'Office visit', 3], ['p1', 'Admission', 2]]);
+  assert.deepStrictEqual(r.sections[2].rows, [['p1', 'home visit', 'name', 5], ['p1', 'telehealth', 'narrative', 1]]);
+  assert.ok(r.notes.includes('p1: 4 encounter record(s) mention a visit type only after a negation word (such as "no" or "denies"), so they are left out.'));
+  assert.ok(r.notes.includes('p1: 6 encounter record(s) have no text, so V1 cannot read them (V2 reads their class codes).'));
+  assert.match(r.notes[0], /^V1 reads text only.*demo words.*negation word.*No class codes and no dates.*no readmission flag.*not a reviewed list/); assert.ok(!JSON.stringify(r).includes('outsider'));
+});
+
+test('V1 reads a mention after "but" as real, does not match inside other words, shows no class code or date, and asks for the text columns', async () => {
+  const s = stub({ rows1: [e1('p1', 'no admission but emergency visit', 'name'), e1('p1', 'inpatients ward', 'name', 2), e1('p1', 'ambulatory care', 'name', 1)] });
+  const r = await s.eng.run(req({ mode: 'v1' }));
+  assert.deepStrictEqual(r.sections[1].rows, [['p1', 'Emergency visit', 1], ['p1', 'Office visit', 1]]); assert.deepStrictEqual(r.sections[2].rows, [['p1', 'inpatients ward', 'name', 2]]);
+  const q = s.log.find(x => / FROM en GROUP BY 1, 2, 3/.test(x.sql)); assert.ok(q, 'V1 query ran'); assert.ok(!/encounter_type|_date|json_content/.test(q.sql.slice(q.sql.lastIndexOf(') SELECT '))));
+  assert.ok(/ AS display\b/.test(q.sql) && / AS note\b/.test(q.sql), 'the views were built with the text columns');
+  assert.ok(!s.log.some(x => / FROM en GROUP BY patient_id, NULLIF/.test(x.sql)), 'V1 does not run the V2 query');
+});
+
+test('V1 reports more than 2000 rows and cases that are not found', async () => {
+  const s = stub({ p: [], rows1: Array.from({ length: 2001 }, (_, i) => e1('p1', 'visit ' + String(i).padStart(4, '0'), 'name')) });
+  const r = await s.eng.run(req({ mode: 'v1', patientIds: ['p1'] })); assert.strictEqual(r.sections[2].rows.length, 2000);
+  assert.ok(r.notes.includes('Only the first 2000 encounter rows are listed; more exist.')); assert.ok(r.notes.includes('p1: not found in this scope.'));
 });
