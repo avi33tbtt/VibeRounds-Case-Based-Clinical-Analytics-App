@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 46 | 27 | D4b |
+| D Case engine and analytics | 46 | 28 | D5a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D4a5-2026-12-03.zip`. Repo HEAD when cloned: `3d3ee7a` (D4a4 is present in it). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D4b-2026-12-03.zip`. Repo HEAD when cloned: `f0a06c0` (D4a5 is present in it). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D4b | case-D4b-2026-12-03.zip | `case-catalog.js` (analytic `chronic-control`: `controlV1`, `controlV2`, `controlV4`, `MEASURES`; `text: ['v1']`), `test/case-control.test.js` (7 stub tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Not run yet (you asked for the zip first); only `node --check` on the 4 files passed | |
 | 2026-12-03 | D4a5 | case-D4a5-2026-12-03.zip | `case-catalog.js` (`SQL_OB2F`, `SQL_OB4F`, flag helpers; `labsV2` and `labsV4` gain 2 flag columns each, notes extended; `lab-trends` version 4, `text: ['v1','v2','v4']`), `test/case-labs.test.js` (2 new stub tests, 3 existing updated, real-DB test extended with a flagged observation) | Labs, catalog, routes, analytics, run, scope, allergy, medications, readiness, permissions, readonly, scaffold, vendor: 123 tests, 107 pass, 0 fail, 16 skip (real-DB, no PostgreSQL), Node 22; selftests pass; 1 note bug found by the tests and fixed | |
 | 2026-12-03 | D4a4 | case-D4a4-2026-12-03.zip | `case-catalog.js` (`labsV1`, `labMentions`, `SQL1.ob`; `lab-trends` version 3, V1, V2, V4, `text: ['v1']`; selftest generic), `test/case-labs.test.js` (4 V1 stub tests, real-DB test extended), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Labs, catalog, routes, analytics, run, scope, allergy, medications, readiness, permissions, readonly, scaffold, vendor: 121 tests, 105 pass, 0 fail, 16 skip (real-DB, no PostgreSQL), Node 22; selftests pass | |
 | 2026-12-03 | D4a3 | case-D4a3-2026-12-03.zip | `case-scope.js` (`TEXT_COLS.ob`: display, note, abnormal_flag with `{text:true}`; selftest extended), `test/case-scope.test.js` (1 stub + 1 real-DB test; D1d2 test updated for `ob`), `test/case-catalog.test.js` (V1 views now carry 3 note columns) | Scope, catalog, analytics, run, routes, labs, allergy, medications, readiness, permissions, readonly, scaffold, vendor: stub tests pass, real-DB skipped (no PostgreSQL), Node 22; selftests pass; 1 stale count fixed | |
@@ -222,7 +223,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D4a3 | D4a1 | **(YOU: OK given 2026-12-03)** `case-scope.js`: with `{text:true}` the `ob` view gains derived columns display, note (as dx and rx) and the source abnormal flag (first interpretation code), never `json_content` itself. Selftest and test. | DONE | 2026-12-03 | §4, §10 | `TEXT_COLS.ob`: display (200), note (400, tags out), abnormal_flag (first interpretation code as stored, 50); only with `text`. Nothing computed. Stub tests pass; real-DB not run. |
 | D4a4 | D4a3 | Lab and vital trends V1: tests named in text (demo dictionary words, simple negation), value only if written in the text. Test. | DONE | 2026-12-03 | §5.1 row 4 | `labsV1`: demo words and negation as D3a1; a number only if written right after the test word, as written, no conversion. Text columns only in V1. Stub tests pass; real-DB not run. |
 | D4a5 | D4a2, D4a3 | Lab and vital trends abnormal flag as stored in the source (V2 counts, V4 latest). No flag is computed from thresholds. Test. | DONE | 2026-12-03 | §5.1 row 4, §2 CD-8 | Source flag only: V2 per code and unit counts as stored; V4 flags on the last used day and used records flagged. Separate queries; `text` now V1, V2, V4. Stub tests pass; real-DB not run. |
-| D4b | D4a4, D4a5 | Analytic 5 Chronic disease control (V1, V2, V4); demo thresholds `enabled:false` (CD-8). | TODO |  | §2 CD-8, §5.1 |  |
+| D4b | D4a4, D4a5 | Analytic 5 Chronic disease control (V1, V2, V4); demo thresholds `enabled:false` (CD-8). | DONE | 2026-12-03 | §2 CD-8, §5.1 | `chronic-control`: 3 demo measures; goals OFF unless `params.demoThresholds` true; dictionary unit only; V4 last value, months to as-of. Tests not yet run. |
 | D5a | D2a | Analytic 6 Encounter history (V1, V2, V4). | TODO |  | §5.1 |  |
 | D5b | D2a | Analytic 10 Care gaps and screening (V1, V2, V4). | TODO |  | §5.1 |  |
 | D6a | D3a2, D5a | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |

@@ -827,6 +827,138 @@ async function labsV1(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 5: Chronic disease control (D4b) ----
+// Measures come from the demo dictionary (CONTROL_MEASURES: a condition, a lab, a goal and a "poor" limit). Per CD-8 the goals are DEMO content and are OFF by default:
+// without `params.demoThresholds: true` no value is compared with any goal and no control status is given. A value is read only when its unit is the dictionary unit
+// (never converted); other units are counted. V1 text, V2 codes without dates, V4 codes with dates (last value, months since last test, days meeting the goal).
+const MEASURES = Object.entries(T.CONTROL_MEASURES).filter(([, m]) => T.CONDITIONS[m.condition] && T.LABS[m.lab] && /^[0-9-]+$/.test(T.LABS[m.lab].code)).map(([key, m]) => ({ key, label: m.label, cond: T.CONDITIONS[m.condition], lab: T.LABS[m.lab], goal: m.goalBelow, poor: m.poorAtOrAbove }));
+const CTL_IN = `code IN (${[...new Set(MEASURES.map(m => m.lab.code))].map(c => `'${c}'`).join(', ')})`;      // dictionary constants only (digits and hyphen, checked above)
+const CTL_GRP = 'patient_id, code, code_system, unit';
+const SQL_CTL2 = `SELECT ${CTL_GRP}, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${CTL_IN} GROUP BY ${CTL_GRP}, value ORDER BY ${CTL_GRP}, value LIMIT ${MAX_ROWS + 1}`;
+const SQL_CTL4 = `SELECT ${CTL_GRP}, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${CTL_IN} GROUP BY ${CTL_GRP}, effective_date::date, value ORDER BY ${CTL_GRP}, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
+const COND_RE = wordRes(MEASURES.map(m => ({ key: m.key, display: m.cond.display, terms: Array.isArray(m.cond.terms) ? m.cond.terms : [] })));
+const ck = (id, key) => id + '\u0000' + key;
+function thrOf(params) {
+  const v = params && params.demoThresholds; if (v === undefined || v === null || v === false) return false; if (v === true) return true;
+  throw new EngineError(400, 'BAD_REQUEST', 'demoThresholds must be true or false (or left out).');
+}
+const band = (v, m) => (v >= m.poor ? 'poor' : v >= m.goal ? 'goal not met' : 'goal met');
+const normU = u => String(u ?? '').toLowerCase().replace(/[^a-z0-9/%]/g, '');
+const unitIs = (u, m) => text(u) !== null && normU(u) === normU(m.lab.unit);
+const loincOk = sys => !text(sys) || sys === T.SYSTEMS.loinc;
+const labOf = (r, m) => hasCode(r.code) && String(r.code).trim() === m.lab.code && loincOk(r.code_system);
+const condOf = (r, m) => hasCode(r.code) && String(r.code).trim() === m.cond.code && (!text(r.code_system) || r.code_system === T.SYSTEMS.snomed);
+const bands = () => ({ 'goal met': 0, 'goal not met': 0, poor: 0 });
+const thrCols = on => (on ? ['Goal met (records)', 'Goal not met (records)', 'Poor (records)'] : []);
+const thrVals = (on, b) => (on ? [b['goal met'], b['goal not met'], b.poor] : []);
+const stateOf = (c, r) => (c && r ? 'condition and result' : c ? 'condition, no result' : r ? 'result, no condition' : null);
+const CTL_NOTE = ' Measures, goals and wording are a very short demo list (CD-8), not a clinician-reviewed quality measure; a condition or test outside it is not read, which says nothing about control. Only the single value of a record is read, and only in the dictionary unit (other units are counted, never converted). Control is never judged from one number alone.';
+function thrNote(on) {
+  return on ? ` DEMO thresholds are ON (you asked for them): ${MEASURES.map(m => `${m.label.replace(/^[^:]*: /, '')} (goal met below ${m.goal}, poor at or above ${m.poor})`).join('; ')}. They are demo values, not reviewed.`
+    : ' Demo thresholds are OFF (CD-8): no value is compared with a goal and no control status is given. Send params.demoThresholds = true to switch the demo goals on.';
+}
+const overviewOf = (ids, tally, extra) => ids.map(id => { const t = tally.get(id); return [id, t.both, t.condOnly, t.resOnly, ...extra(id)]; });
+const newTally = ids => new Map(ids.map(id => [id, { both: 0, condOnly: 0, resOnly: 0, other: 0, after: 0, undated: 0 }]));
+const tallyState = (t, s) => { if (s === 'condition and result') t.both++; else if (s === 'condition, no result') t.condOnly++; else t.resOnly++; };
+
+async function controlV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), dx = new Map(), res = new Map(); await patients(ctx, notes);
+  for (const r of capRows((await ctx.query(SQL.dx)).slice().sort(cmpCase), notes, 'problem')) { if (!tally.has(r.patient_id)) continue; for (const m of MEASURES) if (condOf(r, m)) dx.set(ck(r.patient_id, m.key), (dx.get(ck(r.patient_id, m.key)) || 0) + r.n); }
+  for (const r of capRows((await ctx.query(SQL_CTL2)).slice().sort(cmpCase), notes, 'lab and vital')) {
+    if (!tally.has(r.patient_id)) continue;
+    for (const m of MEASURES) {
+      if (!labOf(r, m)) continue;
+      const e = res.get(ck(r.patient_id, m.key)) || { n: 0, other: 0, lo: null, hi: null, b: bands() }; res.set(ck(r.patient_id, m.key), e);
+      if (!unitIs(r.unit, m)) { e.other += r.n; continue; }
+      const v = Number(r.v); e.n += r.n; e.lo = e.lo === null || v < e.lo ? v : e.lo; e.hi = e.hi === null || v > e.hi ? v : e.hi; e.b[band(v, m)] += r.n;
+    }
+  }
+  const rows = [];
+  for (const id of ids) for (const m of MEASURES) {
+    const c = dx.get(ck(id, m.key)) || 0, e = res.get(ck(id, m.key)) || { n: 0, other: 0, lo: null, hi: null, b: bands() }, t = tally.get(id); t.other += e.other;
+    const s = stateOf(c > 0, e.n > 0); if (!s) continue; tallyState(t, s);
+    rows.push([id, m.label, c, e.n, e.lo, e.hi, ...thrVals(on, e.b), e.other, s]);
+  }
+  for (const id of ids) if (tally.get(id).other > 0) notes.push(`${id}: ${tally.get(id).other} result record(s) are in another unit or have none, so they are counted but not read.`);
+  notes.unshift('V2 uses codes only: no record dates and no text, so there is no "last" result, no trend and no months since the last test; each row shows how many coded results exist and their lowest and highest.' + CTL_NOTE + thrNote(on));
+  return { sections: [
+    { id: 'overview', title: 'Chronic disease control', kind: 'table', cols: ['Case', 'Measures with condition and result', 'Measures with condition, no result', 'Measures with result, no condition', 'Result records in another unit or none (not read)'], rows: overviewOf(ids, tally, id => [tally.get(id).other]) },
+    { id: 'measures', title: 'Control measures (demo list)', kind: 'table', cols: ['Case', 'Measure', 'Condition records (coded)', 'Result records (numeric, dictionary unit)', 'Lowest', 'Highest', ...thrCols(on), 'Result records in another unit or none (not read)', 'State'], rows }
+  ], notes };
+}
+
+async function controlV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), dx = new Map(), res = new Map(); await patients(ctx, notes);
+  for (const r of capRows((await ctx.query(SQL4.dx, [asOf])).slice().sort(cmpCase), notes, 'problem')) {
+    if (!tally.has(r.patient_id)) continue;
+    for (const m of MEASURES) if (condOf(r, m)) { const e = dx.get(ck(r.patient_id, m.key)) || { n: 0, undated: 0, first: null }; e.n += r.n_asof; e.undated += r.n_undated; if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; dx.set(ck(r.patient_id, m.key), e); }
+  }
+  for (const r of capRows((await ctx.query(SQL_CTL4)).slice().sort(cmpCase), notes, 'lab and vital')) {
+    const t = tally.get(r.patient_id); if (!t) continue;
+    for (const m of MEASURES) {
+      if (!labOf(r, m)) continue;
+      const e = res.get(ck(r.patient_id, m.key)) || { days: new Map(), after: 0, undated: 0, other: 0 }; res.set(ck(r.patient_id, m.key), e);
+      const d = realDate(r.d);
+      if (!unitIs(r.unit, m)) e.other += r.n;
+      else if (d === null) e.undated += r.n;
+      else if (asOf !== null && d > asOf) e.after += r.n;
+      else { const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += Number(r.v) * r.n; x.n += r.n; e.days.set(d, x); }
+    }
+  }
+  const rows = [];
+  for (const id of ids) {
+    const t = tally.get(id);
+    for (const m of MEASURES) {
+      const c = dx.get(ck(id, m.key)) || { n: 0, undated: 0, first: null }, e = res.get(ck(id, m.key)) || { days: new Map(), after: 0, undated: 0, other: 0 };
+      t.other += e.other; t.after += e.after; t.undated += e.undated;
+      const s = stateOf(c.n + c.undated > 0, e.days.size > 0); if (!s) continue; tallyState(t, s);
+      const ds = [...e.days.keys()].sort(), pts = ds.map(d => ({ d, v: round4(e.days.get(d).sum / e.days.get(d).n) })), f = pts[0] || null, l = pts[pts.length - 1] || null;
+      const months = l && asOf !== null ? Math.round(days(l.d, asOf) / 30.4375 * 10) / 10 : null;
+      rows.push([id, m.label, c.n, c.first, c.undated, pts.length, f ? f.d : null, l ? l.d : null, l ? l.v : null, months,
+        ...(on ? [l ? band(l.v, m) : null, pts.filter(p => band(p.v, m) === 'goal met').length] : []), e.after, e.undated, e.other, s]);
+    }
+  }
+  for (const id of ids) { const t = tally.get(id); if (t.other > 0) notes.push(`${id}: ${t.other} result record(s) are in another unit or have none, so they are counted but not read.`); }
+  notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}: results dated after it are left out and counted.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so no result is left out for being late and months since the last test cannot be given.')
+    + ' Results without a usable date are counted, not used. A day with several values is shown as their mean. Months since the last test is the days from the last result day to the as-of date divided by 30.4375, not a care rule.' + (on ? ' Days meeting the goal is a plain count of result days, not time-weighted time in range.' : '') + CTL_NOTE + thrNote(on));
+  return { sections: [
+    { id: 'overview', title: 'Chronic disease control', kind: 'table', cols: ['Case', 'Measures with condition and result', 'Measures with condition, no result', 'Measures with result, no condition', 'Result records after as-of (left out)', 'Result records without a usable date', 'Result records in another unit or none (not read)'], rows: overviewOf(ids, tally, id => [tally.get(id).after, tally.get(id).undated, tally.get(id).other]) },
+    { id: 'measures', title: 'Control measures (demo list) as of the date', kind: 'table', cols: ['Case', 'Measure', 'Condition records (on or before as-of)', 'Condition first recorded', 'Condition records without a date', 'Result days', 'First result day', 'Last result day', 'Last value', 'Months from last test to as-of', ...(on ? ['Last value against the demo goal', 'Result days that meet the demo goal'] : []), 'Result records after as-of (left out)', 'Result records without a usable date', 'Result records in another unit or none (not read)', 'State'], rows }
+  ], notes };
+}
+
+async function controlV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), cd = new Map(), lb = new Map(); await patients(ctx, notes);
+  for (const r of capRows((await ctx.query(SQL1.dx)).slice().sort(cmpCase), notes, 'problem')) {
+    if (!tally.has(r.patient_id) || !text(r.label)) continue;
+    for (const x of mentionsOf(r.label, COND_RE)) if (!x.neg) cd.set(ck(r.patient_id, x.c.key), (cd.get(ck(r.patient_id, x.c.key)) || 0) + r.n);
+  }
+  for (const r of capRows((await ctx.query(SQL1.ob)).slice().sort(cmpCase), notes, 'lab and vital')) {
+    if (!tally.has(r.patient_id) || !text(r.label)) continue;
+    for (const x of labMentions(r.label)) for (const m of MEASURES) {
+      if (x.c !== m.lab || x.neg) continue;
+      const e = lb.get(ck(r.patient_id, m.key)) || { n: 0, vals: new Map(), b: bands(), other: 0 }; lb.set(ck(r.patient_id, m.key), e); e.n += r.n;
+      for (const w of x.vals) {
+        e.vals.set(w, (e.vals.get(w) || 0) + r.n); const [num, u] = w.split(' ');
+        if (u !== undefined && normU(u) !== normU(m.lab.unit)) e.other += r.n; else e.b[band(Number(num), m)] += r.n;
+      }
+    }
+  }
+  const rows = [];
+  for (const id of ids) for (const m of MEASURES) {
+    const c = cd.get(ck(id, m.key)) || 0, e = lb.get(ck(id, m.key)) || { n: 0, vals: new Map(), b: bands(), other: 0 }, t = tally.get(id);
+    const s = stateOf(c > 0, e.n > 0); if (!s) continue; tallyState(t, s); t.other += e.other;
+    const vs = [...e.vals.entries()].sort((a, b) => cmp(a[0], b[0])), shown = vs.slice(0, 10).map(([v, n]) => (n > 1 ? `${v} (x${n})` : v)).join('; ') + (vs.length > 10 ? '; ...' : '');
+    rows.push([id, m.label, c, e.n, vs.reduce((a, [, n]) => a + n, 0), vs.length ? shown : null, ...thrVals(on, e.b), e.other, s]);
+  }
+  for (const id of ids) if (tally.get(id).other > 0) notes.push(`${id}: ${tally.get(id).other} written number(s) carry another unit, so they are counted but not compared.`);
+  notes.unshift('V1 reads text only: the condition and the test are found by the demo dictionary words (a record with a negation word just before the word is left out); a number counts only when written straight after the test word and is shown as written. No codes, no dates: no "last" result, no order, no months since the last test. A written number with no unit is read in the dictionary unit, which is an assumption.' + CTL_NOTE + thrNote(on));
+  return { sections: [
+    { id: 'overview', title: 'Chronic disease control', kind: 'table', cols: ['Case', 'Measures with condition and result', 'Measures with condition, no result', 'Measures with result, no condition', 'Written numbers in another unit (not compared)'], rows: overviewOf(ids, tally, id => [tally.get(id).other]) },
+    { id: 'measures', title: 'Control measures (demo list) named in text', kind: 'table', cols: ['Case', 'Measure', 'Condition records naming it', 'Test records naming it', 'Numbers written in text', 'Written numbers (as written, no time order)', ...thrCols(on), 'Written numbers in another unit (not compared)', 'State'], rows }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -834,7 +966,8 @@ const ANALYTICS = [
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
   { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
-  { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 }
+  { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 },
+  { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 }
 ];
 
 function registerAll(engine) {
@@ -842,7 +975,7 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
