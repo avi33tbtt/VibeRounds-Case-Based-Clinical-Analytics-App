@@ -1,0 +1,164 @@
+'use strict';
+// Saved case sets API (tracker row C4a): a case set is a saved basket (1 to 20 patients of ONE batch or group) plus an optional context.
+//   GET    /api/cases        the signed-in user's case sets (name, scope, patient count; no patient ids)
+//   POST   /api/cases        { name, keys: ["batch:x/p1", ...] | scope + patientIds, context? }  -> 201
+//   GET    /api/cases/:id    one case set with its keys, context and `orphans` (ids no longer present in the scope)
+//   PUT    /api/cases/:id    any of name, keys (or scope + patientIds), context (null clears it); the rest stays
+//   DELETE /api/cases/:id
+// Owner-scoped: every query carries the caller's user id, and another user's id answers 404 (never 403, so existence does not leak).
+// The basket is validated by case-scope.js (same rules the Explorer shows), and every patient id must exist in the scope now.
+// case_sets is NOT readable by the read-only role (it holds patient ids), so it is read and written through the main pool; only the
+// "does this patient exist" lookups go through the read-only pool. All values are bound parameters; the only text built into SQL is
+// table names from batch suffixes that exist AND pass the suffix rule. Audit records come from the rules in security.js.
+// Self-test:  node cases.js --selftest
+
+const C = require('./case-scope');
+const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
+const MAX_NAME = 255, MAX_CTX_BYTES = 8192, MAX_SETS = 200, MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];
+const CTX_KEYS = ['reason', 'focusConcepts', 'indexEvent', 'window', 'asOf', 'mode'];
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const parseId = v => (typeof v === 'string' && /^\d{1,9}$/.test(v) && Number(v) > 0 ? Number(v) : null);
+
+function parseName(v) {
+  if (typeof v !== 'string') return { error: 'name is required.' };
+  const name = v.trim();
+  if (!name) return { error: 'name is required.' };
+  if (name.length > MAX_NAME) return { error: `name can be at most ${MAX_NAME} characters.` };
+  return { name };
+}
+
+// Context: reason, focusConcepts, indexEvent, window, asOf, mode (plan section 6). Unknown keys are refused, so nothing else gets stored.
+function parseContext(v) {
+  if (v === null) return { context: null };
+  if (!isObj(v)) return { error: 'context must be an object or null.' };
+  const bad = Object.keys(v).filter(k => !CTX_KEYS.includes(k)); if (bad.length) return { error: `context has unknown field(s): ${bad.slice(0, 3).join(', ')}.` };
+  const out = {}, str = (k, max) => { if (v[k] === undefined) return null; if (v[k] === null) { out[k] = null; return null; } if (typeof v[k] !== 'string' || v[k].length > max) return `context.${k} must be text of at most ${max} characters.`; out[k] = v[k].trim(); return null; };
+  let e = str('reason', 1000) || str('indexEvent', 200); if (e) return { error: e };
+  if (v.focusConcepts !== undefined) {
+    const f = v.focusConcepts; if (!Array.isArray(f) || f.length > 20 || f.some(x => typeof x !== 'string' || !x.trim() || x.length > 64)) return { error: 'context.focusConcepts must be a list of up to 20 texts of at most 64 characters.' };
+    out.focusConcepts = f.map(x => x.trim());
+  }
+  if (v.window !== undefined) {
+    const w = v.window; if (!isObj(w) || Object.keys(w).length > 10 || Object.values(w).some(x => !(typeof x === 'string' && x.length <= 40) && !(typeof x === 'number' && Number.isFinite(x)))) return { error: 'context.window must be a small object of numbers or short texts.' };
+    out.window = w;
+  }
+  if (v.asOf !== undefined) {
+    if (v.asOf === null) out.asOf = null;
+    else if (typeof v.asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.asOf) && new Date(v.asOf + 'T00:00:00Z').toISOString().slice(0, 10) === v.asOf) out.asOf = v.asOf;
+    else return { error: 'context.asOf must be a date like 2026-01-31, or null.' };
+  }
+  if (v.mode !== undefined) { if (!MODES.includes(v.mode)) return { error: `context.mode must be one of ${MODES.join(', ')}.` }; out.mode = v.mode; }
+  if (Buffer.byteLength(JSON.stringify(out)) > MAX_CTX_BYTES) return { error: 'context is too large.' };
+  return { context: out };
+}
+
+// Basket from the body: `keys` (what the Explorer holds) or scope + patientIds (the stored shape). Never throws.
+function parseBasketInput(body) {
+  let r;
+  if (Array.isArray(body.keys)) r = C.validateBasket(body.keys);
+  else if (typeof body.scope === 'string' && Array.isArray(body.patientIds)) r = C.basketFromSet(body.scope, body.patientIds);
+  else return { error: 'Give keys (a list of case keys), or scope together with patientIds.' };
+  if (!r.ok) return { error: r.errors.join(' ') };
+  return { scope: r.scope, patientIds: r.patientIds };
+}
+
+const shapeSummary = r => ({ id: r.id, name: r.name, scope: r.batch_scope, patientCount: (r.patient_ids || []).length, createdAt: r.created_at && new Date(r.created_at).toISOString(), updatedAt: r.updated_at && new Date(r.updated_at).toISOString() });
+const shapeFull = (r, orphans) => ({ ...shapeSummary(r), keys: (r.patient_ids || []).map(id => C.caseKey(r.batch_scope, id)), patientIds: r.patient_ids, context: r.context || null, orphans });
+
+function register(app, { pool } = {}) {
+  const db = () => (app.locals.readonly && app.locals.readonly.pool) || pool;
+  const logErr = (m, err) => { const l = app.locals.logger || console; if (l.error) l.error(m, err.message); };
+  const owner = req => (req.user && Number.isInteger(req.user.id) ? req.user.id : null);
+  const fail = (res, m, err) => { logErr(m, err); res.status(500).json({ success: false, error: 'The case set could not be saved or read.' }); };
+  const suffixesOf = async () => (await db().query("SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1")).rows.map(r => r.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x));
+  // Which of these ids exist in the scope now? Returns { suffixes, found:Set }; suffixes is empty when the scope does not exist.
+  const presence = async (scope, ids) => {
+    const suffixes = C.scopeSuffixes(scope, await suffixesOf());
+    if (!suffixes.length) return { suffixes, found: new Set() };
+    const sql = 'SELECT DISTINCT patient_id FROM (' + suffixes.map(s => { if (!SUFFIX_RE.test(s)) throw new Error('Invalid batch suffix'); return `SELECT patient_id FROM "fhir_patient_${s}"`; }).join(' UNION ALL ') + ') t WHERE patient_id = ANY($1::text[])';
+    return { suffixes, found: new Set((await db().query(sql, [ids])).rows.map(r => r.patient_id)) };
+  };
+  const checkBasket = async (b, res) => {
+    const p = await presence(b.scope, b.patientIds);
+    if (!p.suffixes.length) { res.status(404).json({ success: false, error: 'No such batch or group.' }); return false; }
+    const missing = b.patientIds.filter(id => !p.found.has(id));
+    if (missing.length) { res.status(400).json({ success: false, error: `${missing.length} patient id(s) not found in ${b.scope}: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''}.` }); return false; }
+    return true;
+  };
+  const bodyOf = (req, res) => { if (!isObj(req.body)) { res.status(400).json({ success: false, error: 'Send a JSON object.' }); return null; } return req.body; };
+  const idOf = (req, res) => { const id = parseId(req.params.id); if (!id) res.status(400).json({ success: false, error: 'The case set id must be a positive whole number.' }); return id; };
+
+  app.get('/api/cases', async (req, res) => {
+    try { const r = await pool.query('SELECT id, name, batch_scope, patient_ids, created_at, updated_at FROM case_sets WHERE owner_id IS NOT DISTINCT FROM $1 ORDER BY updated_at DESC, id DESC', [owner(req)]); res.json({ success: true, cases: r.rows.map(shapeSummary) }); }
+    catch (err) { fail(res, 'case list failed:', err); }
+  });
+  app.get('/api/cases/:id', async (req, res) => {
+    const id = idOf(req, res); if (!id) return;
+    try {
+      const r = await pool.query('SELECT * FROM case_sets WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2', [id, owner(req)]);
+      if (!r.rows.length) return res.status(404).json({ success: false, error: 'No such case set.' });
+      const row = r.rows[0], p = await presence(row.batch_scope, row.patient_ids);
+      res.json({ success: true, case: shapeFull(row, C.findOrphans({ patientIds: row.patient_ids }, p.found).orphans), scopeExists: p.suffixes.length > 0 });
+    } catch (err) { fail(res, 'case read failed:', err); }
+  });
+  app.post('/api/cases', async (req, res) => {
+    const body = bodyOf(req, res); if (!body) return;
+    const n = parseName(body.name); if (n.error) return res.status(400).json({ success: false, error: n.error });
+    const c = body.context === undefined ? { context: null } : parseContext(body.context); if (c.error) return res.status(400).json({ success: false, error: c.error });
+    const b = parseBasketInput(body); if (b.error) return res.status(400).json({ success: false, error: b.error });
+    try {
+      if (!(await checkBasket(b, res))) return;
+      const cnt = await pool.query('SELECT COUNT(*)::int AS n FROM case_sets WHERE owner_id IS NOT DISTINCT FROM $1', [owner(req)]);
+      if (cnt.rows[0].n >= MAX_SETS) return res.status(409).json({ success: false, error: `You can keep at most ${MAX_SETS} case sets. Delete one first.` });
+      const r = await pool.query('INSERT INTO case_sets (name, owner_id, batch_scope, patient_ids, context) VALUES ($1, $2, $3, $4, $5) RETURNING *', [n.name, owner(req), b.scope, b.patientIds, c.context === null ? null : JSON.stringify(c.context)]);
+      res.status(201).json({ success: true, case: shapeFull(r.rows[0], []) });
+    } catch (err) { fail(res, 'case create failed:', err); }
+  });
+  app.put('/api/cases/:id', async (req, res) => {
+    const id = idOf(req, res); if (!id) return;
+    const body = bodyOf(req, res); if (!body) return;
+    const hasBasket = body.keys !== undefined || body.scope !== undefined || body.patientIds !== undefined;
+    if (body.name === undefined && body.context === undefined && !hasBasket) return res.status(400).json({ success: false, error: 'Nothing to change: send name, keys (or scope and patientIds), or context.' });
+    let name = null, ctx, b = null;
+    if (body.name !== undefined) { const n = parseName(body.name); if (n.error) return res.status(400).json({ success: false, error: n.error }); name = n.name; }
+    if (body.context !== undefined) { const c = parseContext(body.context); if (c.error) return res.status(400).json({ success: false, error: c.error }); ctx = c.context; }
+    if (hasBasket) { b = parseBasketInput(body); if (b.error) return res.status(400).json({ success: false, error: b.error }); }
+    try {
+      const own = await pool.query('SELECT id FROM case_sets WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2', [id, owner(req)]);
+      if (!own.rows.length) return res.status(404).json({ success: false, error: 'No such case set.' });
+      if (b && !(await checkBasket(b, res))) return;
+      const r = await pool.query(
+        `UPDATE case_sets SET name = COALESCE($3, name), batch_scope = COALESCE($4, batch_scope), patient_ids = COALESCE($5, patient_ids),
+           context = CASE WHEN $6::boolean THEN $7::jsonb ELSE context END, updated_at = NOW() WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2 RETURNING *`,
+        [id, owner(req), name, b ? b.scope : null, b ? b.patientIds : null, ctx !== undefined, ctx === undefined || ctx === null ? null : JSON.stringify(ctx)]);
+      if (!r.rows.length) return res.status(404).json({ success: false, error: 'No such case set.' });
+      res.json({ success: true, case: shapeFull(r.rows[0], []) });
+    } catch (err) { fail(res, 'case update failed:', err); }
+  });
+  app.delete('/api/cases/:id', async (req, res) => {
+    const id = idOf(req, res); if (!id) return;
+    try {
+      const r = await pool.query('DELETE FROM case_sets WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2 RETURNING id', [id, owner(req)]);
+      if (!r.rows.length) return res.status(404).json({ success: false, error: 'No such case set.' });
+      res.json({ success: true, deleted: id });
+    } catch (err) { fail(res, 'case delete failed:', err); }
+  });
+}
+
+module.exports = { register, parseId, parseName, parseContext, parseBasketInput, MAX_SETS };
+
+module.exports.selftest = () => {
+  const assert = require('assert'), M = module.exports;
+  assert.strictEqual(M.parseId('12'), 12); for (const v of ['0', '-1', '1e3', '12a', '', ' 1', '1234567890', undefined, 5, ['1']]) assert.strictEqual(M.parseId(v), null, String(v));
+  assert.deepStrictEqual(M.parseName('  Mrs A review '), { name: 'Mrs A review' }); for (const v of [undefined, null, 5, '', '   ', 'x'.repeat(256)]) assert.ok(M.parseName(v).error, String(v));
+  assert.ok(!M.parseName('x'.repeat(255)).error);
+  assert.deepStrictEqual(M.parseContext(null), { context: null }); assert.deepStrictEqual(M.parseContext({}), { context: {} });
+  assert.deepStrictEqual(M.parseContext({ reason: ' r ', focusConcepts: [' a '], indexEvent: null, window: { beforeDays: 30, label: 'x' }, asOf: '2026-02-28', mode: 'v4' }).context, { reason: 'r', focusConcepts: ['a'], indexEvent: null, window: { beforeDays: 30, label: 'x' }, asOf: '2026-02-28', mode: 'v4' });
+  for (const v of [[], 'x', 5, { other: 1 }, { reason: 5 }, { reason: 'x'.repeat(1001) }, { focusConcepts: 'a' }, { focusConcepts: [''] }, { focusConcepts: Array(21).fill('a') }, { focusConcepts: ['x'.repeat(65)] },
+    { window: [] }, { window: { a: {} } }, { window: { a: Infinity } }, { asOf: '2026-02-30' }, { asOf: '2026-2-3' }, { asOf: 5 }, { mode: 'v9' }, { mode: 'V2' }]) assert.ok(M.parseContext(v).error, JSON.stringify(v));
+  assert.deepStrictEqual(M.parseBasketInput({ keys: ['batch:d/p1', 'batch:d/p2', 'batch:d/p1'] }), { scope: 'batch:d', patientIds: ['p1', 'p2'] });
+  assert.deepStrictEqual(M.parseBasketInput({ scope: 'group:d', patientIds: ['p1'] }), { scope: 'group:d', patientIds: ['p1'] });
+  for (const b of [{}, { keys: [] }, { keys: ['batch:d/p1', 'batch:e/p2'] }, { keys: ['junk'] }, { keys: Array.from({ length: 21 }, (_, i) => 'batch:d/p' + i) }, { scope: 'batch:d', patientIds: [] }, { scope: 'batch:d', patientIds: ["p'; DROP"] }, { scope: 5, patientIds: ['p'] }]) assert.ok(M.parseBasketInput(b).error, JSON.stringify(b));
+  console.log('cases.js self-test: all checks passed');
+};
+if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();
