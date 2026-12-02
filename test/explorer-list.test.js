@@ -55,7 +55,7 @@ test('list: reads through the read-only pool, returns basic columns and case key
     assert.strictEqual(r.json.patients[0].caseKey, 'batch:demo/p1'); assert.strictEqual(r.json.patients[0].ageYears, 41);
     assert.strictEqual(r.json.patients[1].caseKey, null); assert.strictEqual(r.json.patients[1].basketable, false);
     assert.ok(!JSON.stringify(r.json).match(/birth|json_content/i));
-    assert.deepStrictEqual(Object.keys(r.json.patients[0]).sort(), ['ageYears', 'basketable', 'batch', 'caseKey', 'gender', 'inMultipleBatches', 'patientId']);
+    assert.deepStrictEqual(Object.keys(r.json.patients[0]).sort(), ['ageYears', 'basketable', 'batch', 'caseKey', 'codedPct', 'counts', 'dateRange', 'datedPct', 'gender', 'inMultipleBatches', 'modeFit', 'narrativePct', 'patientId']);
     const g = await s.get('/api/explorer/patients?batchGroup=demo'); assert.deepStrictEqual(g.json.batches, ['demo', 'demo_2']);
     assert.ok(s.calls.at(-1).sql.includes('"fhir_patient_demo_2"') && !s.calls.at(-1).sql.includes('other'));
   } finally { await s.close(); }
@@ -105,5 +105,20 @@ test('a table whose batch name breaks the suffix rule is ignored, not queried an
     const r = await s.get('/api/explorer/patients?batchGroup=demo');
     assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.batches, ['demo']);
     assert.ok(!s.calls.at(-1).sql.includes('1111'));
+  } finally { await s.close(); }
+});
+
+test('richness filters and sort: concept, hasDates, hasCodes, sort go in as parameters or fixed words; bad values are 400', async () => {
+  const s = await setup();
+  try {
+    const r = await s.get('/api/explorer/patients?batchId=demo&concept=' + encodeURIComponent("E11'; DROP--") + '&hasDates=true&hasCodes=false&sort=richness');
+    assert.strictEqual(r.status, 200);
+    const c = s.calls.at(-1);
+    assert.ok(!/DROP|E11/i.test(c.sql)); assert.deepStrictEqual(c.params.slice(0, 2), ["e11'; drop--", "%E11'; DROP--%"]);
+    assert.match(c.sql, /WHERE dated > 0 AND coded = 0 AND concept_hit ORDER BY n_records DESC/);
+    await s.get('/api/explorer/patients?batchId=demo'); assert.ok(!/concept_hit ORDER|ILIKE \$\d+ ESCAPE '\\' OR/.test(s.calls.at(-1).sql), 'no concept work without a concept');
+    const before = s.calls.length;
+    for (const q of ['hasDates=maybe', 'hasCodes=1', 'sort=name', 'sort=id;DROP', 'concept=' + 'x'.repeat(65)]) assert.strictEqual((await s.get('/api/explorer/patients?batchId=demo&' + q)).status, 400, q);
+    assert.strictEqual(s.calls.length, before, 'no database call for refused input');
   } finally { await s.close(); }
 });
