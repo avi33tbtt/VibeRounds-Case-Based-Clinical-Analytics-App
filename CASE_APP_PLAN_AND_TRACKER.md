@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 27 | 11 | D3a |
+| D Case engine and analytics | 29 | 11 | D3a1 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D2b-2026-12-02.zip`. Last commit pushed to the project repo: `7f8409c` (D2a, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D3a-split-2026-12-02.zip`. Last commit pushed to the project repo: `0fe7eca` (D2b, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | (split) | case-D3a-split-2026-12-02.zip | D3a split into D3a1 (V1 and V2) and D3a2 (V4, needs your decision on episodes); D3b, D6a and D6b now need D3a2 (tracker only) | n/a | |
 | 2026-12-02 | D2b | case-D2b-2026-12-02.zip | `case-catalog.js` (analytic `comorbidity-burden`: `comorbidV1`, `comorbidV2`, `comorbidV4`), `test/case-comorbidity.test.js` (new), `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` (catalog lists it) | 8 new pass (7 stub + 1 real-DB); with problems, catalog, analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 142 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 12 breakage checks seen (11 caught, 1 equivalent); 2 bugs found and fixed while testing (`-0` pair count, negation across "but"); tracker: D1d4 row set DONE (code and log already present) | |
 | 2026-12-02 | D2a | case-D2a-2026-12-02.zip | `case-catalog.js` (analytic `problem-list`: `problemsV1`, `problemsV2`, `problemsV4`), `test/case-problems.test.js` (new), `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` (catalog lists it) | 7 new pass (6 stub + 1 real-DB); with analytics, run, cache, routes, catalog, case-scope, readiness, cases, explorer, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 137 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 16 breakage checks seen (1 survived, test strengthened) | |
 | 2026-12-02 | D1d4 | case-D1d4-2026-12-02.zip | `case-catalog.js` (V4 status column on problems and drugs; `text: ['v1','v4']`), `test/case-catalog.test.js` | 2 new stub + 1 real-DB test pass; with analytics, run, cache, routes, case-scope, readiness, cases, explorer, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 130 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 11 breakage checks seen (2 survived, tests strengthened) | |
@@ -179,15 +180,17 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D1d4 | D1d3 | Case snapshot V4 gains active/resolved status as of the date (from the new status column). Set the analytic `text` list to `['v1', 'v4']`. Test. | DONE | 2026-12-02 | §5.1 row 1 | Status as stored for records in the as-of window (active wins); `text: ['v1','v4']`. Row status fixed in D2b (code and log line were already pushed). |
 | D2a | D1d4 | Analytic 2 Problem list and chronology (V1, V2, V4). | DONE | 2026-12-02 | §5.1 | `problem-list` in `case-catalog.js`. V4 table ordered by first recorded date (undated last), status, days to as-of; no drawn timeline yet (D8c). Later analytics can reuse its helpers. |
 | D2b | D2a | Analytic 9 Comorbidity and burden (V1, V2, V4). | DONE | 2026-12-02 | §5.1 | `comorbidity-burden`: chronic = demo dictionary flag (CD-8); V1 words + negation, V2 codes and pairs, V4 accrual order and gaps. Burden is a plain count, no score. |
-| D3a | D2a | Analytic 3 Medication history (V1, V2, V4). | TODO |  | §5.1 |  |
-| D3b | D3a | Analytic 7 Medication safety (V1, V2, V4); risky pairs from `terminology.js` demo data. | TODO |  | §5.1 |  |
+| D3a | D2a | (split 2026-12-02: a medication record has one date only (`prescribed_date`), no stop date, period or days supply, and the dictionary has no drug class; start/stop episodes, overlaps and class cannot be read, so V4 needs a decision and V1/V2 are separate chunks) | SPLIT | 2026-12-02 | §5.1 | Replaced by D3a1 and D3a2. |
+| D3a1 | D2a | Analytic 3 Medication history, V1 and V2: V1 drugs named in text (dictionary words, simple negation as in D2b), V2 coded drugs with demo names and record counts. **No drug class** (not in the dictionary; CD-8). Test. | TODO |  | §5.1 | Reuse `SQL1.rx`, `SQL.rx`, `NAMES.rx`, `chronicMentions`-style matcher |
+| D3a2 | D3a1 | **(YOU: decide)** Medication history V4 from prescription dates only: per drug first/last prescribed, number of records, days between consecutive records, status as stored, cut at as-of. Start/stop episodes, overlaps and duration are NOT offered unless you choose a rule (for example an assumed supply length parameter, demo value, off by default). Test. | TODO |  | §5.1 | Say in the notes that stop dates are not in the data |
+| D3b | D3a2 | Analytic 7 Medication safety (V1, V2, V4); risky pairs from `terminology.js` demo data. | TODO |  | §5.1 |  |
 | D3c | D2a | Analytic 8 Allergy profile (V1, V2, V4). | TODO |  | §5.1 |  |
 | D4a | D2a | Analytic 4 Lab and vital trends (V1, V2, V4). | TODO |  | §5.1 |  |
 | D4b | D4a | Analytic 5 Chronic disease control (V1, V2, V4); demo thresholds `enabled:false` (CD-8). | TODO |  | §2 CD-8, §5.1 |  |
 | D5a | D2a | Analytic 6 Encounter history (V1, V2, V4). | TODO |  | §5.1 |  |
 | D5b | D2a | Analytic 10 Care gaps and screening (V1, V2, V4). | TODO |  | §5.1 |  |
-| D6a | D3a, D5a | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |
-| D6b | D2a, D3a, D4a | Analytic 12 What changed since (V4 only). | TODO |  | §5.1 |  |
+| D6a | D3a2, D5a | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |
+| D6b | D2a, D3a2, D4a | Analytic 12 What changed since (V4 only). | TODO |  | §5.1 |  |
 | D7 | D2a | Analytic 13 Data quality of the case. | TODO |  | §5.1 |  |
 | D8a | D1c3, B4a | Output renderer part 1: Output tab, text and table sections, egress badge slot, hide/show. | TODO |  | §8 | Read cohort Output section ranges only (grep ids) |
 | D8b | D8a | Output renderer part 2: line and bar charts as plain SVG. | TODO |  | §8 |  |
