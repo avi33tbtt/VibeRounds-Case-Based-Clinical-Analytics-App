@@ -1,6 +1,7 @@
 // Checks for row B2d: permission matrix. Every route the app registers is listed in POLICY below, and each is called as
 // four actors: anonymous, a signed-in user whose role has no permissions ("viewer"), a reviewer, and an admin.
 // A NEW route that is not in POLICY fails the test, so no route can ship without a decision. No database needed.
+process.env.EHR_BASE_URL = 'http://127.0.0.1:9';   // the EHR test route is called with an empty body: keep any outbound attempt on a closed loopback port
 const test = require('node:test');
 const assert = require('node:assert');
 const S = require('../server');
@@ -17,6 +18,7 @@ const POLICY = {
   'GET /api/audit': 'admin', 'GET /api/audit/facets': 'admin', 'GET /api/audit/verify': 'admin', 'GET /api/audit/export.csv': 'admin',
   'GET /api/db-info': 'app', 'GET /api/db-overview': 'app', 'GET /api/populations/:value/case-sets': 'app',
   'POST /api/init-schema': 'admin', 'POST /api/import-fhir': 'admin',
+  'GET /api/ehr/info': 'app', 'POST /api/ehr/test': 'admin', 'POST /api/ehr/fetch': 'admin', 'GET /api/ehr/jobs/:id': 'app', 'POST /api/ehr/jobs/:id/cancel': 'admin',
   'GET /api/synthetic/profiles': 'admin', 'POST /api/synthetic/generate': 'admin', 'POST /api/synthetic/demo-pack': 'admin',
   'DELETE /api/batches/:batchId': 'admin', 'DELETE /api/batch-groups/:baseName': 'admin',
   'GET /': 'page', 'GET /index.html': 'page'
@@ -109,7 +111,7 @@ test('permission matrix: route x actor', async () => {
 test('a reviewer cannot import, init the schema or delete batches even with the import password', async () => {
   const s = await setup();
   try {
-    for (const [m, p] of [['POST', '/api/import-fhir'], ['POST', '/api/init-schema'], ['DELETE', '/api/batches/demo'], ['DELETE', '/api/batch-groups/demo'], ['GET', '/api/synthetic/profiles'], ['POST', '/api/synthetic/generate'], ['POST', '/api/synthetic/demo-pack']]) {
+    for (const [m, p] of [['POST', '/api/import-fhir'], ['POST', '/api/init-schema'], ['DELETE', '/api/batches/demo'], ['DELETE', '/api/batch-groups/demo'], ['POST', '/api/ehr/test'], ['POST', '/api/ehr/fetch'], ['POST', '/api/ehr/jobs/x/cancel'], ['GET', '/api/synthetic/profiles'], ['POST', '/api/synthetic/generate'], ['POST', '/api/synthetic/demo-pack']]) {
       const r = await s.send(m, p, s.cookies.reviewer);
       assert.strictEqual(r.status, 403, `${m} ${p}`); assert.strictEqual(r.code, 'FORBIDDEN');
     }

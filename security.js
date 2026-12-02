@@ -206,6 +206,7 @@ const ROUTE_PERMISSIONS = [
   ['*', /^\/api\/audit(\/|$)/, 'audit:read'],          // the audit log: admin only today (admin has '*')
   ['POST', /^\/api\/(import-fhir|init-schema)$/, 'data:import'],               // B2d: only a role that holds data:import (admin today) may load data or init the schema
   ['*', /^\/api\/synthetic(\/|$)/, 'data:import'],                                   // B4d1: generating synthetic data needs the same permission as importing it
+  ['POST', /^\/api\/ehr\/(test|fetch|jobs\/[^/]+\/cancel)$/, 'data:import'],   // B4d3: contacting a FHIR server, starting or cancelling a fetch needs the import permission
   ['DELETE', /^\/api\/(batches|batch-groups)\//, 'data:delete'],                 // B2d: only a role that holds data:delete (admin today) may delete batches
   ['POST', /^\/api\/patterns\/[^/]+\/(status|certainty)$/, 'patterns:review']   // pattern review: reviewer or admin (patterns.js checks again)
 ];
