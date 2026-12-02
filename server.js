@@ -282,7 +282,7 @@ function makePool(env = process.env) {
   });
 }
 
-function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null, readonlyPool = null } = {}) {
+function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null, readonlyPool = null, port = null } = {}) {
   if (!pool) throw new Error('createApp needs a pool');
   const app = express();
   const IMPORT_TOKEN = crypto.randomBytes(32).toString('hex');   // for the future FHIR connector, which imports over loopback
@@ -302,7 +302,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Password lock for anything that adds or deletes data. Fails closed: no IMPORT_PASSWORD set = refused. It runs BEFORE the
   // body parser, so an unauthenticated request never has its body read. 10 wrong passwords lock that address for 5 minutes.
-  const gated = (req) => (req.method === 'POST' && (req.path === '/api/import-fhir' || req.path === '/api/init-schema'))
+  const gated = (req) => (req.method === 'POST' && (req.path === '/api/import-fhir' || req.path === '/api/init-schema' || req.path === '/api/ehr/fetch'))   // B4d3: a fetch ends in a loopback import that skips the password, so the fetch itself needs it
     || (req.method === 'DELETE' && /^\/api\/(batches|batch-groups)\//.test(req.path));
   const sha = v => crypto.createHash('sha256').update(String(v)).digest();
   const same = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
@@ -532,6 +532,13 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     } catch (err) { fail(res, 'Failed to delete batch group', err); }
   });
 
+  // ---- FHIR server connector (row B4d3): the cohort app's /api/ehr/* routes (knowledge.js). A fetch imports over loopback with the
+  // server's own import token (it skips the password lock, so /api/ehr/fetch is itself behind that lock, see `gated`). The loopback
+  // import still has to carry attested:true (B4c); the connector does not send it until row B4d4. EHR_BASE_URL, EHR_ALLOW_HTTP and
+  // EHR_ALLOWED_HOSTS are read by knowledge.js from process.env.
+  const listenPort = port || parseInt(env.PORT || '3056', 10);
+  require('./knowledge').fhirConnect(app, pool, { port: listenPort, importToken: IMPORT_TOKEN });
+
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
     const f = path.join(__dirname, 'index.html');
@@ -547,7 +554,7 @@ async function main() {
   const pool = makePool();
   pool.on('error', e => console.error('Database pool error:', e.message));
   let app;
-  try { app = createApp({ pool }); } catch (err) { console.error(err.message); process.exit(1); }
+  try { app = createApp({ pool, port: parseInt(process.env.PORT || '3056', 10) }); } catch (err) { console.error(err.message); process.exit(1); }
   try { await pool.query(SCHEMA_SQL); console.log('Database schema initialized successfully'); }
   catch (err) { console.error('Schema initialization failed (retry with POST /api/init-schema):', err.message); }
   try { await app.locals.audit.ready(); await app.locals.auth.ready(); } catch (err) { console.error('Sign-in or audit setup failed:', err.message); process.exit(1); }
