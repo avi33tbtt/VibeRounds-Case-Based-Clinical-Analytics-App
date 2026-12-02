@@ -107,11 +107,11 @@ test('hide and show one section, then all', async () => {
   assert.strictEqual(bodyOf(s0).cls.has('hidden'), false); assert.strictEqual(bodyOf(s1).cls.has('hidden'), false); assert.strictEqual(d.els.outToggleAll.textContent, 'Hide all');
 });
 
-test('timeline and graph sections are listed with a not-drawn-yet note', async () => {
+test('graph sections are listed with a not-drawn-yet note', async () => {
   const { d, show } = await boot();
-  show(result({ sections: [{ id: 'b', title: 'Line', kind: 'timeline' }, { id: 'c', title: 'Net', kind: 'graph' }] }));
+  show(result({ sections: [{ id: 'c', title: 'Net', kind: 'graph' }] }));
   const t = d.els.outSections.children.map(s => texts(s).join('|'));
-  assert.match(t[0], /timeline section is drawn by row D8c/); assert.match(t[1], /graph section is drawn by row D8c/);
+  assert.match(t[0], /graph section is drawn by row no row yet/);
 });
 
 test('a new result replaces the old one; result-ready event feeds the renderer and S.result', async () => {
@@ -188,4 +188,51 @@ test('bar chart: every bar stays inside the plot area (nothing drawn below the a
   const { d, show } = await boot();
   show(ser({ chart: 'bar', series: [{ name: 'A', points: [{ x: 'a', y: 100 }, { x: 'b', y: 110 }] }] }));
   for (const r of of(chartOf(d), 'rect')) { const y = Number(r.attrs.y), h = Number(r.attrs.height); assert.ok(y >= 12 - 0.1 && y + h <= 216 + 0.1, `y=${y} h=${h}`); }
+});
+
+// ---- D8c: timeline and swimlane as plain SVG ----
+const tl = (over = {}) => result({ sections: [{ id: 'tl', title: 'Pathway', kind: 'timeline', asOf: '2025-12-31', lanes: [
+  { name: 'Problem', events: [{ date: '2025-01-01', label: 'Diabetes' }] },
+  { name: 'Drug', events: [{ date: '2025-07-01', label: 'Metformin' }, { date: '2025-04-01', label: 'x' }] }], ...over }] });
+
+test('swimlane: one row per lane, a dot per dated event, dot position follows the date', async () => {
+  const { d, show } = await boot(); show(tl());
+  const svg = chartOf(d); assert.strictEqual(svg.attrs['aria-label'], 'Pathway (swimlane)');
+  const dots = of(svg, 'circle'); assert.strictEqual(dots.length, 3);
+  const [p, m1, m2] = dots.map(c => ({ x: Number(c.attrs.cx), y: Number(c.attrs.cy) }));
+  assert.ok(p.x < m2.x && m2.x < m1.x, 'Jan < Apr < Jul'); assert.ok(m1.y === m2.y && m1.y > p.y, 'same lane same row, second lane lower');
+  const span = 120 + 0; assert.ok(p.x === 120, 'earliest event sits at the left edge');
+  const t = texts(svg); assert.ok(t.includes('Problem') && t.includes('Drug') && t.includes('2025-01-01'));
+  assert.ok(of(svg, 'title').some(x => x.textContent === 'Drug: 2025-07-01: Metformin'));
+});
+
+test('timeline: single lane label; as-of line drawn at its date and extends the axis', async () => {
+  const { d, show } = await boot(); show(tl({ lanes: [{ name: 'A', events: [{ date: '2025-01-01', label: '' }] }] }));
+  const svg = chartOf(d); assert.strictEqual(svg.attrs['aria-label'], 'Pathway (timeline)');
+  assert.ok(texts(svg).includes('as of 2025-12-31') && texts(svg).includes('2025-12-31'));
+  const asOfLine = of(svg, 'line').find(x => x.attrs['stroke-dasharray'] === '4 3'); assert.ok(asOfLine);
+  assert.ok(Number(asOfLine.attrs.x1) > Number(of(svg, 'circle')[0].attrs.cx) + 400, 'as-of is far right of the January event');
+  assert.ok(of(svg, 'title').some(x => x.textContent === 'A: 2025-01-01'), 'no empty label suffix');
+});
+
+test('timeline: invalid or missing dates are skipped and counted; nothing dated says so; lanes capped', async () => {
+  const { d, show } = await boot();
+  show(tl({ asOf: undefined, lanes: [{ name: 'A', events: [{ date: '2025-01-01' }, { date: '2025-13-40' }, { date: null }, {}, null, { date: '2025-02-30' }] }] }));
+  assert.strictEqual(of(chartOf(d), 'circle').length, 1); assert.ok(texts(d.els.outSections.children[0]).some(x => /5 event\(s\) without a valid date not drawn/.test(x)));
+  show(tl({ lanes: [{ name: 'A', events: [{ date: 'x' }] }] })); assert.strictEqual(chartOf(d), undefined); assert.ok(texts(d.els.outSections.children[0]).includes('No dated events to draw.'));
+  show(tl({ lanes: 'x' })); assert.ok(texts(d.els.outSections.children[0]).includes('No dated events to draw.'));
+  show(tl({ lanes: Array.from({ length: 10 }, (_, i) => ({ name: 'L' + i, events: [{ date: '2025-01-0' + (i % 9 + 1) }] })) }));
+  assert.strictEqual(of(chartOf(d), 'circle').length, 8); assert.ok(texts(d.els.outSections.children[0]).some(x => /Only the first 8 lanes/.test(x)));
+});
+
+test('timeline: markup in names and labels stays text; one date and a lone event do not divide by zero', async () => {
+  const { d, show } = await boot(); show(tl({ asOf: undefined, lanes: [{ name: '<b>x</b>', events: [{ date: '2025-01-01', label: '<img onerror=x>' }] }] }));
+  const svg = chartOf(d); assert.ok(texts(svg).includes('<b>x</b>')); assert.ok(of(svg, 'title').some(x => x.textContent.includes('<img onerror=x>')));
+  for (const c of of(svg, 'circle')) assert.ok(Number.isFinite(Number(c.attrs.cx)));
+});
+
+test('line chart: a date that does not exist (30 February) is not treated as a date', async () => {
+  const { d, show } = await boot();
+  show(ser({ series: [{ name: 'A', points: [{ x: '2025-01-01', y: 1 }, { x: '2025-02-30', y: 2 }] }] }));
+  const svg = chartOf(d); assert.ok(!texts(svg).includes('2025-03-02'), 'no rolled-over date label'); assert.ok(texts(svg).includes('2025-01-01'));
 });
