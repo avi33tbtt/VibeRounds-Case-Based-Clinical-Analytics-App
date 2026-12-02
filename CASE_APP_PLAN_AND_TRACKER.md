@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 60 | 45 | D8c |
+| D Case engine and analytics | 60 | 46 | D8d |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D8b-2026-12-03.zip`. Repo HEAD when cloned: `ef7ec7f` (D7c is present; earlier snapshot said `9cfb6f8`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D8c-2026-12-03.zip`. Repo HEAD when cloned: `ef7ec7f` (D7c is present; earlier snapshot said `9cfb6f8`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D8c | case-D8c-2026-12-03.zip | `index.html` (Output: `timeline` sections as SVG, up to 8 lanes, 500 events each; `dayOf` now rejects dates that do not exist), `test/output-ui.test.js` (5 new tests, graph note test changed) | Output, ui-shell, permissions, scaffold, readiness-ui, case-snapshot-ui, explorer-ui: 77 tests, 77 pass, 0 fail, Node 22; 5 breakage checks seen, all caught. Found by the tests: 30 Feb was accepted as a date (fixed). Full suite not run; not run in a real browser | |
 | 2026-12-03 | D8b | case-D8b-2026-12-03.zip | `index.html` (Output: `series` sections drawn as line or bar SVG, up to 6 series, 2000 points each; no analytic produces `series` yet), `test/output-ui.test.js` (9 new tests, D8a series note test changed) | Output, ui-shell, permissions, scaffold, readiness-ui, case-snapshot-ui, explorer-ui: 72 tests, 72 pass, 0 fail, Node 22; 4 breakage checks seen (1 survived, test added). Full suite not run; not run in a real browser | |
 | 2026-12-03 | D8a | case-D8a-2026-12-03.zip | `index.html` (Output tab: `window.showOutput`, `result-ready` event, `S.result`, text and table sections, egress badge, notes, hide/show one or all; text only), `test/output-ui.test.js` (8 tests) | Output, ui-shell, permissions, scaffold, readiness-ui, case-snapshot-ui, explorer-ui tests: 64 tests, 64 pass, 0 fail, Node 22 (after `npm ci`). Full suite not run; no live server run; cohort Output code not read (not needed) | |
 | 2026-12-03 | D7c | case-D7c-2026-12-03.zip | `case-catalog.js` (`qualityV1`, `SQL_DQ1`; `data-quality` version 3, V1, V2, V4, `text: ['v1','v2','v4']`; selftest generic), `test/case-quality.test.js` (3 V1 stub tests, mode test updated), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Catalog, routes, readiness, quality, changed, pathway tests: 57 tests, 50 pass, 0 fail, 7 skip (real-DB, no PostgreSQL), Node 22; selftest passes. V1 SQL not run on PostgreSQL. Full suite not run | |
@@ -267,7 +268,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D7c | D7a | Data quality V1: narrative coverage per domain `dx rx ob en pr` from the text columns (records with a name, with a narrative, with neither); `al` and `im` have no text, said in the notes. Set the analytic `text` list. Test. | DONE | 2026-12-03 | §5.1 row 13 | `qualityV1`: per type (dx ob rx pr en) records with a name, a narrative, both, neither; counts only; al and im not rated. `data-quality` version 3, V1 V2 V4. Tests pass. |
 | D8a | D1c3, B4a | Output renderer part 1: Output tab, text and table sections, egress badge slot, hide/show. | DONE | 2026-12-03 | §8 | `showOutput(result)` and `result-ready` event in the Output section; text and table, egress badge, notes, hide/show; series, timeline, graph noted as not drawn. Tests pass. |
 | D8b | D8a | Output renderer part 2: line and bar charts as plain SVG. | DONE | 2026-12-03 | §8 | `series` section `{chart:line|bar, xLabel, yLabel, series:[{name, points:[{x,y}]}]}`; plain SVG, dates or numbers on x, bars from zero, legend, bad points counted. |
-| D8c | D8a | Output renderer part 3: timeline and swimlane as plain SVG. | TODO |  | §8 |  |
+| D8c | D8a | Output renderer part 3: timeline and swimlane as plain SVG. | DONE | 2026-12-03 | §8 | `timeline` section `{asOf?, lanes:[{name, events:[{date, label}]}]}`: one lane timeline, several lanes swimlane; as-of line; bad dates counted. Also fixed 30 Feb as a date. |
 | D8d | D8a | Output renderer part 4: download and upload of output JSON. | TODO |  | §8 |  |
 | D9a | D1d4, D2b, D3b2b, D3c4, D8a | `npm run smoke` part 1: harness over the demo pack; analytics 1, 2, 3, 7, 8, 9; value checks (counts add up, ordered timelines, no date past as-of). | TODO |  | §14 |  |
 | D9b | D9a, D4b, D5b4, D6a1, D6a2, D6b, D7a, D7b, D7c | `npm run smoke` part 2: analytics 4, 5, 6, 10, 11, 12, 13. | TODO |  | §14 |  |

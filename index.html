@@ -856,7 +856,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}</style>
 <script>
 (function () {
-  const KINDS_LATER = { timeline: 'D8c', graph: 'D8c' };   // drawn by later rows; D8a lists them as a note
+  const KINDS_LATER = { graph: 'no row yet' };   // drawn by later rows; D8a lists them as a note
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); if (cls) e.className = cls; return e; };
   const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
   const cell = v => v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -870,7 +870,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const SVGNS = 'http://www.w3.org/2000/svg', PALETTE = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#0891b2'], DASH = ['', '6 3', '2 3', '8 3 2 3', '', '6 3'], MAXPTS = 2000;
   const sv = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs || {}) e.setAttribute(k, String(attrs[k])); if (text !== undefined) e.textContent = String(text); return e; };
   const num = v => typeof v === 'number' && Number.isFinite(v);
-  const dayOf = x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x + 'T00:00:00Z')) ? Date.parse(x + 'T00:00:00Z') / 86400000 : null;
+  const dayOf = x => { if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x)) return null; const t = Date.parse(x + 'T00:00:00Z'); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === x ? t / 86400000 : null; };
   const fmt = v => String(Number(v.toPrecision(4)));
   function chart(b, sec) {
     const kind = sec.chart === 'bar' ? 'bar' : 'line';
@@ -919,6 +919,41 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const nt = []; if (skipped) nt.push(`${skipped} point(s) without a number not drawn.`); if (cut) nt.push(`${cut} point(s) beyond ${MAXPTS} per series not drawn.`);
     if (nt.length) b.appendChild(el('p', nt.join(' '), 'muted'));
   }
+  // Timeline section (D8c): { kind:'timeline', asOf?:'YYYY-MM-DD', lanes:[{ name, events:[{ date:'YYYY-MM-DD', label }] }] }. One lane is a timeline, several are a swimlane. Plain SVG.
+  const MAXLANES = 8, MAXEV = 500, dayStr = n => new Date(n * 86400000).toISOString().slice(0, 10);
+  function lanes(b, sec) {
+    const raw = Array.isArray(sec.lanes) ? sec.lanes.filter(l => l && Array.isArray(l.events)) : [];
+    let undated = 0, cut = 0;
+    const L = raw.slice(0, MAXLANES).map((l, i) => {
+      const ev = [];
+      for (const e of l.events) { const d = e && typeof e.date === 'string' ? dayOf(e.date) : null; if (d === null) { undated++; continue; } if (ev.length >= MAXEV) { cut++; continue; } ev.push({ d, date: e.date, label: String(e.label === undefined ? '' : e.label) }); }
+      return { name: String(l.name === undefined ? 'Lane ' + (i + 1) : l.name), ev, i };
+    });
+    if (raw.length > MAXLANES) b.appendChild(el('p', `Only the first ${MAXLANES} lanes are drawn.`, 'muted'));
+    const asOf = typeof sec.asOf === 'string' ? dayOf(sec.asOf) : null;
+    const all = L.flatMap(l => l.ev);
+    if (!all.length) b.appendChild(el('p', 'No dated events to draw.', 'muted'));
+    else {
+      const days = all.map(e => e.d).concat(asOf === null ? [] : [asOf]);
+      let d0 = Math.min(...days), d1 = Math.max(...days); if (d0 === d1) { d0 -= 1; d1 += 1; }
+      const W = 640, LM = 120, RM = 14, TM = 10, ROW = 30, H = TM + L.length * ROW + 30, pw = W - LM - RM, xp = d => LM + (d - d0) / (d1 - d0) * pw;
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': String(sec.title) + (L.length > 1 ? ' (swimlane)' : ' (timeline)') });
+      for (const l of L) {
+        const y = TM + l.i * ROW + ROW / 2, col = PALETTE[l.i];
+        svg.appendChild(sv('line', { x1: LM, y1: y, x2: LM + pw, y2: y, stroke: 'currentColor', 'stroke-opacity': 0.15 }));
+        svg.appendChild(sv('text', { x: LM - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, l.name.length > 18 ? l.name.slice(0, 17) + '\u2026' : l.name));
+        for (const e of l.ev) { const c = sv('circle', { cx: xp(e.d).toFixed(1), cy: y, r: 5, fill: col }); c.appendChild(sv('title', {}, `${l.name}: ${e.date}${e.label ? ': ' + e.label : ''}`)); svg.appendChild(c); }
+      }
+      const ay = TM + L.length * ROW;
+      svg.appendChild(sv('line', { x1: LM, y1: ay, x2: LM + pw, y2: ay, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
+      svg.appendChild(sv('text', { x: LM, y: ay + 14, 'text-anchor': 'start', 'font-size': 11, fill: 'currentColor' }, dayStr(d0)));
+      svg.appendChild(sv('text', { x: LM + pw, y: ay + 14, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, dayStr(d1)));
+      if (asOf !== null) { const x = xp(asOf); svg.appendChild(sv('line', { x1: x.toFixed(1), y1: TM, x2: x.toFixed(1), y2: ay, stroke: 'currentColor', 'stroke-dasharray': '4 3' })); svg.appendChild(sv('text', { x: x.toFixed(1), y: ay + 27, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor' }, 'as of ' + sec.asOf)); }
+      b.appendChild(svg);
+    }
+    const nt = []; if (undated) nt.push(`${undated} event(s) without a valid date not drawn.`); if (cut) nt.push(`${cut} event(s) beyond ${MAXEV} per lane not drawn.`);
+    if (nt.length) b.appendChild(el('p', nt.join(' '), 'muted'));
+  }
   function body(sec) {
     const b = el('div', undefined, 'outbody');
     if (sec.kind === 'text') { b.appendChild(el('pre', sec.text)); return b; }
@@ -933,6 +968,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       return b;
     }
     if (sec.kind === 'series') { chart(b, sec); return b; }
+    if (sec.kind === 'timeline') { lanes(b, sec); return b; }
     b.appendChild(el('p', `This ${sec.kind} section is drawn by row ${KINDS_LATER[sec.kind] || 'D8b'}; not drawn yet.`, 'muted'));
     return b;
   }
