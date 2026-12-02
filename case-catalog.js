@@ -234,9 +234,121 @@ async function problemsV4(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 9: Comorbidity and burden (V1 text, V2 codes, V4 codes with accrual order and gaps) ----
+// "Chronic" comes from the `chronic` flag in the demo dictionary (terminology.js), not from a reviewed list (CD-8). Burden is a plain count of distinct
+// chronic conditions and of pairs of them, not a validated score. V1 matches the dictionary words in problem text (a simple negation check leaves out
+// "no diabetes"); V2 matches SNOMED codes; V4 adds first recorded dates (cut at the as-of date), the order the conditions appeared in and the days between them.
+const CHRONIC = new Map();                                       // SNOMED code -> { key, display, terms }
+for (const [key, d] of Object.entries(T.CONDITIONS)) if (d && d.chronic === true && d.code) CHRONIC.set(String(d.code), { key, display: d.display, terms: Array.isArray(d.terms) ? d.terms : [] });
+const chronicOf = (code, sys) => (hasCode(code) && (!text(sys) || sys === T.SYSTEMS.snomed) ? CHRONIC.get(String(code)) || null : null);
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const CH_RE = [...CHRONIC.values()].filter(c => c.terms.length).map(c => ({ c, re: new RegExp('\\b(?:' + c.terms.map(reEsc).join('|') + ')\\b', 'gi') }));
+const NEG_BEFORE = /\b(?:no|not|denies|denied|without|negative for|ruled out|free of)\b[^.;,]{0,25}$/i;
+function chronicMentions(label) {                                // [{ c, neg }]: neg is true when every mention has a negation word just before it
+  const s = String(label).toLowerCase(), out = [];
+  for (const { c, re } of CH_RE) { re.lastIndex = 0; let m, pos = false, neg = false; while ((m = re.exec(s))) { if (NEG_BEFORE.test(s.slice(0, m.index).split(/\bbut\b|\bhowever\b|\balthough\b|\bexcept\b/).pop())) neg = true; else pos = true; } if (pos || neg) out.push({ c, neg: !pos }); }
+  return out;
+}
+const COMORBID_NOTE = 'Which problems count as chronic comes from the demo dictionary (a chronic flag), not from a clinician-reviewed list; a problem outside it is counted apart, which does not mean it is not chronic. Burden is a plain count of distinct chronic conditions and of pairs of them, not a validated score.';
+const nPairs = n => (n > 1 ? (n * (n - 1)) / 2 : 0);
+function pairRows(id, names, out) { for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) out.push([id, names[i], names[j]]); }
+const capPairs = (rows, notes) => { if (rows.length > MAX_ROWS) { notes.push(`Only the first ${MAX_ROWS} pair rows are listed; more exist.`); return rows.slice(0, MAX_ROWS); } return rows; };
+
+async function comorbidV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { ch: new Map(), neg: 0, other: 0, no: 0 }]));
+  for (const r of capRows((await ctx.query(SQL1.dx)).slice().sort(cmpCase), notes)) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!text(r.label)) { t.no += r.n; continue; }
+    const ms = chronicMentions(r.label);
+    if (!ms.length) { t.other += r.n; continue; }
+    if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
+    for (const m of ms) if (!m.neg) t.ch.set(m.c.key, { c: m.c, n: ((t.ch.get(m.c.key) || {}).n || 0) + r.n });
+  }
+  const conds = [], pairs = [];
+  for (const id of ids) {
+    const t = st.get(id), l = [...t.ch.values()].sort((a, b) => b.n - a.n || cmp(a.c.display, b.c.display));
+    for (const e of l) conds.push([id, e.c.display, e.n]);
+    pairRows(id, l.map(e => e.c.display).sort(cmp), pairs);
+    if (t.neg > 0) notes.push(`${id}: ${t.neg} problem record(s) mention a chronic condition only after a negation word (such as "no" or "denies"), so they are left out.`);
+    if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no text, so V1 cannot read them (V2 reads their codes).`);
+  }
+  notes.unshift('V1 reads text only: problem names and narrative (cut to 120 characters) are searched for the demo dictionary words of each chronic condition, with a simple check for a negation word just before the match. No codes and no record dates, so there is no order in time. A related word can match (for example another kind of diabetes). ' + COMORBID_NOTE);
+  return { sections: [
+    { id: 'overview', title: 'Comorbidity and burden', kind: 'table', cols: ['Case', 'Chronic conditions named in text', 'Pairs', 'Problem records with other text', 'Records with a negated mention (left out)', 'Problem records without text'], rows: ids.map(id => { const t = st.get(id); return [id, t.ch.size, nPairs(t.ch.size), t.other, t.neg, t.no]; }) },
+    { id: 'conditions', title: 'Chronic conditions named in text', kind: 'table', cols: ['Case', 'Condition (demo dictionary)', 'Records'], rows: conds },
+    { id: 'pairs', title: 'Pairs of chronic conditions', kind: 'table', cols: ['Case', 'Condition A', 'Condition B'], rows: capPairs(pairs, notes) }
+  ], notes };
+}
+
+async function comorbidV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { ch: new Map(), other: new Set(), no: 0 }]));
+  for (const r of capRows((await ctx.query(SQL.dx)).slice().sort(cmpCase), notes)) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const c = chronicOf(r.code, r.code_system);
+    if (c) { const e = t.ch.get(c.key) || { c, code: String(r.code), n: 0 }; e.n += r.n; t.ch.set(c.key, e); } else t.other.add(String(r.code) + '|' + (text(r.code_system) || ''));
+  }
+  const conds = [], pairs = [];
+  for (const id of ids) {
+    const t = st.get(id), l = [...t.ch.values()].sort((a, b) => b.n - a.n || cmp(a.code, b.code));
+    for (const e of l) conds.push([id, e.code, e.c.display, e.n]);
+    pairRows(id, l.map(e => e.c.display).sort(cmp), pairs);
+    if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no code, so V2 cannot read them (V1 reads their text).`);
+  }
+  notes.unshift('V2 uses codes only: SNOMED codes are matched to the demo chronic list, no record dates are read, so there is no order in time and no status. A code from another code system is not matched. ' + COMORBID_NOTE);
+  return { sections: [
+    { id: 'overview', title: 'Comorbidity and burden', kind: 'table', cols: ['Case', 'Chronic conditions (coded)', 'Pairs', 'Other coded problems (not in the demo chronic list)', 'Problem records without a code'], rows: ids.map(id => { const t = st.get(id); return [id, t.ch.size, nPairs(t.ch.size), t.other.size, t.no]; }) },
+    { id: 'conditions', title: 'Chronic conditions (coded)', kind: 'table', cols: ['Case', 'Code', 'Condition (demo dictionary)', 'Records'], rows: conds },
+    { id: 'pairs', title: 'Pairs of chronic conditions', kind: 'table', cols: ['Case', 'Condition A', 'Condition B'], rows: capPairs(pairs, notes) }
+  ], notes };
+}
+
+async function comorbidV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { ch: new Map(), other: new Set(), no: 0, after: 0, undated: 0, gone: 0 }]));
+  for (const r of capRows((await ctx.query(SQL4.dx, [asOf])).slice().sort(cmpCase), notes)) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n_asof + r.n_undated + r.n_after; continue; }
+    const c = chronicOf(r.code, r.code_system);
+    if (!c) { if (r.n_asof + r.n_undated > 0) t.other.add(String(r.code) + '|' + (text(r.code_system) || '')); continue; }
+    t.after += r.n_after; t.undated += r.n_undated;
+    if (r.n_asof + r.n_undated === 0) { t.gone++; continue; }
+    const e = t.ch.get(c.key) || { c, code: String(r.code), n: 0, und: 0, first: null, last: null, act: 0, end: 0 };
+    e.n += r.n_asof; e.und += r.n_undated; e.act += r.n_active; e.end += r.n_ended;
+    if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date;
+    if (r.last_date && (e.last === null || r.last_date > e.last)) e.last = r.last_date;
+    t.ch.set(c.key, e);
+  }
+  const rows = [], ov = [];
+  for (const id of ids) {
+    const t = st.get(id), l = [...t.ch.values()].sort((a, b) => (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code));
+    let k = 0, prev = null, cnt = { active: 0, resolved: 0, none: 0 };
+    for (const e of l) {
+      const status = statusOf({ n_active: e.act, n_ended: e.end }, 'resolved'); cnt[status || 'none']++;
+      const dated = e.first !== null;
+      rows.push([id, dated ? ++k : null, e.code, e.c.display, e.first, e.last, e.n, e.und, status, dated && prev !== null ? days(prev, e.first) : null]);
+      if (dated) prev = e.first;
+    }
+    const dts = l.filter(e => e.first !== null);
+    ov.push([id, l.length, nPairs(l.length), cnt.active, cnt.resolved, cnt.none, dts.length ? days(dts[0].first, dts[dts.length - 1].first) : null, t.other.size, t.no, t.after, t.undated]);
+    if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no code, so V4 cannot read them (V1 reads their text).`);
+    if (t.gone > 0) notes.push(`${id}: ${t.gone} chronic condition(s) have records only after ${asOf}, so they are left out.`);
+    if (t.undated > 0) notes.push(`${id}: ${t.undated} chronic problem record(s) have no date; they are counted but cannot be placed in the order.`);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}: records dated after it are left out and counted; an undated record is kept and counted apart.` : 'V4 uses codes and record dates. No as-of date was given, so no record is left out for being late; an undated record is kept and counted apart.')
+    + ' Conditions are in the order of their first recorded date (undated last); the gap is the days since the previous dated condition first appeared. First recorded may be later than the true onset. Status is the status stored in the source (active wins if records disagree), not rebuilt as of the date. ' + COMORBID_NOTE);
+  return { sections: [
+    { id: 'overview', title: 'Comorbidity and burden', kind: 'table', cols: ['Case', 'Chronic conditions', 'Pairs', 'Active', 'Resolved', 'No status', 'Days from first to last diagnosis', 'Other coded problems (not in the demo chronic list)', 'Problem records without a code', 'Chronic records after as-of (left out)', 'Undated chronic records'], rows: ov },
+    { id: 'accrual', title: 'Chronic conditions in order of first record', kind: 'table', cols: ['Case', 'Order', 'Code', 'Condition (demo dictionary)', 'First recorded', 'Last recorded', 'Records (on or before as-of)', 'Undated records', 'Status (as stored)', 'Days since previous condition'], rows: capRows(rows, notes) }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
-  { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 }
+  { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
+  { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 }
 ];
 
 function registerAll(engine) {
@@ -244,7 +356,7 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
