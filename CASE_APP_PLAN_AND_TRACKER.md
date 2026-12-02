@@ -11,7 +11,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 10 | C4b |
+| C Explorer and case basket | 15 | 11 | C4c |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-C4a-2026-12-02.zip`. Last commit pushed to the project repo: `cfafdbf` (C3d). Cohort pin: `1589e5c`.
+Last delivered zip: `case-C4b-2026-12-02.zip`. Last commit pushed to the project repo: `956d734` (C4a). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | C4b | case-C4b-2026-12-02.zip | `index.html` (Case workspace: basket panel, saved case sets; chip is a keyboard button), `test/case-sets-ui.test.js` | 12 new pass; with ui-shell, explorer-ui, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 77 pass, Node 22; 13 breakage checks seen (all caught; one pattern mistyped, redone) | |
 | 2026-12-02 | C4a | case-C4a-2026-12-02.zip | `cases.js` (new, `--selftest`), `server.js` (mounts it), `test/cases.test.js`, `test/cases-db.test.js`, `test/permissions.test.js` (matrix entries) | 9 stub + 1 real-DB test pass; safety set with explorer, audit, readonly, auth, case-scope 54 pass, 1 skip, PostgreSQL 16, Node 22; 24 breakage checks seen (1 real survivor, test added) | |
 | 2026-12-02 | C3d | case-C3d-2026-12-02.zip | `index.html` (Explorer drawer: SVG timeline, Add to basket, Open as single case), `test/explorer-ui.test.js` | 24 in file pass; with ui-shell, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 65 pass, Node 22; 23 breakage checks seen (5 survived: 3 tests added, 2 equivalent) | |
 | 2026-12-02 | C3c | case-C3c-2026-12-02.zip | `index.html` (Explorer: preview drawer, 7 record tabs), `test/explorer-ui.test.js` | 16 in file pass; with ui-shell, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 57 pass, Node 22; 11 breakage checks seen (3 survived, 2 tests added, 1 equivalent) | |
@@ -138,7 +139,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | C3c | C3b, C2c | Explorer UI part 3: preview drawer with record tabs (all 7 domains). | DONE | 2026-12-02 | §8.1 | Row click or Enter opens drawer via `/api/explorer/patient`; 7 tabs with counts; text only; stale replies dropped; truncation note. Timeline and basket buttons come in C3d. |
 | C3d | C3c | Explorer UI part 4: drawer timeline (plain SVG), **Add to basket** and **Open as single case** buttons feeding the header chip (in-memory state). | DONE | 2026-12-02 | §8.1 | SVG lane per type, dated only, undated counted in a note. Basket = case-key strings in `S.basket`; client mirrors max 20, one scope, no repeats. Server rules arrive in C4a. |
 | C4a | C1a, B2a | `/api/cases` CRUD on `case_sets` (validate via `case-scope.js`, owner-scoped, audited `case.*`). Test. | DONE | 2026-12-02 | §6, §10 | Body: name, keys (or scope+patientIds), context (reason, focusConcepts, indexEvent, window, asOf, mode). Owner-only (404 else), ids must exist, max 200 sets each. GET :id returns orphans. |
-| C4b | C4a, C3d | Basket chip UI and save/load/rename/delete case set. | TODO |  | §8 |  |
+| C4b | C4a, C3d | Basket chip UI and save/load/rename/delete case set. | DONE | 2026-12-02 | §8 | Basket panel in Case workspace (chip opens it): remove, clear, save, update, load with orphan warning, inline rename, two-step delete. Fires `case-set-loaded`. In memory. No live server run. |
 | C4c | C4b | Case context form (reason, focus concepts, index event, window, as-of, mode) saved in `case_sets.context`; mode selector wired. | TODO |  | §2 CD-1, §8.2 |  |
 | C5a | C4c, C2c | Case snapshot header UI (age, sex, key problems, active drugs, allergies, date range) from explorer data. | TODO |  | §8.2 |  |
 | C5b | C4c, D1c | `/api/cases/:id/readiness`: per mode, which catalog analytics can run and the reason when not; no full run. | TODO |  | §5, §10 | Needs D1c catalog |
