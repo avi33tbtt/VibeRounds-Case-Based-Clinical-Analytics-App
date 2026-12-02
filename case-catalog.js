@@ -454,7 +454,12 @@ async function medsV4(params, ctx) {
 // record has one date and no stop date, so "both drugs recorded" never means "taken together"; V4 (D3b2) and allergy conflicts (D3b3) come later.
 const PAIRS = T.RISKY_PAIRS.filter(p => T.MEDICATIONS[p.a] && T.MEDICATIONS[p.b]).map(p => ({ ak: p.a, bk: p.b, a: T.MEDICATIONS[p.a], b: T.MEDICATIONS[p.b], note: p.note }));
 const pairsOf = keys => PAIRS.filter(p => keys.has(p.ak) && keys.has(p.bk));
-const SAFETY_NOTE = 'The risky pairs are a short demo list from the demo dictionary, not a reviewed interaction reference: a pair that is not on it is not a statement of safety, and notes on a pair are demo text, not advice. A pair is listed when both drugs appear in the records; without stop dates this does not show they were taken at the same time. Drug classes are not in the demo dictionary. Allergy conflicts are not offered yet. Polypharmacy is a plain count of distinct drugs, with no threshold.';
+const SAFETY_NOTE = 'The risky pairs are a short demo list from the demo dictionary, not a reviewed interaction reference: a pair that is not on it is not a statement of safety, and notes on a pair are demo text, not advice. A pair is listed when both drugs appear in the records; without stop dates this does not show they were taken at the same time. Drug classes are not in the demo dictionary. Polypharmacy is a plain count of distinct drugs, with no threshold.';
+
+// D3b3: allergy vs drug conflicts from the demo mapping T.ALLERGY_DRUGS. Coded records only; the al view's code and recorded date need the `text` option.
+const CONFLICTS = T.ALLERGY_DRUGS.filter(m => T.ALLERGENS[m.allergen] && T.MEDICATIONS[m.drug]).map(m => ({ al: T.ALLERGENS[m.allergen], dk: m.drug, drug: T.MEDICATIONS[m.drug], note: m.note }));
+const allergenIs = (r, c) => hasCode(r.code) && String(r.code).trim() === c.al.code && (!text(r.code_system) || r.code_system === T.SYSTEMS.snomed);
+const CONFLICT_NOTE = ` Allergy conflicts use a very short demo mapping (${CONFLICTS.map(c => `${c.al.display} to ${c.drug.display}`).join('; ')}), not a reviewed allergy or cross-reactivity reference: no conflict listed is not a statement that a drug is safe. Only coded records are matched (a SNOMED CT allergen code or one with no system), and the status of an allergy record is not read.`;
 
 async function safetyV1(params, ctx) {
   const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
@@ -475,7 +480,7 @@ async function safetyV1(params, ctx) {
     if (t.neg > 0) notes.push(`${id}: ${t.neg} drug record(s) mention a drug only after a negation word (such as "no" or "denies"), so they are left out.`);
     if (t.no > 0) notes.push(`${id}: ${t.no} drug record(s) have no text, so V1 cannot read them (V2 reads their codes).`);
   }
-  notes.unshift('V1 reads text only: drug names and narrative (cut to 120 characters) are searched for the demo dictionary words of each drug, with a simple check for a negation word just before the match. Text naming no drug of the demo dictionary is not counted as a drug. ' + SAFETY_NOTE);
+  notes.unshift('V1 reads text only: drug names and narrative (cut to 120 characters) are searched for the demo dictionary words of each drug, with a simple check for a negation word just before the match. Text naming no drug of the demo dictionary is not counted as a drug. Allergy conflicts are not offered in V1. ' + SAFETY_NOTE);
   return { sections: [
     { id: 'overview', title: 'Medication safety', kind: 'table', cols: ['Case', 'Distinct drugs named in text', 'Risky pairs found', 'Drug records with other text (not counted)', 'Records with a negated mention (left out)', 'Drug records without text'], rows: overview },
     { id: 'pairs', title: 'Risky pairs (demo list)', kind: 'table', cols: ['Case', 'Drug A', 'Drug B', 'Note (demo text)'], rows: pairs }
@@ -490,17 +495,21 @@ async function safetyV2(params, ctx) {
     if (!hasCode(r.code)) { t.no += r.n; continue; }
     const code = String(r.code).trim(); t.codes.add(code); const m = MEDS.get(code); if (m) t.keys.add(m.key);
   }
-  const overview = [], pairs = [];
+  const alRows = capRows(await ctx.query(SQL_AL2), notes, 'allergy');
+  const overview = [], pairs = [], conflicts = [];
   for (const id of ids) {
-    const t = st.get(id), ps = pairsOf(t.keys);
+    const t = st.get(id), ps = pairsOf(t.keys), mine = alRows.filter(r => r.patient_id === id), uncoded = mine.reduce((a, r) => a + (hasCode(r.code) ? 0 : r.n), 0);
+    for (const c of CONFLICTS) if (t.keys.has(c.dk) && mine.some(r => allergenIs(r, c))) conflicts.push([id, c.al.display, c.al.code, c.drug.display, c.drug.code, c.note]);
+    if (uncoded > 0) notes.push(`${id}: ${uncoded} allergy record(s) have no code, so they cannot be checked for conflicts.`);
     overview.push([id, t.codes.size, t.keys.size, ps.length, t.no]);
     for (const p of ps) pairs.push([id, p.a.display, p.a.code, p.b.display, p.b.code, p.note]);
     if (t.no > 0) notes.push(`${id}: ${t.no} drug record(s) have no code, so V2 cannot read them (V1 reads their text).`);
   }
-  notes.unshift('V2 uses codes only: no record dates and no text are read. A code the demo dictionary does not know counts as a drug but cannot be matched to a pair. ' + SAFETY_NOTE);
+  notes.unshift('V2 uses codes only: no record dates and no text are read. A code the demo dictionary does not know counts as a drug but cannot be matched to a pair. ' + SAFETY_NOTE + CONFLICT_NOTE);
   return { sections: [
     { id: 'overview', title: 'Medication safety', kind: 'table', cols: ['Case', 'Distinct coded drugs', 'Of which in the demo dictionary', 'Risky pairs found', 'Drug records without a code'], rows: overview },
-    { id: 'pairs', title: 'Risky pairs (demo list)', kind: 'table', cols: ['Case', 'Drug A', 'Code A', 'Drug B', 'Code B', 'Note (demo text)'], rows: pairs }
+    { id: 'pairs', title: 'Risky pairs (demo list)', kind: 'table', cols: ['Case', 'Drug A', 'Code A', 'Drug B', 'Code B', 'Note (demo text)'], rows: pairs },
+    { id: 'conflicts', title: 'Allergy and drug conflicts (demo mapping)', kind: 'table', cols: ['Case', 'Allergen', 'Allergen code', 'Drug', 'Drug code', 'Note (demo text)'], rows: conflicts }
   ], notes };
 }
 
@@ -520,8 +529,20 @@ async function safetyV4(params, ctx) {
     d.dated += r.n_asof; if (r.first_date && (d.first === null || r.first_date < d.first)) d.first = r.first_date; if (r.last_date && (d.last === null || r.last_date > d.last)) d.last = r.last_date;
     t.drugs.set(k, d);
   }
-  const overview = [], pairs = [], overlap = [];
+  const alRows = capRows(await ctx.query(SQL_AL4), notes, 'allergy');
+  const overview = [], pairs = [], overlap = [], conflicts = [];
   for (const id of ids) {
+    const mine = alRows.filter(r => r.patient_id === id), uncoded = mine.reduce((a, r) => a + (hasCode(r.code) ? 0 : r.n), 0);
+    if (uncoded > 0) notes.push(`${id}: ${uncoded} allergy record(s) have no code, so they cannot be checked for conflicts.`);
+    for (const c of CONFLICTS) {
+      const d = st.get(id).drugs.get(c.dk), hits = mine.filter(r => allergenIs(r, c));
+      if (!d || !hits.length) continue;
+      const dates = hits.map(r => realDate(r.recorded_date)), known = dates.filter(x => x !== null && (asOf === null || x <= asOf)).sort(cmp);
+      if (!known.length && !dates.includes(null)) { notes.push(`${id}: the ${c.al.display} allergy is recorded only after ${asOf}, so its conflict with ${c.drug.display} is left out.`); continue; }
+      const at = known[0] || null;
+      const relation = !at || !d.first ? 'cannot be placed in time (a date is missing)' : d.first > at ? 'first prescribed after the allergy was recorded' : d.last > at ? 'first prescribed on or before the allergy record, and again after it' : 'dated prescriptions all on or before the allergy record';
+      conflicts.push([id, c.al.display, c.drug.display, at, d.first, d.last, days(at, d.first), relation, c.note]);
+    }
     const t = st.get(id), dated = [...t.drugs.values()].filter(d => d.dated > 0), keys = new Set([...t.drugs.values()].filter(d => d.key).map(d => d.key));
     const both = pairsOf(keys); let withUndated = 0;
     for (const p of both) {
@@ -542,12 +563,13 @@ async function safetyV4(params, ctx) {
   overlap.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }) || cmp(a[1], b[1]) || cmp(a[2], b[2]));
   pairs.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }) || cmp(a[3] || '', b[3] || '') || cmp(a[1], b[1]));
   notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}: records dated after it are left out and counted; an undated record is kept and counted apart.` : 'V4 uses codes and record dates. No as-of date was given, so no record is left out for being late.')
-    + ' A drug record has one date, the prescribed date: the source has no stop date, period or days supply, so no overlap is claimed; "days between first records" is only the distance between two first prescribed dates. A drug counts toward polypharmacy when it has a dated record on or before the as-of date; a pair with a drug that has only undated records is counted apart and not listed. ' + (sup === null ? ' Assumed supply is off (no params.supplyDays), so no overlap days are shown. ' : ` ASSUMPTION, not data: each record is taken to cover ${sup} day(s) from its date, and a drug is taken as covered from its first record to its last record plus ${sup} day(s)${asOf ? `, cut at ${asOf}` : ''}. Assumed overlap days are therefore an upper bound that ignores gaps inside a drug's period; they are not observed co-use. `) + SAFETY_NOTE);
+    + ' A drug record has one date, the prescribed date: the source has no stop date, period or days supply, so no overlap is claimed; "days between first records" is only the distance between two first prescribed dates. A drug counts toward polypharmacy when it has a dated record on or before the as-of date; a pair with a drug that has only undated records is counted apart and not listed. ' + (sup === null ? ' Assumed supply is off (no params.supplyDays), so no overlap days are shown. ' : ` ASSUMPTION, not data: each record is taken to cover ${sup} day(s) from its date, and a drug is taken as covered from its first record to its last record plus ${sup} day(s)${asOf ? `, cut at ${asOf}` : ''}. Assumed overlap days are therefore an upper bound that ignores gaps inside a drug's period; they are not observed co-use. `) + SAFETY_NOTE + CONFLICT_NOTE + ' In V4 the earliest recorded date of the allergy is compared with the prescribed dates; an undated record of either side cannot show which came first, and a prescription after the record is not by itself proof of harm or error.');
   const sections = [
     { id: 'overview', title: 'Medication safety', kind: 'table', cols: ['Case', 'Distinct coded drugs (dated, on or before as-of)', 'Risky pairs listed', 'Risky pairs with a drug that has only undated records (not listed)', 'Records after as-of (left out)', 'Undated drug records', 'Drug records without a code'], rows: overview },
     { id: 'pairs', title: 'Risky pairs (demo list) by first prescribed date', kind: 'table', cols: ['Case', 'Drug A', 'Drug B', 'A first prescribed', 'A last prescribed', 'B first prescribed', 'B last prescribed', 'Days between first records', 'Note (demo text)'], rows: pairs }
   ];
   if (sup !== null) sections.push({ id: 'overlap', title: `Assumed overlap of risky pairs at ${sup} day(s) supply per record (an assumption, not data)`, kind: 'table', cols: ['Case', 'Drug A', 'Drug B', 'A assumed covered until', 'B assumed covered until', 'Assumed overlap days (at most)'], rows: overlap });
+  sections.push({ id: 'conflicts', title: 'Allergy and drug conflicts by date (demo mapping)', kind: 'table', cols: ['Case', 'Allergen', 'Drug', 'Allergy first recorded', 'Drug first prescribed', 'Drug last prescribed', 'Days from allergy record to first prescription', 'Relation', 'Note (demo text)'], rows: conflicts });
   return { sections, notes };
 }
 
@@ -647,7 +669,7 @@ async function allergyV4(params, ctx) {
     if (t.undated > 0) notes.push(`${id}: ${t.undated} allergy record(s) have no usable recorded date; they are counted but cannot be placed in time.`);
   }
   notes.unshift((asOf ? `V4 uses codes and recorded dates, cut at ${asOf}: records dated after it are left out and counted; an undated record is kept and counted apart.` : 'V4 uses codes and recorded dates. No as-of date was given, so no record is left out for being late; an undated record is kept and counted apart.')
-    + ' Allergens are ordered by first recorded date (undated last); "Order" counts only dated ones. A recorded date is when the record was made, which may be later than when the allergy began. Reaction and severity are all values stored on the listed records, not interpreted. The relation to later prescriptions is not shown: the demo dictionary has no allergen to drug mapping. An empty list is not a statement that there is no allergy. Names come from demo data, not a reviewed list.'
+    + ' Allergens are ordered by first recorded date (undated last); "Order" counts only dated ones. A recorded date is when the record was made, which may be later than when the allergy began. Reaction and severity are all values stored on the listed records, not interpreted. The relation to later prescriptions is not shown here (see Medication safety). An empty list is not a statement that there is no allergy. Names come from demo data, not a reviewed list.'
     + (asOf ? '' : ' Days to as-of need an as-of date.'));
   return { sections: [
     { id: 'overview', title: 'Allergy profile', kind: 'table', cols: ['Case', 'Coded allergens', 'Allergy records without a code', 'Records after as-of (left out)', 'Records without a usable date'], rows: overview },
@@ -660,7 +682,7 @@ const ANALYTICS = [
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
-  { id: 'medication-safety', title: 'Medication safety', version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
+  { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 }
 ];
 

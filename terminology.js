@@ -118,6 +118,12 @@ const TREATMENT_MAP = {
 };
 
 // Known risky co-prescriptions (RxNorm codes) used by polypharmacy analytics
+// Case app row D3b3 (local edit, option (a) approved by the owner): DEMO allergen -> drug mapping (keys of ALLERGENS and MEDICATIONS). Deliberately very short
+// and NOT a reviewed allergy or cross-reactivity reference. Sulfonamide is left unmapped on purpose: the demo drugs include no sulfonamide antibiotic.
+const ALLERGY_DRUGS = [
+  { allergen: 'penicillin', drug: 'amoxicillin', note: 'Demo mapping: amoxicillin is a penicillin-class antibiotic.' }
+];
+
 const RISKY_PAIRS = [
   { a: 'warfarin', b: 'aspirin',    note: 'Bleeding risk (anticoagulant + antiplatelet)' },
   { a: 'warfarin', b: 'clopidogrel',note: 'Bleeding risk (anticoagulant + antiplatelet)' },
@@ -276,7 +282,7 @@ function expand(key, opts) {
 return { has, neighbors, path, expand };
 })();
 
-module.exports = { SYSTEMS, CONDITIONS, MEDICATIONS, LABS, PROCEDURES, ALLERGENS, IMMUNIZATIONS, REACTIONS, TREATMENT_MAP, RISKY_PAIRS, CONTROL_MEASURES, SCREENINGS, CONCEPT_KIND, RELATIONS, graph };
+module.exports = { SYSTEMS, CONDITIONS, MEDICATIONS, LABS, PROCEDURES, ALLERGENS, IMMUNIZATIONS, REACTIONS, TREATMENT_MAP, RISKY_PAIRS, ALLERGY_DRUGS, CONTROL_MEASURES, SCREENINGS, CONCEPT_KIND, RELATIONS, graph };
 
 // ---------------------------------------------------------------- self-test (graph)
 if (require.main === module && process.argv.includes('--selftest')) {

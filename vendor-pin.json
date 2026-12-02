@@ -14,7 +14,8 @@
     },
     "terminology.js": {
       "upstream": "e3ea588e645f304c024d9961357d71e008750adb4788144bf68d1750206a6680",
-      "local": "e3ea588e645f304c024d9961357d71e008750adb4788144bf68d1750206a6680"
+      "local": "6859ac0b1a01c0f583864011232ce1a28194a6eb10d243bdd2f7860f1c466037",
+      "localEdit": "D3b3: demo ALLERGY_DRUGS mapping (penicillin to amoxicillin), owner approved option (a)"
     },
     "knowledge.js": {
       "upstream": "97817c32b50d37057964b2e4b27e240cbcdf72561d1d8f70d3c69e1c2e0a9b7f",
