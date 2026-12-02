@@ -95,20 +95,36 @@ test('C1b: a batch suffix that matches a group but breaks the suffix rule (too l
 });
 
 // ---- Row D1d2: derived text columns in the scoped views ----
-test('D1d2: text is opt-in, only dx and rx get display, status and note, and json_content shows up only inside the fixed expressions', () => {
+test('D1d2: text is opt-in, dx and rx get display, status and note (al is covered by D3c1), and json_content shows up only inside the fixed expressions', () => {
   const C2 = require('../case-scope'), plain = C2.buildScopedViews('group:demo', ['demo', 'demo_2'], ['p1']), tx = C2.buildScopedViews('group:demo', ['demo', 'demo_2'], ['p1'], { text: true });
   assert.ok(!/json_content| AS (display|status|note)\b/.test(plain.with), 'default views are unchanged: no raw FHIR, no text columns');
   assert.strictEqual(C2.buildScopedViews('group:demo', ['demo', 'demo_2'], ['p1'], { text: false }).with, plain.with);
-  assert.deepStrictEqual(Object.keys(C2.TEXT_COLS), ['dx', 'rx']);
+  assert.deepStrictEqual(Object.keys(C2.TEXT_COLS), ['dx', 'rx', 'al']);
   for (const a of ['dx', 'rx']) assert.deepStrictEqual(C2.TEXT_COLS[a].map(x => x[0]), ['display', 'status', 'note']);
   assert.strictEqual((tx.with.match(/ AS note\b/g) || []).length, 4, '2 views x 2 batches');
   const left = Object.values(C2.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), tx.with);
   assert.ok(!left.includes('json_content'), 'json_content appears nowhere else');
-  for (const a of C2.VIEW_ALIASES.filter(x => x !== 'dx' && x !== 'rx')) { const o = { aliases: [a] }; assert.strictEqual(C2.buildScopedViews('batch:demo', ['demo'], ['p1'], { ...o, text: true }).with, C2.buildScopedViews('batch:demo', ['demo'], ['p1'], o).with, a); }
+  for (const a of C2.VIEW_ALIASES.filter(x => x !== 'dx' && x !== 'rx' && x !== 'al')) { const o = { aliases: [a] }; assert.strictEqual(C2.buildScopedViews('batch:demo', ['demo'], ['p1'], { ...o, text: true }).with, C2.buildScopedViews('batch:demo', ['demo'], ['p1'], o).with, a); }
   assert.ok(/left\(.*, 400\)/.test(C2.TEXT_COLS.dx[2][1]) && /<\[\^>\]\*>/.test(C2.TEXT_COLS.dx[2][1]) && /, 200\)/.test(C2.TEXT_COLS.rx[0][1]), 'tags stripped, text cut');
   assert.ok(/left\(.*, 50\)/.test(C2.TEXT_COLS.dx[1][1]) && /left\(.*, 50\)/.test(C2.TEXT_COLS.rx[1][1]), 'status is cut at 50 characters');
   assert.deepStrictEqual(tx.params, [['p1']]); assert.ok(!/p1/.test(tx.with));
   for (const bad of ['yes', 1, null, {}]) assert.throws(() => C2.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: bad }), /text option/);
+});
+
+// ---- Row D3c1: allergy code, code system and recorded date ----
+test('D3c1: al gains code, code_system and recorded_date only with text, no other view changes, json_content only inside the fixed expressions', () => {
+  const C2 = require('../case-scope'), one = o => C2.buildScopedViews('batch:demo', ['demo'], ['p1'], o);
+  assert.deepStrictEqual(C2.TEXT_COLS.al.map(x => x[0]), ['code', 'code_system', 'recorded_date']);
+  const plain = one({ aliases: ['al'] }).with, tx = one({ aliases: ['al'], text: true }).with;
+  assert.ok(!/json_content| AS (code|code_system|recorded_date)\b/.test(plain), 'without text the al view is unchanged');
+  assert.strictEqual(one({ aliases: ['al'], text: false }).with, plain);
+  for (const c of ['code', 'code_system', 'recorded_date']) assert.strictEqual((tx.match(new RegExp(` AS ${c}\\b`, 'g')) || []).length, 1, c);
+  assert.ok(/substance, reaction, severity/.test(tx), 'existing columns stay');
+  assert.ok(!Object.values(C2.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), tx).includes('json_content'));
+  assert.ok(/left\(.*, 50\)/.test(C2.TEXT_COLS.al[0][1]) && /left\(.*, 255\)/.test(C2.TEXT_COLS.al[1][1]) && /left\(.*, 10\)/.test(C2.TEXT_COLS.al[2][1]), 'cuts');
+  assert.ok(/'code'->'coding'->0->>'code'/.test(C2.TEXT_COLS.al[0][1]) && /->>'recordedDate'/.test(C2.TEXT_COLS.al[2][1]));
+  assert.ok(!/AS (display|status|note)\b/.test(tx), 'no dx/rx columns on al');
+  assert.strictEqual(one({ aliases: ['dx', 'al'], text: true }).params.length, 1);
 });
 
 const DBU = process.env.TEST_DATABASE_URL;
@@ -141,5 +157,40 @@ test('D1d2: on a real database the derived columns equal what the stored FHIR sa
     assert.ok(dx.some(r => r.status === 's'.repeat(50)), 'a status is cut at 50 characters');
     const plain = C2.buildScopedViews('batch:dbx', ['dbx'], ids, { aliases: ['dx'] });
     await assert.rejects(pool.query(`${plain.with} SELECT note FROM dx`, plain.params), /column .*note.* does not exist/, 'without the option the columns are not there');
+  } finally { await new Promise(r => srv.close(r)); await pool.end(); }
+});
+
+test('D3c1: on a real database the allergy columns equal what the stored FHIR says, a bad date cannot break a query, and without text they are absent', { skip: DBU ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
+  const { Pool } = require('pg'), C2 = require('../case-scope'), S2 = require('../server');
+  const pool = new Pool({ connectionString: DBU }), quiet = { log() {}, warn() {}, error() {} };
+  for (const x of (await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND (table_name LIKE 'fhir\\_%' OR table_name IN ('case_sets','case_templates','llm_consent'))")).rows) await pool.query(`DROP TABLE IF EXISTS "${x.table_name}" CASCADE`);
+  const app = S2.createApp({ pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'pw' }, logger: quiet, auditStore: { async init() {}, async append() {} } });
+  const srv = await new Promise(r => { const x = app.listen(0, () => r(x)); });
+  const call = (p, body) => fetch(`http://127.0.0.1:${srv.address().port}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-import-password': 'pw' }, body: JSON.stringify(body) });
+  try {
+    assert.strictEqual((await call('/api/init-schema', {})).status, 200);
+    const pack = buildDemoPack(), ids = pack.cases.map(c => c.patientId), ref = `Patient/${ids[0]}`;
+    const odd = (id, extra) => ({ resourceType: 'AllergyIntolerance', id, patient: { reference: ref }, ...extra });
+    pack.bundle.entry.push({ resource: odd('al-nodate', { code: { coding: [{ system: 'http://snomed.info/sct', code: '1'.repeat(70), display: 'X' }] } }) });
+    pack.bundle.entry.push({ resource: odd('al-baddate', { code: { text: 'Free text only' }, recordedDate: 'sometime in 2020' }) });
+    pack.bundle.entry.push({ resource: odd('al-ts', { code: { coding: [{ system: 'http://snomed.info/sct', code: '735029006', display: 'Shellfish' }] }, recordedDate: '2021-03-04T10:20:30Z' }) });
+    assert.strictEqual((await call('/api/import-fhir', { attested: true, batchId: 'dbx', bundle: pack.bundle })).status, 200);
+    const v = C2.buildScopedViews('batch:dbx', ['dbx'], ids, { aliases: ['al'], text: true });
+    const al = (await pool.query(`${v.with} SELECT fhir_resource_id, substance, code, code_system, recorded_date FROM al`, v.params)).rows;
+    const raw = (await pool.query('SELECT fhir_resource_id, json_content FROM fhir_allergy_dbx')).rows;
+    assert.ok(al.length >= 4 && al.length === raw.length);
+    for (const r of raw) {
+      const a = al.find(x => x.fhir_resource_id === r.fhir_resource_id), j = r.json_content, c = j.code && j.code.coding && j.code.coding[0];
+      assert.strictEqual(a.code, c && c.code !== undefined ? c.code.slice(0, 50) : null, r.fhir_resource_id);
+      assert.strictEqual(a.code_system, c && c.system !== undefined ? c.system : null);
+      assert.strictEqual(a.recorded_date, /^\d{4}-\d{2}-\d{2}/.test(j.recordedDate || '') ? j.recordedDate.slice(0, 10) : null);
+    }
+    assert.strictEqual(al.find(x => x.fhir_resource_id === 'al-ts').recorded_date, '2021-03-04');
+    assert.strictEqual(al.find(x => x.fhir_resource_id === 'al-ts').substance, 'Shellfish', 'substance is display text, not a code');
+    assert.strictEqual(al.find(x => x.fhir_resource_id === 'al-nodate').code.length, 50, 'code cut at 50');
+    assert.strictEqual(al.find(x => x.fhir_resource_id === 'al-baddate').recorded_date, null, 'a bad date is null, not an error');
+    assert.ok(al.some(x => x.code && x.recorded_date && x.fhir_resource_id !== 'al-ts'), 'demo allergies carry a code and a date');
+    const plain = C2.buildScopedViews('batch:dbx', ['dbx'], ids, { aliases: ['al'] });
+    await assert.rejects(pool.query(`${plain.with} SELECT code FROM al`, plain.params), /column .*code.* does not exist/);
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
 });
