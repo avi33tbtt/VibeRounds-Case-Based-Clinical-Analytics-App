@@ -8,10 +8,10 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['exScope', 'exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort', 'exSearch', 'exMsg', 'exBody', 'exPrev', 'exNext', 'exPage'];
+const IDS = ['exScope', 'exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort', 'exDrawer', 'exDrawerTitle', 'exClose', 'exRecMsg', 'exTabs', 'exRecHead', 'exRecBody', 'exSearch', 'exMsg', 'exBody', 'exPrev', 'exNext', 'exPage'];
 
 function makeDom() {
-  const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], style: {}, title: '', listeners: {}, classList: { toggle() {}, add() {}, remove() {} },
+  const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], style: {}, title: '', hidden: false, attrs: {}, setAttribute(k, x) { this.attrs[k] = x; }, listeners: {}, classList: { toggle() {}, add() {}, remove() {} },
     appendChild(c) { this.children.push(c); }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
     get firstChild() { return this.children[0] || null; },
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
@@ -126,4 +126,97 @@ test('sort: richness is sent when chosen and left out for the default order', as
   assert.doesNotMatch(calls[calls.length - 1], /sort=/);
   d.els.exSort.value = 'richness'; await d.els.exSearch.fire('click');
   assert.match(calls[calls.length - 1], /sort=richness/);
+});
+
+// ---- C3c: preview drawer ----
+const DETAIL = {
+  success: true, patient: { id: 'p1' }, counts: { conditions: 2, medications: 1, labs: 2, procedures: 0, encounters: 1, allergies: 1, immunizations: 1 },
+  conditions: [{ date: '2020-01-02', code: '44054006', display: 'Type 2 diabetes<i>', status: 'active', note: null }, { date: null, code: 'X1', display: 'Other', status: null, note: 'n' }],
+  medications: [{ date: '2021-03-04', code: 'M1', display: 'Metformin', status: 'active', dosage: '500 mg bd' }],
+  labs: [{ date: '2022-05-06', code: 'L1', display: 'HbA1c', value: 7.5, textValue: null, unit: '%', flag: 'high' }, { date: null, code: 'L2', display: 'Note', value: null, textValue: 'positive', unit: null, flag: null }],
+  procedures: [], encounters: [{ start: '2022-01-01', end: '2022-01-03', class: 'IMP', type: 'Inpatient', reason: 'Chest pain', status: 'finished' }],
+  allergies: [{ substance: 'Penicillin', reaction: 'Rash', severity: 'mild' }], immunizations: [{ date: '2019-10-10', code: 'V1', display: 'Flu' }], truncated: {},
+};
+async function withList(detail, patients) {
+  const b = await boot(p => p.startsWith('/api/explorer/patient?') ? (typeof detail === 'function' ? detail(p) : reply(200, detail)) : p.startsWith('/api/explorer/patients') ? reply(200, { total: 1, patients: patients || [row('p1')] }) : reply(200, OVERVIEW));
+  b.d.els.exScope.value = 'batch:demo_1'; await b.d.els.exSearch.fire('click'); return b;
+}
+const rowsText = d => d.els.exRecBody.children.map(tr => tr.children.map(td => td.textContent));
+
+test('drawer: clicking a row opens it, asks for that patient in the loaded scope, and shows one tab per domain with counts', async () => {
+  const { d, calls } = await withList(DETAIL);
+  await d.els.exBody.children[0].fire('click');
+  const url = new URL('http://x' + calls.find(c => c.startsWith('/api/explorer/patient?')));
+  assert.deepStrictEqual([...url.searchParams].sort(), [['batchId', 'demo_1'], ['id', 'p1']]);
+  assert.strictEqual(d.els.exDrawer.hidden, false);
+  assert.strictEqual(d.els.exDrawerTitle.textContent, 'Patient p1');
+  assert.deepStrictEqual(d.els.exTabs.children.map(b => b.textContent), ['Conditions (2)', 'Medications (1)', 'Observations (2)', 'Procedures (0)', 'Encounters (1)', 'Allergies (1)', 'Immunizations (1)']);
+  assert.strictEqual(d.els.exTabs.children[0].attrs['aria-selected'], 'true');
+});
+
+test('drawer: every domain tab shows its own columns and values, as text', async () => {
+  const { d } = await withList(DETAIL);
+  await d.els.exBody.children[0].fire('click');
+  const heads = () => d.els.exRecHead.children.map(th => th.textContent);
+  assert.deepStrictEqual(heads(), ['Date', 'Code', 'Display', 'Status', 'Note']);
+  assert.deepStrictEqual(rowsText(d), [['2020-01-02', '44054006', 'Type 2 diabetes<i>', 'active', ''], ['', 'X1', 'Other', '', 'n']]);
+  const go = async i => { await d.els.exTabs.children[i].fire('click'); };
+  await go(1); assert.deepStrictEqual(heads(), ['Date', 'Code', 'Display', 'Status', 'Dosage']); assert.deepStrictEqual(rowsText(d), [['2021-03-04', 'M1', 'Metformin', 'active', '500 mg bd']]);
+  await go(2); assert.deepStrictEqual(heads(), ['Date', 'Code', 'Display', 'Value', 'Flag']); assert.deepStrictEqual(rowsText(d), [['2022-05-06', 'L1', 'HbA1c', '7.5 %', 'high'], ['', 'L2', 'Note', 'positive', '']]);
+  await go(3); assert.deepStrictEqual(rowsText(d), []); assert.strictEqual(d.els.exRecMsg.textContent, 'No records in this domain.');
+  await go(4); assert.deepStrictEqual(heads(), ['Start', 'End', 'Class', 'Type', 'Reason', 'Status']); assert.deepStrictEqual(rowsText(d), [['2022-01-01', '2022-01-03', 'IMP', 'Inpatient', 'Chest pain', 'finished']]);
+  await go(5); assert.deepStrictEqual(heads(), ['Substance', 'Reaction', 'Severity']); assert.deepStrictEqual(rowsText(d), [['Penicillin', 'Rash', 'mild']]);
+  await go(6); assert.deepStrictEqual(heads(), ['Date', 'Code', 'Display']); assert.deepStrictEqual(rowsText(d), [['2019-10-10', 'V1', 'Flu']]);
+  assert.strictEqual(d.els.exTabs.children[6].attrs['aria-selected'], 'true'); assert.strictEqual(d.els.exTabs.children[0].attrs['aria-selected'], 'false');
+});
+
+test('drawer: group scope sends the patient batch; a truncated domain says so; Enter key opens too', async () => {
+  const { d, calls } = await boot(p => p.startsWith('/api/explorer/patient?') ? reply(200, { ...DETAIL, truncated: { conditions: true } }) : p.startsWith('/api/explorer/patients') ? reply(200, { total: 1, patients: [row('p1', { batch: 'demo_2' })] }) : reply(200, OVERVIEW));
+  d.els.exScope.value = 'group:demo'; await d.els.exSearch.fire('click');
+  const tr = d.els.exBody.children[0]; assert.strictEqual(tr.tabIndex, 0);
+  for (const f of tr.listeners.keydown) await f({ key: 'Escape' });
+  assert.ok(!calls.some(c => c.startsWith('/api/explorer/patient?')), 'other keys do nothing');
+  for (const f of tr.listeners.keydown) await f({ key: 'Enter' });
+  await new Promise(r => setImmediate(r));
+  const url = new URL('http://x' + calls.find(c => c.startsWith('/api/explorer/patient?')));
+  assert.deepStrictEqual([...url.searchParams].sort(), [['batch', 'demo_2'], ['batchGroup', 'demo'], ['id', 'p1']]);
+  assert.strictEqual(d.els.exRecMsg.textContent, 'Only the first rows are shown.');
+});
+
+test('drawer: a server error is shown in the drawer, and Close hides it and drops a late reply', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const { d } = await withList(async () => { await gate; return reply(200, DETAIL); });
+  const pending = d.els.exBody.children[0].fire('click');
+  await new Promise(r => setImmediate(r));
+  assert.strictEqual(d.els.exRecMsg.textContent, 'Loading...');
+  await d.els.exClose.fire('click'); assert.strictEqual(d.els.exDrawer.hidden, true);
+  release(); await pending;
+  assert.strictEqual(d.els.exTabs.children.length, 0, 'late reply ignored');
+  const e = await withList(() => reply(409, { error: 'That id is in several batches.' }));
+  await e.d.els.exBody.children[0].fire('click');
+  assert.strictEqual(e.d.els.exRecMsg.textContent, 'That id is in several batches.');
+});
+
+test('drawer: a late error after Close is ignored; a new patient opens on the first tab', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const a = await withList(async () => { await gate; return reply(500, { error: 'boom' }); });
+  const pending = a.d.els.exBody.children[0].fire('click');
+  await new Promise(r => setImmediate(r));
+  await a.d.els.exClose.fire('click'); release(); await pending;
+  assert.notStrictEqual(a.d.els.exRecMsg.textContent, 'boom');
+  const b = await withList(DETAIL);
+  await b.d.els.exBody.children[0].fire('click'); await b.d.els.exTabs.children[2].fire('click');
+  assert.strictEqual(b.d.els.exTabs.children[2].attrs['aria-selected'], 'true');
+  await b.d.els.exBody.children[0].fire('click');
+  assert.deepStrictEqual(b.d.els.exTabs.children.map(x => x.attrs['aria-selected']), ['true', 'false', 'false', 'false', 'false', 'false', 'false']);
+});
+
+test('drawer: a row opens in the scope it was listed under, even after a failed search for another scope', async () => {
+  let failList = false;
+  const { d, calls } = await boot(p => p.startsWith('/api/explorer/patient?') ? reply(200, DETAIL) : p.startsWith('/api/explorer/patients') ? (failList ? reply(500, { error: 'x' }) : reply(200, { total: 1, patients: [row('p1')] })) : reply(200, OVERVIEW));
+  d.els.exScope.value = 'batch:demo_1'; await d.els.exSearch.fire('click');
+  failList = true; d.els.exScope.value = 'group:demo'; await d.els.exSearch.fire('click');
+  await d.els.exBody.children[0].fire('click');
+  const last = calls[calls.length - 1];
+  assert.match(last, /batchId=demo_1/); assert.doesNotMatch(last, /batchGroup/);
 });

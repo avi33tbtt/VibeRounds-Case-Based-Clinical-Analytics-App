@@ -11,7 +11,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 7 | C3c |
+| C Explorer and case basket | 15 | 8 | C3d |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-C3b-2026-12-02.zip`. Last commit pushed to the project repo: `f07e73b` (C3a). Cohort pin: `1589e5c`.
+Last delivered zip: `case-C3c-2026-12-02.zip`. Last commit pushed to the project repo: `53fc0c2` (C3b). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | C3c | case-C3c-2026-12-02.zip | `index.html` (Explorer: preview drawer, 7 record tabs), `test/explorer-ui.test.js` | 16 in file pass; with ui-shell, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 57 pass, Node 22; 11 breakage checks seen (3 survived, 2 tests added, 1 equivalent) | |
 | 2026-12-02 | C3b | case-C3b-2026-12-02.zip | `index.html` (Explorer: richness bars, mode-fit chips, sort), `test/explorer-ui.test.js` | 10 in file pass; with ui-shell, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 51 pass, Node 22; 8 breakage checks seen (one survived, test added) | |
 | 2026-12-02 | C3a | case-C3a-2026-12-02.zip | `index.html` (Explorer tab: scope picker, search and filters, paged table), `test/explorer-ui.test.js` | 7 new pass; with ui-shell, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 48 pass, Node 22; 7 breakage checks seen (one survived, test added) | |
 | 2026-12-02 | C2c | case-C2c-2026-12-02.zip | `explorer.js` (`/api/explorer/patient`), `test/explorer-list.test.js`, `test/explorer-db.test.js`, `test/permissions.test.js` (matrix entry) | 2 new stub + 1 real-DB test pass; whole suite on PostgreSQL 16, Node 22: 111 pass, 1 skip; 11 breakage checks seen (4 needed stronger tests) | |
@@ -132,7 +133,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | C2c | C2a | `explorer.js`: `/api/explorer/patient` full record by domain plus ordered timeline; audited. | DONE | 2026-12-02 | §8.1 | `GET /api/explorer/patient` (id, batchId or batchGroup, optional batch): 7 domains, ordered timeline, undated counts; 409 if id in several batches; no name, birth date or raw FHIR; flags from source only. |
 | C3a | C2a, B4a | Explorer UI part 1: scope picker, search and filters, paged result table. jsdom test. | DONE | 2026-12-02 | §8.1 | Scope from `/api/db-overview`; filters sent only when filled; 25 per page; rows built with textContent. fake-DOM test, no jsdom added. Not run against a live server. |
 | C3b | C3a, C2b | Explorer UI part 2: richness bars and mode-fit chip in the table; sort by richness. | DONE | 2026-12-02 | §8.1 | 5 bars per row scaled to the page max, tooltip with counts; V1/V2/V4 chips (struck through when off); sort select. Date range and coded/dated % not shown yet. |
-| C3c | C3b, C2c | Explorer UI part 3: preview drawer with record tabs (all 7 domains). | TODO |  | §8.1 |  |
+| C3c | C3b, C2c | Explorer UI part 3: preview drawer with record tabs (all 7 domains). | DONE | 2026-12-02 | §8.1 | Row click or Enter opens drawer via `/api/explorer/patient`; 7 tabs with counts; text only; stale replies dropped; truncation note. Timeline and basket buttons come in C3d. |
 | C3d | C3c | Explorer UI part 4: drawer timeline (plain SVG), **Add to basket** and **Open as single case** buttons feeding the header chip (in-memory state). | TODO |  | §8.1 |  |
 | C4a | C1a, B2a | `/api/cases` CRUD on `case_sets` (validate via `case-scope.js`, owner-scoped, audited `case.*`). Test. | TODO |  | §6, §10 |  |
 | C4b | C4a, C3d | Basket chip UI and save/load/rename/delete case set. | TODO |  | §8 |  |
