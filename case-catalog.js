@@ -1073,6 +1073,51 @@ async function encountersV4(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 10: Care gaps and screening (D5b1: V2 only so far; V4 in D5b2, V1 in D5b3 and D5b4) ----
+// V2 uses the demo screening rules in terminology.js `SCREENINGS` (age band, sex, years between screenings; DEMO rules, not clinical guidance, CD-8) and the procedure
+// code of each screening. Per case and rule: is the case inside the age band and sex of the rule (age today, or at the as-of date when one is given; both ends included), and
+// has the procedure code ever been recorded. No dates are read, so there is no interval, no overdue and no "last screened" (those are V4). No record is not proof of no screening.
+const SQL_PR2 = `SELECT patient_id, code, COUNT(*)::int AS n FROM pr GROUP BY patient_id, code ORDER BY patient_id, code LIMIT ${MAX_ROWS + 1}`;
+const SCREEN_RULES = Object.entries(T.SCREENINGS || {}).map(([key, d]) => ({ key, label: d.label, gender: d.gender || null, minAge: d.minAge, maxAge: d.maxAge, windowYears: d.windowYears, code: T.PROCEDURES && T.PROCEDURES[d.proc] ? String(T.PROCEDURES[d.proc].code) : null })).filter(r => r.code);
+
+function eligibleOf(rule, age, sex) {                              // 'yes' | 'no' | 'unknown' (a needed fact is missing)
+  const g = text(sex) ? String(sex).trim().toLowerCase() : null, a = Number.isFinite(Number(age)) && age !== null && age !== '' ? Number(age) : null;
+  if (rule.gender && g && g !== rule.gender) return 'no';
+  if (a !== null && (a < rule.minAge || a > rule.maxAge)) return 'no';
+  if ((rule.gender && !g) || a === null) return 'unknown';
+  return 'yes';
+}
+
+async function careGapsV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const pat = new Map(); for (const r of await ctx.query(SQL.p, [ctx.asOf || null])) if (!pat.has(r.patient_id)) pat.set(r.patient_id, r);
+  const rec = new Map(), st = new Map(ids.map(id => [id, { other: 0, no: 0 }]));
+  for (const r of capRows((await ctx.query(SQL_PR2)).slice().sort(cmpCase), notes, 'procedure')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const rule = SCREEN_RULES.find(x => x.code === String(r.code).trim());
+    if (rule) rec.set(r.patient_id + '|' + rule.key, (rec.get(r.patient_id + '|' + rule.key) || 0) + r.n); else t.other += r.n;
+  }
+  const overview = [], rows = [];
+  for (const id of ids) {
+    const p = pat.get(id) || {}, t = st.get(id); let el = 0, gap = 0, unk = 0;
+    for (const rule of SCREEN_RULES) {
+      const e = eligibleOf(rule, p.age_years, p.gender), n = rec.get(id + '|' + rule.key) || 0;
+      if (e === 'yes') { el++; if (!n) gap++; } else if (e === 'unknown') unk++;
+      rows.push([id, rule.label, e, n, n > 0 ? 'yes' : 'no']);
+    }
+    overview.push([id, p.age_years ?? null, text(p.gender), el, el - gap, gap, unk, t.other, t.no]);
+    if (t.no > 0) notes.push(`${id}: ${t.no} procedure record(s) have no code, so V2 cannot read them (V1 reads text).`);
+    if (!pat.has(id)) continue;
+    if (p.age_years === null || p.age_years === undefined) notes.push(`${id}: no birth date, so age rules cannot be checked.`);
+  }
+  notes.unshift(`V2 uses demo screening rules (age band, sex and years between screenings, from the demo dictionary; not clinical guidance, not a reviewed list) and the procedure code of each screening. Age is ${ctx.asOf ? 'the age on ' + ctx.asOf : 'the age today'}; both ends of the band count. A rule is "unknown" when the age or the sex it needs is missing. "Eligible with no coded record" means no record with that procedure code in this data; it does not show that the screening was not done. No dates are read, so there is no interval, no overdue and no last screening date (V4 reads dates).`);
+  return { sections: [
+    { id: 'overview', title: 'Care gaps and screening', kind: 'table', cols: ['Case', 'Age (years)', 'Sex', 'Screenings eligible (demo rules)', 'Eligible with a coded record', 'Eligible with no coded record', 'Screenings unknown (age or sex missing)', 'Other procedure records', 'Procedure records without a code'], rows: overview },
+    { id: 'screenings', title: 'Screenings by demo rule', kind: 'table', cols: ['Case', 'Screening (demo rule)', 'Eligible', 'Procedure records', 'Ever recorded'], rows }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -1082,7 +1127,8 @@ const ANALYTICS = [
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
   { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
-  { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 }
+  { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
+  { id: 'care-gaps', title: 'Care gaps and screening', version: '1', v3: careGapsV2 }
 ];
 
 function registerAll(engine) {
@@ -1090,12 +1136,13 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV2, SCREEN_RULES, eligibleOf };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  const PARTIAL = new Set(['care-gaps']);   // offered with V2 only until D5b2 and D5b4; take this line out then
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(PARTIAL.has(a.id) ? m.length >= 1 && m.every(x => ['v1', 'v2', 'v4'].includes(x)) : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
