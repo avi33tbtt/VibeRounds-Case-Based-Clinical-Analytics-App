@@ -131,6 +131,19 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <button id="impGo" type="button" disabled>Import</button>
   <span id="impMsg" role="status" class="muted"></span>
   <p id="impResult" class="muted"></p>
+  <h3>Synthetic data</h3>
+  <p class="muted">Generated on the server, held in this page only, and loaded with the same confirmation box, batch name and import password as a file.</p>
+  <p>
+    <label>Profile <select id="synProfile"><option value="default">default</option></select></label>
+    <label>Patients <input id="synCount" type="number" min="1" max="200" value="20" style="width:5em"></label>
+    <label>Years <input id="synYears" type="number" min="1" max="20" value="8" style="width:4em"></label>
+    <label>Seed <input id="synSeed" maxlength="60" value="case-app" style="width:9em"></label>
+  </p>
+  <button id="synGen" type="button">Generate</button>
+  <button id="synDemo" type="button">Demo pack (6 cases)</button>
+  <button id="synImp" type="button" disabled>Import generated data</button>
+  <span id="synMsg" role="status" class="muted"></span>
+  <pre id="synInfo" class="muted"></pre>
 </section>
 <script>
 (() => {
@@ -175,6 +188,64 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('impAttest').addEventListener('change', gate);
     $('impGo').addEventListener('click', doImport);
     gate();
+  });
+})();
+</script>
+<script>
+(() => {
+  let held = null;   // generated bundle waiting to be imported; in memory only, dropped after a successful import
+  const say = (t, bad) => { const m = $('synMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const gate = () => { $('synImp').disabled = !(held && $('impAttest').checked); };
+  const hold = (bundle, info, msg) => { held = bundle; $('synInfo').textContent = info; say(msg); gate(); };
+  const whole = (v, lo, hi) => { const n = Number(v); return v !== '' && Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
+  async function loadProfiles() {
+    try {
+      const r = await api('/api/synthetic/profiles'), sel = $('synProfile');
+      sel.children.length = 0; sel.textContent = '';
+      for (const p of r.profiles || []) { const o = document.createElement('option'); o.value = p; o.textContent = p; sel.appendChild(o); }
+    } catch (e) { say('Could not load profiles: ' + e.message, true); }
+  }
+  async function generate() {
+    const count = whole($('synCount').value, 1, 200), years = whole($('synYears').value, 1, 20), seed = $('synSeed').value.trim();
+    if (count === null) { say('Patients must be a whole number from 1 to 200.', true); return; }
+    if (years === null) { say('Years must be a whole number from 1 to 20.', true); return; }
+    if (seed.length > 60) { say('Seed can be at most 60 characters.', true); return; }
+    try {
+      say('Generating...');
+      const r = await api('/api/synthetic/generate', { method: 'POST', body: { profile: $('synProfile').value, count, years, seed } });
+      const sm = r.summary || {};
+      hold(r.bundle, `profile ${sm.profile || 'default'}, seed ${sm.seed}, ${sm.patients != null ? sm.patients + ' patients, ' : ''}${sm.resources} resources`, `Generated ${sm.resources} resources. Tick the confirmation, enter a batch name and the password, then import.`);
+    } catch (e) { held = null; gate(); say(e.message, true); }
+  }
+  async function demoPack() {
+    try {
+      say('Building demo pack...');
+      const r = await api('/api/synthetic/demo-pack', { method: 'POST', body: {} });
+      hold(r.bundle, (r.cases || []).map(c => `${c.alias}: ${c.resources} resources (${c.profile})`).join('\n'), 'Demo pack ready (6 synthetic cases). Tick the confirmation, enter a batch name and the password, then import.');
+    } catch (e) { held = null; gate(); say(e.message, true); }
+  }
+  async function importHeld() {
+    if (!$('impAttest').checked) { say('Tick the data-use confirmation first.', true); return; }
+    const batch = $('impBatch').value.trim(), pw = $('impPw').value;
+    if (!held) { say('Generate data first.', true); return; }
+    if (!batch) { say('Enter a batch name.', true); return; }
+    if (!pw) { say('Enter the import password.', true); return; }
+    try {
+      say('Importing...');
+      const r = await api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: held, attested: true } });
+      const c = r.imported || {};
+      say(r.message || 'Imported.');
+      $('impResult').textContent = `Batch ${r.batchSuffix}: ` + Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ');
+      held = null; $('synInfo').textContent = '';
+    } catch (e) { say(e.message, true); }
+    $('impPw').value = ''; gate();
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('synGen').addEventListener('click', generate);
+    $('synDemo').addEventListener('click', demoPack);
+    $('synImp').addEventListener('click', importHeld);
+    $('impAttest').addEventListener('change', gate);
+    loadProfiles(); gate();
   });
 })();
 </script>
