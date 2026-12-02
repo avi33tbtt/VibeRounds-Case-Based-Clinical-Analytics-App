@@ -1073,7 +1073,7 @@ async function encountersV4(params, ctx) {
   ], notes };
 }
 
-// ---- Analytic 10: Care gaps and screening (D5b1: V2 only so far; V4 in D5b2, V1 in D5b3 and D5b4) ----
+// ---- Analytic 10: Care gaps and screening (D5b1: V2; D5b2: V4; V1 in D5b3 and D5b4) ----
 // V2 uses the demo screening rules in terminology.js `SCREENINGS` (age band, sex, years between screenings; DEMO rules, not clinical guidance, CD-8) and the procedure
 // code of each screening. Per case and rule: is the case inside the age band and sex of the rule (age today, or at the as-of date when one is given; both ends included), and
 // has the procedure code ever been recorded. No dates are read, so there is no interval, no overdue and no "last screened" (those are V4). No record is not proof of no screening.
@@ -1118,6 +1118,57 @@ async function careGapsV2(params, ctx) {
   ], notes };
 }
 
+// D5b2: Care gaps V4. Same demo rules as V2, with dates. Eligible = inside the age band and sex of the rule, age on the as-of date. The last screening is the latest real
+// performed date on or before the as-of date (later and undated records are counted, not used; the cut is made here, not in SQL). The next one is due `windowYears` after it (same
+// calendar day; 29 February falls back to 28 February). Plain date rule: inside interval when the as-of date is on or before the due date, otherwise overdue. Without an as-of date
+// no status is worked out (there is nothing to measure against); the last date and due date are still shown.
+const SQL_PR4 = `SELECT patient_id, code, to_char(performed_date::date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n FROM pr GROUP BY patient_id, code, performed_date::date ORDER BY patient_id, code, performed_date::date LIMIT ${MAX_ROWS + 1}`;
+function addYears(d, n) {
+  const [y, m, day] = d.split('-').map(Number); let t = new Date(Date.UTC(y + n, m - 1, day));
+  if (t.getUTCMonth() !== m - 1) t = new Date(Date.UTC(y + n, m, 0));
+  return t.toISOString().slice(0, 10);
+}
+
+async function careGapsV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const pat = new Map(); for (const r of await ctx.query(SQL.p, [asOf])) if (!pat.has(r.patient_id)) pat.set(r.patient_id, r);
+  const rec = new Map(), st = new Map(ids.map(id => [id, { other: 0, no: 0 }]));
+  for (const r of capRows((await ctx.query(SQL_PR4)).slice().sort(cmpCase), notes, 'procedure')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const rule = SCREEN_RULES.find(x => x.code === String(r.code).trim());
+    if (!rule) { t.other += r.n; continue; }
+    const k = r.patient_id + '|' + rule.key, e = rec.get(k) || { used: 0, after: 0, undated: 0, last: null }; rec.set(k, e); const d = realDate(r.d);
+    if (d === null) e.undated += r.n; else if (asOf !== null && d > asOf) e.after += r.n; else { e.used += r.n; if (e.last === null || d > e.last) e.last = d; }
+  }
+  const overview = [], rows = [];
+  for (const id of ids) {
+    const p = pat.get(id) || {}, t = st.get(id), c = { el: 0, inside: 0, over: 0, none: 0, und: 0, unk: 0 };
+    for (const rule of SCREEN_RULES) {
+      const el = eligibleOf(rule, p.age_years, p.gender), e = rec.get(id + '|' + rule.key) || { used: 0, after: 0, undated: 0, last: null };
+      const due = e.last ? addYears(e.last, rule.windowYears) : null; let status;
+      if (el === 'no') status = 'not eligible (demo rule)';
+      else if (el === 'unknown') { status = 'eligibility unknown'; c.unk++; }
+      else {
+        c.el++;
+        if (e.last) { if (asOf === null) status = 'no as-of date'; else if (asOf <= due) { status = 'inside interval'; c.inside++; } else { status = 'overdue'; c.over++; } }
+        else if (e.undated > 0) { status = 'only undated records'; c.und++; }
+        else { status = e.after > 0 ? 'no record up to as-of' : 'never recorded'; c.none++; }
+      }
+      rows.push([id, rule.label, el, e.used, e.last, due, asOf !== null && e.last ? days(e.last, asOf) : null, status, e.after, e.undated]);
+    }
+    overview.push([id, p.age_years ?? null, text(p.gender), c.el, c.inside, c.over, c.none, c.und, c.unk, t.other, t.no]);
+    if (t.no > 0) notes.push(`${id}: ${t.no} procedure record(s) have no code, so V4 cannot read them (V1 reads text).`);
+    if (pat.has(id) && (p.age_years === null || p.age_years === undefined)) notes.push(`${id}: no birth date, so age rules cannot be checked.`);
+    const late = rows.filter(x => x[0] === id).reduce((a, x) => a + x[8], 0); if (late > 0) notes.push(`${id}: ${late} screening procedure record(s) are dated after ${asOf}, so they are left out and counted.`);
+  }
+  notes.unshift(`V4 uses demo screening rules (age band, sex and years between screenings, from the demo dictionary; not clinical guidance, not a reviewed list), the procedure code and the performed date. ${asOf ? `Age and status are as of ${asOf}; procedures after it are left out and counted.` : 'No as-of date was given, so no status (inside interval or overdue) is worked out; the last date and the due date are shown.'} The next screening is due the stated number of years after the last recorded one (plain date rule; both ends of the age band count). "Never recorded" means no record with that procedure code in this data; it does not show that the screening was not done. Records without a usable date are counted, not used.`);
+  return { sections: [
+    { id: 'overview', title: 'Care gaps and screening', kind: 'table', cols: ['Case', 'Age (years)', 'Sex', 'Screenings eligible (demo rules)', 'Inside interval', 'Overdue', 'No record up to as-of', 'Only undated records', 'Eligibility unknown', 'Other procedure records', 'Procedure records without a code'], rows: overview },
+    { id: 'screenings', title: 'Screenings by demo rule', kind: 'table', cols: ['Case', 'Screening (demo rule)', 'Eligible', 'Records used', 'Last recorded', 'Next due', 'Days since last', 'Status', 'Records after as-of (left out)', 'Undated records'], rows }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -1128,7 +1179,7 @@ const ANALYTICS = [
   { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
-  { id: 'care-gaps', title: 'Care gaps and screening', version: '1', v3: careGapsV2 }
+  { id: 'care-gaps', title: 'Care gaps and screening', version: '2', v3: careGapsV2, v4: careGapsV4 }
 ];
 
 function registerAll(engine) {
@@ -1136,12 +1187,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV2, SCREEN_RULES, eligibleOf };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV2, careGapsV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  const PARTIAL = new Set(['care-gaps']);   // offered with V2 only until D5b2 and D5b4; take this line out then
+  const PARTIAL = new Set(['care-gaps']);   // offered without V1 until D5b4; take this line out then
   for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(PARTIAL.has(a.id) ? m.length >= 1 && m.every(x => ['v1', 'v2', 'v4'].includes(x)) : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
