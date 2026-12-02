@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "smoke": "echo \"smoke test arrives with row D9\" && exit 0"
+    "smoke": "node smoke.js"
   },
   "engines": {
     "node": ">=18"
