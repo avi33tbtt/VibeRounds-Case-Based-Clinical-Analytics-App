@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VibeRounds Case Based Clinical Analytics App</title>
+<style>
+:root { --bg:#f6f7f9; --panel:#fff; --text:#1c2430; --muted:#5c6773; --line:#d9dee5; --accent:#1f6feb; --warn:#9a6700; --warn-bg:#fff4d1; --ok:#1a7f37; --bad:#b42318; }
+@media (prefers-color-scheme: dark) { :root { --bg:#12161c; --panel:#1a2029; --text:#e6e9ee; --muted:#9aa5b1; --line:#2e3744; --accent:#58a6ff; --warn:#e3b341; --warn-bg:#3a2f0b; --ok:#3fb950; --bad:#f85149; } }
+* { box-sizing: border-box; }
+body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+.banner { background:var(--warn-bg); color:var(--warn); padding:4px 12px; font-size:12px; text-align:center; }
+header { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+header h1 { font-size:16px; margin:0 auto 0 0; }
+.chip { display:inline-block; padding:2px 10px; border:1px solid var(--line); border-radius:999px; font-size:12px; color:var(--muted); background:var(--bg); }
+.chip.ok { color:var(--ok); } .chip.bad { color:var(--bad); }
+.chip.llm { color:var(--warn); background:var(--warn-bg); border-color:var(--warn); }
+.hidden { display:none !important; }
+label.mode { font-size:12px; color:var(--muted); }
+select, button, input, textarea { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px 8px; }
+button { cursor:pointer; } button:hover { border-color:var(--accent); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+nav.tabs { display:flex; flex-wrap:wrap; gap:2px; padding:6px 16px 0; background:var(--panel); border-bottom:1px solid var(--line); }
+nav.tabs button { border:0; border-bottom:3px solid transparent; border-radius:0; background:none; padding:8px 12px; color:var(--muted); }
+nav.tabs button[aria-selected="true"] { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
+main { padding:16px; max-width:1200px; margin:0 auto; }
+section.tab { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; }
+section.tab h2 { margin:0 0 8px; font-size:16px; }
+.muted { color:var(--muted); }
+.note { background:var(--bg); border:1px dashed var(--line); border-radius:6px; padding:10px 12px; color:var(--muted); }
+@media (max-width: 600px) { header, main { padding-left:10px; padding-right:10px; } nav.tabs button { padding:10px 8px; } }
+</style>
+</head>
+<body>
+<div class="banner">Prototype. Synthetic or de-identified, ethically approved and legally permitted data only. Not for clinical use.</div>
+<header>
+  <h1>VibeRounds Case Based Clinical Analytics</h1>
+  <span id="dbBadge" class="chip" title="Database status">database: checking</span>
+  <span id="userBadge" class="chip" title="Signed-in user">user: unknown</span>
+  <label class="mode">Mode
+    <select id="modeSelect" aria-label="Analysis mode">
+      <option value="v1">V1 Text</option>
+      <option value="v2" selected>V2 Codes</option>
+      <option value="v3">V3 Enriched codes</option>
+      <option value="v4">V4 Codes + time</option>
+      <option value="v5">V5 Enriched codes + time</option>
+    </select>
+  </label>
+  <span id="basketChip" class="chip" title="Case basket (1 to 20 cases)">0 cases</span>
+  <span id="llmBadge" class="chip llm hidden" title="Case data may be sent to an LLM this session">LLM case data ON</span>
+</header>
+<nav class="tabs" role="tablist" aria-label="Sections" id="tabBar">
+  <button role="tab" data-tab="connect">Connect</button>
+  <button role="tab" data-tab="import">Import data</button>
+  <button role="tab" data-tab="explorer">Patient Data Explorer</button>
+  <button role="tab" data-tab="workspace">Case workspace</button>
+  <button role="tab" data-tab="output">Output</button>
+  <button role="tab" data-tab="compare">Compare</button>
+  <button role="tab" data-tab="report">Report</button>
+  <button role="tab" data-tab="audit">Audit log</button>
+  <button role="tab" data-tab="architecture">Architecture</button>
+  <button role="tab" data-tab="capabilities">Capabilities</button>
+  <button role="tab" data-tab="about">About</button>
+</nav>
+<main>
+<!-- BEGIN:connect -->
+<section class="tab" id="tab-connect" role="tabpanel" hidden><h2>Connect</h2><p class="note">Database init and connection details arrive with row B4b.</p></section>
+<!-- END:connect -->
+<!-- BEGIN:import -->
+<section class="tab" id="tab-import" role="tabpanel" hidden><h2>Import data</h2><p class="note">File import arrives with row B4c; synthetic generator and HAPI fetch with row B4d.</p></section>
+<!-- END:import -->
+<!-- BEGIN:explorer -->
+<section class="tab" id="tab-explorer" role="tabpanel" hidden><h2>Patient Data Explorer</h2><p class="note">Find and choose cases. Arrives with rows C3a to C3d.</p></section>
+<!-- END:explorer -->
+<!-- BEGIN:workspace -->
+<section class="tab" id="tab-workspace" role="tabpanel" hidden><h2>Case workspace</h2><p class="note">Case snapshot, context, readiness and the intelligence panels arrive with rows C5a to C5c and E4a.</p></section>
+<!-- END:workspace -->
+<!-- BEGIN:output -->
+<section class="tab" id="tab-output" role="tabpanel" hidden><h2>Output</h2><p class="note">Results as tables and charts arrive with rows D8a to D8d.</p></section>
+<!-- END:output -->
+<!-- BEGIN:compare -->
+<section class="tab" id="tab-compare" role="tabpanel" hidden><h2>Compare</h2><p class="note">Side-by-side cases arrive with row H2b.</p></section>
+<!-- END:compare -->
+<!-- BEGIN:report -->
+<section class="tab" id="tab-report" role="tabpanel" hidden><h2>Report</h2><p class="note">The case report arrives with row E5b.</p></section>
+<!-- END:report -->
+<!-- BEGIN:audit -->
+<section class="tab" id="tab-audit" role="tabpanel" hidden><h2>Audit log</h2><p class="note">Admin audit view. Not yet built.</p></section>
+<!-- END:audit -->
+<!-- BEGIN:architecture -->
+<section class="tab" id="tab-architecture" role="tabpanel" hidden><h2>Architecture</h2><p class="note">Architecture and the data-egress matrix arrive with row I4a.</p></section>
+<!-- END:architecture -->
+<!-- BEGIN:capabilities -->
+<section class="tab" id="tab-capabilities" role="tabpanel" hidden><h2>Capabilities</h2><p class="note">Arrives with row I4b.</p></section>
+<!-- END:capabilities -->
+<!-- BEGIN:about -->
+<section class="tab" id="tab-about" role="tabpanel" hidden><h2>About</h2><p>VibeRounds Case Based Clinical Analytics App answers questions about one patient case or a small set of cases. Prototype for synthetic or de-identified data only.</p><p class="muted">Not for clinical use.</p></section>
+<!-- END:about -->
+</main>
+<script>
+'use strict';
+// In-memory state only. Nothing is persisted in the browser (CD-8 rule: no browser storage for patient data).
+const S = { mode: 'v2', basket: [], tab: 'connect' };
+const $ = id => document.getElementById(id);
+
+// Tiny fetch helper: JSON in and out, same-origin cookies, 401 goes to the sign-in page, errors carry the server message.
+async function api(path, opts = {}) {
+  const init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { ...(opts.headers || {}) } };
+  if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body); }
+  const res = await fetch(path, init);
+  if (res.status === 401 && !path.startsWith('/api/auth/')) { location.assign('/login'); throw new Error('Not signed in'); }
+  let data = null; try { data = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) { const err = new Error((data && (data.error || data.message)) || `HTTP ${res.status}`); err.status = res.status; err.data = data; throw err; }
+  return data;
+}
+
+function showTab(name) {
+  const tabs = [...document.querySelectorAll('#tabBar [data-tab]')];
+  if (!tabs.some(b => b.dataset.tab === name)) name = 'connect';
+  S.tab = name;
+  for (const b of tabs) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  for (const s of document.querySelectorAll('section.tab')) s.hidden = s.id !== 'tab-' + name;
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+}
+
+function setBasket(list) {            // other rows call this; the chip is the only consumer for now
+  S.basket = Array.isArray(list) ? list : [];
+  $('basketChip').textContent = S.basket.length === 1 ? '1 case' : S.basket.length + ' cases';
+  document.dispatchEvent(new CustomEvent('basket-changed', { detail: S.basket }));
+}
+
+function setLlmBadge(on) { $('llmBadge').classList.toggle('hidden', !on); }
+
+function setBadge(el, text, cls) { el.textContent = text; el.classList.remove('ok', 'bad'); if (cls) el.classList.add(cls); }
+
+async function refreshHeader() {
+  try { const d = await api('/api/db-info'); setBadge($('dbBadge'), 'database: ' + (d.database && d.database.name || 'connected'), 'ok'); }
+  catch (e) { setBadge($('dbBadge'), 'database: unavailable', 'bad'); }
+  try { const m = await api('/api/auth/me'); const u = m && (m.user || m); setBadge($('userBadge'), 'user: ' + ((u && (u.email || u.name)) || 'anonymous'), null); }
+  catch (e) { setBadge($('userBadge'), 'user: not signed in', null); }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  $('tabBar').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+  $('modeSelect').addEventListener('change', e => { S.mode = e.target.value; document.dispatchEvent(new CustomEvent('mode-changed', { detail: S.mode })); });
+  window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+  setBasket([]);
+  showTab(location.hash.slice(1) || 'connect');
+  refreshHeader();
+});
+</script>
+</body>
+</html>
