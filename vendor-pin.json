@@ -18,7 +18,8 @@
     },
     "knowledge.js": {
       "upstream": "97817c32b50d37057964b2e4b27e240cbcdf72561d1d8f70d3c69e1c2e0a9b7f",
-      "local": "97817c32b50d37057964b2e4b27e240cbcdf72561d1d8f70d3c69e1c2e0a9b7f"
+      "local": "36277a3d6a089fd52decf19e6912012315d2b8d94c0ee4ef41e079a69697a879",
+      "localEdit": "B4d4: /api/ehr/fetch requires attested:true and the flusher forwards it to /api/import-fhir"
     },
     "db-readonly.sql": {
       "upstream": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4",
