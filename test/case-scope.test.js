@@ -99,12 +99,12 @@ test('D1d2: text is opt-in, dx and rx get display, status and note (al is covere
   const C2 = require('../case-scope'), plain = C2.buildScopedViews('group:demo', ['demo', 'demo_2'], ['p1']), tx = C2.buildScopedViews('group:demo', ['demo', 'demo_2'], ['p1'], { text: true });
   assert.ok(!/json_content| AS (display|status|note)\b/.test(plain.with), 'default views are unchanged: no raw FHIR, no text columns');
   assert.strictEqual(C2.buildScopedViews('group:demo', ['demo', 'demo_2'], ['p1'], { text: false }).with, plain.with);
-  assert.deepStrictEqual(Object.keys(C2.TEXT_COLS), ['dx', 'rx', 'al', 'ob']);
+  assert.deepStrictEqual(Object.keys(C2.TEXT_COLS), ['dx', 'rx', 'al', 'ob', 'en']);
   for (const a of ['dx', 'rx']) assert.deepStrictEqual(C2.TEXT_COLS[a].map(x => x[0]), ['display', 'status', 'note']);
-  assert.strictEqual((tx.with.match(/ AS note\b/g) || []).length, 6, '3 views (dx, rx, ob) x 2 batches');
+  assert.strictEqual((tx.with.match(/ AS note\b/g) || []).length, 6, '3 views (dx, rx, ob) x 2 batches (en is checked in D5a4)');
   const left = Object.values(C2.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), tx.with);
   assert.ok(!left.includes('json_content'), 'json_content appears nowhere else');
-  for (const a of C2.VIEW_ALIASES.filter(x => x !== 'dx' && x !== 'rx' && x !== 'al' && x !== 'ob')) { const o = { aliases: [a] }; assert.strictEqual(C2.buildScopedViews('batch:demo', ['demo'], ['p1'], { ...o, text: true }).with, C2.buildScopedViews('batch:demo', ['demo'], ['p1'], o).with, a); }
+  for (const a of C2.VIEW_ALIASES.filter(x => x !== 'dx' && x !== 'rx' && x !== 'al' && x !== 'ob' && x !== 'en')) { const o = { aliases: [a] }; assert.strictEqual(C2.buildScopedViews('batch:demo', ['demo'], ['p1'], { ...o, text: true }).with, C2.buildScopedViews('batch:demo', ['demo'], ['p1'], o).with, a); }
   assert.ok(/left\(.*, 400\)/.test(C2.TEXT_COLS.dx[2][1]) && /<\[\^>\]\*>/.test(C2.TEXT_COLS.dx[2][1]) && /, 200\)/.test(C2.TEXT_COLS.rx[0][1]), 'tags stripped, text cut');
   assert.ok(/left\(.*, 50\)/.test(C2.TEXT_COLS.dx[1][1]) && /left\(.*, 50\)/.test(C2.TEXT_COLS.rx[1][1]), 'status is cut at 50 characters');
   assert.deepStrictEqual(tx.params, [['p1']]); assert.ok(!/p1/.test(tx.with));
@@ -125,6 +125,22 @@ test('D3c1: al gains code, code_system and recorded_date only with text, no othe
   assert.ok(/'code'->'coding'->0->>'code'/.test(C2.TEXT_COLS.al[0][1]) && /->>'recordedDate'/.test(C2.TEXT_COLS.al[2][1]));
   assert.ok(!/AS (display|status|note)\b/.test(tx), 'no dx/rx columns on al');
   assert.strictEqual(one({ aliases: ['dx', 'al'], text: true }).params.length, 1);
+});
+
+// ---- Row D5a4: encounter display and note ----
+test('D5a4: en gains display and note only with text, existing columns stay, json_content only inside the fixed expressions', () => {
+  const C2 = require('../case-scope'), one = o => C2.buildScopedViews('batch:demo', ['demo'], ['p1'], o);
+  assert.deepStrictEqual(C2.TEXT_COLS.en.map(x => x[0]), ['display', 'note']);
+  const plain = one({ aliases: ['en'] }).with, tx = one({ aliases: ['en'], text: true }).with;
+  assert.ok(!/json_content| AS (display|note)\b/.test(plain), 'without text the en view is unchanged');
+  assert.strictEqual(one({ aliases: ['en'], text: false }).with, plain);
+  for (const c of ['display', 'note']) assert.strictEqual((tx.match(new RegExp(` AS ${c}\b`, 'g')) || []).length, 1, c);
+  assert.ok(/encounter_type, start_date, end_date/.test(tx), 'existing columns stay'); assert.ok(!/ AS (status|abnormal_flag|code)\b/.test(tx));
+  assert.ok(!Object.values(C2.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), tx).includes('json_content'));
+  const [d, n] = C2.TEXT_COLS.en.map(x => x[1]);
+  assert.ok(/left\(.*, 200\)/.test(d) && /'type'->0->'coding'->0->>'display'/.test(d) && /'type'->0->>'text'/.test(d), 'visit type text cut at 200');
+  assert.ok(/left\(.*, 400\)/.test(n) && /<\[\^>\]\*>/.test(n), 'note: tags stripped, cut at 400');
+  assert.strictEqual(one({ aliases: ['en', 'ob'], text: true }).params.length, 1);
 });
 
 // ---- Row D4a3: observation display, note and source abnormal flag ----

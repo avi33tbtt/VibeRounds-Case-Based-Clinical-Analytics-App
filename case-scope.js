@@ -97,6 +97,7 @@ function findOrphans(basket, existingIds) {
 //   input is the table names, and those come from suffixes that must (a) exist in allSuffixes and (b) match the suffix pattern again here.
 //   json_content is left out of the views on purpose (raw FHIR can hold names and free text; the explorer reads it by its own audited route).
 //   Row D3c1: the same option also adds code, code_system and recorded_date to al (see TEXT_COLS).
+//   Row D5a4: and display and note to en (visit type text, narrative; the class code stays in encounter_type).
 //   Row D4a3: and display, note and abnormal_flag to ob (display as dx; note as dx and rx; abnormal_flag is the first interpretation code the SOURCE stored, nothing computed).
 //   Row D1d2: opt-in `{ text: true }` adds three DERIVED text columns to dx and rx (and, from D3c1, al): display (name, 200 characters), status (source status code,
 //   50) and note (narrative with tags stripped, 400 characters; the same limits as the Explorer drawer). json_content itself is still never a
@@ -126,7 +127,10 @@ const TEXT_COLS = {   // alias -> [[column name, fixed SQL expression]]; constan
   al: [['code', "left(json_content->'code'->'coding'->0->>'code', 50)"], ['code_system', "left(json_content->'code'->'coding'->0->>'system', 255)"], ['recorded_date', "CASE WHEN json_content->>'recordedDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left(json_content->>'recordedDate', 10) END"]],
   // Row D4a3: observation test name (display, 200), narrative (note, 400, tags stripped) and the abnormal flag exactly as the source stored it (first
   // interpretation coding code, cut at 50). No flag is ever worked out from a value or a range.
-  ob: [['display', "left(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text'), 200)"], ['note', NOTE_EXPR], ['abnormal_flag', "left(json_content->'interpretation'->0->'coding'->0->>'code', 50)"]]
+  ob: [['display', "left(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text'), 200)"], ['note', NOTE_EXPR], ['abnormal_flag', "left(json_content->'interpretation'->0->'coding'->0->>'code', 50)"]],
+  // Row D5a4: encounter visit type text (display, 200: first type coding display, else type text, else class display) and narrative (note, 400, tags stripped).
+  // encounter_type (the class code as stored) is unchanged. Nothing is worked out from the text.
+  en: [['display', "left(COALESCE(json_content->'type'->0->'coding'->0->>'display', json_content->'type'->0->>'text', json_content->'class'->>'display'), 200)"], ['note', NOTE_EXPR]]
 };
 
 function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
@@ -204,7 +208,8 @@ module.exports.selftest = () => {
   const strip = w => Object.values(M.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), w);
   const tx = M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: true });
   assert.ok(!sv.with.includes(' AS note') && !strip(tx.with).includes('json_content'), 'json_content only inside the fixed expressions');
-  assert.strictEqual((tx.with.match(/ AS note/g) || []).length, 3); assert.deepStrictEqual(Object.keys(M.TEXT_COLS), ['dx', 'rx', 'al', 'ob']);
+  assert.strictEqual((tx.with.match(/ AS note/g) || []).length, 4); assert.deepStrictEqual(Object.keys(M.TEXT_COLS), ['dx', 'rx', 'al', 'ob', 'en']);
+  assert.deepStrictEqual(M.TEXT_COLS.en.map(c => c[0]), ['display', 'note']);
   assert.deepStrictEqual(M.TEXT_COLS.al.map(c => c[0]), ['code', 'code_system', 'recorded_date']); assert.deepStrictEqual(M.TEXT_COLS.ob.map(c => c[0]), ['display', 'note', 'abnormal_flag']);
   assert.strictEqual(M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: false }).with, M.buildScopedViews('batch:demo', ['demo'], ['p1']).with);
   for (const bad of ['yes', 1, null]) assert.throws(() => M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: bad }), /text option/);
