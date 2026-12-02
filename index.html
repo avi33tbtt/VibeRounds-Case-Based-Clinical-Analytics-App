@@ -847,9 +847,14 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <section class="tab" id="tab-output" role="tabpanel" hidden>
   <h2>Output</h2>
   <p class="muted" id="outMsg">No result yet. Run an analytic from the Case workspace; the result is shown here.</p>
+  <div class="exrow">
+    <label>Load a saved output (.json) <input id="outFile" type="file" accept=".json,application/json"></label> <span id="outFileMsg" class="muted" role="status"></span>
+  </div>
+  <p class="muted">An output file can hold patient-level data. Store and share it only as your data-use rules allow. A loaded file is shown as written; it is not re-run or re-checked against the database.</p>
   <div id="outHead" class="hidden">
     <span id="outMeta" class="muted"></span> <span id="outEgress" class="chip" title="Whether any case data left this server for this result"></span>
     <button id="outToggleAll" type="button">Hide all</button>
+    <button id="outDownload" type="button" disabled>Download JSON</button>
   </div>
   <div id="outNotes" class="note hidden"></div>
   <div id="outSections"></div>
@@ -975,15 +980,15 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   function setShown(sec, node, shown) { node.classList.toggle('hidden', !shown); sec.btn.textContent = shown ? 'Hide' : 'Show'; sec.btn.setAttribute('aria-expanded', String(shown)); }
 
   let current = [];
-  window.showOutput = function (result) {
+  window.showOutput = function (result, source) {
     const list = $('outSections'); clear(list); clear($('outNotes')); current = [];
     if (!result || !Array.isArray(result.sections)) {
-      $('outMsg').classList.remove('hidden'); $('outHead').classList.add('hidden'); $('outNotes').classList.add('hidden'); return false;
+      $('outMsg').classList.remove('hidden'); $('outHead').classList.add('hidden'); $('outNotes').classList.add('hidden'); $('outDownload').disabled = true; return false;
     }
     $('outMsg').classList.add('hidden'); $('outHead').classList.remove('hidden');
     const sc = result.scope || {};
-    $('outMeta').textContent = `${result.provider || '?'} \u00b7 mode ${String(result.mode || '?').toUpperCase()} \u00b7 ${(sc.cases || []).length} case(s)${sc.asOf ? ' \u00b7 as of ' + sc.asOf : ''}`;
-    setBadge($('outEgress'), egressText(result.egress), result.egress && result.egress.sent === true ? 'bad' : 'ok');
+    $('outMeta').textContent = `${result.provider || '?'} \u00b7 mode ${String(result.mode || '?').toUpperCase()} \u00b7 ${(sc.cases || []).length} case(s)${sc.asOf ? ' \u00b7 as of ' + sc.asOf : ''}${source === 'file' ? ' \u00b7 loaded from a file' : ''}`;
+    setBadge($('outEgress'), egressText(result.egress) + (source === 'file' ? ' (as stated in the file)' : ''), result.egress && result.egress.sent === true ? 'bad' : 'ok');
     const notes = Array.isArray(result.notes) ? result.notes : [];
     for (const n of notes) $('outNotes').appendChild(el('div', n));
     $('outNotes').classList.toggle('hidden', notes.length === 0);
@@ -994,10 +999,55 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       const rec = { btn, b, shown: true }; current.push(rec);
       btn.addEventListener('click', () => { rec.shown = !rec.shown; setShown(rec, b, rec.shown); });
     }
-    $('outToggleAll').textContent = 'Hide all'; $('outToggleAll').disabled = current.length === 0;
+    $('outToggleAll').textContent = 'Hide all'; $('outToggleAll').disabled = current.length === 0; $('outDownload').disabled = false;
     return true;
   };
+  // D8d: download and upload of the output JSON. Client side only; the file is checked with the same rules as the server's Result check, then shown as text.
+  const MODES_OK = ['v1', 'v2', 'v3', 'v4', 'v5'], KINDS_OK = ['table', 'series', 'timeline', 'text', 'graph'], MAXFILE = 5 * 1024 * 1024;
+  const isTxt = (v, max = 200) => typeof v === 'string' && v.trim().length > 0 && v.length <= max, isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  window.checkOutputFile = function (r) {
+    const e = [];
+    if (!isObj(r)) return ['The file is not a result object.'];
+    if (!isTxt(r.provider, 64)) e.push('provider is missing'); if (!isTxt(r.runId, 100)) e.push('runId is missing');
+    if (!MODES_OK.includes(r.mode)) e.push('mode is not V1 to V5');
+    if (!isObj(r.scope) || !Array.isArray(r.scope.cases) || !r.scope.cases.length || r.scope.cases.some(c => !isTxt(c, 64))) e.push('scope.cases is missing');
+    else if (r.scope.asOf !== undefined && r.scope.asOf !== null && dayOf(r.scope.asOf) === null) e.push('scope.asOf is not a real date');
+    if (!Array.isArray(r.sections)) e.push('sections is not a list');
+    else { const seen = new Set(); r.sections.forEach((x, i) => {
+      if (!isObj(x)) return e.push(`section ${i + 1} is not an object`);
+      if (!isTxt(x.id, 64) || seen.has(x.id)) e.push(`section ${i + 1} has no unique id`); else seen.add(x.id);
+      if (!isTxt(x.title, 200)) e.push(`section ${i + 1} has no title`);
+      if (!KINDS_OK.includes(x.kind)) e.push(`section ${i + 1} has an unknown kind`);
+      if (x.kind === 'table' && (!Array.isArray(x.cols) || !x.cols.length || x.cols.some(c => !isTxt(c, 100)) || !Array.isArray(x.rows) || x.rows.some(w => !Array.isArray(w) || w.length !== x.cols.length))) e.push(`table section ${i + 1} has bad columns or rows`);
+      if (x.kind === 'text' && typeof x.text !== 'string') e.push(`text section ${i + 1} has no text`);
+    }); }
+    if (!Array.isArray(r.notes) || r.notes.some(n => typeof n !== 'string')) e.push('notes is not a list of text');
+    if (!Array.isArray(r.evidence) || r.evidence.some(v => !isObj(v) || !isTxt(v.resource, 64) || !isTxt(String(v.id === undefined || v.id === null ? '' : v.id), 64))) e.push('evidence is not a list of { resource, id }');
+    const g = r.egress;
+    if (!isObj(g) || typeof g.sent !== 'boolean' || !Array.isArray(g.categories) || g.categories.some(c => typeof c !== 'string') || !Number.isInteger(g.bytes) || g.bytes < 0) e.push('egress is missing or malformed');
+    else { if (g.payloadHash !== null && g.payloadHash !== undefined && !(typeof g.payloadHash === 'string' && /^[0-9a-f]{64}$/.test(g.payloadHash))) e.push('egress.payloadHash is not a SHA-256');
+      if (g.sent !== (g.bytes > 0 || g.categories.length > 0) || (g.sent && (g.bytes === 0 || g.categories.length === 0))) e.push('egress.sent does not match its bytes and categories'); }
+    return e;
+  };
+  window.downloadOutput = function () {
+    const r = S.result; if (!r) return false;
+    const name = 'case-output-' + String(r.runId).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) + '.json';
+    const url = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+    return name;
+  };
+  async function loadFile(file) {
+    const msg = $('outFileMsg'); msg.textContent = '';
+    if (!file) return;
+    if (file.size > MAXFILE) { msg.textContent = 'That file is over 5 MB; not loaded.'; return; }
+    let r; try { r = JSON.parse(await file.text()); } catch (e) { msg.textContent = 'That file is not valid JSON; not loaded.'; return; }
+    const errs = window.checkOutputFile(r);
+    if (errs.length) { msg.textContent = 'Not a case output file: ' + errs.slice(0, 3).join('; ') + (errs.length > 3 ? ` (and ${errs.length - 3} more)` : '') + '.'; return; }
+    S.result = r; window.showOutput(r, 'file'); msg.textContent = 'Loaded ' + String(file.name || 'file') + '.';
+  }
   document.addEventListener('DOMContentLoaded', () => {
+    $('outDownload').addEventListener('click', () => window.downloadOutput());
+    $('outFile').addEventListener('change', e => loadFile(e.target.files && e.target.files[0]).then(() => { e.target.value = ''; }));
     $('outToggleAll').addEventListener('click', () => {
       const hide = current.some(r => r.shown);
       for (const r of current) { r.shown = !hide; setShown(r, r.b, r.shown); }

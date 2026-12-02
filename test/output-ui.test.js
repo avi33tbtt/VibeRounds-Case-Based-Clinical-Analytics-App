@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['outMsg', 'outHead', 'outMeta', 'outEgress', 'outToggleAll', 'outNotes', 'outSections'];
+const IDS = ['outFile', 'outFileMsg', 'outDownload', 'outMsg', 'outHead', 'outMeta', 'outEgress', 'outToggleAll', 'outNotes', 'outSections'];
 
 function makeDom() {
   const mk = (tag, ns) => {
@@ -26,7 +26,7 @@ function makeDom() {
     return e;
   };
   const els = {}; for (const id of IDS) els[id] = mk('div');
-  els.outHead.cls.add('hidden'); els.outNotes.cls.add('hidden');
+  els.outHead.cls.add('hidden'); els.outNotes.cls.add('hidden'); els.outDownload.disabled = true;
   const doc = { l: [], getElementById: id => els[id], createElement: mk, createElementNS: (ns, tag) => mk(tag, ns), addEventListener(t, f) { doc.l.push([t, f]); },
     dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
   return { doc, els };
@@ -36,13 +36,14 @@ const texts = n => walk(n).filter(x => x.textContent !== '' && x.children.length
 
 async function boot() {
   const d = makeDom();
-  const sb = { document: d.doc, window: {}, history: { replaceState() {} }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } }, location: { hash: '', assign() {} }, fetch: async () => ({}) };
+  const sb = { document: d.doc, window: {}, history: { replaceState() {} }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } }, location: { hash: '', assign() {} }, fetch: async () => ({}), Blob: class { constructor(parts, o) { this.parts = parts; this.type = o && o.type; } }, URL: { made: [], revoked: [], createObjectURL(b) { this.made.push(b); return 'blob:x' + this.made.length; }, revokeObjectURL(u) { this.revoked.push(u); } } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')) + '\nthis.$ = $; this.setBadge = setBadge;', sb);
   d.doc.l = [];
   for (const code of scripts.filter(x => x.includes('showOutput'))) vm.runInContext(code, sb);
   for (const [t, f] of d.doc.l.slice()) if (t === 'DOMContentLoaded') await f();
-  return { d, sb, show: r => sb.window.showOutput(r) };
+  const anchors = []; const mkA = d.doc.createElement; d.doc.createElement = tag => { const e = mkA(tag); if (tag === 'a') { e.click = () => anchors.push({ href: e.href, download: e.download }); } return e; };
+  return { d, sb, anchors, show: (r, s) => sb.window.showOutput(r, s) };
 }
 const result = (over = {}) => ({ provider: 'case-analytics', runId: 'r1', mode: 'v2', scope: { cases: ['batch:x/p1'], asOf: null },
   sections: [{ id: 't', title: 'Problems', kind: 'table', cols: ['Code', 'Records'], rows: [['44054006', 3], ['x', null]] }, { id: 'n', title: 'Note', kind: 'text', text: 'Plain <b>text</b>' }],
@@ -235,4 +236,64 @@ test('line chart: a date that does not exist (30 February) is not treated as a d
   const { d, show } = await boot();
   show(ser({ series: [{ name: 'A', points: [{ x: '2025-01-01', y: 1 }, { x: '2025-02-30', y: 2 }] }] }));
   const svg = chartOf(d); assert.ok(!texts(svg).includes('2025-03-02'), 'no rolled-over date label'); assert.ok(texts(svg).includes('2025-01-01'));
+});
+
+// ---- D8d: download and upload of the output JSON ----
+const file = (text, over = {}) => ({ name: 'saved.json', size: text.length, text: async () => text, ...over });
+const pick = async (h, f) => { const t = { files: [f], value: 'x' }; for (const fn of h.d.els.outFile.listeners.change) await fn({ target: t }); return t; };
+const S_ = (h, code) => vm.runInContext(code, h.sb);
+
+test('download: disabled with no result, enabled after one; file holds the exact result under a safe name', async () => {
+  const h = await boot(); assert.strictEqual(h.d.els.outDownload.disabled, true);
+  h.d.els.outDownload.click(); assert.strictEqual(h.anchors.length, 0, 'nothing to download');
+  const r = result({ runId: 'a/b c..json' }); h.d.doc.dispatchEvent({ type: 'result-ready', detail: r });
+  assert.strictEqual(h.d.els.outDownload.disabled, false);
+  h.d.els.outDownload.click();
+  assert.strictEqual(h.anchors.length, 1); assert.strictEqual(h.anchors[0].download, 'case-output-a_b_c..json.json'); assert.match(h.anchors[0].href, /^blob:x1/);
+  const blob = S_(h, 'URL').made[0]; assert.strictEqual(blob.type, 'application/json'); assert.deepStrictEqual(JSON.parse(blob.parts[0]), r);
+  assert.deepStrictEqual(S_(h, 'URL').revoked, ['blob:x1']);
+  h.d.doc.dispatchEvent({ type: 'result-ready', detail: null }); assert.strictEqual(h.d.els.outDownload.disabled, true);
+});
+
+test('upload: a valid file is shown, marked as loaded from a file, egress marked as the file states it', async () => {
+  const h = await boot(); const r = result({ egress: { sent: true, categories: ['drugs'], bytes: 10, payloadHash: null } });
+  const t = await pick(h, file(JSON.stringify(r)));
+  assert.strictEqual(h.d.els.outSections.children.length, 2); assert.match(h.d.els.outMeta.textContent, /loaded from a file/);
+  assert.match(h.d.els.outEgress.textContent, /as stated in the file/); assert.strictEqual(h.d.els.outEgress.cls.has('bad'), true);
+  assert.strictEqual(h.d.els.outFileMsg.textContent, 'Loaded saved.json.'); assert.strictEqual(S_(h, 'S.result.runId'), 'r1'); assert.strictEqual(t.value, '', 'picker cleared so the same file can be chosen again');
+  assert.strictEqual(h.d.els.outDownload.disabled, false);
+});
+
+test('upload: round trip of a download gives the same sections', async () => {
+  const h = await boot(); const r = ser(); h.d.doc.dispatchEvent({ type: 'result-ready', detail: r }); h.d.els.outDownload.click();
+  const text = S_(h, 'URL').made[0].parts[0]; h.show(null);
+  await pick(h, file(text)); assert.ok(chartOf(h.d)); assert.deepStrictEqual(S_(h, 'S.result.sections[0].series[0].points.length'), 3);
+});
+
+test('upload: bad JSON, wrong shape and oversize are refused with a message and change nothing', async () => {
+  const h = await boot(); h.show(result());
+  const keep = () => assert.strictEqual(h.d.els.outSections.children.length, 2);
+  await pick(h, file('{nope')); assert.match(h.d.els.outFileMsg.textContent, /not valid JSON/); keep();
+  await pick(h, file('[]')); assert.match(h.d.els.outFileMsg.textContent, /Not a case output file/); keep();
+  await pick(h, file(JSON.stringify({ ...result(), mode: 'v9' }))); assert.match(h.d.els.outFileMsg.textContent, /mode is not V1 to V5/); keep();
+  await pick(h, file('x', { size: 6 * 1024 * 1024 })); assert.match(h.d.els.outFileMsg.textContent, /over 5 MB/); keep();
+  await pick(h, file('x', { size: 5 * 1024 * 1024 + 1 })); assert.match(h.d.els.outFileMsg.textContent, /over 5 MB/);
+  await pick(h, null); assert.strictEqual(h.d.els.outFileMsg.textContent, ''); keep();
+});
+
+test('checkOutputFile: each rule of the server check is enforced', async () => {
+  const h = await boot(), chk = h.sb.window.checkOutputFile, ok = result();
+  assert.strictEqual(chk(ok).length, 0);
+  const bad = [{ ...ok, provider: '' }, { ...ok, runId: undefined }, { ...ok, scope: { cases: [] } }, { ...ok, scope: { cases: ['a'], asOf: '2025-02-30' } }, { ...ok, sections: 'x' },
+    { ...ok, sections: [ok.sections[0], ok.sections[0]] }, { ...ok, sections: [{ id: 'a', title: 't', kind: 'pie' }] }, { ...ok, sections: [{ ...ok.sections[0], rows: [[1]] }] }, { ...ok, sections: [{ id: 'x', title: 't', kind: 'text' }] },
+    { ...ok, notes: [1] }, { ...ok, evidence: [{ resource: 'C' }] }, { ...ok, egress: undefined }, { ...ok, egress: { sent: false, categories: ['x'], bytes: 0 } },
+    { ...ok, egress: { sent: true, categories: [], bytes: 5 } }, { ...ok, egress: { sent: false, categories: [], bytes: 0, payloadHash: 'abc' } }, { ...ok, egress: { sent: false, categories: [], bytes: -1 } }, null, 'x'];
+  for (const b of bad) assert.ok(chk(b).length > 0, JSON.stringify(b));
+  assert.strictEqual(chk({ ...ok, scope: { cases: ['a'], asOf: '2025-02-28' }, egress: { sent: true, categories: ['c'], bytes: 3, payloadHash: 'a'.repeat(64) } }).length, 0);
+});
+
+test('upload: a file with markup in text is shown as text; static: no innerHTML or storage in the new code', async () => {
+  const h = await boot(); await pick(h, file(JSON.stringify(result({ notes: ['<script>x</script>'] }))));
+  assert.strictEqual(h.d.els.outNotes.children[0].textContent, '<script>x</script>');
+  assert.doesNotMatch(index.slice(index.indexOf('<!-- BEGIN:output -->'), index.indexOf('<!-- END:output -->')), /innerHTML|localStorage|sessionStorage|fetch\(|api\(/);
 });
