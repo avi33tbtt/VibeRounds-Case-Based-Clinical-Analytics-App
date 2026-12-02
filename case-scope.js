@@ -90,12 +90,16 @@ function findOrphans(basket, existingIds) {
 }
 
 // ---- Scoped views (tracker row C1b) ------------------------------------------------------------------------------------------
-// buildScopedViews(scope, allSuffixes, patientIds, { aliases }) -> { with, params, aliases, suffixes }
+// buildScopedViews(scope, allSuffixes, patientIds, { aliases, text }) -> { with, params, aliases, suffixes }
 //   `with` is a  WITH p AS (...), dx AS (...), ...  clause (no trailing space, no query after it). Every patient-level view is the UNION ALL of
 //   the batch tables the scope covers, restricted with  patient_id = ANY($1::text[])  so only the basket's patients are visible.
 //   The ids travel as ONE bound parameter (params[0]); nothing from the caller is ever pasted into the SQL text. The only text built from
 //   input is the table names, and those come from suffixes that must (a) exist in allSuffixes and (b) match the suffix pattern again here.
 //   json_content is left out of the views on purpose (raw FHIR can hold names and free text; the explorer reads it by its own audited route).
+//   Row D1d2: opt-in `{ text: true }` adds three DERIVED text columns to dx and rx only: display (name, 200 characters), status (source status code,
+//   50) and note (narrative with tags stripped, 400 characters; the same limits as the Explorer drawer). json_content itself is still never a
+//   column; its only appearance is inside the fixed expressions in TEXT_COLS below. Without `text` the views are exactly as before. Free text can
+//   hold names, so only an analytic that needs text (V1, status) asks for it, and the engine passes the option (row D1d3).
 //   `ref` is the organization table: reference data with no patient_id, limited to the same batches.
 // Alias map: p patient, dx diagnosis, ob observation, rx medication, pr procedure, en encounter, al allergy, im immunization, ref organization.
 const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
@@ -111,6 +115,11 @@ const VIEW_DEFS = {
   ref: { tbl: 'fhir_organization', cols: ['fhir_resource_id', 'name', 'city', 'state', 'zip'], noPatient: true }
 };
 const VIEW_ALIASES = Object.keys(VIEW_DEFS);
+const NOTE_EXPR = "left(regexp_replace(regexp_replace(COALESCE(json_content->'text'->>'div', ''), '<[^>]*>', ' ', 'g'), '\\s+', ' ', 'g'), 400)";
+const TEXT_COLS = {   // alias -> [[column name, fixed SQL expression]]; constants, nothing from a caller is ever pasted in
+  dx: [['display', "left(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text'), 200)"], ['status', "left(json_content->'clinicalStatus'->'coding'->0->>'code', 50)"], ['note', NOTE_EXPR]],
+  rx: [['display', "left(COALESCE(json_content->'medicationCodeableConcept'->'coding'->0->>'display', json_content->'medicationCodeableConcept'->>'text'), 200)"], ['status', "left(json_content->>'status', 50)"], ['note', NOTE_EXPR]]
+};
 
 function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
   if (!parseScope(scope)) throw new Error('Invalid scope key');
@@ -122,16 +131,17 @@ function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
   if (new Set(patientIds).size !== patientIds.length) throw new Error('Repeated patient id');
   const want = opts.aliases === undefined ? VIEW_ALIASES : opts.aliases;
   if (!Array.isArray(want) || !want.length || !want.every(a => Object.prototype.hasOwnProperty.call(VIEW_DEFS, a))) throw new Error('Unknown view alias');
+  if (opts.text !== undefined && typeof opts.text !== 'boolean') throw new Error('The text option must be true or false');
   const aliases = VIEW_ALIASES.filter(a => want.includes(a));
   const parts = aliases.map(a => {
-    const d = VIEW_DEFS[a];
-    const sel = sfx.map(x => `SELECT ${d.cols.join(', ')} FROM "${d.tbl}_${x}"${d.noPatient ? '' : ' WHERE patient_id = ANY($1::text[])'}`);
+    const d = VIEW_DEFS[a], extra = opts.text && TEXT_COLS[a] ? TEXT_COLS[a].map(([n, e]) => `${e} AS ${n}`) : [];
+    const sel = sfx.map(x => `SELECT ${d.cols.concat(extra).join(', ')} FROM "${d.tbl}_${x}"${d.noPatient ? '' : ' WHERE patient_id = ANY($1::text[])'}`);
     return `${a} AS (${sel.join(' UNION ALL ')})`;
   });
   return { with: `WITH ${parts.join(', ')}`, params: [patientIds.slice()], aliases, suffixes: sfx };
 }
 
-module.exports = { MAX_CASES, MAX_ID, sanitize, baseOf, toScopeKey, parseScope, scopeSuffixes, scopeExists, validPatientId, caseKey, parseCaseKey, validateBasket, basketFromSet, findOrphans, VIEW_ALIASES, buildScopedViews };
+module.exports = { MAX_CASES, MAX_ID, sanitize, baseOf, toScopeKey, parseScope, scopeSuffixes, scopeExists, validPatientId, caseKey, parseCaseKey, validateBasket, basketFromSet, findOrphans, VIEW_ALIASES, TEXT_COLS, buildScopedViews };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
@@ -182,6 +192,13 @@ module.exports.selftest = () => {
   assert.throws(() => M.buildScopedViews('batch:nope', ['demo'], ['p1']), /no batches/);
   assert.throws(() => M.buildScopedViews('batch:demo', ['demo"; DROP'], ['p1']), /no batches/);
   for (const al of [['zz'], [], 'p', ['p', 'toString'], ['__proto__']]) assert.throws(() => M.buildScopedViews('batch:demo', ['demo'], ['p1'], { aliases: al }), /alias/i, JSON.stringify(al));
+  // derived text columns (row D1d2): opt-in, dx and rx only, json_content only inside the fixed expressions
+  const strip = w => Object.values(M.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), w);
+  const tx = M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: true });
+  assert.ok(!sv.with.includes(' AS note') && !strip(tx.with).includes('json_content'), 'json_content only inside the fixed expressions');
+  assert.strictEqual((tx.with.match(/ AS note/g) || []).length, 2); assert.deepStrictEqual(Object.keys(M.TEXT_COLS), ['dx', 'rx']);
+  assert.strictEqual(M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: false }).with, M.buildScopedViews('batch:demo', ['demo'], ['p1']).with);
+  for (const bad of ['yes', 1, null]) assert.throws(() => M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: bad }), /text option/);
   console.log('case-scope.js self-test: all checks passed');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();
