@@ -450,11 +450,66 @@ async function medsV4(params, ctx) {
   return { sections, notes };
 }
 
+// D3b1: analytic 7 "Medication safety", V1 and V2. Polypharmacy is a plain count of distinct drugs. Risky pairs come from T.RISKY_PAIRS (demo text, CD-8). A medication
+// record has one date and no stop date, so "both drugs recorded" never means "taken together"; V4 (D3b2) and allergy conflicts (D3b3) come later.
+const PAIRS = T.RISKY_PAIRS.filter(p => T.MEDICATIONS[p.a] && T.MEDICATIONS[p.b]).map(p => ({ ak: p.a, bk: p.b, a: T.MEDICATIONS[p.a], b: T.MEDICATIONS[p.b], note: p.note }));
+const pairsOf = keys => PAIRS.filter(p => keys.has(p.ak) && keys.has(p.bk));
+const SAFETY_NOTE = 'The risky pairs are a short demo list from the demo dictionary, not a reviewed interaction reference: a pair that is not on it is not a statement of safety, and notes on a pair are demo text, not advice. A pair is listed when both drugs appear in the records; without stop dates this does not show they were taken at the same time. Drug classes are not in the demo dictionary. Allergy conflicts are not offered yet. Polypharmacy is a plain count of distinct drugs, with no threshold.';
+
+async function safetyV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { keys: new Set(), neg: 0, no: 0, other: 0 }]));
+  for (const r of capRows((await ctx.query(SQL1.rx)).slice().sort(cmpCase), notes, 'drug')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!text(r.label)) { t.no += r.n; continue; }
+    const ms = mentionsOf(r.label, MED_RE);
+    if (!ms.length) { t.other += r.n; continue; }
+    if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
+    for (const m of ms) if (!m.neg) t.keys.add(m.c.key);
+  }
+  const overview = [], pairs = [];
+  for (const id of ids) {
+    const t = st.get(id), ps = pairsOf(t.keys);
+    overview.push([id, t.keys.size, ps.length, t.other, t.neg, t.no]);
+    for (const p of ps) pairs.push([id, p.a.display, p.b.display, p.note]);
+    if (t.neg > 0) notes.push(`${id}: ${t.neg} drug record(s) mention a drug only after a negation word (such as "no" or "denies"), so they are left out.`);
+    if (t.no > 0) notes.push(`${id}: ${t.no} drug record(s) have no text, so V1 cannot read them (V2 reads their codes).`);
+  }
+  notes.unshift('V1 reads text only: drug names and narrative (cut to 120 characters) are searched for the demo dictionary words of each drug, with a simple check for a negation word just before the match. Text naming no drug of the demo dictionary is not counted as a drug. ' + SAFETY_NOTE);
+  return { sections: [
+    { id: 'overview', title: 'Medication safety', kind: 'table', cols: ['Case', 'Distinct drugs named in text', 'Risky pairs found', 'Drug records with other text (not counted)', 'Records with a negated mention (left out)', 'Drug records without text'], rows: overview },
+    { id: 'pairs', title: 'Risky pairs (demo list)', kind: 'table', cols: ['Case', 'Drug A', 'Drug B', 'Note (demo text)'], rows: pairs }
+  ], notes };
+}
+
+async function safetyV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { codes: new Set(), keys: new Set(), no: 0 }]));
+  for (const r of capRows((await ctx.query(SQL.rx)).slice().sort(cmpCase), notes, 'drug')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const code = String(r.code).trim(); t.codes.add(code); const m = MEDS.get(code); if (m) t.keys.add(m.key);
+  }
+  const overview = [], pairs = [];
+  for (const id of ids) {
+    const t = st.get(id), ps = pairsOf(t.keys);
+    overview.push([id, t.codes.size, t.keys.size, ps.length, t.no]);
+    for (const p of ps) pairs.push([id, p.a.display, p.a.code, p.b.display, p.b.code, p.note]);
+    if (t.no > 0) notes.push(`${id}: ${t.no} drug record(s) have no code, so V2 cannot read them (V1 reads their text).`);
+  }
+  notes.unshift('V2 uses codes only: no record dates and no text are read. A code the demo dictionary does not know counts as a drug but cannot be matched to a pair. ' + SAFETY_NOTE);
+  return { sections: [
+    { id: 'overview', title: 'Medication safety', kind: 'table', cols: ['Case', 'Distinct coded drugs', 'Of which in the demo dictionary', 'Risky pairs found', 'Drug records without a code'], rows: overview },
+    { id: 'pairs', title: 'Risky pairs (demo list)', kind: 'table', cols: ['Case', 'Drug A', 'Code A', 'Drug B', 'Code B', 'Note (demo text)'], rows: pairs }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
-  { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 }
+  { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
+  { id: 'medication-safety', title: 'Medication safety', version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2 }
 ];
 
 function registerAll(engine) {
@@ -462,7 +517,7 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');

@@ -1,0 +1,122 @@
+'use strict';
+// Checks for row D3b1: case-catalog.js, analytic 7 "Medication safety" in V1 and V2 (polypharmacy count, risky pairs from the demo list). Stub pool for the logic; one real-database test at the end.
+const test = require('node:test');
+const assert = require('node:assert');
+const E = require('../case-analytics');
+const C = require('../case-catalog');
+const T = require('../terminology');
+
+const quiet = { log() {}, warn() {}, error() {} };
+const M = T.MEDICATIONS;
+const P = [{ patient_id: 'p1', gender: 'female', age_years: 50 }, { patient_id: 'p2', gender: 'male', age_years: 60 }];
+
+function stub({ p = P, rx = [], rx1 = [] } = {}) {
+  const log = [];
+  const client = { async query(sql, params) {
+    log.push({ sql, params });
+    if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+    if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: p.map(r => ({ patient_id: r.patient_id })) };
+    if (/ FROM p ORDER BY patient_id$/.test(sql)) return { rows: p };
+    if (/AS label/.test(sql) && / FROM rx GROUP BY/.test(sql)) return { rows: rx1 };
+    if (/ FROM rx GROUP BY/.test(sql)) return { rows: rx };
+    return { rows: [] };
+  }, release() {} };
+  return { eng: (() => { const e = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(e); return e; })(), log };
+}
+const req = (o = {}) => ({ analyticId: 'medication-safety', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
+const l1 = (id, label, n, source = 'name') => ({ patient_id: id, label, source, n });
+const c2 = (id, code, n = 1) => ({ patient_id: id, code, n });
+const noteOf = key => T.RISKY_PAIRS.find(x => x.a === key || x.b === key);
+
+test('the analytic is registered with V1 and V2 only and asks for text columns in V1', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'medication-safety');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2']); assert.deepStrictEqual(a.text, ['v1']);
+});
+
+test('V4 is refused for it (not built yet)', async () => {
+  await assert.rejects(() => stub().eng.run(req({ mode: 'v4' })), e => e instanceof E.EngineError && e.status === 400);
+});
+
+test('V1 counts distinct drugs named in text and finds each demo risky pair, merging brand and generic, leaving out negated mentions', async () => {
+  const s = stub({ rx1: [
+    l1('p1', 'warfarin 5 mg', 2), l1('p1', 'ASA 81', 1), l1('p1', 'coumadin?', 1), l1('p1', 'lisinopril', 1), l1('p1', 'losartan', 1), l1('p1', 'vitamin d', 4), l1('p1', null, 2), l1('p1', 'no clopidogrel', 3),
+    l1('p2', 'denies aspirin, warfarin', 1), l1('p2', 'no history of apixaban', 1), l1('outsider', 'warfarin and aspirin', 9)] });
+  const r = await s.eng.run(req({ mode: 'v1' }));
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'pairs']);
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 4, 2, 4, 3, 2], ['p2', 1, 0, 0, 1, 0]]);
+  assert.deepStrictEqual(r.sections[1].rows, [
+    ['p1', M.warfarin.display, M.aspirin.display, noteOf('warfarin').note],
+    ['p1', M.lisinopril.display, M.losartan.display, T.RISKY_PAIRS.find(x => x.a === 'lisinopril').note]]);
+  assert.ok(r.notes.includes('p1: 3 drug record(s) mention a drug only after a negation word (such as "no" or "denies"), so they are left out.'));
+  assert.ok(r.notes.includes('p1: 2 drug record(s) have no text, so V1 cannot read them (V2 reads their codes).'));
+  assert.match(r.notes[0], /^V1 reads text only/); assert.match(r.notes[0], /Allergy conflicts are not offered yet/); assert.match(r.notes[0], /not a reviewed interaction reference/);
+  assert.match(r.notes[0], /does not show they were taken at the same time/); assert.ok(!JSON.stringify(r).includes('outsider'));
+  assert.ok(/ AS note/.test(s.log.find(q => /WITH /.test(q.sql) && / FROM p /.test(q.sql)).sql), 'V1 asked for the text columns');
+});
+
+test('V1: two mentions of the same drug count once, and a pair needs both drugs', async () => {
+  const r = await stub({ rx1: [l1('p1', 'warfarin', 1), l1('p1', 'coumadin warfarin', 1, 'narrative'), l1('p2', 'aspirin', 1), l1('p2', 'apixaban', 1)] }).eng.run(req({ mode: 'v1' }));
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 1, 0, 0, 0, 0], ['p2', 2, 1, 0, 0, 0]]);
+  assert.deepStrictEqual(r.sections[1].rows, [['p2', M.apixaban.display, M.aspirin.display, noteOf('apixaban').note]]);
+});
+
+test('V2 counts distinct coded drugs (unknown codes count, but match no pair), lists pairs with codes and counts uncoded records; reads no date or text', async () => {
+  const s = stub({ rx: [c2('p1', M.warfarin.code, 5), c2('p1', M.aspirin.code, 2), c2('p1', M.clopidogrel.code), c2('p1', '999999', 9), c2('p1', ' ', 3), c2('p2', M.lisinopril.code), c2('p2', M.metformin.code), c2('ghost', M.warfarin.code, 7)] });
+  const r = await s.eng.run(req()); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'pairs']);
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 4, 3, 2, 3], ['p2', 2, 2, 0, 0]]);
+  assert.deepStrictEqual(r.sections[1].rows, [
+    ['p1', M.warfarin.display, M.warfarin.code, M.aspirin.display, M.aspirin.code, noteOf('warfarin').note],
+    ['p1', M.warfarin.display, M.warfarin.code, M.clopidogrel.display, M.clopidogrel.code, T.RISKY_PAIRS.find(x => x.b === 'clopidogrel').note]]);
+  assert.ok(r.notes.includes('p1: 3 drug record(s) have no code, so V2 cannot read them (V1 reads their text).'));
+  assert.match(r.notes[0], /^V2 uses codes only/); assert.match(r.notes[0], /Allergy conflicts are not offered yet/); assert.ok(!JSON.stringify(r).includes('ghost'));
+  const q = s.log.filter(x => / FROM rx GROUP BY/.test(x.sql)); assert.strictEqual(q.length, 1);
+  assert.ok(!/_date|json_content|AS note/.test(q[0].sql.slice(q[0].sql.lastIndexOf(') SELECT '))), 'no date, no text and no raw FHIR');
+});
+
+test('V2: a drug whose code arrives twice (one with stray spaces) counts once; the default mode is V2', async () => {
+  const r = await stub({ rx: [c2('p1', M.metformin.code, 2), c2('p1', ' ' + M.metformin.code + ' ', 1)] }).eng.run(req({ mode: undefined }));
+  assert.strictEqual(r.mode, 'v2'); assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 1, 1, 0, 0]);
+});
+
+test('missing cases and a section of more than 2000 rows are reported in both modes', async () => {
+  const many = Array.from({ length: 2001 }, (_, i) => c2('p1', 'C' + String(i).padStart(4, '0')));
+  const r2 = await stub({ p: [], rx: many }).eng.run(req({ patientIds: ['p1'] }));
+  assert.ok(r2.notes.includes('Only the first 2000 drug rows are listed; more exist.')); assert.ok(r2.notes.includes('p1: not found in this scope.'));
+  const r1 = await stub({ p: [], rx1: Array.from({ length: 2001 }, (_, i) => l1('p1', 'x' + i, 1)) }).eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
+  assert.ok(r1.notes.includes('Only the first 2000 drug rows are listed; more exist.'));
+});
+
+test('the pair list in the analytic is the one in terminology.js (every demo pair resolves to two known drugs)', () => {
+  for (const p of T.RISKY_PAIRS) assert.ok(M[p.a] && M[p.b], `${p.a} / ${p.b} are in the drug dictionary`);
+});
+
+const DB = process.env.TEST_DATABASE_URL;
+test('on a real database the medication safety of the six demo cases agrees with the base tables in V1 and V2', { skip: DB ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
+  const { Pool } = require('pg'), S = require('../server'), { buildDemoPack } = require('../demo-pack');
+  const pool = new Pool({ connectionString: DB });
+  for (const x of (await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND (table_name LIKE 'fhir\\_%' OR table_name IN ('case_sets','case_templates','llm_consent'))")).rows) await pool.query(`DROP TABLE IF EXISTS "${x.table_name}" CASCADE`);
+  const app = S.createApp({ pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'pw' }, logger: quiet, auditStore: { async init() {}, async append() {} } });
+  const srv = await new Promise(r => { const x = app.listen(0, () => r(x)); });
+  const call = (path, b) => fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-import-password': 'pw' }, body: JSON.stringify(b) });
+  try {
+    assert.strictEqual((await call('/api/init-schema', {})).status, 200);
+    const pack = buildDemoPack(), ids = pack.cases.map(c => c.patientId);
+    assert.strictEqual((await call('/api/import-fhir', { attested: true, batchId: 'dbx', bundle: pack.bundle })).status, 200);
+    const run = async mode => { const r = await call('/api/case-analytics/run', { id: 'medication-safety', mode, cases: ids.map(id => `batch:dbx/${id}`) }); const j = await r.json(); assert.strictEqual(r.status, 200, JSON.stringify(j)); return j.result || j; };
+    const v1 = await run('v1'), v2 = await run('v2'); let coded = 0;
+    for (const id of ids) {
+      const codes = (await pool.query("SELECT DISTINCT medication_code AS c FROM fhir_medication_dbx WHERE patient_id = $1 AND btrim(coalesce(medication_code,'')) <> ''", [id])).rows.map(x => x.c);
+      const keys = new Set(codes.map(c => Object.keys(M).find(k => M[k].code === c)).filter(Boolean));
+      const want = T.RISKY_PAIRS.filter(p => keys.has(p.a) && keys.has(p.b)).length;
+      const o2 = v2.sections[0].rows.find(x => x[0] === id);
+      assert.deepStrictEqual([o2[1], o2[2], o2[3]], [codes.length, keys.size, want], id + ' V2');
+      assert.strictEqual(v2.sections[1].rows.filter(x => x[0] === id).length, want, id + ' V2 pair rows'); coded += codes.length;
+      const o1 = v1.sections[0].rows.find(x => x[0] === id); if (!/textonly/.test(id)) assert.deepStrictEqual([o1[1], o1[2]], [keys.size, want], id + ' V1 agrees with V2 (demo pack carries both)');
+    }
+    assert.ok(coded > 0, 'the pack has coded drugs');
+    const textOnly = v1.sections[0].rows.find(x => /textonly/.test(x[0])); assert.ok(textOnly && textOnly[1] > 0, 'V1 reads the text-only case');
+    assert.strictEqual(v2.sections[0].rows.find(x => /textonly/.test(x[0]))[1], 0, 'V2 sees no codes for it');
+  } finally { await new Promise(r => srv.close(r)); await pool.end(); }
+});
