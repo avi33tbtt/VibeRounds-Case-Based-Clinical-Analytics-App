@@ -142,8 +142,8 @@ dbTest('import: counts, columns, idempotent re-import, duplicates (last wins), b
   const q = async (sql) => (await pool.query(sql)).rows;
   assert.strictEqual((await q('SELECT count(*)::int n FROM fhir_observation_imp1'))[0].n, 1, 'duplicate resource id stored once');
   assert.strictEqual(Number((await q("SELECT value FROM fhir_observation_imp1 WHERE fhir_resource_id='o1'"))[0].value), 7.4, 'last occurrence wins');
-  const p = (await q('SELECT * FROM fhir_patient_imp1'))[0];
-  assert.strictEqual(p.gender, 'female'); assert.strictEqual(p.ingestion_batch_id, 'imp1'); assert.strictEqual(p.birth_date.toISOString().slice(0, 10), '1970-05-17');
+  const p = (await q("SELECT *, to_char(birth_date, 'YYYY-MM-DD') AS birth_text FROM fhir_patient_imp1"))[0];   // DATE read as text: a JS Date would shift with the local timezone
+  assert.strictEqual(p.gender, 'female'); assert.strictEqual(p.ingestion_batch_id, 'imp1'); assert.strictEqual(p.birth_text, '1970-05-17');
   assert.strictEqual((await q('SELECT patient_id FROM fhir_diagnosis_imp1'))[0].patient_id, 'p1');
   assert.strictEqual((await q('SELECT fhir_resource_type t FROM fhir_medication_imp1'))[0].t, 'MedicationRequest');
   assert.strictEqual((await q('SELECT severity FROM fhir_allergy_imp1'))[0].severity, 'severe');
