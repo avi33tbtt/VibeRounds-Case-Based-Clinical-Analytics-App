@@ -679,13 +679,42 @@ async function allergyV4(params, ctx) {
   ], notes };
 }
 
+// D4a1: analytic 4 "Lab and vital trends", V2 only so far. Per test code, code system and unit: record counts and the lowest and highest stored number. Units are
+// never converted or merged. No dates (so no "last" value: that is V4, row D4a2) and no abnormal flag (row D4a5). A demo name only for a LOINC code or one with no system.
+const LAB_NAMES = nameMap('LABS');
+const SQL_OB2 = `SELECT patient_id, code, code_system, unit, COUNT(*)::int AS n, COUNT(value)::int AS n_num, MIN(value)::float8 AS lo, MAX(value)::float8 AS hi FROM ob GROUP BY patient_id, code, code_system, unit ORDER BY patient_id, code, code_system, unit LIMIT ${MAX_ROWS + 1}`;
+
+async function labsV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { tests: 0, codes: new Set(), num: 0, nonNum: 0, no: 0 }])), listed = [];
+  const rows = capRows((await ctx.query(SQL_OB2)).slice().sort((a, b) => cmpCase(a, b) || cmp(String(a.code ?? ''), String(b.code ?? '')) || cmp(String(a.code_system ?? ''), String(b.code_system ?? '')) || cmp(String(a.unit ?? ''), String(b.unit ?? ''))), notes, 'lab and vital');
+  for (const r of rows) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const sys = text(r.code_system), name = (!sys || sys === T.SYSTEMS.loinc ? LAB_NAMES.get(String(r.code)) : null) || null;
+    t.tests++; t.codes.add(JSON.stringify([String(r.code), sys])); t.num += r.n_num; t.nonNum += r.n - r.n_num;
+    listed.push([r.patient_id, String(r.code), sys, name, text(r.unit), r.n, r.n_num, r.n_num > 0 ? Number(r.lo) : null, r.n_num > 0 ? Number(r.hi) : null]);
+  }
+  for (const id of ids) {
+    const t = st.get(id);
+    if (t.no > 0) notes.push(`${id}: ${t.no} lab or vital record(s) have no code, so V2 cannot list them.`);
+    if (t.nonNum > 0) notes.push(`${id}: ${t.nonNum} coded record(s) have no stored number; they are counted but are not part of the lowest or highest value.`);
+  }
+  notes.unshift('V2 uses codes only: no record dates and no text, so there is no "last" value and no trend. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. Only the single value of a record is read (values held in components are not). Lowest and highest are not judged: no reference range, goal or abnormal flag is applied. Names come from the demo dictionary; a code it does not know shows an empty name.');
+  return { sections: [
+    { id: 'overview', title: 'Lab and vital trends', kind: 'table', cols: ['Case', 'Test code and unit rows', 'Distinct test codes', 'Coded records with a number', 'Coded records without a number', 'Records without a code'], rows: ids.map(id => { const t = st.get(id); return [id, t.tests, t.codes.size, t.num, t.nonNum, t.no]; }) },
+    { id: 'tests', title: 'Tests by code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Records', 'Numeric values', 'Lowest', 'Highest'], rows: listed }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
   { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
-  { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 }
+  { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
+  { id: 'lab-trends', title: 'Lab and vital trends', version: '1', v3: labsV2 }
 ];
 
 function registerAll(engine) {
@@ -693,12 +722,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV2 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'lab-trends' ? m.join() === 'v2' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
