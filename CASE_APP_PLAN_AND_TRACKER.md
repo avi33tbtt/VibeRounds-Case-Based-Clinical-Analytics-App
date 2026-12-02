@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 51 | 31 | D5a4 (needs your OK) |
+| D Case engine and analytics | 51 | 32 | D5a5 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D5a3-2026-12-03.zip` (contains D5a2 too: it was not in the repo when D5a3 started). Repo HEAD when cloned: `71ddef7` (D5a1 is present, D5a2 was not). Cohort pin: `1589e5c`. Cohort pin: `1589e5c`.
+Last delivered zip: `case-D5a4-2026-12-03.zip`. Repo HEAD when cloned: `e4a664f` (D5a1 to D5a3 are present). Cohort pin: `1589e5c`. Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D5a4 | case-D5a4-2026-12-03.zip | `case-scope.js` (`TEXT_COLS.en`: display, note with `{text:true}`; selftest extended), `test/case-scope.test.js` (1 new stub test; D1d2 test updated for `en`) | Not run yet: only `node --check` on both files and `case-scope.js --selftest` (passes); test run needs `npm install` first | |
 | 2026-12-03 | D5a3 | case-D5a3-2026-12-03.zip (includes D5a2) | `case-catalog.js` (`readmitOf`, readmission section and overview column in `encountersV4`), `test/case-encounters.test.js` (2 new tests, D5a2 expectations extended) | Encounters, control, catalog, routes, labs, readiness, analytics, run, permissions, readonly, scaffold, vendor: 109 tests, 98 pass, 0 fail, 11 skip (real-DB, no PostgreSQL; cohort checkout), Node 22; selftest passes; 1 name clash (`adm`) found by the tests and fixed | |
 | 2026-12-03 | D5a2 | case-D5a2-2026-12-03.zip | `case-catalog.js` (`encountersV4`, `SQL_EN4`; `encounter-history` version 2, V2 and V4), `test/case-encounters.test.js` (3 new stub tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | 6 stub tests pass in the file (2 test slips of mine fixed first); run together with D5a3, see that line | |
 | 2026-12-03 | D5a1 | case-D5a1-2026-12-03.zip | `case-catalog.js` (analytic `encounter-history`, V2 only: `encountersV2`; selftest allows it fewer modes until D5a5), `test/case-encounters.test.js` (3 stub tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | 3 stub tests pass in the file; D4b run earlier: 7 new tests pass, 76 tests in 8 files, 0 fail, 9 skipped (no PostgreSQL, no cohort checkout), Node 22, selftest passes | |
@@ -232,7 +233,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D5a1 | D2a | Analytic 6 Encounter history `encounter-history`, V2: per case, encounters by class code as stored (`AMB`, `EMER`, `IMP`...; no invented class names, CD-8), records, records without a class. No dates, so no length of stay (that is V4). Test. | DONE | 2026-12-03 | §5.1 row 6 | `encounter-history` V2: class code as stored per case, records, no-class count; no class names (CD-8), no dates. V2 only until D5a5. Tests not yet run. |
 | D5a2 | D5a1 | Encounter history V4: dated encounters up to as-of (start date; after-as-of and undated counted), timeline table, length of stay in days where start and end both exist, counts of `EMER` visits and `IMP` admissions as stored. No readmission yet. Test. | DONE | 2026-12-03 | §5.1 row 6 | `encountersV4`: timeline, classes, stay length only for real finished stays up to as-of; EMER and IMP counted by exact code; no readmission. Tests not yet run. |
 | D5a3 | D5a2 | Encounter history V4: 30-day readmission flag (`params.readmitDays`, default 30, 1 to 365): an `IMP` start within N days after an earlier `IMP` end; dates only, labelled as a plain date rule. Test. | DONE | 2026-12-03 | §5.1 row 6 | `params.readmitDays` 1-365 (default 30); IMP start within N days after nearest earlier IMP end (inclusive); section plus count; no-end stays cannot open a window. Stub tests pass. |
-| D5a4 | D5a1 | **(YOU: OK needed)** `case-scope.js`: with `{text:true}` the `en` view gains derived columns display (visit type text, 200) and note (400, tags removed), never `json_content` itself. Selftest and test. | TODO |  | §4, §10 |  |
+| D5a4 | D5a1 | **(YOU: OK given 2026-12-03)** `case-scope.js`: with `{text:true}` the `en` view gains derived columns display (visit type text, 200) and note (400, tags removed), never `json_content` itself. Selftest and test. | DONE | 2026-12-03 | §4, §10 | `TEXT_COLS.en`: display (type coding display, else type text, else class display, 200), note (400, tags out); only with `text`. Class code unchanged. Stub test added; real-DB not run. |
 | D5a5 | D5a4, D5a1 | Encounter history V1: visit types named in text (demo words such as emergency, office visit, admission; simple negation), no codes or dates. Set the analytic `text` list. Test. | TODO |  | §5.1 row 6 |  |
 | D5b | D2a | Analytic 10 Care gaps and screening (V1, V2, V4). | TODO |  | §5.1 |  |
 | D6a | D3a2, D5a2, D5a5 | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |
