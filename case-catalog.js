@@ -93,7 +93,7 @@ async function snapshotV2(params, ctx) {
 // V1 rules: text only. No code is read or shown. A problem or drug is named by its display text, else by the start of its narrative (120 characters,
 // marked "narrative"); records with neither are counted, not listed. Allergies are shown as stored. No record date is read. Age and sex as in V2.
 const LABEL_SQL = c => `SELECT patient_id, CASE WHEN NULLIF(btrim(display), '') IS NOT NULL THEN lower(left(btrim(display), 200)) ELSE NULLIF(left(btrim(note), 120), '') END AS label, CASE WHEN NULLIF(btrim(display), '') IS NOT NULL THEN 'name' ELSE 'narrative' END AS source, COUNT(*)::int AS n FROM ${c} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 LIMIT ${MAX_ROWS + 1}`;
-const SQL1 = { dx: LABEL_SQL('dx'), rx: LABEL_SQL('rx'), al: `SELECT patient_id, substance, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, substance, reaction, severity ORDER BY patient_id, substance, reaction, severity LIMIT ${MAX_ROWS + 1}`, ob: LABEL_SQL('ob'), en: LABEL_SQL('en') };
+const SQL1 = { dx: LABEL_SQL('dx'), rx: LABEL_SQL('rx'), al: `SELECT patient_id, substance, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, substance, reaction, severity ORDER BY patient_id, substance, reaction, severity LIMIT ${MAX_ROWS + 1}`, ob: LABEL_SQL('ob'), en: LABEL_SQL('en'), pr: LABEL_SQL('pr') };
 
 async function snapshotV1(params, ctx) {
   const ids = ctx.cases, order = new Map(ids.map((id, i) => [id, i])), asOf = ctx.asOf || null, notes = [];
@@ -1073,12 +1073,12 @@ async function encountersV4(params, ctx) {
   ], notes };
 }
 
-// ---- Analytic 10: Care gaps and screening (D5b1: V2; D5b2: V4; V1 in D5b3 and D5b4) ----
+// ---- Analytic 10: Care gaps and screening (D5b1: V2; D5b2: V4; D5b4: V1) ----
 // V2 uses the demo screening rules in terminology.js `SCREENINGS` (age band, sex, years between screenings; DEMO rules, not clinical guidance, CD-8) and the procedure
 // code of each screening. Per case and rule: is the case inside the age band and sex of the rule (age today, or at the as-of date when one is given; both ends included), and
 // has the procedure code ever been recorded. No dates are read, so there is no interval, no overdue and no "last screened" (those are V4). No record is not proof of no screening.
 const SQL_PR2 = `SELECT patient_id, code, COUNT(*)::int AS n FROM pr GROUP BY patient_id, code ORDER BY patient_id, code LIMIT ${MAX_ROWS + 1}`;
-const SCREEN_RULES = Object.entries(T.SCREENINGS || {}).map(([key, d]) => ({ key, label: d.label, gender: d.gender || null, minAge: d.minAge, maxAge: d.maxAge, windowYears: d.windowYears, code: T.PROCEDURES && T.PROCEDURES[d.proc] ? String(T.PROCEDURES[d.proc].code) : null })).filter(r => r.code);
+const SCREEN_RULES = Object.entries(T.SCREENINGS || {}).map(([key, d]) => ({ key, label: d.label, gender: d.gender || null, minAge: d.minAge, maxAge: d.maxAge, windowYears: d.windowYears, code: T.PROCEDURES && T.PROCEDURES[d.proc] ? String(T.PROCEDURES[d.proc].code) : null, terms: T.PROCEDURES && T.PROCEDURES[d.proc] && Array.isArray(T.PROCEDURES[d.proc].terms) ? T.PROCEDURES[d.proc].terms : [] })).filter(r => r.code);
 
 function eligibleOf(rule, age, sex) {                              // 'yes' | 'no' | 'unknown' (a needed fact is missing)
   const g = text(sex) ? String(sex).trim().toLowerCase() : null, a = Number.isFinite(Number(age)) && age !== null && age !== '' ? Number(age) : null;
@@ -1169,6 +1169,43 @@ async function careGapsV4(params, ctx) {
   ], notes };
 }
 
+// D5b4: Care gaps V1. Text only: the procedure name (`display`, else the narrative cut to 120 characters) is searched for the demo words of each screening procedure
+// (whole words, for example mammogram or colonoscopy), with the same simple negation check as the other V1 analytics. Age and sex decide eligibility as in V2 (age today, or on the
+// as-of date). No codes and no dates, so no interval, no overdue and no last screening date. "None named" does not show that the screening was not done.
+const SCREEN_RE = wordRes(SCREEN_RULES);
+
+async function careGapsV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const pat = new Map(); for (const r of await ctx.query(SQL.p, [ctx.asOf || null])) if (!pat.has(r.patient_id)) pat.set(r.patient_id, r);
+  const named = new Map(), st = new Map(ids.map(id => [id, { neg: 0, other: 0, no: 0 }]));
+  for (const r of capRows((await ctx.query(SQL1.pr)).slice().sort(cmpCase), notes, 'procedure')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!text(r.label)) { t.no += r.n; continue; }
+    const ms = mentionsOf(r.label, SCREEN_RE);
+    if (!ms.length) { t.other += r.n; continue; }
+    if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
+    for (const m of ms) if (!m.neg) named.set(r.patient_id + '|' + m.c.key, (named.get(r.patient_id + '|' + m.c.key) || 0) + r.n);
+  }
+  const overview = [], rows = [];
+  for (const id of ids) {
+    const p = pat.get(id) || {}, t = st.get(id); let el = 0, withNamed = 0, unk = 0;
+    for (const rule of SCREEN_RULES) {
+      const e = eligibleOf(rule, p.age_years, p.gender), n = named.get(id + '|' + rule.key) || 0;
+      if (e === 'yes') { el++; if (n > 0) withNamed++; } else if (e === 'unknown') unk++;
+      rows.push([id, rule.label, e, n]);
+    }
+    overview.push([id, p.age_years ?? null, text(p.gender), el, withNamed, el - withNamed, unk, t.neg, t.other, t.no]);
+    if (t.neg > 0) notes.push(`${id}: ${t.neg} procedure record(s) mention a screening only after a negation word (such as "no" or "denies"), so they are left out.`);
+    if (t.no > 0) notes.push(`${id}: ${t.no} procedure record(s) have no text, so V1 cannot read them (V2 reads their codes).`);
+    if (pat.has(id) && (p.age_years === null || p.age_years === undefined)) notes.push(`${id}: no birth date, so age rules cannot be checked.`);
+  }
+  notes.unshift(`V1 reads text only: the procedure name (else the narrative, cut to 120 characters) is searched for the demo words of each screening procedure, whole words, with a simple check for a negation word just before the match. Eligibility uses the demo age band and sex (age ${ctx.asOf ? 'on ' + ctx.asOf : 'today'}); these are demo rules, not clinical guidance and not a reviewed list. "None named" means no screening named in the text of this data; it does not show that the screening was not done. No codes and no dates, so there is no interval, no overdue and no last screening date (V4 reads dates). Other text is counted, not listed.`);
+  return { sections: [
+    { id: 'overview', title: 'Care gaps and screening', kind: 'table', cols: ['Case', 'Age (years)', 'Sex', 'Screenings eligible (demo rules)', 'Eligible with a screening named in text', 'Eligible with none named', 'Screenings unknown (age or sex missing)', 'Records with a negated mention (left out)', 'Procedure records with other text', 'Procedure records without text'], rows: overview },
+    { id: 'screenings', title: 'Screenings by demo rule', kind: 'table', cols: ['Case', 'Screening (demo rule)', 'Eligible', 'Records naming it'], rows }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -1179,7 +1216,7 @@ const ANALYTICS = [
   { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
-  { id: 'care-gaps', title: 'Care gaps and screening', version: '2', v3: careGapsV2, v4: careGapsV4 }
+  { id: 'care-gaps', title: 'Care gaps and screening', version: '3', text: ['v1'], v1: careGapsV1, v3: careGapsV2, v4: careGapsV4 }
 ];
 
 function registerAll(engine) {
@@ -1187,13 +1224,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV2, careGapsV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  const PARTIAL = new Set(['care-gaps']);   // offered without V1 until D5b4; take this line out then
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(PARTIAL.has(a.id) ? m.length >= 1 && m.every(x => ['v1', 'v2', 'v4'].includes(x)) : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });

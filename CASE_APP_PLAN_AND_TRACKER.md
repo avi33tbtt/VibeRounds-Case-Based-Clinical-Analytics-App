@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 55 | 36 | D5b4 |
+| D Case engine and analytics | 55 | 37 | D6a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D5b3-2026-12-03.zip`. Repo HEAD when cloned: `f4588dc` (D5b2 is present). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D5b4-2026-12-03.zip`. Repo HEAD when cloned: `990b706` (D5b3 is present). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D5b4 | case-D5b4-2026-12-03.zip | `case-catalog.js` (`careGapsV1`, `SQL1.pr`, `SCREEN_RULES` gain `terms`; `care-gaps` version 3, V1 added, `text: ['v1']`; selftest `PARTIAL` removed), `test/case-caregaps.test.js` (3 V1 stub tests, mode test replaced), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Not run yet (you asked for the zip first): only `node --check` and `case-catalog.js --selftest` (passes); expected values worked out by hand | |
 | 2026-12-03 | D5b3 | case-D5b3-2026-12-03.zip | `case-scope.js` (`TEXT_COLS.pr`: display, note with `{text:true}`; selftest extended), `test/case-scope.test.js` (1 new stub test; D1d2 count now 10), `test/case-catalog.test.js` (note-column count now 5) | Not run yet (you asked for the zip first): only `node --check` and `case-scope.js --selftest` (passes). MY SLIP in D5a4: it added `en` note columns but I left two old counts at 6 and 3; both fixed here | |
 | 2026-12-03 | D5b2 | case-D5b2-2026-12-03.zip | `case-catalog.js` (`careGapsV4`, `SQL_PR4`, `addYears`; analytic `care-gaps` version 2, V2 and V4), `test/case-caregaps.test.js` (5 V4 stub tests, mode test updated), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Not run yet (you asked for the zip first): only `node --check` on the 4 files and `case-catalog.js --selftest` (passes); I fixed one undeclared variable found by reading before packing | |
 | 2026-12-03 | D5b1 | case-D5b1-2026-12-03.zip | `case-catalog.js` (`careGapsV2`, `eligibleOf`, `SCREEN_RULES`, `SQL_PR2`; analytic `care-gaps` V2 only, selftest `PARTIAL` allows it fewer modes until D5b2 and D5b4), `test/case-caregaps.test.js` (5 stub tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Not run yet (you asked for the zip first): only `node --check` on the 4 files and `case-catalog.js --selftest` (passes) | |
@@ -244,7 +245,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D5b1 | D2a | Analytic 10 Care gaps and screening `care-gaps`, V2: per case and demo screening (`SCREENINGS`): eligible by age and sex today (age from the case, as-of date if given), and whether the procedure code was ever recorded (count of records). No dates, so no interval or overdue (V4). Labelled demo rules (CD-8). Test. | DONE | 2026-12-03 | §5.1 row 10, §2 CD-8 | `careGapsV2`: eligible (yes/no/unknown) by age band and sex from `SCREENINGS`, coded records per screening; V2 only (selftest `PARTIAL`). Stub tests not yet run. |
 | D5b2 | D5b1 | Care gaps V4: per screening, eligible at the as-of date (age then), last recorded date up to as-of (after-as-of and undated counted), status `inside interval` / `overdue` / `never recorded` by `windowYears`, days since last. Plain date rule, labelled. Test. | DONE | 2026-12-03 | §5.1 row 10 | `careGapsV4`: last recorded up to as-of, due = last + windowYears (29 Feb to 28 Feb), inside interval / overdue / no record / only undated. No as-of: no status. Tests not yet run. |
 | D5b3 | D5b1 | **(YOU: OK given 2026-12-03)** `case-scope.js`: with `{text:true}` the `pr` view gains derived columns display (procedure name, 200) and note (400, tags removed), never `json_content` itself. Selftest and test. | DONE | 2026-12-03 | §4, §10 | `TEXT_COLS.pr`: display (code coding display, else code text, 200), note (400, tags out); only with `text`. Also fixed 2 note-column counts left stale by D5a4. Tests not yet run. |
-| D5b4 | D5b3, D5b1 | Care gaps V1: screening named in text (demo words from `PROCEDURES` terms, simple negation), no codes or dates; set the analytic `text` list. Test. | TODO |  | §5.1 row 10 |  |
+| D5b4 | D5b3, D5b1 | Care gaps V1: screening named in text (demo words from `PROCEDURES` terms, simple negation), no codes or dates; set the analytic `text` list. Test. | DONE | 2026-12-03 | §5.1 row 10 | `careGapsV1`: demo words of each screening procedure in the procedure name or narrative, whole words, negation; eligible by age and sex; `text: ['v1']`, version 3. Tests not yet run. |
 | D6a | D3a2, D5a2, D5a5 | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |
 | D6b | D2a, D3a2, D4a2 | Analytic 12 What changed since (V4 only). | TODO |  | §5.1 |  |
 | D7 | D2a | Analytic 13 Data quality of the case. | TODO |  | §5.1 |  |
