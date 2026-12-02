@@ -11,8 +11,8 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 13 | C5b (needs D1c; first runnable: D1a) |
-| D Case engine and analytics | 22 | 2 | D1c |
+| C Explorer and case basket | 15 | 13 | C5b (needs D1c3; first runnable: D1c1) |
+| D Case engine and analytics | 24 | 2 | D1c1 |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D1b-2026-12-02.zip`. Last commit pushed to the project repo: `5085c42` (D1a, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D1c-split-2026-12-02.zip` (tracker only). Last commit pushed to the project repo: `93e08f7` (D1b, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | (split) | case-D1c-split-2026-12-02.zip | D1c split into D1c1 (cache), D1c2 (catalog and run routes), D1c3 (Case snapshot V2); dependents C5b, D1d, D8a, F1b, F3a, G1a now need D1c3 (tracker only) | n/a | |
 | 2026-12-02 | D1b | case-D1b-2026-12-02.zip | `case-analytics.js` (runner: `createEngine`, `EngineError`), `test/case-analytics-run.test.js` | 10 new pass (9 stub + 1 real-DB); with case-analytics, case-scope, cases, explorer-list, readonly, permissions, scaffold, vendor 67 pass, 1 skip, PostgreSQL 16, Node 22; 17 breakage checks seen (1 equivalent) | |
 | 2026-12-02 | D1a | case-D1a-2026-12-02.zip | `case-analytics.js` (new, pure, `--selftest`), `test/case-analytics.test.js` | 12 new pass; with case-scope, cases, scaffold, vendor, permissions 45 pass, 1 skip, Node 22; selftests pass; 13 breakage checks seen (1 survived, test added) | |
 | 2026-12-02 | C5a | case-C5a-2026-12-02.zip | `index.html` (Case workspace: snapshot header, case picker), `test/case-snapshot-ui.test.js` | 10 new pass; with case-context-ui, case-sets-ui, ui-shell, explorer-ui, explorer-list, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 105 pass, Node 22; 25 breakage checks seen (all caught; one test strengthened) | |
@@ -80,7 +81,7 @@ Trigger phrase: **"do next"**. One row per session. A row is one chunk.
 **Steps**
 1. **Refresh**: `git clone --depth 1` the project repo. Clone the cohort repo only if the row's Notes name a cohort file. If a clone fails, stop and say so. Check that the last commit matches the snapshot line; if not, say what differs and ask.
 2. **Read** this tracker (it is small), then only the row's Ref section: `sed -n '/^## 7\./,/^## 8\./p' docs/PLAN_REFERENCE.md`. Never read `index.html` or cohort `analytics.js`/`evidence.js` whole. For `index.html` use `grep -n "BEGIN:" index.html` and edit only inside the named section markers with `str_replace`.
-3. **Pick** the first row in table order with status `TODO` whose Needs are all `DONE` (a Needs list with a later row, such as C5b needing D1c, means skip it until then). `LOCKED` phases wait for "start phase X". Rows marked (YOU) are mine; never mark them `DONE`.
+3. **Pick** the first row in table order with status `TODO` whose Needs are all `DONE` (a Needs list with a later row, such as C5b needing D1c3, means skip it until then). `LOCKED` phases wait for "start phase X". Rows marked (YOU) are mine; never mark them `DONE`.
 4. **Size check**: if the row will not fit the guard, stop, add split rows (`D3a1`, `D3a2`), update the tracker only, and deliver that. Do not half-build.
 5. **Conventions**: single-file modules, `--selftest` per module, parameterised SQL only, scoped views only, every route audited and permission-checked, no new dependency without my OK, no `localStorage` for patient data, no invented clinical content (CD-8). Never weaken a safeguard (consent gate, read-only role, case scoping, audit, de-identification defaults).
 6. **Verify lightly**: run only the new or edited tests plus the safety tests the row names, not the whole suite unless the row says so. LLM is never called in tests (stub F0). Never claim a pass that was not seen.
@@ -146,7 +147,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | C4b | C4a, C3d | Basket chip UI and save/load/rename/delete case set. | DONE | 2026-12-02 | §8 | Basket panel in Case workspace (chip opens it): remove, clear, save, update, load with orphan warning, inline rename, two-step delete. Fires `case-set-loaded`. In memory. No live server run. |
 | C4c | C4b | Case context form (reason, focus concepts, index event, window, as-of, mode) saved in `case_sets.context`; mode selector wired. | DONE | 2026-12-02 | §2 CD-1, §8.2 | Context form in Case workspace: reason, concepts, index event, window (daysBefore/After), as-of; saved by PUT with the loaded set. Mode saved and restored. Adds S.caseSet. No live server run. |
 | C5a | C4c, C2c | Case snapshot header UI (age, sex, key problems, active drugs, allergies, date range) from explorer data. | DONE | 2026-12-02 | §8.2 | Snapshot at top of Case workspace: age, sex, active problems and drugs (source status only, noted when none), allergies, date range; case picker. One audited read per case. No live server run. |
-| C5b | C4c, D1c | `/api/cases/:id/readiness`: per mode, which catalog analytics can run and the reason when not; no full run. | TODO |  | §5, §10 | Needs D1c catalog |
+| C5b | C4c, D1c3 | `/api/cases/:id/readiness`: per mode, which catalog analytics can run and the reason when not; no full run. | TODO |  | §5, §10 | Needs D1c3 catalog |
 | C5c | C5b, C5a | Readiness strip UI with hover reasons. | TODO |  | §8.2 |  |
 
 ## PHASE D: Case engine and analytics
@@ -155,8 +156,11 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 |----|-------|------------------|--------|------|-----|-------|
 | D1a | C1b | `case-analytics.js` part 1 (pure): Provider contract, `Result` shape validator, `FN` mode map, mode parsing (default V2, unknown mode 400); selftest. | DONE | 2026-12-02 | §7, §5 | V3/V5 listed but refused (400) until phase G; no mode means V2. Validators for Provider, analytic and Result; templates must declare egress none, LLM never none. Not wired to a route yet. |
 | D1b | D1a | `case-analytics.js` part 2: scoped-view CTE runner on read-only connection, 60 s timeout, `run()` dispatch with a dummy analytic; test. | DONE | 2026-12-02 | §4, §7 | `createEngine({getPool,timeoutMs})`: one READ ONLY transaction per run, scoped views, `ctx.query` one SELECT, 60 s budget, always ROLLBACK, errors 400/404/504/500. No route yet; dummy analytic in test |
-| D1c | D1b | `case-analytics.js` part 3: result cache (case ids + mode + params + as-of + enrichment version), catalog list endpoint, **Case snapshot** V2. | TODO |  | §5.1 row 1, §10 |  |
-| D1d | D1c | Case snapshot V1 and V4 (as-of status). | TODO |  | §5.1 row 1 |  |
+| D1c | D1b | (split 2026-12-02: cache, a route family with permission/audit/matrix test, and a first analytic file are three concerns; more than 2 source files) | SPLIT | 2026-12-02 | §5.1 row 1, §10 | Replaced by D1c1 to D1c3. |
+| D1c1 | D1b | `case-analytics.js` part 3 (pure): result cache `createResultCache({max,ttlMs})` keyed by sorted case ids + scope + mode + params + as-of + enrichment version + a data stamp; `createEngine({cache})` uses it on `run`; results held in memory only, never written to disk. Test. | TODO |  | §5.1, §10 | Data stamp: engine reads row counts of the scoped tables so an import or delete misses the cache. |
+| D1c2 | D1c1, B2b | `/api/case-analytics/catalog` (GET: id, title, modes) and `/api/case-analytics/run` (POST: id, mode, args, cases, context; owner-checked basket, 400/404/504 from `EngineError`), registered from `case-analytics.js`, mounted in `server.js`; `security.js` permission (`case:run`) and audit (`case.run`) rules; add both routes to the permission-matrix test. Test. | TODO |  | §10, §6 | One endpoint family. Uses `app.locals.readonly.pool`. No analytic registered yet (empty catalog is valid). |
+| D1c3 | D1c2 | `case-catalog.js` (new): analytic 1 **Case snapshot** V2 (age, sex, coded problems, drugs, allergies) registered into the engine at start; test with the stub pool plus one real-database check on the demo pack. | TODO |  | §5.1 row 1 | V1 and V4 follow in D1d. |
+| D1d | D1c3 | Case snapshot V1 and V4 (as-of status). | TODO |  | §5.1 row 1 |  |
 | D2a | D1d | Analytic 2 Problem list and chronology (V1, V2, V4). | TODO |  | §5.1 |  |
 | D2b | D2a | Analytic 9 Comorbidity and burden (V1, V2, V4). | TODO |  | §5.1 |  |
 | D3a | D2a | Analytic 3 Medication history (V1, V2, V4). | TODO |  | §5.1 |  |
@@ -169,7 +173,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D6a | D3a, D5a | Analytic 11 Case pathway swimlane data (V1 weak, V4). | TODO |  | §5.1 |  |
 | D6b | D2a, D3a, D4a | Analytic 12 What changed since (V4 only). | TODO |  | §5.1 |  |
 | D7 | D2a | Analytic 13 Data quality of the case. | TODO |  | §5.1 |  |
-| D8a | D1c, B4a | Output renderer part 1: Output tab, text and table sections, egress badge slot, hide/show. | TODO |  | §8 | Read cohort Output section ranges only (grep ids) |
+| D8a | D1c3, B4a | Output renderer part 1: Output tab, text and table sections, egress badge slot, hide/show. | TODO |  | §8 | Read cohort Output section ranges only (grep ids) |
 | D8b | D8a | Output renderer part 2: line and bar charts as plain SVG. | TODO |  | §8 |  |
 | D8c | D8a | Output renderer part 3: timeline and swimlane as plain SVG. | TODO |  | §8 |  |
 | D8d | D8a | Output renderer part 4: download and upload of output JSON. | TODO |  | §8 |  |
@@ -197,13 +201,13 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 |----|-------|------------------|--------|------|-----|-------|
 | F0 | B2b | **LLM stub**: local fake OpenRouter gateway (deterministic canned replies) used by every LLM test; tests never call a real model. | TODO |  | §11 rule 7 | Moved up from I2 |
 | F1a | F0, B2b | `llm.js` part 1: copy OpenRouter settings and test from cohort `evidence.js` `llm`; master switch `LLM_CASE_DATA_ENABLED`; stub-aware client. | TODO |  | §7.2, §9.2 | grep `llm` block in cohort evidence.js, sed that range only |
-| F1b | F1a, D1c | `llm.js` part 2: payload builder per feature, reduced by mode (V1 text, V2 codes no dates, V4 codes with dates). | TODO |  | §9.2, §2 CD-7 |  |
+| F1b | F1a, D1c3 | `llm.js` part 2: payload builder per feature, reduced by mode (V1 text, V2 codes no dates, V4 codes with dates). | TODO |  | §9.2, §2 CD-7 |  |
 | F1c | F1b | `llm.js` part 3: de-identification (identifiers out, age, aliases, narratives off by default, optional date shift); selftest: no identifier fields, no dates in V2. | TODO |  | §9.2 | **Core safety row** |
 | F1d | F1c | `llm.js` part 4: caps (records, bytes) with truncation notes, SHA-256 payload hash. | TODO |  | §9.2 |  |
 | F2a | F1d | Consent API: `llm_consent`, `/api/llm/status`, `/api/llm/consent`, 403 on case-data calls without switch or consent. Test. | TODO |  | §9.1, §9.2 |  |
 | F2b | F2a, B4a | LLM panel UI: `DISC-1` disclaimer banner and attestation checkbox gate; header amber badge. | TODO |  | §9.1 | Disclaimer text from §9.1 verbatim |
 | F2c | F2b | Preview and Send: `/api/llm/case/preview` shows exact payload, size, categories; separate Send; audit `llm.case_data_sent`; egress badge on results. Test fail-closed without preview. | TODO |  | §9.2 |  |
-| F3a | F1a, D1c | Query tier part 1: question to one read-only SELECT over case-scoped views; prompt plus validator enforcing mode rules; no patient data sent. | TODO |  | §7.2 | Pattern: cohort `checkQuery` (grep) |
+| F3a | F1a, D1c3 | Query tier part 1: question to one read-only SELECT over case-scoped views; prompt plus validator enforcing mode rules; no patient data sent. | TODO |  | §7.2 | Pattern: cohort `checkQuery` (grep) |
 | F3b | F3a, F2b | Query tier part 2: one automatic repair, review/edit box, run on read-only connection; UI. | TODO |  | §7.2 |  |
 | F4a | F2c | Evidence verifier: model JSON `{findings:[{text, evidence:[{resource,id}]}]}`; server checks refs exist in the sent payload; unverified marking. Pure plus test. | TODO |  | §7.2 |  |
 | F4b | F4a | Ask about this case (`/api/llm/case/ask`) and UI box. | TODO |  | §7.2 |  |
@@ -219,7 +223,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| G1a | D1c, B3b | `enrichment.js` part 1: `code_enrichment` table (cohort-compatible), per-case coverage of uncoded strings. | TODO |  |  | Pattern: cohort README enrichment section |
+| G1a | D1c3, B3b | `enrichment.js` part 1: `code_enrichment` table (cohort-compatible), per-case coverage of uncoded strings. | TODO |  |  | Pattern: cohort README enrichment section |
 | G1b | G1a | `enrichment.js` part 2: candidate lookup from reference tables; strings and counts only. | TODO |  |  |  |
 | G2a | G1b, F1a | Propose codes with the LLM (strings plus candidates only, model picks); audit `ai.request`. Test with stub. | TODO |  | §7.2 |  |
 | G2b | G2a | Inline review UI: approve, edit, reject, bulk approve at confidence; audit `enrichment.review`. | TODO |  |  |  |
