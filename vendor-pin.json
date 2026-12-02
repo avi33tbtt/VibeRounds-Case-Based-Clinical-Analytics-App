@@ -9,8 +9,8 @@
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
-      "local": "53564668fef8fe9655bf085e6e955cfc0c3be81972d86cbaa15008b23fe1c39f",
-      "localEdit": "B3a: case richness profiles (rich-chronic, sparse) via opts.profile; default output byte-identical"
+      "local": "8459280346668edcacda13f72829a45c8c205e4e446ab986a79af4bf8024a9eb",
+      "localEdit": "B3a/B3b: case richness profiles (rich-chronic, sparse, text-only, inpatient, no-dates) via opts.profile; default output byte-identical"
     },
     "terminology.js": {
       "upstream": "e3ea588e645f304c024d9961357d71e008750adb4788144bf68d1750206a6680",
