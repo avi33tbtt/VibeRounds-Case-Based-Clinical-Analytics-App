@@ -166,8 +166,77 @@ async function snapshotV4(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic 2: Problem list and chronology (V1 text, V2 codes, V4 codes with onset order and status) ----
+// Same rules as the snapshot per mode: V1 text only, V2 codes only and no date, V4 codes with record dates cut at the as-of date. The V4 table is the
+// chronology: ordered by first recorded date (undated codes last). A drawn timeline comes with the output renderer (row D8c).
+const days = (a, b) => (a && b ? Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5) : null);
+const statusOf = (r, ended) => (r.n_active > 0 ? 'active' : r.n_ended > 0 ? ended : null);
+const caseOrder = ids => { const o = new Map(ids.map((id, i) => [id, i])); return (a, b) => (o.get(a.patient_id) ?? 1e9) - (o.get(b.patient_id) ?? 1e9); };
+const capRows = (rows, notes) => { if (rows.length > MAX_ROWS) { notes.push(`Only the first ${MAX_ROWS} problem rows are listed; more exist.`); return rows.slice(0, MAX_ROWS); } return rows; };
+async function patients(ctx, notes) {                               // one row per case id, with the "not found" and "several batches" notes
+  const pat = new Map(), dup = new Set();
+  for (const r of await ctx.query(SQL.p, [ctx.asOf || null])) { if (pat.has(r.patient_id)) dup.add(r.patient_id); else pat.set(r.patient_id, r); }
+  for (const id of ctx.cases) { if (!pat.has(id)) notes.push(`${id}: not found in this scope.`); if (dup.has(id)) notes.push(`${id}: appears in more than one batch of this scope; its records are combined.`); }
+}
+
+async function problemsV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { n: 0, no: 0 }])), list = [];
+  for (const r of capRows((await ctx.query(SQL1.dx)).slice().sort(cmpCase), notes)) { const t = st.get(r.patient_id); if (!t) continue; if (text(r.label)) { t.n++; list.push({ id: r.patient_id, label: String(r.label), src: r.source === 'name' ? 'name' : 'narrative', n: r.n }); } else t.no += r.n; }
+  list.sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || b.n - a.n || cmp(a.label, b.label));
+  for (const id of ids) { const t = st.get(id); if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no text, so V1 cannot list them (V2 reads their codes).`); }
+  notes.unshift('V1 reads text only: problem names and narrative as written, no codes and no record dates, so there is no order in time. Names are lower-cased and a narrative is cut to 120 characters.');
+  return { sections: [
+    { id: 'overview', title: 'Problem list', kind: 'table', cols: ['Case', 'Problems named in text', 'Problem records without text'], rows: ids.map(id => [id, st.get(id).n, st.get(id).no]) },
+    { id: 'problems', title: 'Problems named in text', kind: 'table', cols: ['Case', 'Text', 'Read from', 'Records'], rows: list.map(x => [x.id, x.label, x.src, x.n]) }
+  ], notes };
+}
+
+async function problemsV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { n: 0, no: 0, sys: new Set() }])), list = [];
+  for (const r of capRows((await ctx.query(SQL.dx)).slice().sort(cmpCase), notes)) { const t = st.get(r.patient_id); if (!t) continue; if (hasCode(r.code)) { t.n++; t.sys.add(text(r.code_system) || ''); list.push({ id: r.patient_id, code: String(r.code), sys: text(r.code_system), name: NAMES.dx.get(String(r.code)) || null, n: r.n }); } else t.no += r.n; }
+  list.sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || b.n - a.n || cmp(a.code, b.code));
+  for (const id of ids) { const t = st.get(id); if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no code, so V2 cannot list them (V1 reads their text).`); }
+  notes.unshift('V2 uses codes only: no record dates are read, so there is no order in time and no status. Names come from the demo dictionary.');
+  return { sections: [
+    { id: 'overview', title: 'Problem list', kind: 'table', cols: ['Case', 'Coded problems', 'Problem records without a code', 'Code systems'], rows: ids.map(id => [id, st.get(id).n, st.get(id).no, st.get(id).sys.size]) },
+    { id: 'problems', title: 'Coded problems', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Records'], rows: list.map(x => [x.id, x.code, x.sys, x.name, x.n]) }
+  ], notes };
+}
+
+async function problemsV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { n: 0, no: 0, active: 0, ended: 0, none: 0, after: 0, undated: 0, gone: 0 }])), list = [];
+  for (const r of capRows((await ctx.query(SQL4.dx, [asOf])).slice().sort(cmpCase), notes)) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    t.after += r.n_after; t.undated += r.n_undated;
+    if (!hasCode(r.code)) { t.no += r.n_asof + r.n_undated + r.n_after; continue; }
+    if (r.n_asof + r.n_undated === 0) { t.gone++; continue; }
+    const status = statusOf(r, 'resolved'); t.n++; t[status === 'active' ? 'active' : status === 'resolved' ? 'ended' : 'none']++;
+    list.push({ id: r.patient_id, code: String(r.code), sys: text(r.code_system), name: NAMES.dx.get(String(r.code)) || null, n: r.n_asof, first: r.first_date || null, last: r.last_date || null, und: r.n_undated, status });
+  }
+  list.sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code));
+  const pos = new Map();
+  const rows = list.map(x => { const k = x.first === null ? null : (pos.set(x.id, (pos.get(x.id) || 0) + 1), pos.get(x.id)); return [x.id, k, x.code, x.sys, x.name, x.first, x.last, x.n, x.und, x.status, days(x.first, asOf)]; });
+  for (const id of ids) {
+    const t = st.get(id);
+    if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no code, so V4 cannot list them (V1 reads their text).`);
+    if (t.gone > 0) notes.push(`${id}: ${t.gone} coded problem(s) have records only after ${asOf}, so they are left out.`);
+    if (t.undated > 0) notes.push(`${id}: ${t.undated} problem record(s) have no date; they are counted but cannot be placed in time.`);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}: records dated after it are left out and counted; an undated record is kept and counted apart.` : 'V4 uses codes and record dates. No as-of date was given, so no record is left out for being late; an undated record is kept and counted apart.')
+    + ' Problems are ordered by first recorded date (undated last); "Order" counts only dated ones. First recorded is the first record in the source, which may be later than the true onset. Status is the status stored in the source (active wins if records disagree), not rebuilt as of the date.'
+    + (asOf ? '' : ' Days since first need an as-of date.'));
+  return { sections: [
+    { id: 'overview', title: 'Problem list', kind: 'table', cols: ['Case', 'Coded problems', 'Active', 'Resolved', 'No status', 'Problem records without a code', 'Records after as-of (left out)', 'Undated problem records'], rows: ids.map(id => { const t = st.get(id); return [id, t.n, t.active, t.ended, t.none, t.no, t.after, t.undated]; }) },
+    { id: 'chronology', title: 'Problems by first recorded date', kind: 'table', cols: ['Case', 'Order', 'Code', 'System', 'Name (demo dictionary)', 'First recorded', 'Last recorded', 'Records (on or before as-of)', 'Undated records', 'Status (as stored)', 'Days from first record to as-of'], rows }
+  ], notes };
+}
+
 const ANALYTICS = [
-  { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 }
+  { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
+  { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 }
 ];
 
 function registerAll(engine) {
@@ -175,12 +244,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  assert.deepStrictEqual(A.modesOf(ANALYTICS[0]), ['v1', 'v2', 'v4']);
+  for (const a of ANALYTICS) assert.deepStrictEqual(A.modesOf(a), ['v1', 'v2', 'v4']);
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
@@ -199,6 +268,8 @@ module.exports.selftest = async () => {
   assert.deepStrictEqual(o1.sections[0].rows[0], ['p1', 41, 'female', 2, 3, 0, 0, 1]);
   assert.deepStrictEqual(o1.sections[1].rows, [['p1', 'seen for cough', 'narrative', 1], ['p1', 'type 2 diabetes', 'name', 2]]);
   assert.ok(!/44054006/.test(JSON.stringify(o1)), 'V1 shows no code');
+  const pv = await problemsV4({}, { cases: ['p1'], asOf: '2025-12-31', query: async sql => (sql === SQL.p ? r4.p : r4.dx) });
+  assert.deepStrictEqual(pv.sections[1].rows[0], ['p1', 1, '44054006', 'http://snomed.info/sct', 'Diabetes mellitus type 2', '2020-01-05', '2020-01-05', 1, 1, 'active', 2187]);
   console.log('case-catalog selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });

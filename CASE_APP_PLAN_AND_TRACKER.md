@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 27 | 9 | D2a |
+| D Case engine and analytics | 27 | 10 | D2b |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D1d4-2026-12-02.zip`. Last commit pushed to the project repo: `b340c9a` (D1d2, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D2a-2026-12-02.zip`. Last commit pushed to the project repo: `b340c9a` (D1d2, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | D2a | case-D2a-2026-12-02.zip | `case-catalog.js` (analytic `problem-list`: `problemsV1`, `problemsV2`, `problemsV4`), `test/case-problems.test.js` (new), `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` (catalog lists it) | 7 new pass (6 stub + 1 real-DB); with analytics, run, cache, routes, catalog, case-scope, readiness, cases, explorer, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 137 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 16 breakage checks seen (1 survived, test strengthened) | |
 | 2026-12-02 | D1d4 | case-D1d4-2026-12-02.zip | `case-catalog.js` (V4 status column on problems and drugs; `text: ['v1','v4']`), `test/case-catalog.test.js` | 2 new stub + 1 real-DB test pass; with analytics, run, cache, routes, case-scope, readiness, cases, explorer, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 130 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 11 breakage checks seen (2 survived, tests strengthened) | |
 | 2026-12-02 | D1d3 | case-D1d3-2026-12-02.zip | `case-catalog.js` (`snapshotV1`, `text: ['v1']`), `case-analytics.js` (analytic `text` flag; engine builds views with `{text}`), `test/case-catalog.test.js`, `test/case-analytics-routes.test.js`, `test/case-readiness.test.js` (V1 now offered) | 5 new stub + 1 real-DB test pass; with analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, explorer-db, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 128 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 10 breakage checks seen (3 survived, tests strengthened) | |
 | 2026-12-02 | D1d2 | case-D1d2-2026-12-02.zip | `case-scope.js` (`TEXT_COLS`, `buildScopedViews` option `text`; selftest extended), `test/case-scope.test.js` | 2 new pass (1 static + 1 real-DB); with case-scope, catalog, analytics, run, cache, routes, readiness, cases, explorer-list, explorer-db, readonly, permissions, audit, auth, scaffold, vendor 114 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 10 breakage checks seen (1 survived, test strengthened) | |
@@ -175,7 +176,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D1d2 | D1c3 | **(YOU: OK needed)** `case-scope.js` views gain derived text columns only (display name, clinical status, narrative cut to 400 characters, tags removed), never `json_content` itself; reads go through the audited read-only pool. Selftest and test. | DONE | 2026-12-02 | §4, §10 | `case-scope.js`: opt-in `{text:true}` adds display, status, note (400 chars, tags stripped) to dx and rx only; default views unchanged. Engine passes the option in D1d3. OK given by you. |
 | D1d3 | D1d2, D1d1 | Case snapshot V1: age, sex, problems, drugs and allergies named in text, from the new columns; V1 notes say it reads text only. `case-analytics.js` engine: an analytic with `text: true` gets views built with `{text:true}`. Test. | DONE | 2026-12-02 | §5.1 row 1 | `snapshotV1`: name else narrative (120 chars), no codes or dates, no-text records counted. Analytic `text` is true or a list of modes; snapshot uses `['v1']`, D1d4 adds `'v4'`. |
 | D1d4 | D1d3 | Case snapshot V4 gains active/resolved status as of the date (from the new status column). Set the analytic `text` list to `['v1', 'v4']`. Test. | TODO |  | §5.1 row 1 |  |
-| D2a | D1d4 | Analytic 2 Problem list and chronology (V1, V2, V4). | TODO |  | §5.1 |  |
+| D2a | D1d4 | Analytic 2 Problem list and chronology (V1, V2, V4). | DONE | 2026-12-02 | §5.1 | `problem-list` in `case-catalog.js`. V4 table ordered by first recorded date (undated last), status, days to as-of; no drawn timeline yet (D8c). Later analytics can reuse its helpers. |
 | D2b | D2a | Analytic 9 Comorbidity and burden (V1, V2, V4). | TODO |  | §5.1 |  |
 | D3a | D2a | Analytic 3 Medication history (V1, V2, V4). | TODO |  | §5.1 |  |
 | D3b | D3a | Analytic 7 Medication safety (V1, V2, V4); risky pairs from `terminology.js` demo data. | TODO |  | §5.1 |  |
