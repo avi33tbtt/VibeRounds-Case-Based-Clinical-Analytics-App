@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 29 | 12 | D3a2 (YOU: decide), D3c |
+| D Case engine and analytics | 34 | 12 | D3c2 (D3a2 and D3c1 wait for you) |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D3a1-2026-12-02.zip`. Last commit pushed to the project repo: `1409572` (D3a split, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D3c-split-2026-12-02.zip`. Last commit pushed to the project repo: `d2987e5` (D3a1, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | (split) | case-D3c-split-2026-12-02.zip | D3c split into D3c1 (views `al` code and date, needs your OK), D3c2 (V1), D3c3 (V2), D3c4 (V4), D3c5 (snapshot allergy name fix, needs your OK); D9a now needs D3c4 (tracker only). Found on the demo pack: allergy `substance` is display text, so the snapshot's allergy name lookup by code is always empty | n/a | |
 | 2026-12-02 | D3a1 | case-D3a1-2026-12-02.zip | `case-catalog.js` (analytic `medication-history` V1 and V2: `medsV1`, `medsV2`; `capRows` takes a label; matcher shared with analytic 9; selftest accepts V1+V2 only), `test/case-medications.test.js` (new), `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` (catalog lists it) | 6 new pass (5 stub + 1 real-DB, incl. V1 vs V2 drug agreement on the demo pack); with comorbidity, problems, catalog, analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 148 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 10 breakage checks seen (1 survived, test strengthened) | |
 | 2026-12-02 | (split) | case-D3a-split-2026-12-02.zip | D3a split into D3a1 (V1 and V2) and D3a2 (V4, needs your decision on episodes); D3b, D6a and D6b now need D3a2 (tracker only) | n/a | |
 | 2026-12-02 | D2b | case-D2b-2026-12-02.zip | `case-catalog.js` (analytic `comorbidity-burden`: `comorbidV1`, `comorbidV2`, `comorbidV4`), `test/case-comorbidity.test.js` (new), `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` (catalog lists it) | 8 new pass (7 stub + 1 real-DB); with problems, catalog, analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 142 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 12 breakage checks seen (11 caught, 1 equivalent); 2 bugs found and fixed while testing (`-0` pair count, negation across "but"); tracker: D1d4 row set DONE (code and log already present) | |
@@ -185,7 +186,12 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D3a1 | D2a | Analytic 3 Medication history, V1 and V2: V1 drugs named in text (dictionary words, simple negation as in D2b), V2 coded drugs with demo names and record counts. **No drug class** (not in the dictionary; CD-8). Test. | TODO | DONE | 2026-12-02 | Reuse `SQL1.rx`, `SQL.rx`, `NAMES.rx`, `chronicMentions`-style matcher | `medication-history` V1 and V2 in `case-catalog.js`: demo-dictionary words with negation, coded drugs with demo names. No class, dates or episodes. Shared `capRows` label and matcher. 
 | D3a2 | D3a1 | **(YOU: decide)** Medication history V4 from prescription dates only: per drug first/last prescribed, number of records, days between consecutive records, status as stored, cut at as-of. Start/stop episodes, overlaps and duration are NOT offered unless you choose a rule (for example an assumed supply length parameter, demo value, off by default). Test. | TODO |  | §5.1 | Say in the notes that stop dates are not in the data |
 | D3b | D3a2 | Analytic 7 Medication safety (V1, V2, V4); risky pairs from `terminology.js` demo data. | TODO |  | §5.1 |  |
-| D3c | D2a | Analytic 8 Allergy profile (V1, V2, V4). | TODO |  | §5.1 |  |
+| D3c | D2a | (split 2026-12-02: the allergy view has only substance (display text), reaction and severity; no code and no date, so V2 cannot read codes and V4 cannot read recorded dates. The snapshot also looks allergy names up by code, but substance holds display text) | SPLIT | 2026-12-02 | §5.1 | Replaced by D3c1 to D3c5. Real demo data: substance `Shellfish`; code 735029006 and recordedDate exist only in `json_content`. |
+| D3c1 | D2a | **(YOU: OK needed)** `case-scope.js`: the `al` view gains derived columns `code`, `code_system`, `recorded_date` (first coding of the allergy code; `recordedDate`) from fixed expressions over `json_content`, never `json_content` itself, as dx does for its columns. Selftest and test. | TODO |  | §4, §10 | No re-import needed (derived in the view). Same rules as D1d2. |
+| D3c2 | D2a | Analytic 8 Allergy profile, V1: allergens named in text (dictionary words searched in `substance`, simple negation as in D2b), reaction and severity as stored, other text listed. Test. | TODO |  | §5.1 | Reuse `mentionsOf`, `wordRes`; no new view columns |
+| D3c3 | D3c1, D3c2 | Allergy profile V2: allergen codes with demo names, reaction, severity, record counts; no dates. Test. | TODO |  | §5.1 |  |
+| D3c4 | D3c3 | Allergy profile V4: recorded date per allergen (as-of cut, undated counted), order of recording. Relation to later prescriptions is left to D3b: it needs an allergen to drug mapping the demo dictionary does not have (CD-8). Test. | TODO |  | §5.1 | Say this in the notes |
+| D3c5 | D3c1 | **(YOU: OK to change finished rows D1c3 and D1d1)** Case snapshot allergies in V2 and V4: name from the new code column. Finding: the lookup used display text as a key, so the demo name is always empty on real data; the stub test passed because it fed a code. Test on the demo pack. | TODO |  | §5.1 row 1 | Bug fix, not a refactor |
 | D4a | D2a | Analytic 4 Lab and vital trends (V1, V2, V4). | TODO |  | §5.1 |  |
 | D4b | D4a | Analytic 5 Chronic disease control (V1, V2, V4); demo thresholds `enabled:false` (CD-8). | TODO |  | §2 CD-8, §5.1 |  |
 | D5a | D2a | Analytic 6 Encounter history (V1, V2, V4). | TODO |  | §5.1 |  |
@@ -197,7 +203,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D8b | D8a | Output renderer part 2: line and bar charts as plain SVG. | TODO |  | §8 |  |
 | D8c | D8a | Output renderer part 3: timeline and swimlane as plain SVG. | TODO |  | §8 |  |
 | D8d | D8a | Output renderer part 4: download and upload of output JSON. | TODO |  | §8 |  |
-| D9a | D1d4, D2b, D3b, D3c, D8a | `npm run smoke` part 1: harness over the demo pack; analytics 1, 2, 3, 7, 8, 9; value checks (counts add up, ordered timelines, no date past as-of). | TODO |  | §14 |  |
+| D9a | D1d4, D2b, D3b, D3c4, D8a | `npm run smoke` part 1: harness over the demo pack; analytics 1, 2, 3, 7, 8, 9; value checks (counts add up, ordered timelines, no date past as-of). | TODO |  | §14 |  |
 | D9b | D9a, D4b, D5b, D6b, D7 | `npm run smoke` part 2: analytics 4, 5, 6, 10, 11, 12, 13. | TODO |  | §14 |  |
 
 ## PHASE E: Templates
