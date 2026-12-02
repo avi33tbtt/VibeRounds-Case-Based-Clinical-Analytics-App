@@ -542,6 +542,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Patient Data Explorer (row C2a): reads through the read-only pool (app.locals.readonly), audited as phi.list by the rule in security.js
   require('./explorer').register(app, { pool });
 
+  // Saved case sets (row C4a): case_sets through the main pool (the read-only role cannot read it), patient lookups through the read-only pool
+  require('./cases').register(app, { pool });
+
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
     const f = path.join(__dirname, 'index.html');
