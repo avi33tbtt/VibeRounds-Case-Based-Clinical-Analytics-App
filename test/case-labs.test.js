@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows D4a1 and D4a2: case-catalog.js, analytic 4 "Lab and vital trends" in V2 and V4. Stub pool for the logic; one real-database test at the end.
+// Checks for rows D4a1, D4a2 and D4a4: case-catalog.js, analytic 4 "Lab and vital trends" in V2, V4 and V1. Stub pool for the logic; one real-database test at the end.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -11,13 +11,14 @@ const L = T.LABS, LOINC = T.SYSTEMS.loinc;
 const P = [{ patient_id: 'p1', gender: 'female', age_years: 50 }, { patient_id: 'p2', gender: 'male', age_years: 60 }];
 const ob = (id, code, o = {}) => ({ patient_id: id, code, code_system: LOINC, unit: '%', n: 1, n_num: 1, lo: 1, hi: 1, ...o });
 
-function stub({ p = P, rows = [] } = {}) {
+function stub({ p = P, rows = [], rows1 = [] } = {}) {
   const log = [];
   const client = { async query(sql, params) {
     log.push({ sql, params });
     if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
     if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: p.map(r => ({ patient_id: r.patient_id })) };
     if (/ FROM p ORDER BY patient_id$/.test(sql)) return { rows: p };
+    if (/ FROM ob GROUP BY 1, 2, 3/.test(sql)) return { rows: rows1 };
     if (/ FROM ob GROUP BY/.test(sql)) return { rows };
     return { rows: [] };
   }, release() {} };
@@ -26,10 +27,9 @@ function stub({ p = P, rows = [] } = {}) {
 }
 const req = (o = {}) => ({ analyticId: 'lab-trends', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
 
-test('the analytic is registered with V2 and V4; V1 is refused', async () => {
+test('the analytic is registered with V1, V2 and V4; only V1 asks for the text columns', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'lab-trends');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v2', 'v4']); assert.strictEqual(a.text, undefined);
-  for (const mode of ['v1']) await assert.rejects(stub().eng.run(req({ mode })), e => e.status === 400 && e.code === 'MODE_NOT_OFFERED', mode);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1']);
 });
 
 test('V2 lists each code and unit apart with counts, lowest and highest, names LOINC codes only, counts records without a number or code, reads no date', async () => {
@@ -104,6 +104,47 @@ test('V4 reports missing cases and more than 2000 rows', async () => {
   assert.strictEqual(r.sections[1].rows.length, 2000); assert.ok(r.notes.includes('Only the first 2000 lab and vital record rows are listed; more exist.')); assert.ok(r.notes.includes('p1: not found in this scope.'));
 });
 
+const t1 = (id, label, n = 1, source = 'name') => ({ patient_id: id, label, source, n });
+
+test('V1 finds tests by word, keeps a number only when written straight after it, leaves out negated mentions, lists other text, counts no-text records', async () => {
+  const s = stub({ rows1: [
+    t1('p1', 'hba1c 8.2%', 2), t1('p1', 'Hemoglobin A1c was 7.9 on 2025-03-01', 1, 'narrative'), t1('p1', 'no glucose abnormalities noted', 1, 'narrative'),
+    t1('p1', 'systolic 142 mmhg; diastolic 88', 1, 'narrative'), t1('p1', 'weight 70 kg'), t1('p1', 'ldl 3 months ago'), t1('p1', 'bmi 2025-01-01'),
+    t1('p1', 'chest x-ray normal'), t1('p1', null, 3), t1('outsider', 'hba1c 9')] });
+  const r = await s.eng.run(req({ mode: 'v1' })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'tests', 'other']);
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 6, 7, 6, 1, 1, 3], ['p2', 0, 0, 0, 0, 0, 0]]);
+  const rows = r.sections[1].rows; assert.deepStrictEqual(rows[0], ['p1', L.hba1c.display, 3, 3, '7.9; 8.2 % (x2)'], 'most records first; numbers as written, sorted as text');
+  assert.deepStrictEqual(rows.map(x => x[1]), [L.hba1c.display, L.bmi.display, L.weight.display, L.dbp.display, L.ldl.display, L.sbp.display]);
+  const w = n => rows.find(x => x[1] === n).slice(2); assert.deepStrictEqual(w(L.sbp.display), [1, 1, '142 mmhg']); assert.deepStrictEqual(w(L.dbp.display), [1, 1, '88']); assert.deepStrictEqual(w(L.weight.display), [1, 1, '70 kg']);
+  assert.deepStrictEqual(w(L.ldl.display), [1, 0, null], 'a number followed by months is not a result'); assert.deepStrictEqual(w(L.bmi.display), [1, 0, null], 'a date is not a result');
+  assert.deepStrictEqual(r.sections[2].rows, [['p1', 'chest x-ray normal', 'name', 1]]);
+  assert.ok(r.notes.includes('p1: 1 lab or vital record(s) mention a test only after a negation word (such as "no" or "without"), so they are left out.'));
+  assert.ok(r.notes.includes('p1: 3 lab or vital record(s) have no text, so V1 cannot read them (V2 reads their codes).'));
+  assert.match(r.notes[0], /^V1 reads text only.*never converted.*no abnormal flag is read/); assert.ok(!JSON.stringify(r).includes('outsider'));
+});
+
+test('V1 number rules: a unit only if written, a colon or equals sign is fine, a sentence end is fine, a ratio, a count of times or no number gives none', async () => {
+  const r = await stub({ rows1: ['bmi 31.5 kg/m2', 'bmi 30.', 'eGFR: 55 ml/min', 'hdl 2 times', 'ldl 130/90', 'pulse of 72 bpm', 'glucose = 5.5 mmol/l'].map(x => t1('p1', x.toLowerCase())) }).eng.run(req({ mode: 'v1' }));
+  const w = n => r.sections[1].rows.find(x => x[1] === n).slice(2);
+  assert.deepStrictEqual(w(L.bmi.display), [2, 2, '30; 31.5 kg/m2']); assert.deepStrictEqual(w(L.egfr.display), [1, 1, '55 ml/min']); assert.deepStrictEqual(w(L.hdl.display), [1, 0, null]);
+  assert.deepStrictEqual(w(L.ldl.display), [1, 0, null]); assert.deepStrictEqual(w(L.hr.display), [1, 1, '72 bpm']); assert.deepStrictEqual(w(L.glucose.display), [1, 1, '5.5 mmol/l']);
+});
+
+test('V1 asks for the text columns and selects only a name or narrative: no code, value, date, flag or raw FHIR; V2 and V4 do not ask for text', async () => {
+  const s = stub({}); await s.eng.run(req({ mode: 'v1' }));
+  const q = s.log.find(x => / FROM ob GROUP BY 1, 2, 3/.test(x.sql)).sql, body = q.slice(q.lastIndexOf(') SELECT '));
+  assert.ok(/ AS display/.test(q) && / AS note/.test(q), 'the views carry the text columns'); assert.ok(!/json_content|\bcode\b|\bvalue\b|effective_date|abnormal|interpretation/.test(body), body);
+  assert.ok(body.includes('left(btrim(note), 120)') && !body.includes('400'), 'a narrative is cut to 120 characters');
+  for (const mode of ['v2', 'v4']) { const t = stub({}); await t.eng.run(req({ mode })); assert.ok(!t.log.some(x => / AS (display|note|abnormal_flag)\b/.test(x.sql)), mode + ' asks for no text columns'); }
+});
+
+test('V1 reports missing cases and more than 2000 rows', async () => {
+  const rows1 = Array.from({ length: 2001 }, (_, i) => t1('p1', 'text ' + String(i).padStart(4, '0')));
+  const r = await stub({ p: [], rows1 }).eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
+  assert.strictEqual(r.sections[2].rows.length, 2000); assert.ok(r.notes.includes('Only the first 2000 lab and vital rows are listed; more exist.')); assert.ok(r.notes.includes('p1: not found in this scope.'));
+});
+
 const DB = process.env.TEST_DATABASE_URL;
 test('on a real database the V2 and V4 lab results of the six demo cases agree with the base table', { skip: DB ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
   const { Pool } = require('pg'), S = require('../server'), { buildDemoPack } = require('../demo-pack');
@@ -132,5 +173,12 @@ test('on a real database the V2 and V4 lab results of the six demo cases agree w
       assert.deepStrictEqual([o[3], sum, ser], [w, w, w], id + ': records used agree in all three sections and with the base table'); used += w;
     }
     assert.ok(used > 0, 'the pack has dated numeric results');
+    const res1 = await call('/api/case-analytics/run', { id: 'lab-trends', mode: 'v1', cases: ids.map(id => `batch:dbx/${id}`) }); const j1 = await res1.json(); assert.strictEqual(res1.status, 200, JSON.stringify(j1));
+    const out1 = j1.result || j1; let named = 0;
+    for (const id of ids) {
+      const total = (await pool.query('SELECT count(*)::int AS n FROM fhir_observation_dbx WHERE patient_id = $1', [id])).rows[0].n, o = out1.sections[0].rows.find(x => x[0] === id);
+      assert.strictEqual(o[2] + o[4] + o[5] + o[6], total, id + ': every observation is named, other text, negated or without text, once'); named += o[2];
+    }
+    assert.ok(named > 0, 'the pack names tests in text');
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
 });

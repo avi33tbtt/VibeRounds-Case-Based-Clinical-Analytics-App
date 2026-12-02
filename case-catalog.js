@@ -93,7 +93,7 @@ async function snapshotV2(params, ctx) {
 // V1 rules: text only. No code is read or shown. A problem or drug is named by its display text, else by the start of its narrative (120 characters,
 // marked "narrative"); records with neither are counted, not listed. Allergies are shown as stored. No record date is read. Age and sex as in V2.
 const LABEL_SQL = c => `SELECT patient_id, CASE WHEN NULLIF(btrim(display), '') IS NOT NULL THEN lower(left(btrim(display), 200)) ELSE NULLIF(left(btrim(note), 120), '') END AS label, CASE WHEN NULLIF(btrim(display), '') IS NOT NULL THEN 'name' ELSE 'narrative' END AS source, COUNT(*)::int AS n FROM ${c} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 LIMIT ${MAX_ROWS + 1}`;
-const SQL1 = { dx: LABEL_SQL('dx'), rx: LABEL_SQL('rx'), al: `SELECT patient_id, substance, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, substance, reaction, severity ORDER BY patient_id, substance, reaction, severity LIMIT ${MAX_ROWS + 1}` };
+const SQL1 = { dx: LABEL_SQL('dx'), rx: LABEL_SQL('rx'), al: `SELECT patient_id, substance, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, substance, reaction, severity ORDER BY patient_id, substance, reaction, severity LIMIT ${MAX_ROWS + 1}`, ob: LABEL_SQL('ob') };
 
 async function snapshotV1(params, ctx) {
   const ids = ctx.cases, order = new Map(ids.map((id, i) => [id, i])), asOf = ctx.asOf || null, notes = [];
@@ -759,6 +759,59 @@ async function labsV4(params, ctx) {
   ], notes };
 }
 
+// D4a4: Lab and vital trends V1 (text only). Test names (observation display, else the narrative cut to 120 characters) are searched for the demo dictionary words of each
+// test, with the simple negation check used elsewhere. A number counts only when it is written straight after the test word (an optional unit as written); it is shown
+// as written, never converted. No code, no date (so no order in time or trend), no reference range and no abnormal flag (D4a5) are read.
+const LAB_RE = wordRes(Object.values(T.LABS));
+const WRITTEN_VALUE = /^[\s:=-]*(?:(?:is|was|of|at|=)\s+)*(\d{1,4}(?:\.\d{1,3})?)(?![\d/-]|\.\d)(?!\s*(?:days?|weeks?|months?|years?|hours?|times)\b)(?:\s*(%|mg\/dl|mmol\/l|mmhg|mm\[hg\]|kg\/m2|kg|bpm|\/min|ml\/min))?/;
+function labMentions(label) {                                     // [{ c, neg, vals }]: vals are the numbers written right after a non-negated mention, as written
+  const s = String(label).toLowerCase(), out = [];
+  for (const { c, re } of LAB_RE) {
+    re.lastIndex = 0; let m, pos = false, neg = false; const vals = [];
+    while ((m = re.exec(s))) {
+      if (NEG_BEFORE.test(s.slice(0, m.index).split(/\bbut\b|\bhowever\b|\balthough\b|\bexcept\b/).pop())) neg = true;
+      else { pos = true; const w = WRITTEN_VALUE.exec(s.slice(m.index + m[0].length)); if (w) vals.push(w[2] ? `${w[1]} ${w[2]}` : w[1]); }
+    }
+    if (pos || neg) out.push({ c, neg: !pos, vals });
+  }
+  return out;
+}
+
+async function labsV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { tests: new Map(), named: 0, neg: 0, no: 0, other: 0, written: 0 }])), other = [];
+  for (const r of capRows((await ctx.query(SQL1.ob)).slice().sort(cmpCase), notes, 'lab and vital')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!text(r.label)) { t.no += r.n; continue; }
+    const ms = labMentions(r.label);
+    if (!ms.length) { t.other += r.n; other.push([r.patient_id, String(r.label), r.source === 'name' ? 'name' : 'narrative', r.n]); continue; }
+    if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
+    t.named += r.n;
+    for (const m of ms) {
+      if (m.neg) continue;
+      const e = t.tests.get(m.c.display) || { c: m.c, n: 0, vals: new Map() }; e.n += r.n; t.tests.set(m.c.display, e);
+      for (const v of m.vals) { e.vals.set(v, (e.vals.get(v) || 0) + r.n); t.written += r.n; }
+    }
+  }
+  const tests = [];
+  for (const id of ids) {
+    const t = st.get(id);
+    for (const e of [...t.tests.values()].sort((a, b) => b.n - a.n || cmp(a.c.display, b.c.display))) {
+      const vs = [...e.vals.entries()].sort((a, b) => cmp(a[0], b[0])), shown = vs.slice(0, 10).map(([v, n]) => (n > 1 ? `${v} (x${n})` : v)).join('; ') + (vs.length > 10 ? '; ...' : '');
+      tests.push([id, e.c.display, e.n, vs.reduce((a, [, n]) => a + n, 0), vs.length ? shown : null]);
+    }
+    if (t.neg > 0) notes.push(`${id}: ${t.neg} lab or vital record(s) mention a test only after a negation word (such as "no" or "without"), so they are left out.`);
+    if (t.no > 0) notes.push(`${id}: ${t.no} lab or vital record(s) have no text, so V1 cannot read them (V2 reads their codes).`);
+  }
+  other.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }) || b[3] - a[3] || cmp(a[1], b[1]));
+  notes.unshift('V1 reads text only: test names and narrative (cut to 120 characters) are searched for the demo dictionary words of each test, with a simple check for a negation word just before the match. A number is taken only when it is written straight after the test word (a unit is kept only if written); it is shown as written, never converted, and not checked against any range. No codes and no dates, so there is no order in time, no "last" value and no trend, and no abnormal flag is read (see V2 and V4). Other text is listed as written. Words come from demo data, not a reviewed list.');
+  return { sections: [
+    { id: 'overview', title: 'Lab and vital trends', kind: 'table', cols: ['Case', 'Tests named in text', 'Records naming a test', 'Numbers written in text', 'Records with other text', 'Records with a negated mention (left out)', 'Records without text'], rows: ids.map(id => { const t = st.get(id); return [id, t.tests.size, t.named, t.written, t.other, t.neg, t.no]; }) },
+    { id: 'tests', title: 'Tests named in text', kind: 'table', cols: ['Case', 'Test (demo dictionary)', 'Records', 'Numbers written in text', 'Written numbers (as written, no time order)'], rows: tests },
+    { id: 'other', title: 'Other lab text (not in the demo dictionary)', kind: 'table', cols: ['Case', 'Text', 'Read from', 'Records'], rows: other }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
@@ -766,7 +819,7 @@ const ANALYTICS = [
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
   { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
-  { id: 'lab-trends', title: 'Lab and vital trends', version: '2', v3: labsV2, v4: labsV4 }
+  { id: 'lab-trends', title: 'Lab and vital trends', version: '3', text: ['v1'], v1: labsV1, v3: labsV2, v4: labsV4 }
 ];
 
 function registerAll(engine) {
@@ -774,12 +827,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV2, labsV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(a.id === 'lab-trends' ? m.join() === 'v2,v4' : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
