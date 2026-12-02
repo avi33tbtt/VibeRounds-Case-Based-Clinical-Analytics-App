@@ -11,7 +11,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 1 | C1b |
+| C Explorer and case basket | 15 | 2 | C2a |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-C1a-2026-12-02.zip`. Last commit pushed to the project repo: `adc7aa5` (B4d5). Cohort pin: `1589e5c`.
+Last delivered zip: `case-C1b-2026-12-02.zip`. Last commit pushed to the project repo: `ab3301d` (C1a). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | C1b | case-C1b-2026-12-02.zip | `case-scope.js` (`buildScopedViews`, `VIEW_ALIASES`; selftest extended), `test/case-scope.test.js` | 3 new pass (8 in file); with scaffold, vendor, permissions, audit 27 pass, 1 skip, Node 22; selftest passes; 7 breakage checks seen (one survived, test added) | |
 | 2026-12-02 | C1a | case-C1a-2026-12-02.zip | `case-scope.js` (new, pure, `--selftest`), `test/case-scope.test.js` | 5 new pass (+ scaffold, 11 run), Node 22; selftest passes; agrees with server batch helpers and `case_sets` rules; fuzz; 6 breakage checks seen | |
 | 2026-12-02 | B4d5 | case-B4d5-2026-12-02.zip | `index.html` (Import tab: FHIR server form, synthetic-only warning, job progress), `test/ehr-ui.test.js` | 7 new pass; with synthetic-ui, import-ui, ui-shell, connect-login, ehr-attest, ehr-routes 40 pass, Node 22; 8 breakage checks seen (one caught by a hang) |  adc7aa5 |
 | 2026-12-02 | B4d4 | case-B4d4-2026-12-02.zip | `knowledge.js` (fetch requires `attested:true`, flusher forwards it), `vendor-pin.json`, `test/ehr-attest.test.js` | 3 new pass (fake HAPI, stub database); with ehr-routes, permissions, vendor, import-ui, synthetic-routes, audit 33 run: 32 pass, 1 skip, Node 22; knowledge selftest passes; 5 breakage checks seen |  5402e07 |
@@ -120,7 +121,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | C1a | B1 | `case-scope.js` (pure): case key format, basket validation (1 to 20, same batch scope), orphan detection; `--selftest`. | DONE | 2026-12-02 | §2 CD-1, §4 | Case key `<batch:x or group:x>/<FHIR id>` (id: letters, digits, - . only, max 64). `validateBasket`, `basketFromSet`, `findOrphans`; same scope rules as server. |
-| C1b | C1a | `case-scope.js`: scoped-view builder for `p dx ob rx pr en al im ref` restricted to patient ids; parameterised only; selftest with injection-style ids. | TODO |  | §4 |  |
+| C1b | C1a | `case-scope.js`: scoped-view builder for `p dx ob rx pr en al im ref` restricted to patient ids; parameterised only; selftest with injection-style ids. | DONE | 2026-12-02 | §4 | `buildScopedViews(scope, suffixes, ids, {aliases})` gives a WITH clause plus `params[0]` (ids, one `$1`); no `json_content`; `ref` unfiltered. Not run on PostgreSQL here. |
 | C2a | C1b, B2a | `explorer.js`: `/api/explorer/patients` with scope, text/gender/age filters, pagination; audited `phi.*` read. Basic columns only. | TODO |  | §8.1, §10 |  |
 | C2b | C2a | `explorer.js`: per-patient richness counts (conditions, meds, labs, encounters, allergies), date range, coded/dated/narrative %, mode-fit chip; concept, has-dates, has-codes filters. | TODO |  | §5, §8.1 |  |
 | C2c | C2a | `explorer.js`: `/api/explorer/patient` full record by domain plus ordered timeline; audited. | TODO |  | §8.1 | Pattern: cohort `patientExplorer` (sed ~1533, 120 lines) |
