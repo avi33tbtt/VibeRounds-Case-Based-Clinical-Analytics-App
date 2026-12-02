@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "f683b111f2cf8a9321f9a99945eccc0a760a0f53dd4097c24eddd92997dcf9f2",
-      "localEdit": "B2d: data:import and data:delete route permissions (reviewer cannot import or delete)"
+      "local": "4068e89f6425f218d904bc3888a3c804d59af5c207c0a8c424d6653207b8078b",
+      "localEdit": "B4d1: synthetic routes need data:import; audit rule for synthetic.demo_pack"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",

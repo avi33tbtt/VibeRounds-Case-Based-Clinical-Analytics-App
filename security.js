@@ -205,6 +205,7 @@ const DEFAULT_ROLE = 'admin';
 const ROUTE_PERMISSIONS = [
   ['*', /^\/api\/audit(\/|$)/, 'audit:read'],          // the audit log: admin only today (admin has '*')
   ['POST', /^\/api\/(import-fhir|init-schema)$/, 'data:import'],               // B2d: only a role that holds data:import (admin today) may load data or init the schema
+  ['*', /^\/api\/synthetic(\/|$)/, 'data:import'],                                   // B4d1: generating synthetic data needs the same permission as importing it
   ['DELETE', /^\/api\/(batches|batch-groups)\//, 'data:delete'],                 // B2d: only a role that holds data:delete (admin today) may delete batches
   ['POST', /^\/api\/patterns\/[^/]+\/(status|certainty)$/, 'patterns:review']   // pattern review: reviewer or admin (patterns.js checks again)
 ];
@@ -661,6 +662,7 @@ const RULES = [
   ['POST',   /^\/api\/llm\/settings$/, 'settings.llm_update', 'admin'],
   ['POST',   /^\/api\/llm\/test$/, 'settings.llm_test', 'admin'],
   ['POST',   /^\/api\/synthetic\/generate$/, 'synthetic.generate', 'data'],
+  ['POST',   /^\/api\/synthetic\/demo-pack$/, 'synthetic.demo_pack', 'data'],
   ['POST',   /^\/api\/snomed\/hierarchy\/load$/, 'terminology.load', 'data'],
   ['DELETE', /^\/api\/snomed\/hierarchy$/, 'terminology.delete', 'data'],
   ['POST',   /^\/api\/snomed\/dictionary\/build$/, 'terminology.dictionary_build', 'data'],

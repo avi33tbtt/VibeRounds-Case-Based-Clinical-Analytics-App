@@ -355,6 +355,33 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     catch (err) { fail(res, 'Schema initialization failed', err); }
   });
 
+  // ---- Synthetic data (row B4d1): generate in memory and return; nothing is written to the database. Loading the result goes
+  // through /api/import-fhir (password gate and attestation). Permission data:import (security.js ROUTE_PERMISSIONS).
+  app.get('/api/synthetic/profiles', (req, res) => {
+    const { PROFILE_NAMES } = require('./synthetic');
+    res.json({ success: true, profiles: ['default', ...PROFILE_NAMES], limits: { count: { min: 1, max: 200 }, years: { min: 1, max: 20 } } });
+  });
+  app.post('/api/synthetic/generate', (req, res) => {
+    const b = req.body || {};
+    const { generateBundle, PROFILE_NAMES } = require('./synthetic');
+    const intIn = (v, lo, hi, d) => { if (v === undefined || v === null || v === '') return d; const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
+    const count = intIn(b.count, 1, 200, 20), years = intIn(b.years, 1, 20, 8);
+    if (count === null) return res.status(400).json({ success: false, error: 'count must be a whole number from 1 to 200.' });
+    if (years === null) return res.status(400).json({ success: false, error: 'years must be a whole number from 1 to 20.' });
+    const profile = b.profile === undefined || b.profile === null || b.profile === '' ? 'default' : b.profile;
+    if (profile !== 'default' && !PROFILE_NAMES.includes(profile)) return res.status(400).json({ success: false, error: 'Unknown profile. Known: default, ' + PROFILE_NAMES.join(', ') });
+    const seed = b.seed === undefined || b.seed === null || b.seed === '' ? 'case-app' : String(b.seed);
+    if (seed.length > 60) return res.status(400).json({ success: false, error: 'seed must be at most 60 characters.' });
+    try {
+      const r = generateBundle({ count, years, seed, profile: profile === 'default' ? undefined : profile });
+      res.json({ success: true, bundle: r.bundle, summary: r.summary });
+    } catch (err) { fail(res, 'Synthetic generation failed', err); }
+  });
+  app.post('/api/synthetic/demo-pack', (req, res) => {
+    try { const r = require('./demo-pack').buildDemoPack(); res.json({ success: true, bundle: r.bundle, cases: r.cases }); }
+    catch (err) { fail(res, 'Demo pack failed', err); }
+  });
+
   // ---- Import -------------------------------------------------------------------------------------------------------
   app.post('/api/import-fhir', async (req, res) => {
     const body = req.body || {};
