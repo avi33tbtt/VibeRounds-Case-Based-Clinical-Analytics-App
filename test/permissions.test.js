@@ -16,7 +16,7 @@ const POLICY = {
   'GET /login': 'public', 'POST /api/auth/login': 'public', 'POST /api/auth/logout': 'public', 'GET /api/auth/me': 'me',
   'POST /api/auth/change-password': 'app',
   'GET /api/audit': 'admin', 'GET /api/audit/facets': 'admin', 'GET /api/audit/verify': 'admin', 'GET /api/audit/export.csv': 'admin',
-  'GET /api/db-info': 'app', 'GET /api/db-overview': 'app', 'GET /api/explorer/patients': 'app', 'GET /api/populations/:value/case-sets': 'app',
+  'GET /api/db-info': 'app', 'GET /api/db-overview': 'app', 'GET /api/explorer/patients': 'app', 'GET /api/explorer/patient': 'app', 'GET /api/populations/:value/case-sets': 'app',
   'POST /api/init-schema': 'admin', 'POST /api/import-fhir': 'admin',
   'GET /api/ehr/info': 'app', 'POST /api/ehr/test': 'admin', 'POST /api/ehr/fetch': 'admin', 'GET /api/ehr/jobs/:id': 'app', 'POST /api/ehr/jobs/:id/cancel': 'admin',
   'GET /api/synthetic/profiles': 'admin', 'POST /api/synthetic/generate': 'admin', 'POST /api/synthetic/demo-pack': 'admin',

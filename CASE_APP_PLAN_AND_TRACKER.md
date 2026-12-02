@@ -11,7 +11,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 4 | C2c |
+| C Explorer and case basket | 15 | 5 | C3a |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-C2b-2026-12-02.zip`. Last commit pushed to the project repo: `28efb42` (C2a). Cohort pin: `1589e5c`.
+Last delivered zip: `case-C2c-2026-12-02.zip`. Last commit pushed to the project repo: `7e80bf9` (C2b). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | C2c | case-C2c-2026-12-02.zip | `explorer.js` (`/api/explorer/patient`), `test/explorer-list.test.js`, `test/explorer-db.test.js`, `test/permissions.test.js` (matrix entry) | 2 new stub + 1 real-DB test pass; whole suite on PostgreSQL 16, Node 22: 111 pass, 1 skip; 11 breakage checks seen (4 needed stronger tests) | |
 | 2026-12-02 | C2b | case-C2b-2026-12-02.zip | `explorer.js` (richness, concept/hasDates/hasCodes filters, sort), `test/explorer-list.test.js`, `test/explorer-db.test.js` (new) | 7 stub + 1 real-DB test pass; whole suite on PostgreSQL 16, Node 22: 108 pass, 1 skip (cohort checkout); 10 breakage checks seen (3 survived, tests added) | |
 | 2026-12-02 | C2a | case-C2a-2026-12-02.zip | `explorer.js` (new, `--selftest`), `server.js` (mounts it), `test/explorer-list.test.js`, `test/permissions.test.js` (matrix entry) | 6 new pass; with permissions, audit, readonly, auth, scaffold, vendor, case-scope 38 pass, 2 skip, Node 22; selftest passes; 8 breakage checks seen (one survived, test added); no PostgreSQL | |
 | 2026-12-02 | C1b | case-C1b-2026-12-02.zip | `case-scope.js` (`buildScopedViews`, `VIEW_ALIASES`; selftest extended), `test/case-scope.test.js` | 3 new pass (8 in file); with scaffold, vendor, permissions, audit 27 pass, 1 skip, Node 22; selftest passes; 7 breakage checks seen (one survived, test added) | |
@@ -126,7 +127,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | C1b | C1a | `case-scope.js`: scoped-view builder for `p dx ob rx pr en al im ref` restricted to patient ids; parameterised only; selftest with injection-style ids. | DONE | 2026-12-02 | §4 | `buildScopedViews(scope, suffixes, ids, {aliases})` gives a WITH clause plus `params[0]` (ids, one `$1`); no `json_content`; `ref` unfiltered. Not run on PostgreSQL here. |
 | C2a | C1b, B2a | `explorer.js`: `/api/explorer/patients` with scope, text/gender/age filters, pagination; audited `phi.*` read. Basic columns only. | DONE | 2026-12-02 | §8.1, §10 | `GET /api/explorer/patients` (batchId or batchGroup, q, gender, ageMin/Max, limit max 200); read-only pool; age only, no birth date; audit `phi.list`. Not run on PostgreSQL here. |
 | C2b | C2a | `explorer.js`: per-patient richness counts (conditions, meds, labs, encounters, allergies), date range, coded/dated/narrative %, mode-fit chip; concept, has-dates, has-codes filters. | DONE | 2026-12-02 | §5, §8.1 | Counts per domain, date range, coded/dated/narrative % and `modeFit` {v1,v2,v4}; filters `concept`, `hasDates`, `hasCodes`; `sort=richness`. Checked on real PostgreSQL 16. |
-| C2c | C2a | `explorer.js`: `/api/explorer/patient` full record by domain plus ordered timeline; audited. | TODO |  | §8.1 | Pattern: cohort `patientExplorer` (sed ~1533, 120 lines) |
+| C2c | C2a | `explorer.js`: `/api/explorer/patient` full record by domain plus ordered timeline; audited. | DONE | 2026-12-02 | §8.1 | `GET /api/explorer/patient` (id, batchId or batchGroup, optional batch): 7 domains, ordered timeline, undated counts; 409 if id in several batches; no name, birth date or raw FHIR; flags from source only. |
 | C3a | C2a, B4a | Explorer UI part 1: scope picker, search and filters, paged result table. jsdom test. | TODO |  | §8.1 |  |
 | C3b | C3a, C2b | Explorer UI part 2: richness bars and mode-fit chip in the table; sort by richness. | TODO |  | §8.1 |  |
 | C3c | C3b, C2c | Explorer UI part 3: preview drawer with record tabs (all 7 domains). | TODO |  | §8.1 |  |
