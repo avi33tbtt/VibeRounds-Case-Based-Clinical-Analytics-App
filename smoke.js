@@ -1,11 +1,16 @@
 'use strict';
-// npm run smoke (tracker D9a; D9b adds analytics 4, 5, 6, 10, 11, 12, 13). Runs the case analytics over the six-case demo pack
+// npm run smoke (tracker D9a: analytics 1, 2, 3, 7, 8, 9; D9b: analytics 4, 5, 6, 10, 11, 12, 13). Runs the case analytics over the six-case demo pack
 // on a real PostgreSQL database and checks the VALUES, not just the shape: counts add up, timelines are ordered, nothing is dated
 // past the as-of date, V1/V2 show no dates, no patient name leaks. Needs SMOKE_DATABASE_URL (a database you can write to: it
 // creates the app tables if missing and imports the pack as one temporary batch, which it deletes again; it never drops tables).
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PART1 = ['case-snapshot', 'problem-list', 'medication-history', 'medication-safety', 'allergy-profile', 'comorbidity-burden'];
+const PART2 = ['lab-trends', 'chronic-control', 'encounter-history', 'care-gaps', 'case-pathway', 'what-changed', 'data-quality'];
 const MODES = ['v1', 'v2', 'v4'], ASOFS = ['2026-03-01', '2022-06-01'];
+const V4_ONLY = ['case-pathway', 'what-changed'];            // these two are offered in V4 only
+const SINCE = { '2026-03-01': '2024-01-01', '2022-06-01': '2020-01-01' };   // params.since for what-changed, per as-of date
+const modesOf = id => (V4_ONLY.includes(id) ? ['v4'] : MODES);
+const paramsOf = (id, asOf) => (id === 'what-changed' ? { since: SINCE[asOf] } : {});
 const NAMES = ['Demo Case', 'Demo'];   // the pack's patient name parts (alias text) must never appear in a result
 
 // [overview column, detail section]: for each case the overview number equals the number of detail rows of that case.
@@ -16,10 +21,32 @@ const COUNTS = {
   'medication-safety': { v1: [['Risky pairs found', 'pairs']], v2: [['Risky pairs found', 'pairs']], v4: [['Risky pairs listed', 'pairs']] },
   'allergy-profile': { v2: [['Coded allergens', 'allergens']], v4: [['Coded allergens', 'chronology']] },
   'comorbidity-burden': { v1: [['Pairs', 'pairs']], v2: [['Pairs', 'pairs']] },
+  'lab-trends': { v2: [['Test code and unit rows', 'tests']], v4: [['Test code and unit rows', 'tests']] },
+  'case-pathway': { v4: [['Events placed', 'events']] },
+  'what-changed': { v4: [['New problems', 'problems'], ['Lab or vital codes with a value since', 'results']] },
+};
+// D9b: [overview column, detail section, detail column to add up (null = count the rows), filter column, filter value]: for each case the overview number equals the sum.
+const SUMS = {
+  'lab-trends': { v2: [['Coded records with a number', 'tests', 'Numeric values']], v4: [['Numeric records used', 'tests', 'Numeric records used']] },
+  'encounter-history': {
+    v2: [['Encounter records', 'classes', 'Records']],
+    v4: [['Encounters (start on or before as-of)', 'timeline', 'Records'], ['Encounters (start on or before as-of)', 'classes', 'Records'],
+      ['Emergency visits (class EMER)', 'classes', 'Records', 'Class code (as stored)', 'EMER'], ['Admissions (class IMP)', 'classes', 'Records', 'Class code (as stored)', 'IMP'],
+      ['Admissions that are readmissions (within 30 days)', 'readmissions', 'Records']] },
+  'care-gaps': {
+    v2: [['Screenings eligible (demo rules)', 'screenings', null, 'Eligible', 'yes']],
+    v4: [['Screenings eligible (demo rules)', 'screenings', null, 'Eligible', 'yes'], ['Inside interval', 'screenings', null, 'Status', 'inside interval'], ['Overdue', 'screenings', null, 'Status', 'overdue'],
+      ['Only undated records', 'screenings', null, 'Status', 'only undated records'], ['Eligibility unknown', 'screenings', null, 'Status', 'eligibility unknown']] },
+  'what-changed': { v4: [['New drugs', 'drugs', null, 'Change', 'New since'], ['Drugs with no record since', 'drugs', null, 'Change', 'No record since']] },
+  'data-quality': {
+    v1: [['Records rated (problems, observations, medications, procedures, encounters)', 'domains', 'Records'], ['With a name', 'domains', 'With a name'], ['With a narrative', 'domains', 'With a narrative'], ['With neither', 'domains', 'With neither']],
+    v2: [['Records', 'domains', 'Records'], ['Records with a code', 'domains', 'With a code'], ['Records without a code', 'domains', 'Without a code'], ['Coded records with an unknown code system', 'domains', 'Coded, other system']],
+    v4: [['Records', 'domains', 'Records'], ['Dated records', 'domains', 'Dated']] },
 };
 // [section, order column, first-date column, last-date column or null]: ordered timelines (V4)
 const ORDERED = { 'problem-list': [['chronology', 'Order', 'First recorded', 'Last recorded']], 'medication-history': [['drugs', 'Order', 'First prescribed', 'Last prescribed']],
-  'allergy-profile': [['chronology', 'Order', 'First recorded', 'Last recorded']], 'comorbidity-burden': [['accrual', 'Order', 'First recorded', 'Last recorded']] };
+  'allergy-profile': [['chronology', 'Order', 'First recorded', 'Last recorded']], 'comorbidity-burden': [['accrual', 'Order', 'First recorded', 'Last recorded']],
+  'encounter-history': [['timeline', 'Order', 'Start', null]], 'case-pathway': [['events', 'Order', 'Date', null]] };
 // [analytic A mode, A section, A column, analytic B mode, B section, B column]: the same fact reported by two analytics
 const CROSS = [['case-snapshot', 'v2', 'overview', 'Coded problems', 'problem-list', 'v2', 'overview', 'Coded problems'], ['case-snapshot', 'v2', 'overview', 'Coded drugs', 'medication-history', 'v2', 'overview', 'Coded drugs'],
   ['case-snapshot', 'v4', 'overview', 'Coded problems', 'problem-list', 'v4', 'overview', 'Coded problems'], ['case-snapshot', 'v4', 'overview', 'Coded drugs', 'medication-history', 'v4', 'overview', 'Coded drugs']];
@@ -57,6 +84,43 @@ function countProblems(id, mode, r) {
     if (mode === 'v4') { const a = sec(r, 'accrual'), i = colOf(ov, 'Chronic conditions'); if (a && i >= 0) for (const row of ov.rows) if (row[i] !== caseRows(a, row[0]).length) p.push(`${row[0]}: ${row[i]} chronic conditions but ${caseRows(a, row[0]).length} accrual rows`); }
   }
   if (id === 'problem-list' && mode === 'v4') { const [n, a, e, x] = ['Coded problems', 'Active', 'Resolved', 'No status'].map(c => colOf(ov, c)); for (const row of ov.rows) if (row[a] + row[e] + row[x] !== row[n]) p.push(`${row[0]}: active + resolved + no status is ${row[a] + row[e] + row[x]}, not ${row[n]}`); }
+  return p;
+}
+// D9b: an overview number equals the sum (or the filtered row count) of a detail column, per case.
+function sumProblems(id, mode, r) {
+  const p = [], ov = sec(r, 'overview'); if (!ov) return ['no overview section'];
+  for (const [col, det, add, fcol, fval] of (SUMS[id] || {})[mode] || []) {
+    const d = sec(r, det), i = colOf(ov, col), a = add === null || add === undefined ? -1 : d ? colOf(d, add) : -1, f = fcol ? (d ? colOf(d, fcol) : -1) : -1;
+    if (!d || i < 0 || (add && a < 0) || (fcol && f < 0)) { p.push(`missing ${!d ? 'section ' + det : i < 0 ? 'column ' + col : 'column in ' + det}`); continue; }
+    for (const row of ov.rows) {
+      const got = caseRows(d, row[0]).filter(x => !fcol || x[f] === fval).reduce((s, x) => s + (add ? (typeof x[a] === 'number' ? x[a] : 0) : 1), 0);
+      if (row[i] !== got) p.push(`${row[0]}: ${col} says ${row[i]} but ${det}${fcol ? ' (' + fcol + ' = ' + fval + ')' : ''} ${add ? 'adds up to' : 'lists'} ${got}`);
+    }
+  }
+  return p;
+}
+// D9b: data quality. Each row of the domain table adds up by itself, and the years table adds up to the dated records.
+function dqProblems(mode, r) {
+  const p = [], d = sec(r, 'domains'); if (!d) return ['missing section domains'];
+  const c = n => colOf(d, n), n = v => (typeof v === 'number' ? v : 0);
+  const need = { v1: ['Records', 'With a name', 'With a narrative', 'With both', 'With neither'], v2: ['Records', 'With a code', 'Without a code', 'Coded, known system', 'Coded, other system', 'Coded, no system stated'], v4: ['Records', 'Dated', 'Undated', 'Date not a real date (allergies)'] }[mode] || [];
+  const gap = need.find(x => c(x) < 0); if (gap) return [`missing column ${gap}`];
+  for (const row of d.rows) {
+    const who = `${row[0]} ${row[1]}`;
+    if (mode === 'v1' && n(row[c('With a name')]) + n(row[c('With a narrative')]) - n(row[c('With both')]) + n(row[c('With neither')]) !== row[c('Records')]) p.push(`${who}: name + narrative - both + neither is not ${row[c('Records')]}`);
+    if (mode === 'v2') {
+      if (n(row[c('With a code')]) + n(row[c('Without a code')]) !== row[c('Records')]) p.push(`${who}: with a code + without a code is not ${row[c('Records')]}`);
+      const k = row[c('Coded, known system')];
+      if (k !== null && n(k) + n(row[c('Coded, other system')]) + n(row[c('Coded, no system stated')]) !== row[c('With a code')]) p.push(`${who}: known + other + no system is not ${row[c('With a code')]}`);
+    }
+    if (mode === 'v4' && n(row[c('Dated')]) + n(row[c('Undated')]) + n(row[c('Date not a real date (allergies)')]) !== row[c('Records')]) p.push(`${who}: dated + undated + not a real date is not ${row[c('Records')]}`);
+  }
+  if (mode === 'v4') {
+    const y = sec(r, 'years'); if (!y) return [...p, 'missing section years'];
+    for (const row of d.rows) { const got = y.rows.filter(x => x[0] === row[0] && x[1] === row[1]).reduce((s, x) => s + n(x[3]), 0); if (got !== n(row[c('Dated')])) p.push(`${row[0]} ${row[1]}: years add up to ${got} but ${n(row[c('Dated')])} records are dated`); }
+    const ov = sec(r, 'overview'), un = ov && colOf(ov, 'Records without a usable date'), dt = ov && colOf(ov, 'Dated records'), tot = ov && colOf(ov, 'Records');
+    if (ov && un >= 0 && dt >= 0 && tot >= 0) for (const row of ov.rows) if (row[dt] + row[un] !== row[tot]) p.push(`${row[0]}: dated + without a usable date is ${row[dt] + row[un]}, not ${row[tot]}`);
+  }
   return p;
 }
 function orderProblems(id, mode, r) {
@@ -107,14 +171,14 @@ async function main(env = process.env, out = console.log) {
     const catalog = await (await fetch(base + '/api/case-analytics/catalog')).json(), have = new Map(catalog.analytics.map(a => [a.id, a.modes]));
     for (const asOf of ASOFS) {
       const res = {};
-      for (const id of PART1) for (const mode of MODES) {
+      for (const id of [...PART1, ...PART2]) for (const mode of modesOf(id)) {
         if (!(have.get(id) || []).includes(mode)) { report(`${id} ${mode} is offered`, [`not in the catalog`]); continue; }
         if (mode !== 'v4' && asOf !== ASOFS[0]) continue;
-        const r = await call('/api/case-analytics/run', { id, mode, cases: ids, context: { asOf } }), j = await r.json();
+        const r = await call('/api/case-analytics/run', { id, mode, cases: ids, context: { asOf }, args: paramsOf(id, asOf) }), j = await r.json();
         if (r.status !== 200) { report(`${id} ${mode} as of ${asOf}`, [`HTTP ${r.status}: ${JSON.stringify(j).slice(0, 120)}`]); continue; }
         (res[id] = res[id] || {})[mode] = j.result;
         const v = validateResult(j.result);
-        report(`${id} ${mode} as of ${asOf}`, [...(v.ok ? [] : v.errors), ...genericProblems(j.result, { mode, asOf, ids: pids }), ...countProblems(id, mode, j.result), ...orderProblems(id, mode, j.result)]);
+        report(`${id} ${mode} as of ${asOf}`, [...(v.ok ? [] : v.errors), ...genericProblems(j.result, { mode, asOf, ids: pids }), ...countProblems(id, mode, j.result), ...sumProblems(id, mode, j.result), ...(id === 'data-quality' ? dqProblems(mode, j.result) : []), ...orderProblems(id, mode, j.result)]);
       }
       report(`analytics agree with each other as of ${asOf}`, crossProblems(res, asOf === ASOFS[0] ? null : 'v4'));
     }
@@ -126,5 +190,5 @@ async function main(env = process.env, out = console.log) {
   return failed ? 1 : 0;
 }
 
-module.exports = { main, genericProblems, countProblems, orderProblems, crossProblems, PART1, MODES, ASOFS, COUNTS, ORDERED, CROSS };
+module.exports = { main, genericProblems, countProblems, sumProblems, dqProblems, orderProblems, crossProblems, PART1, PART2, MODES, ASOFS, COUNTS, SUMS, ORDERED, CROSS, V4_ONLY, SINCE, modesOf, paramsOf };
 if (require.main === module) main().then(c => process.exit(c), e => { console.error('smoke: ' + (e && e.message || e)); process.exit(1); });

@@ -73,11 +73,56 @@ test('cross: two analytics must report the same number for the same case', () =>
   assert.match(M.crossProblems({}).join(), /result missing/);
 });
 
-test('every count, order and cross rule names an analytic of part 1 and a known mode', () => {
-  for (const id of [...Object.keys(M.COUNTS), ...Object.keys(M.ORDERED)]) assert.ok(M.PART1.includes(id), id);
-  for (const [id, byMode] of Object.entries(M.COUNTS)) for (const m of Object.keys(byMode)) assert.ok(M.MODES.includes(m), `${id} ${m}`);
+test('every count, sum, order and cross rule names an analytic of the two parts and a known mode', () => {
+  const ALL = [...M.PART1, ...M.PART2];
+  for (const id of [...Object.keys(M.COUNTS), ...Object.keys(M.SUMS), ...Object.keys(M.ORDERED)]) assert.ok(ALL.includes(id), id);
+  for (const tbl of [M.COUNTS, M.SUMS]) for (const [id, byMode] of Object.entries(tbl)) for (const m of Object.keys(byMode)) { assert.ok(M.MODES.includes(m), `${id} ${m}`); assert.ok(M.modesOf(id).includes(m), `${id} is not offered in ${m}`); }
   for (const row of M.CROSS) { assert.ok(M.PART1.includes(row[0]) && M.PART1.includes(row[4])); assert.ok(M.MODES.includes(row[1]) && M.MODES.includes(row[5])); }
   assert.deepStrictEqual([...M.PART1].sort(), ['allergy-profile', 'case-snapshot', 'comorbidity-burden', 'medication-history', 'medication-safety', 'problem-list']);
+  assert.deepStrictEqual([...M.PART2].sort(), ['care-gaps', 'case-pathway', 'chronic-control', 'data-quality', 'encounter-history', 'lab-trends', 'what-changed']);
+  assert.strictEqual(new Set(ALL).size, 13, 'the two parts together are the 13 analytics, each once');
+});
+
+test('part 2 setup: only pathway and what-changed are V4 only; what-changed gets a since date before every as-of date', () => {
+  assert.deepStrictEqual(M.modesOf('case-pathway'), ['v4']); assert.deepStrictEqual(M.modesOf('what-changed'), ['v4']); assert.deepStrictEqual(M.modesOf('data-quality'), ['v1', 'v2', 'v4']);
+  for (const a of M.ASOFS) { assert.ok(M.paramsOf('what-changed', a).since < a); assert.match(M.paramsOf('what-changed', a).since, /^\d{4}-\d{2}-\d{2}$/); }
+  assert.deepStrictEqual(M.paramsOf('lab-trends', M.ASOFS[0]), {});
+});
+
+test('sums: an overview number equals the sum or the filtered row count of its detail rows; missing parts are reported', () => {
+  const enc = (adm, rows) => R([tbl('overview', ['Case', 'Encounters (start on or before as-of)', 'Emergency visits (class EMER)', 'Admissions (class IMP)', 'Admissions that are readmissions (within 30 days)'], [['p1', 5, 2, adm, 1]]),
+    tbl('timeline', ['Case', 'Records'], [['p1', 3], ['p1', 2]]), tbl('classes', ['Case', 'Class code (as stored)', 'Records'], rows), tbl('readmissions', ['Case', 'Records'], [['p1', 1]])]);
+  const good = [['p1', 'EMER', 2], ['p1', 'IMP', 2], ['p1', 'AMB', 1]];
+  assert.deepStrictEqual(M.sumProblems('encounter-history', 'v4', enc(2, good)), []);
+  assert.match(M.sumProblems('encounter-history', 'v4', enc(3, good)).join(), /p1: Admissions \(class IMP\) says 3 but classes \(Class code \(as stored\) = IMP\) adds up to 2/);
+  assert.match(M.sumProblems('encounter-history', 'v4', enc(2, [['p1', 'EMER', 2], ['p1', 'IMP', 2]])).join(), /Encounters \(start on or before as-of\) says 5 but classes adds up to 4/);
+  assert.match(M.sumProblems('encounter-history', 'v4', R([tbl('overview', ['Case'], [['p1']])])).join(), /missing section timeline|missing column/);
+  const cg = n => R([tbl('overview', ['Case', 'Screenings eligible (demo rules)', 'Inside interval', 'Overdue', 'Only undated records', 'Eligibility unknown'], [['p1', 2, n, 0, 0, 0]]),
+    tbl('screenings', ['Case', 'Eligible', 'Status'], [['p1', 'yes', 'inside interval'], ['p1', 'yes', 'inside interval'], ['p1', 'no', 'not eligible (demo rule)']])]);
+  assert.deepStrictEqual(M.sumProblems('care-gaps', 'v4', cg(2)), []);
+  assert.match(M.sumProblems('care-gaps', 'v4', cg(1)).join(), /Inside interval says 1 but screenings \(Status = inside interval\) lists 2/);
+  assert.deepStrictEqual(M.sumProblems('lab-trends', 'v1', R([])), [], 'no rule for V1 of lab trends');
+});
+
+test('data quality: each domain row adds up by itself, the years add up to the dated records, the overview matches', () => {
+  const v4 = (dated, yr, ov = [['p1', 10, 8, 2]]) => R([tbl('overview', ['Case', 'Records', 'Dated records', 'Records without a usable date'], ov),
+    tbl('domains', ['Case', 'Record type', 'Records', 'Dated', 'Undated', 'Date not a real date (allergies)'], [['p1', 'Problems', 6, dated, 6 - dated, null], ['p1', 'Allergies', 4, 4, 0, 0]]), tbl('years', ['Case', 'Record type', 'Year', 'Records'], [['p1', 'Problems', '2020', yr], ['p1', 'Allergies', '2021', 4]])]);
+  assert.deepStrictEqual(M.dqProblems('v4', v4(4, 4)), []);
+  assert.match(M.dqProblems('v4', v4(4, 3)).join(), /p1 Problems: years add up to 3 but 4 records are dated/);
+  assert.match(M.dqProblems('v4', v4(4, 4, [['p1', 10, 8, 1]])).join(), /dated \+ without a usable date is 9, not 10/);
+  const v2 = (w, k) => R([tbl('domains', ['Case', 'Record type', 'Records', 'With a code', 'Without a code', 'Coded, known system', 'Coded, other system', 'Coded, no system stated'], [['p1', 'Problems', 5, 3, w, k, 1, 1], ['p1', 'Medications', 2, 2, 0, null, null, null]])]);
+  assert.deepStrictEqual(M.dqProblems('v2', v2(2, 1)), []);
+  assert.match(M.dqProblems('v2', v2(1, 1)).join(), /with a code \+ without a code is not 5/); assert.match(M.dqProblems('v2', v2(2, 0)).join(), /known \+ other \+ no system is not 3/);
+  const v1 = n => R([tbl('domains', ['Case', 'Record type', 'Records', 'With a name', 'With a narrative', 'With both', 'With neither'], [['p1', 'Problems', 5, 4, 3, 2, n]])]);
+  assert.deepStrictEqual(M.dqProblems('v1', v1(0)), []); assert.match(M.dqProblems('v1', v1(1)).join(), /name \+ narrative - both \+ neither is not 5/);
+  assert.match(M.dqProblems('v2', R([])).join(), /missing section domains/);
+});
+
+test('order: encounter timeline and pathway events are checked as ordered lists too', () => {
+  const ev = rows => M.orderProblems('case-pathway', 'v4', R([tbl('events', ['Case', 'Order', 'Date'], rows)]));
+  assert.deepStrictEqual(ev([['p1', 1, '2020-01-01'], ['p1', 2, '2020-01-01'], ['p1', 3, '2021-02-02']]), []);
+  assert.match(ev([['p1', 1, '2021-01-01'], ['p1', 2, '2020-01-01']]).join(), /dates go backwards/);
+  assert.match(M.orderProblems('encounter-history', 'v4', R([tbl('timeline', ['Case', 'Order', 'Start'], [['p1', 2, '2020-01-01']])])).join(), /order is 2 where 1 was expected/);
 });
 
 test('main refuses to run without SMOKE_DATABASE_URL: says so and returns 2 (never a silent pass)', async () => {
@@ -97,4 +142,5 @@ test('on a real database the smoke run passes for the six demo cases and removes
   assert.strictEqual(code, 0, lines.filter(l => !/^ok/.test(l)).join('\n'));
   assert.ok(lines.some(l => /^smoke: \d+ ok, 0 failed$/.test(l))); assert.ok(lines.some(l => /^ok   temporary batch .* deleted$/.test(l)));
   assert.strictEqual(lines.filter(l => /^ok   (case-snapshot|problem-list|medication-history|medication-safety|allergy-profile|comorbidity-burden) /.test(l)).length, 6 * 3 + 6);
+  assert.strictEqual(lines.filter(l => /^ok   (lab-trends|chronic-control|encounter-history|care-gaps|case-pathway|what-changed|data-quality) /.test(l)).length, (5 * 3 + 2) + (5 + 2), 'part 2: V1, V2 and V4 for five analytics, V4 only for two, V4 again for the second as-of date');
 });
