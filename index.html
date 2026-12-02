@@ -329,7 +329,88 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </script>
 <!-- END:import -->
 <!-- BEGIN:explorer -->
-<section class="tab" id="tab-explorer" role="tabpanel" hidden><h2>Patient Data Explorer</h2><p class="note">Find and choose cases. Arrives with rows C3a to C3d.</p></section>
+<section class="tab" id="tab-explorer" role="tabpanel" hidden>
+  <h2>Patient Data Explorer</h2>
+  <p class="muted">Find and choose cases. Every list is recorded in the audit log as a patient-data read.</p>
+  <div class="exrow">
+    <label>Scope <select id="exScope" aria-label="Batch or batch group"><option value="">Choose a batch or group</option></select></label>
+    <label>Search <input id="exQ" type="search" maxlength="64" placeholder="id or text" aria-label="Free text search"></label>
+    <label>Concept <input id="exConcept" maxlength="64" placeholder="code or name" aria-label="Concept code or name"></label>
+    <label>Sex <select id="exGender" aria-label="Sex"><option value="">Any</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option><option value="unknown">Unknown</option></select></label>
+    <label>Age from <input id="exAgeMin" type="number" min="0" max="130" aria-label="Minimum age"></label>
+    <label>to <input id="exAgeMax" type="number" min="0" max="130" aria-label="Maximum age"></label>
+    <label>Has dates <select id="exHasDates" aria-label="Has dates"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
+    <label>Has codes <select id="exHasCodes" aria-label="Has codes"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
+    <button id="exSearch" type="button">Search</button>
+  </div>
+  <p id="exMsg" class="muted" role="status">Choose a scope to list patients.</p>
+  <div class="extable"><table id="exTable">
+    <thead><tr><th scope="col">Patient</th><th scope="col">Batch</th><th scope="col">Age</th><th scope="col">Sex</th><th scope="col">Records</th></tr></thead>
+    <tbody id="exBody"></tbody>
+  </table></div>
+  <div class="exrow"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted"></span><button id="exNext" type="button" disabled>Next</button></div>
+</section>
+<style>
+.exrow { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:end; margin:8px 0; } .exrow label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:2px; }
+.exrow input[type="number"] { width:70px; } .extable { overflow-x:auto; } #exTable { border-collapse:collapse; width:100%; } #exTable th, #exTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
+#exBody tr { cursor:pointer; } #exBody tr:hover { background:var(--bg); }
+</style>
+<script>
+(() => {
+  'use strict';
+  const PAGE = 25;
+  const ex = { offset: 0, total: 0, scope: '' };
+  const cell = (tr, text) => { const td = document.createElement('td'); td.textContent = text; tr.appendChild(td); };
+  const say = (t, bad) => { const m = $('exMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  async function loadScopes() {
+    try {
+      const o = await api('/api/db-overview'), sel = $('exScope');
+      while (sel.children.length > 1) sel.removeChild(sel.children[sel.children.length - 1]);
+      const add = (value, label) => { const op = document.createElement('option'); op.value = value; op.textContent = label; sel.appendChild(op); };
+      for (const g of o.batchGroups || []) add('group:' + g.baseName, `Group: ${g.baseName} (${g.batchCount} batch${g.batchCount === 1 ? '' : 'es'})`);
+      for (const b of o.batches || []) add('batch:' + b.batchId, `Batch: ${b.batchId}`);
+    } catch (e) { say('Batches unavailable: ' + e.message, true); }
+  }
+  function queryString() {
+    const [kind, name] = [ex.scope.slice(0, ex.scope.indexOf(':')), ex.scope.slice(ex.scope.indexOf(':') + 1)];
+    const p = new URLSearchParams();
+    p.set(kind === 'group' ? 'batchGroup' : 'batchId', name);
+    for (const [k, id] of [['q', 'exQ'], ['concept', 'exConcept'], ['gender', 'exGender'], ['ageMin', 'exAgeMin'], ['ageMax', 'exAgeMax'], ['hasDates', 'exHasDates'], ['hasCodes', 'exHasCodes']]) {
+      const v = String($(id).value || '').trim(); if (v) p.set(k, v);
+    }
+    p.set('limit', String(PAGE)); p.set('offset', String(ex.offset));
+    return p.toString();
+  }
+  async function load() {
+    const body = $('exBody');
+    if (!ex.scope) { say('Choose a scope to list patients.'); return; }
+    say('Loading...');
+    try {
+      const r = await api('/api/explorer/patients?' + queryString());
+      while (body.firstChild) body.removeChild(body.firstChild);
+      for (const p of r.patients || []) {
+        const tr = document.createElement('tr');
+        cell(tr, p.patientId + (p.inMultipleBatches ? ' (several batches)' : '')); cell(tr, p.batch || ''); cell(tr, p.ageYears === null ? '' : String(p.ageYears));
+        cell(tr, p.gender || ''); cell(tr, String(p.counts ? p.counts.records : 0)); body.appendChild(tr);
+      }
+      ex.total = r.total || 0;
+      const from = ex.total ? ex.offset + 1 : 0, to = ex.offset + (r.patients || []).length;
+      $('exPage').textContent = `${from} to ${to} of ${ex.total}`;
+      $('exPrev').disabled = ex.offset <= 0; $('exNext').disabled = to >= ex.total;
+      say(ex.total ? `${ex.total} patient(s) match.` : 'No patients match these filters.');
+    } catch (e) { say(e.message, true); }
+  }
+  const search = () => { ex.offset = 0; ex.scope = $('exScope').value; return load(); };
+  document.addEventListener('DOMContentLoaded', () => {
+    $('exSearch').addEventListener('click', search);
+    $('exScope').addEventListener('change', search);
+    $('exPrev').addEventListener('click', () => { ex.offset = Math.max(0, ex.offset - PAGE); return load(); });
+    $('exNext').addEventListener('click', () => { ex.offset += PAGE; return load(); });
+    document.querySelector('#tabBar [data-tab="explorer"]').addEventListener('click', loadScopes);
+    return loadScopes();
+  });
+})();
+</script>
 <!-- END:explorer -->
 <!-- BEGIN:workspace -->
 <section class="tab" id="tab-workspace" role="tabpanel" hidden><h2>Case workspace</h2><p class="note">Case snapshot, context, readiness and the intelligence panels arrive with rows C5a to C5c and E4a.</p></section>

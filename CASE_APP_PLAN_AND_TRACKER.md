@@ -11,7 +11,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 5 | C3a |
+| C Explorer and case basket | 15 | 6 | C3b |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-C2c-2026-12-02.zip`. Last commit pushed to the project repo: `7e80bf9` (C2b). Cohort pin: `1589e5c`.
+Last delivered zip: `case-C3a-2026-12-02.zip`. Last commit pushed to the project repo: `3345c06` (C2c). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | C3a | case-C3a-2026-12-02.zip | `index.html` (Explorer tab: scope picker, search and filters, paged table), `test/explorer-ui.test.js` | 7 new pass; with ui-shell, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 48 pass, Node 22; 7 breakage checks seen (one survived, test added) | |
 | 2026-12-02 | C2c | case-C2c-2026-12-02.zip | `explorer.js` (`/api/explorer/patient`), `test/explorer-list.test.js`, `test/explorer-db.test.js`, `test/permissions.test.js` (matrix entry) | 2 new stub + 1 real-DB test pass; whole suite on PostgreSQL 16, Node 22: 111 pass, 1 skip; 11 breakage checks seen (4 needed stronger tests) | |
 | 2026-12-02 | C2b | case-C2b-2026-12-02.zip | `explorer.js` (richness, concept/hasDates/hasCodes filters, sort), `test/explorer-list.test.js`, `test/explorer-db.test.js` (new) | 7 stub + 1 real-DB test pass; whole suite on PostgreSQL 16, Node 22: 108 pass, 1 skip (cohort checkout); 10 breakage checks seen (3 survived, tests added) | |
 | 2026-12-02 | C2a | case-C2a-2026-12-02.zip | `explorer.js` (new, `--selftest`), `server.js` (mounts it), `test/explorer-list.test.js`, `test/permissions.test.js` (matrix entry) | 6 new pass; with permissions, audit, readonly, auth, scaffold, vendor, case-scope 38 pass, 2 skip, Node 22; selftest passes; 8 breakage checks seen (one survived, test added); no PostgreSQL | |
@@ -128,7 +129,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | C2a | C1b, B2a | `explorer.js`: `/api/explorer/patients` with scope, text/gender/age filters, pagination; audited `phi.*` read. Basic columns only. | DONE | 2026-12-02 | §8.1, §10 | `GET /api/explorer/patients` (batchId or batchGroup, q, gender, ageMin/Max, limit max 200); read-only pool; age only, no birth date; audit `phi.list`. Not run on PostgreSQL here. |
 | C2b | C2a | `explorer.js`: per-patient richness counts (conditions, meds, labs, encounters, allergies), date range, coded/dated/narrative %, mode-fit chip; concept, has-dates, has-codes filters. | DONE | 2026-12-02 | §5, §8.1 | Counts per domain, date range, coded/dated/narrative % and `modeFit` {v1,v2,v4}; filters `concept`, `hasDates`, `hasCodes`; `sort=richness`. Checked on real PostgreSQL 16. |
 | C2c | C2a | `explorer.js`: `/api/explorer/patient` full record by domain plus ordered timeline; audited. | DONE | 2026-12-02 | §8.1 | `GET /api/explorer/patient` (id, batchId or batchGroup, optional batch): 7 domains, ordered timeline, undated counts; 409 if id in several batches; no name, birth date or raw FHIR; flags from source only. |
-| C3a | C2a, B4a | Explorer UI part 1: scope picker, search and filters, paged result table. jsdom test. | TODO |  | §8.1 |  |
+| C3a | C2a, B4a | Explorer UI part 1: scope picker, search and filters, paged result table. jsdom test. | DONE | 2026-12-02 | §8.1 | Scope from `/api/db-overview`; filters sent only when filled; 25 per page; rows built with textContent. fake-DOM test, no jsdom added. Not run against a live server. |
 | C3b | C3a, C2b | Explorer UI part 2: richness bars and mode-fit chip in the table; sort by richness. | TODO |  | §8.1 |  |
 | C3c | C3b, C2c | Explorer UI part 3: preview drawer with record tabs (all 7 domains). | TODO |  | §8.1 |  |
 | C3d | C3c | Explorer UI part 4: drawer timeline (plain SVG), **Add to basket** and **Open as single case** buttons feeding the header chip (in-memory state). | TODO |  | §8.1 |  |
