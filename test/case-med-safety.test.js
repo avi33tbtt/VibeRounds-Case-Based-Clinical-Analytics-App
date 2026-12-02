@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows D3b1, D3b2a and D3b2b: case-catalog.js, analytic 7 "Medication safety" in V1, V2 and V4 (polypharmacy count, risky pairs from the demo list; V4 from prescribed dates, no overlap claimed). Stub pool for the logic; one real-database test at the end.
+// Checks for rows D3b1, D3b2a, D3b2b and D3b3: case-catalog.js, analytic 7 "Medication safety" in V1, V2 and V4 (polypharmacy count, risky pairs from the demo list; V4 from prescribed dates, no overlap claimed). Stub pool for the logic; one real-database test at the end.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -10,7 +10,7 @@ const quiet = { log() {}, warn() {}, error() {} };
 const M = T.MEDICATIONS;
 const P = [{ patient_id: 'p1', gender: 'female', age_years: 50 }, { patient_id: 'p2', gender: 'male', age_years: 60 }];
 
-function stub({ p = P, rx = [], rx1 = [], rx4 = [] } = {}) {
+function stub({ p = P, rx = [], rx1 = [], rx4 = [], al = [] } = {}) {
   const log = [];
   const client = { async query(sql, params) {
     log.push({ sql, params });
@@ -20,6 +20,7 @@ function stub({ p = P, rx = [], rx1 = [], rx4 = [] } = {}) {
     if (/n_asof/.test(sql) && / FROM rx GROUP BY/.test(sql)) return { rows: rx4 };
     if (/AS label/.test(sql) && / FROM rx GROUP BY/.test(sql)) return { rows: rx1 };
     if (/ FROM rx GROUP BY/.test(sql)) return { rows: rx };
+    if (/ FROM al GROUP BY/.test(sql)) return { rows: al };
     return { rows: [] };
   }, release() {} };
   return { eng: (() => { const e = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(e); return e; })(), log };
@@ -29,9 +30,9 @@ const l1 = (id, label, n, source = 'name') => ({ patient_id: id, label, source, 
 const c2 = (id, code, n = 1) => ({ patient_id: id, code, n });
 const noteOf = key => T.RISKY_PAIRS.find(x => x.a === key || x.b === key);
 
-test('the analytic is registered with V1, V2 and V4 and asks for text columns in V1 only', () => {
+test('the analytic is registered with V1, V2 and V4 and asks for the extra view columns in V1, V2 and V4', () => {
   const a = C.ANALYTICS.find(x => x.id === 'medication-safety');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1', 'v2', 'v4']);
 });
 
 const r4 = (id, code, o = {}) => ({ patient_id: id, code, n_asof: 1, n_undated: 0, n_after: 0, n_active: 0, n_ended: 0, first_date: null, last_date: null, ...o });
@@ -42,7 +43,7 @@ test('V4 lists each risky pair with first and last prescribed dates and the days
     r4('p1', M.lisinopril.code, { first_date: '2024-02-01', last_date: '2024-02-01' }), r4('p1', 'X999', { first_date: '2024-02-02', last_date: '2024-02-02' }),
     r4('p2', M.warfarin.code, { first_date: '2024-05-01', last_date: '2024-05-01' }), r4('p2', M.aspirin.code, { n_asof: 0, n_undated: 2, n_after: 0 }), r4('outsider', M.warfarin.code)] });
   const r = await s.eng.run(req({ mode: 'v4', asOf: '2024-12-31' })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
-  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'pairs']);
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'pairs', 'conflicts']);
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 4, 1, 0, 0, 0, 0], ['p2', 1, 0, 1, 0, 2, 0]]);
   assert.deepStrictEqual(r.sections[1].rows, [['p1', M.warfarin.display, M.aspirin.display, '2024-01-10', '2024-06-10', '2024-03-01', '2024-03-01', 51, noteOf('warfarin').note]]);
   assert.match(r.notes[0], /^V4 uses codes and record dates, cut at 2024-12-31/); assert.match(r.notes[0], /no overlap is claimed/); assert.match(r.notes[0], /not a reviewed interaction reference/);
@@ -74,9 +75,9 @@ test('V4 with params.supplyDays adds a labelled assumed-overlap section (an uppe
     r4('p1', M.warfarin.code, { n_asof: 3, first_date: '2024-01-10', last_date: '2024-06-10' }), r4('p1', M.aspirin.code, { first_date: '2024-03-01', last_date: '2024-03-01' }),
     r4('p2', M.lisinopril.code, { first_date: '2024-01-01', last_date: '2024-01-01' }), r4('p2', M.losartan.code, { first_date: '2024-06-01', last_date: '2024-06-01' })];
   const off = await stub({ rx4 }).eng.run(req({ mode: 'v4', asOf: '2024-12-31' }));
-  assert.deepStrictEqual(off.sections.map(x => x.id), ['overview', 'pairs']); assert.match(off.notes[0], /Assumed supply is off/); assert.ok(!/ASSUMPTION/.test(off.notes[0]));
+  assert.deepStrictEqual(off.sections.map(x => x.id), ['overview', 'pairs', 'conflicts']); assert.match(off.notes[0], /Assumed supply is off/); assert.ok(!/ASSUMPTION/.test(off.notes[0]));
   const on = await stub({ rx4 }).eng.run(req({ mode: 'v4', asOf: '2024-12-31', params: { supplyDays: 30 } })); assert.ok(E.validateResult(on).ok, E.validateResult(on).errors.join('; '));
-  assert.deepStrictEqual(on.sections.map(x => x.id), ['overview', 'pairs', 'overlap']); assert.deepStrictEqual(on.sections[1], off.sections[1], 'the observed pair table does not change');
+  assert.deepStrictEqual(on.sections.map(x => x.id), ['overview', 'pairs', 'overlap', 'conflicts']); assert.deepStrictEqual(on.sections[1], off.sections[1], 'the observed pair table does not change');
   assert.match(on.sections[2].title, /an assumption, not data/);
   assert.deepStrictEqual(on.sections[2].rows, [['p1', M.warfarin.display, M.aspirin.display, '2024-07-10', '2024-03-31', 30], ['p2', M.lisinopril.display, M.losartan.display, '2024-01-31', '2024-07-01', 0]]);
   assert.match(on.notes[0], /ASSUMPTION, not data: each record is taken to cover 30 day\(s\)/); assert.match(on.notes[0], /upper bound/); assert.match(on.notes[0], /not observed co-use/);
@@ -103,7 +104,7 @@ test('V1 counts distinct drugs named in text and finds each demo risky pair, mer
     ['p1', M.lisinopril.display, M.losartan.display, T.RISKY_PAIRS.find(x => x.a === 'lisinopril').note]]);
   assert.ok(r.notes.includes('p1: 3 drug record(s) mention a drug only after a negation word (such as "no" or "denies"), so they are left out.'));
   assert.ok(r.notes.includes('p1: 2 drug record(s) have no text, so V1 cannot read them (V2 reads their codes).'));
-  assert.match(r.notes[0], /^V1 reads text only/); assert.match(r.notes[0], /Allergy conflicts are not offered yet/); assert.match(r.notes[0], /not a reviewed interaction reference/);
+  assert.match(r.notes[0], /^V1 reads text only/); assert.match(r.notes[0], /Allergy conflicts are not offered in V1/); assert.match(r.notes[0], /not a reviewed interaction reference/);
   assert.match(r.notes[0], /does not show they were taken at the same time/); assert.ok(!JSON.stringify(r).includes('outsider'));
   assert.ok(/ AS note/.test(s.log.find(q => /WITH /.test(q.sql) && / FROM p /.test(q.sql)).sql), 'V1 asked for the text columns');
 });
@@ -117,13 +118,13 @@ test('V1: two mentions of the same drug count once, and a pair needs both drugs'
 test('V2 counts distinct coded drugs (unknown codes count, but match no pair), lists pairs with codes and counts uncoded records; reads no date or text', async () => {
   const s = stub({ rx: [c2('p1', M.warfarin.code, 5), c2('p1', M.aspirin.code, 2), c2('p1', M.clopidogrel.code), c2('p1', '999999', 9), c2('p1', ' ', 3), c2('p2', M.lisinopril.code), c2('p2', M.metformin.code), c2('ghost', M.warfarin.code, 7)] });
   const r = await s.eng.run(req()); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
-  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'pairs']);
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'pairs', 'conflicts']);
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 4, 3, 2, 3], ['p2', 2, 2, 0, 0]]);
   assert.deepStrictEqual(r.sections[1].rows, [
     ['p1', M.warfarin.display, M.warfarin.code, M.aspirin.display, M.aspirin.code, noteOf('warfarin').note],
     ['p1', M.warfarin.display, M.warfarin.code, M.clopidogrel.display, M.clopidogrel.code, T.RISKY_PAIRS.find(x => x.b === 'clopidogrel').note]]);
   assert.ok(r.notes.includes('p1: 3 drug record(s) have no code, so V2 cannot read them (V1 reads their text).'));
-  assert.match(r.notes[0], /^V2 uses codes only/); assert.match(r.notes[0], /Allergy conflicts are not offered yet/); assert.ok(!JSON.stringify(r).includes('ghost'));
+  assert.match(r.notes[0], /^V2 uses codes only/); assert.match(r.notes[0], /not a reviewed allergy or cross-reactivity reference/); assert.ok(!JSON.stringify(r).includes('ghost'));
   const q = s.log.filter(x => / FROM rx GROUP BY/.test(x.sql)); assert.strictEqual(q.length, 1);
   assert.ok(!/_date|json_content|AS note/.test(q[0].sql.slice(q[0].sql.lastIndexOf(') SELECT '))), 'no date, no text and no raw FHIR');
 });
@@ -143,6 +144,31 @@ test('missing cases and a section of more than 2000 rows are reported in both mo
 
 test('the pair list in the analytic is the one in terminology.js (every demo pair resolves to two known drugs)', () => {
   for (const p of T.RISKY_PAIRS) assert.ok(M[p.a] && M[p.b], `${p.a} / ${p.b} are in the drug dictionary`);
+});
+
+const SCT = T.SYSTEMS.snomed, PEN = T.ALLERGENS.penicillin, AMX = M.amoxicillin;
+const a2 = (id, code, o = {}) => ({ patient_id: id, code, code_system: SCT, recorded_date: null, n: 1, ...o });
+
+test('V2 lists an allergy and drug conflict only for the mapped pair, from SNOMED or system-less codes, and counts uncoded allergy records', async () => {
+  const rx = [c2('p1', AMX.code), c2('p1', M.furosemide.code), c2('p2', AMX.code)];
+  const r = await stub({ rx, al: [a2('p1', PEN.code), a2('p1', PEN.code, { code_system: null }), a2('p1', T.ALLERGENS.sulfonamide.code), a2('p1', null, { n: 2 }), a2('p2', PEN.code, { code_system: 'http://example.org/local' }), a2('outsider', PEN.code)] }).eng.run(req());
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections[2].rows, [['p1', PEN.display, PEN.code, AMX.display, AMX.code, T.ALLERGY_DRUGS[0].note]]);
+  assert.ok(r.notes.includes('p1: 2 allergy record(s) have no code, so they cannot be checked for conflicts.')); assert.ok(!JSON.stringify(r).includes('outsider'));
+  const none = await stub({ rx: [c2('p1', M.metformin.code)], al: [a2('p1', PEN.code)] }).eng.run(req()); assert.deepStrictEqual(none.sections[2].rows, [], 'an allergy without the mapped drug is no conflict');
+});
+
+test('V4 says whether the drug was prescribed after the allergy was recorded, cuts at as-of and does not guess missing dates', async () => {
+  const run = async (drug, al, asOf = '2024-12-31') => stub({ rx4: [r4('p1', AMX.code, drug)], al }).eng.run(req({ mode: 'v4', asOf, patientIds: ['p1'] }));
+  const rowOf = async (...a) => (await run(...a)).sections.find(x => x.id === 'conflicts').rows[0];
+  const at = [a2('p1', PEN.code, { recorded_date: '2024-05-01' }), a2('p1', PEN.code, { recorded_date: '2024-03-01' })];
+  assert.deepStrictEqual((await rowOf({ first_date: '2024-03-11', last_date: '2024-03-11' }, at)).slice(0, 8), ['p1', PEN.display, AMX.display, '2024-03-01', '2024-03-11', '2024-03-11', 10, 'first prescribed after the allergy was recorded']);
+  assert.strictEqual((await rowOf({ first_date: '2024-01-01', last_date: '2024-04-01' }, at))[7], 'first prescribed on or before the allergy record, and again after it');
+  assert.strictEqual((await rowOf({ first_date: '2024-03-01', last_date: '2024-03-01' }, at))[7], 'dated prescriptions all on or before the allergy record');
+  assert.strictEqual((await rowOf({ first_date: '2024-03-11', last_date: '2024-03-11' }, [a2('p1', PEN.code)]))[7], 'cannot be placed in time (a date is missing)');
+  assert.strictEqual((await rowOf({ n_asof: 0, n_undated: 1 }, at))[7], 'cannot be placed in time (a date is missing)');
+  const late = await run({ first_date: '2024-01-01', last_date: '2024-01-01' }, [a2('p1', PEN.code, { recorded_date: '2025-02-01' })]);
+  assert.deepStrictEqual(late.sections.find(x => x.id === 'conflicts').rows, []); assert.ok(late.notes.some(n => /recorded only after 2024-12-31/.test(n)));
 });
 
 const DB = process.env.TEST_DATABASE_URL;
@@ -169,6 +195,11 @@ test('on a real database the medication safety of the six demo cases agrees with
       const o1 = v1.sections[0].rows.find(x => x[0] === id); if (!/textonly/.test(id)) assert.deepStrictEqual([o1[1], o1[2]], [keys.size, want], id + ' V1 agrees with V2 (demo pack carries both)');
     }
     assert.ok(coded > 0, 'the pack has coded drugs');
+    const v4 = await run('v4');
+    for (const id of ids) {
+      const both = (await pool.query("SELECT EXISTS (SELECT 1 FROM fhir_allergy_dbx WHERE patient_id = $1 AND json_content->'code'->'coding'->0->>'code' = $2) AND EXISTS (SELECT 1 FROM fhir_medication_dbx WHERE patient_id = $1 AND medication_code = $3) AS hit", [id, PEN.code, AMX.code])).rows[0].hit;
+      for (const out of [v2, v4]) assert.strictEqual(out.sections.find(x => x.id === 'conflicts').rows.filter(x => x[0] === id).length, both ? 1 : 0, `${id} ${out.mode} conflicts`);
+    }
     const textOnly = v1.sections[0].rows.find(x => /textonly/.test(x[0])); assert.ok(textOnly && textOnly[1] > 0, 'V1 reads the text-only case');
     assert.strictEqual(v2.sections[0].rows.find(x => /textonly/.test(x[0]))[1], 0, 'V2 sees no codes for it');
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
