@@ -1,12 +1,12 @@
 'use strict';
-// Case analytics engine, part 1 (tracker row D1a): the contracts and mode rules. Pure: no database, no network, no clock.
+// Case analytics engine. Part 1 (tracker row D1a): the contracts and mode rules, pure. Part 2 (row D1b): the runner at the bottom (read-only database).
 //   - MODES / FN / modesOf / hasMode: the five user-facing modes and the internal function each one runs (same map as the cohort app).
 //   - parseMode: a missing mode means V2; an unknown or not-yet-offered mode is refused (the route answers 400 with `error`).
 //   - validateProvider: the Provider contract (plan section 7). Templates, the LLM and the future library all fit it.
 //   - validateAnalytic: the shape of one catalog analytic (plan section 5.1): an id, a title and the v1 / v3 / v4 functions it has.
 //   - validateResult: the Result shape every provider returns. Output, report and compare views render only this.
 // V3 and V5 (enriched codes) are listed but refused until phase G joins approved enrichment (NOT_READY below); source codes always win.
-// Later parts: D1b runs an analytic over case-scoped views, D1c adds the result cache and the catalog endpoint.
+// Later part: D1c adds the result cache and the catalog endpoint.
 // Self-test:  node case-analytics.js --selftest
 
 const MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];
@@ -99,7 +99,83 @@ function validateResult(r) {
   return { ok: errors.length === 0, errors };
 }
 
-module.exports = { MODES, FN, ENRICHED, NOT_READY, DEFAULT_MODE, PROVIDER_KINDS, EGRESS_LEVELS, SECTION_KINDS, hasMode, modesOf, parseMode, validateProvider, validateAnalytic, validateResult };
+// ---- Part 2 (tracker row D1b): the runner. It is the only code here that touches the database, and only through the READ-ONLY pool. ----
+// createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId }) -> { register, list, run }
+//   getPool()  returns the read-only pool (server.js passes app.locals.readonly.pool, or the main pool when no read-only role is configured).
+//   run({ analyticId, scope, patientIds, mode, asOf, params }) opens ONE read-only transaction for the whole run, builds the case-scoped
+//   views (case-scope.js: p dx ob rx pr en al im ref, restricted to patientIds as the single bound parameter $1) and calls the analytic's
+//   function for the mode:  fn(params, ctx)  ->  { sections, notes?, evidence? }.
+//   ctx = { mode, asOf, scope, cases, params, query(select, values?) }. query() runs `WITH <views> <select>` in that transaction: one SELECT only
+//   (no WITH, no semicolon), values bind from $2 up. A 60 s budget covers the whole run (SET LOCAL statement_timeout before each query).
+//   The engine wraps the analytic's output into a Result (egress: nothing sent), checks it with validateResult, and always rolls back.
+// Failures throw EngineError { status, code }: 400 BAD_REQUEST / BAD_MODE / MODE_NOT_OFFERED, 404 UNKNOWN_ANALYTIC / SCOPE_NOT_FOUND, 504 TIMEOUT, 500 INTERNAL.
+const crypto = require('crypto');
+const CS = require('./case-scope');
+const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
+const SUFFIX_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1";
+
+class EngineError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
+const validDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
+
+function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = () => crypto.randomUUID() } = {}) {
+  if (typeof getPool !== 'function') throw new Error('createEngine needs getPool');
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600000) throw new Error('timeoutMs must be 1 to 600000');
+  const catalog = new Map();
+  const register = a => {
+    const v = validateAnalytic(a); if (!v.ok) throw new Error('Invalid analytic: ' + v.errors.join('; '));
+    if (catalog.has(a.id)) throw new Error(`Analytic "${a.id}" is already registered`);
+    catalog.set(a.id, a);
+  };
+  const list = () => [...catalog.values()].map(a => ({ id: a.id, title: a.title, modes: modesOf(a) }));
+
+  async function run(req) {
+    const r = req && typeof req === 'object' ? req : {};
+    const a = typeof r.analyticId === 'string' ? catalog.get(r.analyticId) : undefined;
+    if (!a) throw new EngineError(404, 'UNKNOWN_ANALYTIC', 'Unknown analytic.');
+    const m = parseMode(r.mode); if (m.error) throw new EngineError(400, 'BAD_MODE', m.error);
+    if (!hasMode(a, m.mode)) throw new EngineError(400, 'MODE_NOT_OFFERED', `${a.title} is not offered in mode ${m.mode.toUpperCase()}. It offers: ${modesOf(a).map(x => x.toUpperCase()).join(', ')}.`);
+    const asOf = r.asOf === undefined || r.asOf === null ? null : r.asOf;
+    if (asOf !== null && !validDate(asOf)) throw new EngineError(400, 'BAD_REQUEST', 'asOf must be a real YYYY-MM-DD date.');
+    const params = r.params === undefined ? {} : r.params;
+    if (!isObj(params)) throw new EngineError(400, 'BAD_REQUEST', 'params must be an object.');
+    const pool = getPool(), client = await pool.connect();
+    let views, caught = null;
+    try {
+      const names = (await client.query(SUFFIX_SQL)).rows.map(x => x.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x));
+      if (!CS.parseScope(r.scope)) throw new EngineError(400, 'BAD_REQUEST', 'Invalid scope.');
+      if (!CS.scopeExists(r.scope, names)) throw new EngineError(404, 'SCOPE_NOT_FOUND', 'That batch or group does not exist.');
+      try { views = CS.buildScopedViews(r.scope, names, r.patientIds); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
+      const deadline = now() + timeoutMs;
+      await client.query('BEGIN READ ONLY');
+      const query = async (select, values = []) => {
+        if (typeof select !== 'string' || !/^\s*SELECT\b/i.test(select) || select.includes(';')) throw new Error('query() takes one SELECT, no semicolon, no WITH.');
+        if (!Array.isArray(values) || values.length > 50) throw new Error('query() values must be a short list.');
+        const left = deadline - now(); if (left <= 0) throw new EngineError(504, 'TIMEOUT', 'The analytic ran out of time.');
+        await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(left))}`);
+        return (await client.query(`${views.with} ${select}`, [views.params[0], ...values])).rows;
+      };
+      const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query });
+      const o = isObj(out) ? out : {};
+      const result = { provider: 'case-analytics', runId: newRunId(), mode: m.mode, scope: { cases: views.params[0].slice(), asOf },
+        sections: o.sections === undefined ? [] : o.sections, notes: o.notes === undefined ? [] : o.notes, evidence: o.evidence === undefined ? [] : o.evidence,
+        egress: { sent: false, categories: [], bytes: 0, payloadHash: null } };
+      const v = validateResult(result);
+      if (!v.ok) throw new EngineError(500, 'INTERNAL', `Analytic "${a.id}" returned a bad result: ${v.errors.slice(0, 3).join('; ')}`);
+      return result;
+    } catch (e) {
+      caught = e;
+      if (e instanceof EngineError) throw e;
+      if (e && e.code === '57014') throw new EngineError(504, 'TIMEOUT', 'The analytic ran out of time.');
+      throw new EngineError(500, 'INTERNAL', 'The analytic failed.');
+    } finally {
+      try { if (views) await client.query('ROLLBACK'); } catch { /* the connection is released below either way */ }
+      client.release(caught && !(caught instanceof EngineError && caught.status < 500) ? caught : undefined);
+    }
+  }
+  return { register, list, run };
+}
+
+module.exports = { MODES, FN, ENRICHED, NOT_READY, DEFAULT_MODE, PROVIDER_KINDS, EGRESS_LEVELS, SECTION_KINDS, hasMode, modesOf, parseMode, validateProvider, validateAnalytic, validateResult, createEngine, EngineError };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
