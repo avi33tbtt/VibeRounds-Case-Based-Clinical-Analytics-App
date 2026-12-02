@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 27 | 8 | D1d4 |
+| D Case engine and analytics | 27 | 9 | D2a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D1d3-2026-12-02.zip`. Last commit pushed to the project repo: `b340c9a` (D1d2, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D1d4-2026-12-02.zip`. Last commit pushed to the project repo: `b340c9a` (D1d2, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | D1d4 | case-D1d4-2026-12-02.zip | `case-catalog.js` (V4 status column on problems and drugs; `text: ['v1','v4']`), `test/case-catalog.test.js` | 2 new stub + 1 real-DB test pass; with analytics, run, cache, routes, case-scope, readiness, cases, explorer, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 130 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 11 breakage checks seen (2 survived, tests strengthened) | |
 | 2026-12-02 | D1d3 | case-D1d3-2026-12-02.zip | `case-catalog.js` (`snapshotV1`, `text: ['v1']`), `case-analytics.js` (analytic `text` flag; engine builds views with `{text}`), `test/case-catalog.test.js`, `test/case-analytics-routes.test.js`, `test/case-readiness.test.js` (V1 now offered) | 5 new stub + 1 real-DB test pass; with analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, explorer-db, readonly, permissions, audit, auth, scaffold, vendor, readiness-ui 128 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 10 breakage checks seen (3 survived, tests strengthened) | |
 | 2026-12-02 | D1d2 | case-D1d2-2026-12-02.zip | `case-scope.js` (`TEXT_COLS`, `buildScopedViews` option `text`; selftest extended), `test/case-scope.test.js` | 2 new pass (1 static + 1 real-DB); with case-scope, catalog, analytics, run, cache, routes, readiness, cases, explorer-list, explorer-db, readonly, permissions, audit, auth, scaffold, vendor 114 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 10 breakage checks seen (1 survived, test strengthened) | |
 | 2026-12-02 | D1d1 | case-D1d1-2026-12-02.zip | `case-catalog.js` (`snapshotV4`, V4 offered), `test/case-catalog.test.js`, `test/case-analytics-routes.test.js` and `test/case-readiness.test.js` (V4 now offered) | 6 new pass (5 stub + 1 real-DB, plus a boundary check in the DB test); with analytics, run, cache, routes, case-scope, readiness, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor 110 pass, 1 skip (cohort checkout), PostgreSQL 16, Node 22; selftests pass; 12 breakage checks seen (2 survived, tests strengthened) | |

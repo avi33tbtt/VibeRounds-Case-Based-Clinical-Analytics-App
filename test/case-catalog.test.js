@@ -134,9 +134,9 @@ const d4 = (id, code, n_asof, first, last, extra = {}) => ({ patient_id: id, cod
 test('V4 lists codes with first and last recorded date, leaves out records after the as-of date, and counts undated ones', async () => {
   const s = stub({
     p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }, { patient_id: 'p2', gender: 'male', age_years: 30 }],
-    dx4: [d4('p2', 'ZZZ', 1, '2021-02-03', '2021-02-03'), d4('outsider', 'X', 9, '2020-01-01', '2020-01-02'), d4('p1', DM.code, 2, '2019-05-01', '2020-06-07', { code_system: 'http://snomed.info/sct', n_undated: 1, n_after: 3 }),
+    dx4: [d4('p2', 'ZZZ', 1, '2021-02-03', '2021-02-03', { n_ended: 1 }), d4('outsider', 'X', 9, '2020-01-01', '2020-01-02'), d4('p1', DM.code, 2, '2019-05-01', '2020-06-07', { code_system: 'http://snomed.info/sct', n_undated: 1, n_after: 3, n_active: 1, n_ended: 1 }),
       d4('p1', '555', 0, null, null, { n_after: 2 }), d4('p1', null, 0, null, null, { n_after: 1, n_undated: 2 })],
-    rx4: [d4('p1', MET.code, 4, '2020-01-01', '2020-12-01', { n_after: 1 }), d4('p2', null, 3, '2020-01-01', '2020-01-09')],
+    rx4: [d4('p1', MET.code, 4, '2020-01-01', '2020-12-01', { n_after: 1, n_ended: 2 }), d4('p2', null, 3, '2020-01-01', '2020-01-09')],
     en4: [{ patient_id: 'p1', last_date: '2020-12-24' }, { patient_id: 'p2', last_date: null }],
     al: [{ patient_id: 'p1', substance: PEN.code, reaction: 'rash', severity: 'mild', n: 1 }]
   });
@@ -144,17 +144,28 @@ test('V4 lists codes with first and last recorded date, leaves out records after
   const [ov, pb, dr, al] = r.sections;
   assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'problems', 'drugs', 'allergies']);
   assert.deepStrictEqual(ov.rows, [['p1', 41, 'female', 1, 3, 1, 0, 1, '2020-12-24', 7, 3], ['p2', 30, 'male', 1, 0, 0, 3, 0, null, 0, 0]]);
-  assert.deepStrictEqual(pb.rows, [['p1', DM.code, 'http://snomed.info/sct', DM.display, 2, '2019-05-01', '2020-06-07', 1], ['p2', 'ZZZ', null, null, 1, '2021-02-03', '2021-02-03', 0]]);
-  assert.deepStrictEqual(dr.rows, [['p1', MET.code, MET.display, 4, '2020-01-01', '2020-12-01', 0]]);
+  assert.deepStrictEqual(pb.rows, [['p1', DM.code, 'http://snomed.info/sct', DM.display, 2, '2019-05-01', '2020-06-07', 1, 'active'], ['p2', 'ZZZ', null, null, 1, '2021-02-03', '2021-02-03', 0, 'resolved']]);
+  assert.deepStrictEqual(dr.rows, [['p1', MET.code, MET.display, 4, '2020-01-01', '2020-12-01', 0, 'ended']]);
   assert.deepStrictEqual(al.rows, [['p1', PEN.code, PEN.display, 'rash', 'mild', 1]]);
   assert.ok(!JSON.stringify(r).includes('outsider'));
-  assert.match(r.notes[0], /codes and record dates.*dated after 2021-01-01 are left out and counted.*not part of V4 yet.*Allergy records carry no date/);
+  assert.match(r.notes[0], /codes and record dates.*dated after 2021-01-01 are left out and counted.*not rebuilt as of the date.*Allergy records carry no date/);
   assert.ok(r.notes.includes('p1: 1 coded problem(s) and 0 coded drug(s) have records only after 2021-01-01, so they are left out.'));
   assert.ok(r.notes.includes('p1: 3 problem record(s) have no code, so V4 cannot list them (V1 reads their text).'));
   assert.ok(r.notes.includes('p2: 3 drug record(s) have no code, so V4 cannot list them (V1 reads their text).'));
   assert.ok(r.notes.includes('p1: 3 problem or drug record(s) have no date; they are counted but cannot be placed in time.'));
   assert.deepStrictEqual([r.mode, r.scope, r.egress.sent], ['v4', { cases: ['p1', 'p2'], asOf: '2021-01-01' }, false]);
   assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+});
+
+test('V4 status: active wins, ended is resolved for problems and ended for drugs, no status is an empty cell, and the status lists are constants', async () => {
+  const s = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }], dx4: [d4('p1', 'A', 1, '2020-01-01', '2020-01-01', { n_active: 1, n_ended: 5 }), d4('p1', 'B', 1, '2020-01-01', '2020-01-01', { n_ended: 1 }), d4('p1', 'C', 1, '2020-01-01', '2020-01-01')], rx4: [d4('p1', 'M1', 1, '2020-01-01', '2020-01-01', { n_active: 2 }), d4('p1', 'M2', 1, '2020-01-01', '2020-01-01', { n_ended: 1 })] });
+  const r = await s.eng.run(req4({ asOf: '2021-01-01', patientIds: ['p1'] }));
+  assert.deepStrictEqual(r.sections[1].rows.map(x => [x[1], x[8]]), [['A', 'active'], ['B', 'resolved'], ['C', null]]);
+  assert.deepStrictEqual(r.sections[2].rows.map(x => [x[1], x[7]]), [['M1', 'active'], ['M2', 'ended']]);
+  const q = s.log.filter(x => /n_active/.test(x.sql)).map(x => x.sql.slice(x.sql.lastIndexOf(') SELECT ') + 2));
+  assert.strictEqual(q.length, 2); for (const x of q) { assert.ok(!/json_content|note|display/.test(x), x); assert.ok(/lower\(status\) IN \('active'/.test(x)); assert.ok(/\$2::date IS NULL OR/.test(x)); }
+  assert.ok(/\('active', 'recurrence', 'relapse'\)/.test(q[0]) && /\('active'\)/.test(q[1]) && r.sections[1].cols.at(-1) === 'Status (as stored)' && r.sections[2].cols.at(-1) === 'Status (as stored)');
+  assert.ok(/'resolved', 'inactive', 'remission'/.test(q[0]) && /'completed', 'stopped', 'cancelled'/.test(q[1]));
 });
 
 test('V4 queries are scoped and parameterised: the as-of date is a value, no raw FHIR, birth date only inside the age', async () => {
@@ -291,14 +302,15 @@ test('V1 lists problems and drugs by their text, counts records without text, sh
   assert.ok(!/\d{4}-\d{2}-\d{2}/.test(JSON.stringify(r.sections)), 'no date in the output');
 });
 
-test('only V1 asks for the text columns; V2 and V4 views are unchanged; V1 SQL names no code or date column and no raw FHIR', async () => {
+test('V1 and V4 ask for the text columns, V2 does not; V1 SQL names no code or date column and no raw FHIR', async () => {
   const s = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] });
   await s.eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
   const w1 = viewsWith(s); assert.strictEqual((w1.match(/ AS note/g) || []).length, 2); assert.ok(/ AS display/.test(w1));
   const body1 = s.log.filter(q => / FROM (dx|rx) GROUP BY/.test(q.sql)).map(q => q.sql.slice(q.sql.lastIndexOf(') SELECT ') + 2));
   assert.strictEqual(body1.length, 2);
   for (const q of body1) { assert.ok(!/json_content|\bcode\b|medication_code|onset_date|prescribed_date/.test(q), q); assert.ok(/\$1|GROUP BY 1, 2, 3/.test(q)); assert.ok(q.includes('left(btrim(note), 120)') && !q.includes('400'), 'a narrative is cut to 120 characters'); }
-  for (const mode of ['v2', 'v4']) { const t = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] }); await t.eng.run(req({ mode, patientIds: ['p1'], asOf: '2026-01-31' })); assert.ok(!/ AS note| AS display/.test(viewsWith(t)), mode + ' views have no text columns'); }
+  { const t = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] }); await t.eng.run(req({ mode: 'v2', patientIds: ['p1'] })); assert.ok(!/ AS note| AS display| AS status/.test(viewsWith(t)), 'V2 views have no text columns'); }
+  { const t = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] }); await t.eng.run(req({ mode: 'v4', patientIds: ['p1'], asOf: '2026-01-31' })); assert.ok(/ AS status/.test(viewsWith(t)), 'V4 views have the status column'); }
   assert.ok(!/json_content/.test(w1.split(' AS note').join('').replace(/json_content->/g, '')), 'json_content only inside the fixed text expressions');
 });
 
@@ -347,5 +359,32 @@ test('on a real database the V1 snapshot of the six demo cases agrees with the b
     const out = JSON.stringify(body); assert.ok(!/\d{4}-\d{2}-\d{2}/.test(out.replace(/2026-03-01/g, '')), 'no record date in V1'); assert.ok(!out.includes('Demo Case'), 'no patient name in the output');
     assert.ok(!/<[a-z]/i.test(JSON.stringify([pb.rows, dr.rows])), 'tags are stripped from narrative text');
     for (const x of [...pb.rows, ...dr.rows]) assert.ok(x[1].length <= (x[2] === 'narrative' ? 120 : 200) && ['name', 'narrative'].includes(x[2]), 'text is cut to its limit: ' + x[1]);
+  } finally { await new Promise(r => srv.close(r)); await pool.end(); }
+});
+
+test('on a real database the V4 status of the six demo cases agrees with the stored status', { skip: DB ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
+  const { Pool } = require('pg'), S = require('../server'), { buildDemoPack } = require('../demo-pack');
+  const pool = new Pool({ connectionString: DB });
+  for (const x of (await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND (table_name LIKE 'fhir\\_%' OR table_name IN ('case_sets','case_templates','llm_consent'))")).rows) await pool.query(`DROP TABLE IF EXISTS "${x.table_name}" CASCADE`);
+  const app = S.createApp({ pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'pw' }, logger: quiet, auditStore: { async init() {}, async append() {} } });
+  const srv = await new Promise(r => { const x = app.listen(0, () => r(x)); });
+  const call = (path, body) => fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-import-password': 'pw' }, body: JSON.stringify(body) });
+  try {
+    assert.strictEqual((await call('/api/init-schema', {})).status, 200);
+    const pack = buildDemoPack(), ids = pack.cases.map(c => c.patientId);
+    assert.strictEqual((await call('/api/import-fhir', { attested: true, batchId: 'dbx', bundle: pack.bundle })).status, 200);
+    const AS = '2025-06-30', body = await (await call('/api/case-analytics/run', { id: 'case-snapshot', mode: 'v4', cases: ids.map(id => `batch:dbx/${id}`), context: { asOf: AS } })).json();
+    assert.ok(body.success, JSON.stringify(body));
+    const [, pb, dr] = body.result.sections; let active = 0, other = 0;
+    for (const x of pb.rows) {
+      const m = (await pool.query("SELECT lower(json_content->'clinicalStatus'->'coding'->0->>'code') AS st FROM fhir_diagnosis_dbx WHERE patient_id = $1 AND code = $2 AND (onset_date IS NULL OR onset_date::date <= $3::date)", [x[0], x[1], AS])).rows.map(r => r.st);
+      const want = m.some(v => ['active', 'recurrence', 'relapse'].includes(v)) ? 'active' : m.some(v => ['resolved', 'inactive', 'remission'].includes(v)) ? 'resolved' : null;
+      assert.strictEqual(x[8], want, x[0] + ' ' + x[1]); x[8] === 'active' ? active++ : other++;
+    }
+    for (const x of dr.rows) {
+      const m = (await pool.query("SELECT lower(json_content->>'status') AS st FROM fhir_medication_dbx WHERE patient_id = $1 AND medication_code = $2 AND (prescribed_date IS NULL OR prescribed_date::date <= $3::date)", [x[0], x[1], AS])).rows.map(r => r.st);
+      assert.strictEqual(x[7], m.includes('active') ? 'active' : m.some(v => ['completed', 'stopped', 'cancelled'].includes(v)) ? 'ended' : null, x[0] + ' ' + x[1]);
+    }
+    assert.ok(active > 0, 'the pack has an active problem');
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
 });
