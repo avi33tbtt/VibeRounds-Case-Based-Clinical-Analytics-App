@@ -59,6 +59,7 @@ function buildListSql(suffixes, f) {
   if (!Array.isArray(suffixes) || !suffixes.length || !suffixes.every(s => typeof s === 'string' && SUFFIX_RE.test(s))) throw new Error('Invalid batch suffix');
   const params = [], where = [];
   const add = v => { params.push(v); return '$' + params.length; };
+  if (Array.isArray(f.ids)) where.push(`patient_id = ANY(${add(f.ids)}::text[])`);   // internal only (row C5b): parseListQuery never sets it
   if (f.q) where.push(`patient_id ILIKE ${add('%' + likeEscape(f.q) + '%')} ESCAPE '\\'`);
   if (f.gender) where.push(`LOWER(gender) = ${add(f.gender)}`);
   if (f.ageMin != null) where.push(`age_years >= ${add(f.ageMin)}`);

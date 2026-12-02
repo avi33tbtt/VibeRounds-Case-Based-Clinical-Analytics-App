@@ -11,7 +11,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 13 | C5b |
+| C Explorer and case basket | 15 | 14 | C5c |
 | D Case engine and analytics | 24 | 5 | D1d |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
@@ -21,13 +21,14 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D1c3-2026-12-02.zip`. Last commit pushed to the project repo: `9ac36c4` (D1c2, checked with git log). Cohort pin: `1589e5c`.
+Last delivered zip: `case-C5b-2026-12-02.zip`. Last commit pushed to the project repo: `ccaf61b` (D1c3, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
-| 2026-12-02 | D1c3 | case-D1c3-2026-12-02.zip | `case-catalog.js` (new, `--selftest`), `server.js` (registers the catalog at start), `test/case-catalog.test.js`, `test/case-analytics-routes.test.js` (catalog expectation) | 8 new pass (7 stub + 1 real-DB); with case-analytics, run, cache, routes, case-scope, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor 95 pass, 1 skip, PostgreSQL 16, Node 22; selftests pass; 13 breakage checks seen (1 survived, test strengthened) | |
+| 2026-12-02 | C5b | case-C5b-2026-12-02.zip | `cases.js` (`GET /api/cases/:id/readiness`, `buildReadiness`), `explorer.js` (internal `ids` filter), `test/case-readiness.test.js`, `test/permissions.test.js` (matrix entry) | 9 new pass (8 stub + 1 real-DB); with cases, cases-db, explorer-list, explorer-db, permissions, audit, auth, readonly, scaffold, vendor, case-scope, case-catalog, case-analytics-routes 78 pass, 1 skip, PostgreSQL 16, Node 22; selftests pass; 13 breakage checks seen (2 survived, tests strengthened) | |
+| 2026-12-02 | D1c3 | case-D1c3-2026-12-02.zip | `case-catalog.js` (new, `--selftest`), `server.js` (registers the catalog at start), `test/case-catalog.test.js`, `test/case-analytics-routes.test.js` (catalog expectation) | 8 new pass (7 stub + 1 real-DB); with case-analytics, run, cache, routes, case-scope, cases, explorer-list, readonly, permissions, audit, auth, scaffold, vendor 95 pass, 1 skip, PostgreSQL 16, Node 22; selftests pass; 13 breakage checks seen (1 survived, test strengthened) | ccaf61b |
 | 2026-12-02 | D1c2 | case-D1c2-2026-12-02.zip | `case-analytics.js` (`register`, engine `requireCases`), `server.js` (mount), `security.js` (catalog audit rule; pin recorded), `vendor-pin.json`, `test/case-analytics-routes.test.js`, `test/permissions.test.js` (matrix) | 7 new pass (6 stub + 1 real-DB); matrix, audit, auth, readonly, vendor, scaffold, cases, case-scope, explorer-list, engine tests 87 pass, 1 skip, PostgreSQL 16, Node 22; selftests pass; 21 breakage checks seen (1 equivalent) | 9ac36c4 |
 | 2026-12-02 | D1c1 | case-D1c1-2026-12-02.zip | `case-analytics.js` (`createResultCache`, `cacheKey`, engine `cache` option), `test/case-analytics-cache.test.js` | 7 new pass (6 stub + 1 real-DB); with case-analytics, run, case-scope, cases, readonly, permissions, scaffold, vendor 65 pass, 1 skip, PostgreSQL 16, Node 22; 19 breakage checks seen (all caught) | b753d91 |
 | 2026-12-02 | (split) | case-D1c-split-2026-12-02.zip | D1c split into D1c1 (cache), D1c2 (catalog and run routes), D1c3 (Case snapshot V2); dependents C5b, D1d, D8a, F1b, F3a, G1a now need D1c3 (tracker only) | n/a | |
@@ -150,7 +151,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | C4b | C4a, C3d | Basket chip UI and save/load/rename/delete case set. | DONE | 2026-12-02 | §8 | Basket panel in Case workspace (chip opens it): remove, clear, save, update, load with orphan warning, inline rename, two-step delete. Fires `case-set-loaded`. In memory. No live server run. |
 | C4c | C4b | Case context form (reason, focus concepts, index event, window, as-of, mode) saved in `case_sets.context`; mode selector wired. | DONE | 2026-12-02 | §2 CD-1, §8.2 | Context form in Case workspace: reason, concepts, index event, window (daysBefore/After), as-of; saved by PUT with the loaded set. Mode saved and restored. Adds S.caseSet. No live server run. |
 | C5a | C4c, C2c | Case snapshot header UI (age, sex, key problems, active drugs, allergies, date range) from explorer data. | DONE | 2026-12-02 | §8.2 | Snapshot at top of Case workspace: age, sex, active problems and drugs (source status only, noted when none), allergies, date range; case picker. One audited read per case. No live server run. |
-| C5b | C4c, D1c3 | `/api/cases/:id/readiness`: per mode, which catalog analytics can run and the reason when not; no full run. | TODO |  | §5, §10 | Needs D1c3 catalog |
+| C5b | C4c, D1c3 | `/api/cases/:id/readiness`: per mode, which catalog analytics can run and the reason when not; no full run. | DONE | 2026-12-02 | §5, §10 | `GET /api/cases/:id/readiness` in `cases.js` (`buildReadiness`); fit per mode from richness flags (explorer SQL, internal `ids` filter). Reasons grouped; orphans listed, not counted. No V3/V5 yet. |
 | C5c | C5b, C5a | Readiness strip UI with hover reasons. | TODO |  | §8.2 |  |
 
 ## PHASE D: Case engine and analytics
