@@ -5,6 +5,7 @@
 //   GET    /api/cases/:id    one case set with its keys, context and `orphans` (ids no longer present in the scope)
 //   PUT    /api/cases/:id    any of name, keys (or scope + patientIds), context (null clears it); the rest stays
 //   DELETE /api/cases/:id
+//   GET    /api/cases/:id/readiness   (row C5b) per mode and catalog analytic: can it run on every case, and why not. Reads only richness flags.
 // Owner-scoped: every query carries the caller's user id, and another user's id answers 404 (never 403, so existence does not leak).
 // The basket is validated by case-scope.js (same rules the Explorer shows), and every patient id must exist in the scope now.
 // case_sets is NOT readable by the read-only role (it holds patient ids), so it is read and written through the main pool; only the
@@ -64,6 +65,25 @@ function parseBasketInput(body) {
 
 const shapeSummary = r => ({ id: r.id, name: r.name, scope: r.batch_scope, patientCount: (r.patient_ids || []).length, createdAt: r.created_at && new Date(r.created_at).toISOString(), updatedAt: r.updated_at && new Date(r.updated_at).toISOString() });
 const shapeFull = (r, orphans) => ({ ...shapeSummary(r), keys: (r.patient_ids || []).map(id => C.caseKey(r.batch_scope, id)), patientIds: r.patient_ids, context: r.context || null, orphans });
+
+// ---- Readiness (row C5b) ----
+// buildReadiness(analytics, modes, cases) -> { <mode>: [{ id, title, offered, ok, ready, total, missing: [case keys], reasons: [text] }] }
+//   analytics: [{ id, title, modes }] from the engine catalog; cases: [{ key, found, v1, v2, v4 }] (does the data fit each mode).
+//   An analytic is ok in a mode when the mode is offered AND every case that still exists fits it. Cases gone from the data (orphans) are not counted.
+const UP = m => m.toUpperCase();
+const WHY = { v1: () => 'no narrative text', v2: () => 'no coded records', v4: c => (c.v2 ? 'codes but no dates' : 'no coded records') };
+function buildReadiness(analytics, modes, cases) {
+  const live = cases.filter(c => c.found), total = live.length, out = {};
+  for (const m of modes) out[m] = analytics.map(a => {
+    const base = { id: a.id, title: a.title, offered: a.modes.includes(m) };
+    if (!base.offered) return { ...base, ok: false, ready: 0, total, missing: [], reasons: [`${a.title} is not offered in ${UP(m)}; it offers ${a.modes.map(UP).join(', ') || 'no mode yet'}.`] };
+    if (total === 0) return { ...base, ok: false, ready: 0, total, missing: [], reasons: ['No case in this set exists in the data now.'] };
+    const gone = live.filter(c => !c[m]), why = new Map();
+    for (const c of gone) { const w = (WHY[m] || (() => 'not enough data'))(c); why.set(w, (why.get(w) || 0) + 1); }
+    return { ...base, ok: gone.length === 0, ready: total - gone.length, total, missing: gone.map(c => c.key), reasons: [...why].map(([w, n]) => `${n} of ${total} case(s) have ${w}, so ${UP(m)} cannot run for them.`) };
+  });
+  return out;
+}
 
 function register(app, { pool } = {}) {
   const db = () => (app.locals.readonly && app.locals.readonly.pool) || pool;
@@ -135,6 +155,23 @@ function register(app, { pool } = {}) {
       res.json({ success: true, case: shapeFull(r.rows[0], []) });
     } catch (err) { fail(res, 'case update failed:', err); }
   });
+  app.get('/api/cases/:id/readiness', async (req, res) => {
+    const id = idOf(req, res); if (!id) return;
+    try {
+      const r = await pool.query('SELECT * FROM case_sets WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2', [id, owner(req)]);
+      if (!r.rows.length) return res.status(404).json({ success: false, error: 'No such case set.' });
+      const row = r.rows[0], suffixes = C.scopeSuffixes(row.batch_scope, await suffixesOf());
+      if (!suffixes.length) return res.status(404).json({ success: false, error: 'No such batch or group.', code: 'SCOPE_NOT_FOUND' });
+      const EX = require('./explorer'), A = require('./case-analytics');
+      const q = EX.buildListSql(suffixes, { ids: row.patient_ids, q: null, concept: null, gender: null, ageMin: null, ageMax: null, hasDates: null, hasCodes: null, sort: 'id', limit: 1000, offset: 0 });
+      const fit = new Map();                                    // a patient in several batches of a group fits a mode if any copy does
+      for (const p of EX.shapeRows((await db().query(q.sql, q.params)).rows, row.batch_scope)) { const f = fit.get(p.patientId) || { v1: false, v2: false, v4: false }; for (const m of Object.keys(f)) f[m] = f[m] || p.modeFit[m]; fit.set(p.patientId, f); }
+      const cases = row.patient_ids.map(pid => ({ key: C.caseKey(row.batch_scope, pid), found: fit.has(pid), ...(fit.get(pid) || { v1: false, v2: false, v4: false }) }));
+      const analytics = (app.locals.caseAnalytics && app.locals.caseAnalytics.list()) || [];
+      const modes = A.MODES.filter(m => !A.NOT_READY.has(m));   // V3 and V5 join here in phase G (their data fit is not computed yet)
+      res.json({ success: true, caseSetId: id, scope: row.batch_scope, defaultMode: A.DEFAULT_MODE, cases, orphans: cases.filter(c => !c.found).map(c => c.key), modes: buildReadiness(analytics, modes, cases) });
+    } catch (err) { fail(res, 'case readiness failed:', err); }
+  });
   app.delete('/api/cases/:id', async (req, res) => {
     const id = idOf(req, res); if (!id) return;
     try {
@@ -145,7 +182,7 @@ function register(app, { pool } = {}) {
   });
 }
 
-module.exports = { register, parseId, parseName, parseContext, parseBasketInput, MAX_SETS };
+module.exports = { register, parseId, parseName, parseContext, parseBasketInput, buildReadiness, MAX_SETS };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
@@ -159,6 +196,10 @@ module.exports.selftest = () => {
   assert.deepStrictEqual(M.parseBasketInput({ keys: ['batch:d/p1', 'batch:d/p2', 'batch:d/p1'] }), { scope: 'batch:d', patientIds: ['p1', 'p2'] });
   assert.deepStrictEqual(M.parseBasketInput({ scope: 'group:d', patientIds: ['p1'] }), { scope: 'group:d', patientIds: ['p1'] });
   for (const b of [{}, { keys: [] }, { keys: ['batch:d/p1', 'batch:e/p2'] }, { keys: ['junk'] }, { keys: Array.from({ length: 21 }, (_, i) => 'batch:d/p' + i) }, { scope: 'batch:d', patientIds: [] }, { scope: 'batch:d', patientIds: ["p'; DROP"] }, { scope: 5, patientIds: ['p'] }]) assert.ok(M.parseBasketInput(b).error, JSON.stringify(b));
+  const an = [{ id: 'a', title: 'A', modes: ['v2'] }], cs = [{ key: 'k1', found: true, v1: true, v2: true, v4: false }, { key: 'k2', found: true, v1: false, v2: false, v4: false }, { key: 'k3', found: false, v1: false, v2: false, v4: false }];
+  const rd = M.buildReadiness(an, ['v1', 'v2', 'v4'], cs);
+  assert.deepStrictEqual(rd.v2[0], { id: 'a', title: 'A', offered: true, ok: false, ready: 1, total: 2, missing: ['k2'], reasons: ['1 of 2 case(s) have no coded records, so V2 cannot run for them.'] });
+  assert.strictEqual(rd.v1[0].offered, false); assert.match(rd.v4[0].reasons[0], /V2/); assert.strictEqual(M.buildReadiness(an, ['v2'], [cs[0]]).v2[0].ok, true);
   console.log('cases.js self-test: all checks passed');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();
