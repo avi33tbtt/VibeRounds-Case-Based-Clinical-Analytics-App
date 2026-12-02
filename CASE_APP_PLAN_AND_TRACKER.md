@@ -13,7 +13,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
-| E Templates | 10 | 0 | E1a |
+| E Templates | 10 | 1 | E1b |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D9b-2026-12-03.zip`. Repo HEAD when cloned: `ef7ec7f` (D7c is present; earlier snapshot said `9cfb6f8`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-E1a-2026-12-03.zip`. Repo HEAD when cloned: `ef7ec7f` (D7c is present; earlier snapshot said `9cfb6f8`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | E1a | case-E1a-2026-12-03.zip (includes D9b) | `templates.js` (new, pure, `--selftest`), `test/templates.test.js` (9 tests); also the D9b files `smoke.js`, `test/smoke.test.js` | `test/templates.test.js`: 9 of 9 pass, selftest passes, Node 22; 5 breakage checks seen, all caught. D9b still NOT run (no tests, no PostgreSQL smoke) | |
 | 2026-12-03 | D9b | case-D9b-2026-12-03.zip | `smoke.js` (analytics 4, 5, 6, 10, 11, 12, 13: `PART2`, `SUMS`, `sumProblems`, `dqProblems`, order checks for encounter timeline and pathway; what-changed gets `args.since`), `test/smoke.test.js` (5 new tests, 1 changed, DB test counts part 2) | Not run yet (you asked for the zip first); only `node --check` on the 2 files passed. Found: the run route reads analytic params from `args`, not `params`. Real-DB run may still show wrong rules of mine | |
 | 2026-12-03 | D9a | case-D9a-2026-12-03.zip | `smoke.js` (new: pure checks plus harness), `package.json` (`smoke` script runs it), `test/smoke.test.js` (10 tests) | smoke, scaffold, vendor, permissions tests with PostgreSQL 16: 27 tests, 26 pass, 0 fail, 1 skip (cohort checkout); `npm run smoke` on the demo pack: 28 ok, 0 failed; 11 checker breaks caught by the unit tests, 1 wrong analytic caught by the real run. Found: undated rows have no Order (rule written to match). Full suite not run | |
 | 2026-12-03 | D8d | case-D8d-2026-12-03.zip | `index.html` (Output: Download JSON, Load a saved output file, `checkOutputFile`, data-use note), `test/output-ui.test.js` (6 new tests) | Output, ui-shell, permissions, scaffold, readiness-ui, case-snapshot-ui, explorer-ui: 83 tests, 83 pass, 0 fail, Node 22; 6 breakage checks seen, all caught. Full suite not run; file download and picker not tried in a real browser | |
@@ -280,7 +281,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| E1a | D1a | `templates.js` part 1: template JSON schema and pure validator (no code, known analytic ids and modes); selftest. | TODO |  | §7.1 |  |
+| E1a | D1a | `templates.js` part 1: template JSON schema and pure validator (no code, known analytic ids and modes); selftest. | DONE | 2026-12-03 | §7.1 | `templates.js`: `validateTemplate` (shape, status, appliesWhen, steps vs catalog modes, JSON-only params, layout, narrative placeholders); no code allowed. Layout item is `{step, title?}`. |
 | E1b | E1a | `templates.js` part 2: `appliesWhen` matcher and deterministic suggestion; selftest. | TODO |  | §7.1 |  |
 | E2a | E1a, D2a | Template runner part 1: resolve params from case context, readiness check, run steps for the mode. | TODO |  | §7.1 |  |
 | E2b | E2a | Template runner part 2: skip-and-list steps not offered, assemble `Result` with fixed narrative placeholders. | TODO |  | §7.1 |  |
