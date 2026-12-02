@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 60 | 42 | D7c |
+| D Case engine and analytics | 60 | 43 | D8a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D7b-2026-12-03.zip`. Repo HEAD when cloned: `9cfb6f8` (D5b4 is present; earlier snapshot said `990b706`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D7c-2026-12-03.zip`. Repo HEAD when cloned: `9cfb6f8` (D5b4 is present; earlier snapshot said `990b706`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D7c | case-D7c-2026-12-03.zip | `case-catalog.js` (`qualityV1`, `SQL_DQ1`; `data-quality` version 3, V1, V2, V4, `text: ['v1','v2','v4']`; selftest generic), `test/case-quality.test.js` (3 V1 stub tests, mode test updated), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Catalog, routes, readiness, quality, changed, pathway tests: 57 tests, 50 pass, 0 fail, 7 skip (real-DB, no PostgreSQL), Node 22; selftest passes. V1 SQL not run on PostgreSQL. Full suite not run | |
 | 2026-12-03 | D7b | case-D7b-2026-12-03.zip | `case-catalog.js` (`qualityV4`, `SQL_DQ4`, `data-quality` now V2 and V4, version 2, `text: ['v2','v4']`; selftest updated), `test/case-quality.test.js` (3 V4 stub tests, mode test updated), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Catalog, routes, readiness, quality, changed, pathway tests: 54 tests, 47 pass, 0 fail, 7 skip, real-DB tests skipped (no PostgreSQL), Node 22; selftest passes. The new SQL has not run on PostgreSQL. Full suite not run | |
 | 2026-12-03 | D7a | case-D7a-2026-12-03.zip | `case-catalog.js` (`qualityV2`, analytic `data-quality` V2 only; selftest allows it), `test/case-quality.test.js` (4 stub tests), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Catalog, routes, readiness, quality, changed, pathway tests: 51 tests, 44 pass, 0 fail, 7 skip (real-DB, no PostgreSQL), Node 22; selftest passes. Full suite not run | |
 | 2026-12-03 | (split) | case-D7-split-2026-12-03.zip | D7 split into D7a (V2 coding coverage, known code systems), D7b (V4 date completeness, impossible dates, per year) and D7c (V1 narrative coverage); D9b now needs D7a to D7c (tracker only). Found: text columns exist only for `dx rx ob en pr`, not `al` or `im` | n/a | |
@@ -261,7 +262,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D7 | D2a | (split 2026-12-03: three modes over seven record domains exceed the guard; the plan has V1 narrative coverage, V2 coding coverage and unknown code systems, V4 date completeness, impossible dates and density per year; the views give text only for `dx rx ob en pr`, and `al`/`im` have no text) | SPLIT | 2026-12-03 | §5.1 row 13 | Replaced by D7a to D7c. |
 | D7a | D2a | Analytic 13 Data quality `data-quality`, V2: per case and domain (`dx ob rx pr al im`): records, records with a code, codes with a known code system (`T.SYSTEMS`), unknown or missing system counted apart. No text, no dates. Test. | DONE | 2026-12-03 | §5.1 row 13 | `qualityV2`: per record type, coded records and known / other / no system (`T.SYSTEMS`); unknown systems listed; `text: ['v2']` for allergy codes. V2 only until D7b, D7c. Tests pass. |
 | D7b | D7a | Data quality V4: per domain date completeness (dated, undated), impossible dates (before 1900, after the as-of date or today, before the birth date where the case has one), end before start for encounters, records per calendar year. Plain rules, labelled. Test. | DONE | 2026-12-03 | §5.1 row 13 | `qualityV4`: per type dated, undated, before 1900, after today, before birth, after as-of, encounter end before start, per year; allergy dates read in JS. SQL not run on PostgreSQL. |
-| D7c | D7a | Data quality V1: narrative coverage per domain `dx rx ob en pr` from the text columns (records with a name, with a narrative, with neither); `al` and `im` have no text, said in the notes. Set the analytic `text` list. Test. | TODO |  | §5.1 row 13 |  |
+| D7c | D7a | Data quality V1: narrative coverage per domain `dx rx ob en pr` from the text columns (records with a name, with a narrative, with neither); `al` and `im` have no text, said in the notes. Set the analytic `text` list. Test. | DONE | 2026-12-03 | §5.1 row 13 | `qualityV1`: per type (dx ob rx pr en) records with a name, a narrative, both, neither; counts only; al and im not rated. `data-quality` version 3, V1 V2 V4. Tests pass. |
 | D8a | D1c3, B4a | Output renderer part 1: Output tab, text and table sections, egress badge slot, hide/show. | TODO |  | §8 | Read cohort Output section ranges only (grep ids) |
 | D8b | D8a | Output renderer part 2: line and bar charts as plain SVG. | TODO |  | §8 |  |
 | D8c | D8a | Output renderer part 3: timeline and swimlane as plain SVG. | TODO |  | §8 |  |
