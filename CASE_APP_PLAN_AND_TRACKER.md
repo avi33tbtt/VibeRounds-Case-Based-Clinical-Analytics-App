@@ -11,7 +11,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
-| C Explorer and case basket | 15 | 0 | C1a |
+| C Explorer and case basket | 15 | 1 | C1b |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
@@ -21,13 +21,14 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-B4d5-2026-12-02.zip`. Last commit pushed to the project repo: `5402e07` (B4d4). Cohort pin: `1589e5c`.
+Last delivered zip: `case-C1a-2026-12-02.zip`. Last commit pushed to the project repo: `adc7aa5` (B4d5). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
-| 2026-12-02 | B4d5 | case-B4d5-2026-12-02.zip | `index.html` (Import tab: FHIR server form, synthetic-only warning, job progress), `test/ehr-ui.test.js` | 7 new pass; with synthetic-ui, import-ui, ui-shell, connect-login, ehr-attest, ehr-routes 40 pass, Node 22; 8 breakage checks seen (one caught by a hang) | |
+| 2026-12-02 | C1a | case-C1a-2026-12-02.zip | `case-scope.js` (new, pure, `--selftest`), `test/case-scope.test.js` | 5 new pass (+ scaffold, 11 run), Node 22; selftest passes; agrees with server batch helpers and `case_sets` rules; fuzz; 6 breakage checks seen | |
+| 2026-12-02 | B4d5 | case-B4d5-2026-12-02.zip | `index.html` (Import tab: FHIR server form, synthetic-only warning, job progress), `test/ehr-ui.test.js` | 7 new pass; with synthetic-ui, import-ui, ui-shell, connect-login, ehr-attest, ehr-routes 40 pass, Node 22; 8 breakage checks seen (one caught by a hang) |  adc7aa5 |
 | 2026-12-02 | B4d4 | case-B4d4-2026-12-02.zip | `knowledge.js` (fetch requires `attested:true`, flusher forwards it), `vendor-pin.json`, `test/ehr-attest.test.js` | 3 new pass (fake HAPI, stub database); with ehr-routes, permissions, vendor, import-ui, synthetic-routes, audit 33 run: 32 pass, 1 skip, Node 22; knowledge selftest passes; 5 breakage checks seen |  5402e07 |
 | 2026-12-02 | B4d3 | case-B4d3-2026-12-02.zip | `server.js` (mounts `/api/ehr/*`, `port` option, fetch behind import password), `security.js` (data:import rule), `vendor-pin.json`, `test/ehr-routes.test.js`, `test/permissions.test.js` | 5 new pass; matrix, audit, auth, vendor, import-ui, synthetic-routes pass (33 run: 32 pass, 1 skip), Node 22; knowledge and security selftests pass; 3 breakage checks seen |  f72b972 |
 | 2026-12-02 | B4d2 | case-B4d2-2026-12-02.zip | `index.html` (Import tab: synthetic generator, demo pack, import of held data), `test/synthetic-ui.test.js` | 7 new pass; with import-ui, ui-shell, connect-login, synthetic-routes, permissions 33 pass, Node 22; 6 breakage checks seen |  9c96bd5 |
@@ -118,7 +119,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| C1a | B1 | `case-scope.js` (pure): case key format, basket validation (1 to 20, same batch scope), orphan detection; `--selftest`. | TODO |  | §2 CD-1, §4 | Pattern: cohort `population.js` (grep keys only) |
+| C1a | B1 | `case-scope.js` (pure): case key format, basket validation (1 to 20, same batch scope), orphan detection; `--selftest`. | DONE | 2026-12-02 | §2 CD-1, §4 | Case key `<batch:x or group:x>/<FHIR id>` (id: letters, digits, - . only, max 64). `validateBasket`, `basketFromSet`, `findOrphans`; same scope rules as server. |
 | C1b | C1a | `case-scope.js`: scoped-view builder for `p dx ob rx pr en al im ref` restricted to patient ids; parameterised only; selftest with injection-style ids. | TODO |  | §4 |  |
 | C2a | C1b, B2a | `explorer.js`: `/api/explorer/patients` with scope, text/gender/age filters, pagination; audited `phi.*` read. Basic columns only. | TODO |  | §8.1, §10 |  |
 | C2b | C2a | `explorer.js`: per-patient richness counts (conditions, meds, labs, encounters, allergies), date range, coded/dated/narrative %, mode-fit chip; concept, has-dates, has-codes filters. | TODO |  | §5, §8.1 |  |
