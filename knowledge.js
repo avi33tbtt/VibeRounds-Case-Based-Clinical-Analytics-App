@@ -1281,7 +1281,7 @@ function makeFlusher(job, importUrl) {
   let buf = [], chain = Promise.resolve();
   const send = part => { chain = chain.then(async () => {
     job.phase = 'importing';
-    const r = await fetch(importUrl, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, job.importHeaders || {}), body: JSON.stringify({ batchId: job.batchId, bundle: { resourceType: 'Bundle', type: 'collection', entry: part } }) });
+    const r = await fetch(importUrl, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, job.importHeaders || {}), body: JSON.stringify({ batchId: job.batchId, bundle: { resourceType: 'Bundle', type: 'collection', entry: part }, attested: job.attested === true }) });   // B4d4: the case app refuses an import without attested:true
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.success) throw httpErr(502, `Import failed: ${j.details || j.error || r.status}`);
     job.batchSuffix = j.batchSuffix; job.imported += part.length; job.phase = 'fetching';
@@ -1444,12 +1444,14 @@ function register(app, pool, { port, importToken }) {
     try {
       const b = req.body || {}, batchId = String(b.batchId || '').trim();
       if (!/^[A-Za-z0-9_ .-]{1,60}$/.test(batchId)) throw httpErr(400, 'Batch name is required (letters, digits, space, _ . -, up to 60)');
+      if (b.attested !== true) return res.status(400).json({ success: false, code: 'ATTESTATION_REQUIRED', error: 'Fetch refused: confirm the data-use statement (only de-identified, ethically approved and legally permitted data) and send attested:true.' });   // B4d4 (CD-11)
       const resources = (Array.isArray(b.resources) && b.resources.length ? b.resources : DEFAULT_RESOURCES).filter(r => RESOURCES[r]);
       if (!resources.length) throw httpErr(400, 'Pick at least one resource type');
       const maxPatients = Math.min(MAX_PATIENTS, Math.max(1, Math.floor(Number(b.maxPatients) || 25)));
       const client = makeClient(b.connection), source = normalizeSource(b.source), queries = buildQueries(b.queryProfile, b.queryOverrides);
       if ([...JOBS.values()].some(j => j.status === 'running')) throw httpErr(409, 'Another fetch is still running');
       const job = newJob(batchId, { server: client.host, sourceType: source.type });
+      Object.defineProperty(job, 'attested', { value: true, enumerable: false });   // forwarded by the flusher to /api/import-fhir
       if (importToken) Object.defineProperty(job, 'importHeaders', { value: { 'X-Import-Token': importToken }, enumerable: false });   // loopback import passes the server's lock
       runJob(job, { client, resources, maxPatients, source, queries, importUrl: `http://127.0.0.1:${port}/api/import-fhir` });
       res.json({ success: true, jobId: job.id });

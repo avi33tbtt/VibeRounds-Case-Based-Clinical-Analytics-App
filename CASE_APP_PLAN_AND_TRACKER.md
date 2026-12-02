@@ -10,7 +10,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | Phase | Rows | DONE | Next row |
 |-------|------|------|----------|
 | A Decide and scaffold | 3 | 3 | (phase done) |
-| B Data in and database | 16 | 14 | B4d4 |
+| B Data in and database | 16 | 15 | B4d5 |
 | C Explorer and case basket | 15 | 0 | C1a |
 | D Case engine and analytics | 22 | 0 | D1a |
 | E Templates | 10 | 0 | E1a |
@@ -21,13 +21,14 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-B4d3-2026-12-02.zip`. Last commit pushed to the project repo: `9c96bd5` (B4d2). Cohort pin: `1589e5c`.
+Last delivered zip: `case-B4d4-2026-12-02.zip`. Last commit pushed to the project repo: `f72b972` (B4d3). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
-| 2026-12-02 | B4d3 | case-B4d3-2026-12-02.zip | `server.js` (mounts `/api/ehr/*`, `port` option, fetch behind import password), `security.js` (data:import rule), `vendor-pin.json`, `test/ehr-routes.test.js`, `test/permissions.test.js` | 5 new pass; matrix, audit, auth, vendor, import-ui, synthetic-routes pass (33 run: 32 pass, 1 skip), Node 22; knowledge and security selftests pass; 3 breakage checks seen | |
+| 2026-12-02 | B4d4 | case-B4d4-2026-12-02.zip | `knowledge.js` (fetch requires `attested:true`, flusher forwards it), `vendor-pin.json`, `test/ehr-attest.test.js` | 3 new pass (fake HAPI, stub database); with ehr-routes, permissions, vendor, import-ui, synthetic-routes, audit 33 run: 32 pass, 1 skip, Node 22; knowledge selftest passes; 5 breakage checks seen | |
+| 2026-12-02 | B4d3 | case-B4d3-2026-12-02.zip | `server.js` (mounts `/api/ehr/*`, `port` option, fetch behind import password), `security.js` (data:import rule), `vendor-pin.json`, `test/ehr-routes.test.js`, `test/permissions.test.js` | 5 new pass; matrix, audit, auth, vendor, import-ui, synthetic-routes pass (33 run: 32 pass, 1 skip), Node 22; knowledge and security selftests pass; 3 breakage checks seen |  f72b972 |
 | 2026-12-02 | B4d2 | case-B4d2-2026-12-02.zip | `index.html` (Import tab: synthetic generator, demo pack, import of held data), `test/synthetic-ui.test.js` | 7 new pass; with import-ui, ui-shell, connect-login, synthetic-routes, permissions 33 pass, Node 22; 6 breakage checks seen |  9c96bd5 |
 | 2026-12-02 | B4d1 | case-B4d1-2026-12-02.zip | `server.js` (3 synthetic routes), `security.js` (data:import rule, audit rule), `vendor-pin.json`, `test/synthetic-routes.test.js`, `test/permissions.test.js` | 5 new pass; permission matrix, audit, vendor, auth pass (22 run: 21 pass, 1 skip), Node 22; 4 breakage checks seen; no PostgreSQL needed |  ef4c6eb |
 | 2026-12-02 | (split) | | B4d split into B4d1 to B4d5 (tracker only): server lacks synthetic and EHR routes, so one row was too big | n/a | |
@@ -109,7 +110,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | B4d1 | B4c, B3c | Server: `GET /api/synthetic/profiles`, `POST /api/synthetic/generate` (`profile`, `count` max 200, `seed`, `years`; returns bundle + summary, no database write) and `POST /api/synthetic/demo-pack` (returns `buildDemoPack()`); permission `data:import` in `security.js` (`--accept-local`); audit rule; add both routes to the permission-matrix test. Test. | DONE | 2026-12-02 | §8 | Routes under `data:import`, audited (`synthetic.generate`, `synthetic.demo_pack`); no DB write; seed max 60 chars. Import still via `/api/import-fhir` with attestation. |
 | B4d2 | B4d1 | Import tab part 2a (UI): synthetic generator controls (profile, count, seed, years), Generate then Import with the same attestation gate, and a Demo pack button. vm test. | DONE | 2026-12-02 | §8 | Generated data held in page memory only; reuses the shared tick, batch name and password; password cleared and data dropped after import. Demo pack lists its 6 cases. |
 | B4d3 | B4c | Server: mount the cohort EHR routes (`knowledge.js` `register`, the `/api/ehr/*` family) in `createApp` with `EHR_BASE_URL`, loopback import token; permission `data:import` for `/api/ehr/fetch` and `/api/ehr/test`; add to the permission-matrix test. Test. | DONE | 2026-12-02 | §8 | `knowledge.js` `fhirConnect` mounted. `/api/ehr/fetch` also behind IMPORT_PASSWORD (loopback import skips it). `createApp({port})`. Token plumbing is tested in B4d4 (fake HAPI). |
-| B4d4 | B4d3 | Attestation plumbing for HAPI fetch: `/api/ehr/fetch` requires `attested:true` and the flusher (`knowledge.js` ~line 1284) forwards it to `/api/import-fhir` (`--accept-local`). Test with a fake HAPI server. | TODO |  | §2 CD-11 | Until done, HAPI import is refused by the B4c check. |
+| B4d4 | B4d3 | Attestation plumbing for HAPI fetch: `/api/ehr/fetch` requires `attested:true` and the flusher (`knowledge.js` ~line 1284) forwards it to `/api/import-fhir` (`--accept-local`). Test with a fake HAPI server. | DONE | 2026-12-02 | §2 CD-11 | Fetch 400 `ATTESTATION_REQUIRED` (strict `=== true`) before any server contact; flusher sends `attested` from the job. Fake HAPI test also proves token and port plumbing. |
 | B4d5 | B4d4, B4d2 | Import tab part 2b (UI): HAPI fetch form (server URL from `/api/ehr/info`, patient count, resources), synthetic-only warning, attestation gate, job progress. vm test. | TODO |  | §8 |  |
 
 ## PHASE C: Explorer and case basket
