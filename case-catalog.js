@@ -2,7 +2,7 @@
 // Case analytic catalog (tracker row D1c3). The analytics themselves; the engine, routes and cache live in case-analytics.js.
 //   - ANALYTICS: the list registered at start. Today: 1 "Case snapshot" in V2 (codes, no record dates) and V4 (codes with record dates, row D1d1).
 //     V1 (text, row D1d3) reads the derived text columns of the views (display name, narrative cut to 120 characters); the analytic asks for them
-//     with `text: ['v1']` (a list of modes, or true for all) and the engine builds its views with {text:true}. The active/resolved status in V4 follows in row D1d4.
+//     with `text: ['v1', 'v4']` (a list of modes, or true for all) and the engine builds its views with {text:true}. V4 (row D1d4) reads only the status column: active, or resolved/ended, as stored for records in the as-of window.
 //   - registerAll(engine): puts every analytic into the engine (server.js calls it once, right after case-analytics `register`).
 // An analytic is { id, title, version, v1?, v3?, v4? }. V2 runs the `v3` function (internal map in case-analytics.js: V2 -> v3).
 // It gets (params, ctx) and reads ONLY through ctx.query(select, values) over the case-scoped views p dx ob rx pr en al im ref
@@ -36,10 +36,12 @@ const SQL = {
 
 // V4 queries: per code, records on or before the as-of date, first and last such date, undated records, records after the as-of date.
 const inAsOf = c => `($2::date IS NULL OR ${c}::date <= $2::date)`;
-const datedSql = (sel, from, grp, c) => `SELECT patient_id, ${sel}, COUNT(*) FILTER (WHERE ${c} IS NOT NULL AND ${inAsOf(c)})::int AS n_asof, COUNT(*) FILTER (WHERE ${c} IS NULL)::int AS n_undated, COUNT(*) FILTER (WHERE ${c}::date > $2::date)::int AS n_after, to_char(MIN(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS first_date, to_char(MAX(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS last_date FROM ${from} GROUP BY patient_id, ${grp} ORDER BY patient_id, ${grp} LIMIT ${MAX_ROWS + 1}`;
+const inWin = c => `(${c} IS NULL OR ${inAsOf(c)})`;           // the as-of window for status: dated up to the as-of date, or undated (kept)
+const statusCount = (c, list) => `COUNT(*) FILTER (WHERE ${inWin(c)} AND lower(status) IN (${list.map(x => `'${x}'`).join(', ')}))::int`;   // constants only
+const datedSql = (sel, from, grp, c, active, ended) => `SELECT patient_id, ${sel}, COUNT(*) FILTER (WHERE ${c} IS NOT NULL AND ${inAsOf(c)})::int AS n_asof, COUNT(*) FILTER (WHERE ${c} IS NULL)::int AS n_undated, COUNT(*) FILTER (WHERE ${c}::date > $2::date)::int AS n_after, ${statusCount(c, active)} AS n_active, ${statusCount(c, ended)} AS n_ended, to_char(MIN(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS first_date, to_char(MAX(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS last_date FROM ${from} GROUP BY patient_id, ${grp} ORDER BY patient_id, ${grp} LIMIT ${MAX_ROWS + 1}`;
 const SQL4 = {
-  dx: datedSql('code, code_system', 'dx', 'code, code_system', 'onset_date'),
-  rx: datedSql('medication_code AS code', 'rx', 'medication_code', 'prescribed_date'),
+  dx: datedSql('code, code_system', 'dx', 'code, code_system', 'onset_date', ['active', 'recurrence', 'relapse'], ['resolved', 'inactive', 'remission']),
+  rx: datedSql('medication_code AS code', 'rx', 'medication_code', 'prescribed_date', ['active'], ['completed', 'stopped', 'cancelled']),
   en: `SELECT patient_id, to_char(MAX(start_date::date) FILTER (WHERE start_date IS NOT NULL AND ${inAsOf('start_date')}), 'YYYY-MM-DD') AS last_date FROM en GROUP BY patient_id ORDER BY patient_id`
 };
 
@@ -129,6 +131,7 @@ async function snapshotV4(params, ctx) {
   const lastSeen = new Map(); for (const r of enRows) if (r.last_date && (!lastSeen.has(r.patient_id) || r.last_date > lastSeen.get(r.patient_id))) lastSeen.set(r.patient_id, r.last_date);
   const stat = new Map(ids.map(id => [id, { dx: 0, dxNo: 0, rx: 0, rxNo: 0, al: 0, after: 0, undated: 0, goneDx: 0, goneRx: 0 }]));
   const problems = [], drugs = [], allergies = [];
+  const stat4 = (r, ended) => (r.n_active > 0 ? 'active' : r.n_ended > 0 ? ended : null);   // active wins when records disagree
   const place = (r, s, kind, list, row) => {                      // one grouped row: counts for the overview, a listed row only if the case has a record up to the as-of date or undated
     s.after += r.n_after; s.undated += r.n_undated;
     const total = r.n_asof + r.n_undated + r.n_after;
@@ -136,8 +139,8 @@ async function snapshotV4(params, ctx) {
     if (r.n_asof + r.n_undated === 0) { s[kind === 'dx' ? 'goneDx' : 'goneRx']++; return; }
     s[kind]++; list.push(row);
   };
-  for (const r of by(cut(dxRows, 'problem'))) { const s = stat.get(r.patient_id); if (s) place(r, s, 'dx', problems, [r.patient_id, String(r.code), text(r.code_system), NAMES.dx.get(String(r.code)) || null, r.n_asof, r.first_date || null, r.last_date || null, r.n_undated]); }
-  for (const r of by(cut(rxRows, 'drug'))) { const s = stat.get(r.patient_id); if (s) place(r, s, 'rx', drugs, [r.patient_id, String(r.code), NAMES.rx.get(String(r.code)) || null, r.n_asof, r.first_date || null, r.last_date || null, r.n_undated]); }
+  for (const r of by(cut(dxRows, 'problem'))) { const s = stat.get(r.patient_id); if (s) place(r, s, 'dx', problems, [r.patient_id, String(r.code), text(r.code_system), NAMES.dx.get(String(r.code)) || null, r.n_asof, r.first_date || null, r.last_date || null, r.n_undated, stat4(r, 'resolved')]); }
+  for (const r of by(cut(rxRows, 'drug'))) { const s = stat.get(r.patient_id); if (s) place(r, s, 'rx', drugs, [r.patient_id, String(r.code), NAMES.rx.get(String(r.code)) || null, r.n_asof, r.first_date || null, r.last_date || null, r.n_undated, stat4(r, 'ended')]); }
   for (const r of by(cut(alRows, 'allergy'))) { const s = stat.get(r.patient_id); if (!s) continue; s.al += r.n; allergies.push([r.patient_id, text(r.substance), (r.substance && NAMES.al.get(String(r.substance))) || null, text(r.reaction), text(r.severity), r.n]); }
 
   const overview = ids.map(id => {
@@ -152,19 +155,19 @@ async function snapshotV4(params, ctx) {
     return [id, age, p ? text(p.gender) : null, s.dx, s.dxNo, s.rx, s.rxNo, s.al, lastSeen.get(id) || null, s.after, s.undated];
   });
   notes.unshift(asOf
-    ? `V4 uses codes and record dates. Records dated after ${asOf} are left out and counted; an undated record is kept and counted apart. Problem and drug status (active or resolved) is not part of V4 yet. Age is whole years as of ${asOf}. Allergy records carry no date, so they are listed as in V2.`
-    : 'V4 uses codes and record dates. No as-of date was given, so no record is left out for being late; an undated record is kept and counted apart. Problem and drug status (active or resolved) is not part of V4 yet. Age is whole years as of today. Allergy records carry no date, so they are listed as in V2.');
+    ? `V4 uses codes and record dates. Records dated after ${asOf} are left out and counted; an undated record is kept and counted apart. Problem and drug status is the status stored in the source for records up to the as-of date (active wins if records disagree); it is not rebuilt as of the date, and no status gives an empty cell. Age is whole years as of ${asOf}. Allergy records carry no date, so they are listed as in V2.`
+    : 'V4 uses codes and record dates. No as-of date was given, so no record is left out for being late; an undated record is kept and counted apart. Problem and drug status is the status stored in the source for records up to the as-of date (active wins if records disagree); it is not rebuilt as of the date, and no status gives an empty cell. Age is whole years as of today. Allergy records carry no date, so they are listed as in V2.');
 
   return { sections: [
     { id: 'overview', title: 'Case snapshot', kind: 'table', cols: ['Case', 'Age (years)', 'Sex', 'Coded problems', 'Problem records without a code', 'Coded drugs', 'Drug records without a code', 'Allergy records', 'Last encounter (on or before as-of)', 'Problem and drug records after as-of (left out)', 'Undated problem and drug records'], rows: overview },
-    { id: 'problems', title: 'Coded problems', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Records (on or before as-of)', 'First recorded', 'Last recorded', 'Undated records'], rows: problems },
-    { id: 'drugs', title: 'Coded drugs', kind: 'table', cols: ['Case', 'Code', 'Name (demo dictionary)', 'Records (on or before as-of)', 'First recorded', 'Last recorded', 'Undated records'], rows: drugs },
+    { id: 'problems', title: 'Coded problems', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Records (on or before as-of)', 'First recorded', 'Last recorded', 'Undated records', 'Status (as stored)'], rows: problems },
+    { id: 'drugs', title: 'Coded drugs', kind: 'table', cols: ['Case', 'Code', 'Name (demo dictionary)', 'Records (on or before as-of)', 'First recorded', 'Last recorded', 'Undated records', 'Status (as stored)'], rows: drugs },
     { id: 'allergies', title: 'Allergies', kind: 'table', cols: ['Case', 'Allergen (as stored)', 'Name (demo dictionary)', 'Reaction', 'Severity', 'Records'], rows: allergies }
   ], notes };
 }
 
 const ANALYTICS = [
-  { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 }
+  { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 }
 ];
 
 function registerAll(engine) {
@@ -185,11 +188,11 @@ module.exports.selftest = async () => {
   assert.ok(A.validateResult(res).ok, A.validateResult(res).errors.join('; '));
   assert.deepStrictEqual(out.sections[0].rows[0], ['p1', 41, 'female', 1, 1, 0, 0, 0]);
   assert.strictEqual(out.sections[1].rows[0][3], 'Diabetes mellitus type 2');
-  const r4 = { p: rows.p, dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n_asof: 1, n_undated: 1, n_after: 2, first_date: '2020-01-05', last_date: '2020-01-05' }, { patient_id: 'p1', code: '999', code_system: null, n_asof: 0, n_undated: 0, n_after: 1, first_date: null, last_date: null }], rx: [], en: [{ patient_id: 'p1', last_date: '2025-06-01' }], al: [] };
+  const r4 = { p: rows.p, dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n_asof: 1, n_active: 1, n_undated: 1, n_after: 2, first_date: '2020-01-05', last_date: '2020-01-05' }, { patient_id: 'p1', code: '999', code_system: null, n_asof: 0, n_undated: 0, n_after: 1, first_date: null, last_date: null }], rx: [], en: [{ patient_id: 'p1', last_date: '2025-06-01' }], al: [] };
   const q4 = async sql => r4[Object.keys(SQL4).find(k => SQL4[k] === sql) || 'p'] || r4.al;
   const o4 = await snapshotV4({}, { cases: ['p1'], asOf: '2025-12-31', query: async (sql, v) => (sql === SQL.al ? [] : sql === SQL.p ? r4.p : q4(sql, v)) });
   assert.deepStrictEqual(o4.sections[0].rows[0], ['p1', 41, 'female', 1, 0, 0, 0, 0, '2025-06-01', 3, 1]);
-  assert.deepStrictEqual(o4.sections[1].rows, [['p1', '44054006', 'http://snomed.info/sct', 'Diabetes mellitus type 2', 1, '2020-01-05', '2020-01-05', 1]]);
+  assert.deepStrictEqual(o4.sections[1].rows, [['p1', '44054006', 'http://snomed.info/sct', 'Diabetes mellitus type 2', 1, '2020-01-05', '2020-01-05', 1, 'active']]);
   assert.ok(o4.notes.some(n => /1 coded problem\(s\) and 0 coded drug\(s\) have records only after 2025-12-31/.test(n)));
   const r1 = { p: rows.p, dx: [{ patient_id: 'p1', label: 'type 2 diabetes', source: 'name', n: 2 }, { patient_id: 'p1', label: 'seen for cough', source: 'narrative', n: 1 }, { patient_id: 'p1', label: null, source: 'narrative', n: 3 }], rx: [], al: [{ patient_id: 'p1', substance: 'penicillin', reaction: 'rash', severity: 'mild', n: 1 }] };
   const o1 = await snapshotV1({}, { cases: ['p1'], asOf: null, query: async sql => (sql === SQL.p ? r1.p : r1[Object.keys(SQL1).find(k => SQL1[k] === sql)]) });
