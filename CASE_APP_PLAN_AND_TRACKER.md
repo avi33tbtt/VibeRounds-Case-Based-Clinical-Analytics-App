@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 13 | C5b (needs D1c; first runnable: D1a) |
-| D Case engine and analytics | 22 | 0 | D1a |
+| D Case engine and analytics | 22 | 1 | D1b |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-C5a-2026-12-02.zip`. Last commit pushed to the project repo: `d74752e` (C4c). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D1a-2026-12-02.zip`. Last commit pushed to the project repo: `fcce31c` (C5a, checked with git log). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-02 | D1a | case-D1a-2026-12-02.zip | `case-analytics.js` (new, pure, `--selftest`), `test/case-analytics.test.js` | 12 new pass; with case-scope, cases, scaffold, vendor, permissions 45 pass, 1 skip, Node 22; selftests pass; 13 breakage checks seen (1 survived, test added) | |
 | 2026-12-02 | C5a | case-C5a-2026-12-02.zip | `index.html` (Case workspace: snapshot header, case picker), `test/case-snapshot-ui.test.js` | 10 new pass; with case-context-ui, case-sets-ui, ui-shell, explorer-ui, explorer-list, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 105 pass, Node 22; 25 breakage checks seen (all caught; one test strengthened) | |
 | 2026-12-02 | C4c | case-C4c-2026-12-02.zip | `index.html` (Case workspace: context form, `S.caseSet` and `case-set-changed` hook in the basket panel), `test/case-context-ui.test.js` | 9 new pass; with case-sets-ui, ui-shell, explorer-ui, permissions, cases, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 95 pass, Node 22; 20 breakage checks seen (all caught) | |
 | 2026-12-02 | C4b | case-C4b-2026-12-02.zip | `index.html` (Case workspace: basket panel, saved case sets; chip is a keyboard button), `test/case-sets-ui.test.js` | 12 new pass; with ui-shell, explorer-ui, permissions, scaffold, import-ui, ehr-ui, synthetic-ui, connect-login 77 pass, Node 22; 13 breakage checks seen (all caught; one pattern mistyped, redone) | |
@@ -151,7 +152,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| D1a | C1b | `case-analytics.js` part 1 (pure): Provider contract, `Result` shape validator, `FN` mode map, mode parsing (default V2, unknown mode 400); selftest. | TODO |  | §7, §5 | Pattern: cohort `analytics.js` `FN` (grep) |
+| D1a | C1b | `case-analytics.js` part 1 (pure): Provider contract, `Result` shape validator, `FN` mode map, mode parsing (default V2, unknown mode 400); selftest. | DONE | 2026-12-02 | §7, §5 | V3/V5 listed but refused (400) until phase G; no mode means V2. Validators for Provider, analytic and Result; templates must declare egress none, LLM never none. Not wired to a route yet. |
 | D1b | D1a | `case-analytics.js` part 2: scoped-view CTE runner on read-only connection, 60 s timeout, `run()` dispatch with a dummy analytic; test. | TODO |  | §4, §7 |  |
 | D1c | D1b | `case-analytics.js` part 3: result cache (case ids + mode + params + as-of + enrichment version), catalog list endpoint, **Case snapshot** V2. | TODO |  | §5.1 row 1, §10 |  |
 | D1d | D1c | Case snapshot V1 and V4 (as-of status). | TODO |  | §5.1 row 1 |  |
