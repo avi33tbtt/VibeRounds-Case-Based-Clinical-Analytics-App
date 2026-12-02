@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows D3c2 and D3c3: case-catalog.js, analytic 8 "Allergy profile" in V1 and V2. Stub pool for the logic; one real-database test at the end.
+// Checks for rows D3c2 to D3c4: case-catalog.js, analytic 8 "Allergy profile" in V1, V2 and V4. Stub pool for the logic; one real-database test at the end.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -9,14 +9,14 @@ const quiet = { log() {}, warn() {}, error() {} };
 const P = [{ patient_id: 'p1', gender: 'female', age_years: 50 }, { patient_id: 'p2', gender: 'male', age_years: 60 }];
 const al = (id, substance, n = 1, reaction = null, severity = null) => ({ patient_id: id, substance, reaction, severity, n });
 
-function stub({ p = P, rows = [], coded = [] } = {}) {
+function stub({ p = P, rows = [], coded = [], dated = [] } = {}) {
   const log = [];
   const client = { async query(sql, params) {
     log.push({ sql, params });
     if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
     if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: p.map(r => ({ patient_id: r.patient_id })) };
     if (/ FROM p ORDER BY patient_id$/.test(sql)) return { rows: p };
-    if (/ FROM al GROUP BY/.test(sql)) return { rows: / code, code_system, reaction/.test(sql) ? coded : rows };
+    if (/ FROM al GROUP BY/.test(sql)) return { rows: / code_system, recorded_date, reaction/.test(sql) ? dated : / code, code_system, reaction/.test(sql) ? coded : rows };
     return { rows: [] };
   }, release() {} };
   const eng = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(eng);
@@ -24,10 +24,9 @@ function stub({ p = P, rows = [], coded = [] } = {}) {
 }
 const req = (o = {}) => ({ analyticId: 'allergy-profile', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v1', ...o });
 
-test('the analytic is registered with V1 and V2, asks for the extra columns in V2 only, and V4 is refused', async () => {
+test('the analytic is registered with V1, V2 and V4 and asks for the extra columns in V2 and V4 only', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'allergy-profile');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2']); assert.deepStrictEqual(a.text, ['v2']);
-  for (const mode of ['v4']) await assert.rejects(stub().eng.run(req({ mode })), e => e.status === 400 && e.code === 'MODE_NOT_OFFERED', mode);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v2', 'v4']);
 });
 
 test('V1 names allergens by whole word, merges spellings, keeps reaction and severity, leaves out negated mentions and lists other text', async () => {
@@ -75,6 +74,28 @@ test('V2 lists allergen codes with demo names for SNOMED only, reaction, severit
   assert.ok(/ AS code_system/.test(q), 'V2 asked for the code columns'); assert.ok(!/substance|_date|json_content|note|display/.test(sel), 'no text or date selected');
 });
 
+const dt = (id, code, recorded_date, n = 1, reaction = null, severity = null) => ({ ...cd(id, code, n, SCT, reaction, severity), recorded_date });
+
+test('V4 orders allergens by first recorded date, cuts at as-of (inclusive), treats unreal dates as undated and casts nothing in SQL', async () => {
+  const s = stub({ dated: [
+    dt('p1', AL.penicillin.code, '2020-03-01', 1, 'Skin rash', 'mild'), dt('p1', AL.penicillin.code, '2024-12-31', 2, 'Hives', 'severe'), dt('p1', AL.penicillin.code, '2025-01-01', 5, 'Nausea', 'moderate'),
+    dt('p1', AL.latex.code, '2020-01-01'), dt('p1', AL.peanut.code, '2024-02-30', 2), dt('p1', AL.shellfish.code, '2030-01-01'), dt('p1', null, null), dt('p1', null, '2031-01-01'), dt('outsider', AL.latex.code, '2001-01-01')] });
+  const r = await s.eng.run(req({ mode: 'v4', asOf: '2024-12-31' }));
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'chronology']);
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 3, 2, 7, 3], ['p2', 0, 0, 0, 0]]);
+  assert.deepStrictEqual(r.sections[1].rows, [
+    ['p1', 1, AL.latex.code, SCT, 'Latex', '2020-01-01', '2020-01-01', 1, 0, null, null, null, 1826],
+    ['p1', 2, AL.penicillin.code, SCT, 'Penicillin', '2020-03-01', '2024-12-31', 3, 0, 'Hives; Skin rash', 'mild; severe', 60, 1766],
+    ['p1', null, AL.peanut.code, SCT, 'Peanut', null, null, 0, 2, null, null, null, null]]);
+  assert.ok(r.notes.includes('p1: 1 coded allergen(s) have records only after 2024-12-31, so they are left out.'));
+  assert.ok(r.notes.includes('p1: 3 allergy record(s) have no usable recorded date; they are counted but cannot be placed in time.'));
+  assert.match(r.notes[0], /^V4 uses codes and recorded dates, cut at 2024-12-31.*relation to later prescriptions is not shown/); assert.ok(!JSON.stringify(r).includes('outsider'));
+  const q = s.log.find(x => /WITH /.test(x.sql) && / FROM al GROUP BY/.test(x.sql)).sql; assert.ok(!/::date/.test(q.slice(q.lastIndexOf(') SELECT '))), 'no date cast');
+  const open = await s.eng.run(req({ mode: 'v4' }));
+  assert.deepStrictEqual(open.sections[0].rows[0], ['p1', 4, 2, 0, 3]); assert.ok(open.sections[1].rows.every(x => x[12] === null)); assert.match(open.notes[0], /Days to as-of need an as-of date/);
+});
+
 const DB = process.env.TEST_DATABASE_URL;
 test('on a real database the allergy profile of the six demo cases accounts for every allergy record', { skip: DB ? false : 'TEST_DATABASE_URL not set (database checks skipped)' }, async () => {
   const { Pool } = require('pg'), S = require('../server'), { buildDemoPack } = require('../demo-pack');
@@ -105,5 +126,13 @@ test('on a real database the allergy profile of the six demo cases accounts for 
       named2 += o[2];
     }
     assert.ok(named2 > 0, 'demo names are found from real codes');
+    const res4 = await call('/api/case-analytics/run', { id: 'allergy-profile', mode: 'v4', context: { asOf: '2100-01-01' }, cases: ids.map(id => `batch:dbx/${id}`) }); const j4 = await res4.json(); assert.strictEqual(res4.status, 200, JSON.stringify(j4));
+    const four = j4.result || j4; let dated4 = 0;
+    for (const id of ids) {
+      const q = (await pool.query("SELECT json_content->'code'->'coding'->0->>'code' AS code, min(left(json_content->>'recordedDate', 10)) AS first, max(left(json_content->>'recordedDate', 10)) AS last FROM fhir_allergy_dbx WHERE patient_id = $1 AND json_content->'code'->'coding'->0->>'code' IS NOT NULL GROUP BY 1", [id])).rows;
+      const listed = four.sections[1].rows.filter(x => x[0] === id); assert.strictEqual(listed.length, q.length, id + ' V4');
+      for (const c of q) { const row = listed.find(x => x[2] === c.code); assert.deepStrictEqual([row[5], row[6]], [c.first, c.last], `${id} ${c.code}`); if (c.first) dated4++; }
+    }
+    assert.ok(dated4 > 0, 'the pack has recorded dates');
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
 });

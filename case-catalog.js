@@ -609,13 +609,59 @@ async function allergyV2(params, ctx) {
   ], notes };
 }
 
+// D3c4: allergy profile V4. `recorded_date` (row D3c1) is TEXT shaped like YYYY-MM-DD, so it is never cast in SQL: rows are grouped by it and the as-of cut is made
+// here. A value that is not a real calendar date counts as undated. Nothing is related to prescriptions (row D3b3).
+const SQL_AL4 = `SELECT patient_id, code, code_system, recorded_date, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, code, code_system, recorded_date, reaction, severity ORDER BY patient_id, code, code_system, recorded_date, reaction, severity LIMIT ${MAX_ROWS + 1}`;
+const realDate = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) && addDays(v, 0) === v ? v : null);
+
+async function allergyV4(params, ctx) {
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { codes: new Map(), no: 0, after: 0, undated: 0, late: new Set() }]));
+  for (const r of capRows((await ctx.query(SQL_AL4)).slice().sort(cmpCase), notes, 'allergy')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    const d = realDate(r.recorded_date), after = d !== null && asOf !== null && d > asOf;
+    if (after) t.after += r.n; else if (d === null) t.undated += r.n;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const sys = text(r.code_system), key = JSON.stringify([String(r.code), sys]);
+    if (after) { t.late.add(key); continue; }
+    const e = t.codes.get(key) || { code: String(r.code), sys, n: 0, und: 0, first: null, last: null, reactions: new Set(), severities: new Set() };
+    if (d === null) e.und += r.n;
+    else { e.n += r.n; if (e.first === null || d < e.first) e.first = d; if (e.last === null || d > e.last) e.last = d; }
+    if (text(r.reaction)) e.reactions.add(String(r.reaction));
+    if (text(r.severity)) e.severities.add(String(r.severity));
+    t.codes.set(key, e);
+  }
+  const overview = [], rows = [], joined = s => [...s].sort(cmp).join('; ') || null;
+  for (const id of ids) {
+    const t = st.get(id), list = [...t.codes.values()].sort((a, b) => (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code) || cmp(a.sys || '', b.sys || ''));
+    let order = 0, prev = null;
+    for (const e of list) {
+      const name = (!e.sys || e.sys === T.SYSTEMS.snomed ? NAMES.al.get(e.code) : null) || null, dated = e.first !== null;
+      rows.push([id, dated ? ++order : null, e.code, e.sys, name, e.first, e.last, e.n, e.und, joined(e.reactions), joined(e.severities), days(prev, e.first), days(e.first, asOf)]);
+      if (dated) prev = e.first;
+    }
+    overview.push([id, list.length, t.no, t.after, t.undated]);
+    const gone = [...t.late].filter(k => !t.codes.has(k)).length;
+    if (t.no > 0) notes.push(`${id}: ${t.no} allergy record(s) have no code, so V4 cannot list them (V1 reads their text).`);
+    if (gone > 0) notes.push(`${id}: ${gone} coded allergen(s) have records only after ${asOf}, so they are left out.`);
+    if (t.undated > 0) notes.push(`${id}: ${t.undated} allergy record(s) have no usable recorded date; they are counted but cannot be placed in time.`);
+  }
+  notes.unshift((asOf ? `V4 uses codes and recorded dates, cut at ${asOf}: records dated after it are left out and counted; an undated record is kept and counted apart.` : 'V4 uses codes and recorded dates. No as-of date was given, so no record is left out for being late; an undated record is kept and counted apart.')
+    + ' Allergens are ordered by first recorded date (undated last); "Order" counts only dated ones. A recorded date is when the record was made, which may be later than when the allergy began. Reaction and severity are all values stored on the listed records, not interpreted. The relation to later prescriptions is not shown: the demo dictionary has no allergen to drug mapping. An empty list is not a statement that there is no allergy. Names come from demo data, not a reviewed list.'
+    + (asOf ? '' : ' Days to as-of need an as-of date.'));
+  return { sections: [
+    { id: 'overview', title: 'Allergy profile', kind: 'table', cols: ['Case', 'Coded allergens', 'Allergy records without a code', 'Records after as-of (left out)', 'Records without a usable date'], rows: overview },
+    { id: 'chronology', title: 'Allergens by first recorded date', kind: 'table', cols: ['Case', 'Order', 'Code', 'System', 'Name (demo dictionary)', 'First recorded', 'Last recorded', 'Records (dated, on or before as-of)', 'Undated records', 'Reactions (as stored)', 'Severities (as stored)', 'Days since previous allergen', 'Days from first record to as-of'], rows: capRows(rows, notes, 'allergy') }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
   { id: 'medication-safety', title: 'Medication safety', version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
-  { id: 'allergy-profile', title: 'Allergy profile', version: '2', text: ['v2'], v1: allergyV1, v3: allergyV2 }
+  { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 }
 ];
 
 function registerAll(engine) {
@@ -623,7 +669,7 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
