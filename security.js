@@ -721,7 +721,7 @@ const RULES = [
   ['POST',   /^\/api\/llm\/case\/preview$/, 'llm.preview', 'llm'],                // builds a payload, sends nothing
   ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary)|insights|next-steps|explore\/.*)$/, null, null],   // llm.js records llm.case_data_sent
   // reads of aggregate data (counts, code lists): recorded, at most once per person and path every 30 s
-  ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|db-overview)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
+  ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|db-overview|case-analytics\/catalog)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
   // noise: previews and polling are not audited one by one (use AUDIT_LEVEL=verbose to see them)
   ['POST',   /^\/api\/enrichment\/candidates$/, null, null],
   ['POST',   /^\/api\/(?:readiness\/.*|snomed\/(?:expand|query\/.*)|ehr\/jobs\/.*)$/, null, null]
@@ -1001,7 +1001,7 @@ module.exports.selftest = () => {
     assert.ok(classify('POST', '/api/enrichment/candidates').ignore);
     assert.strictEqual(classify('GET', '/api/hello'), null);
     assert.strictEqual(classify('GET', '/api/cases').action, 'phi.case_list'); assert.strictEqual(classify('PUT', '/api/cases/7').target, '7');
-    assert.strictEqual(classify('POST', '/api/case-analytics/run').action, 'case.run'); assert.ok(classify('POST', '/api/llm/case/ask').ignore);
+    assert.strictEqual(classify('POST', '/api/case-analytics/run').action, 'case.run'); assert.strictEqual(classify('GET', '/api/case-analytics/catalog').action, 'data.view'); assert.ok(classify('POST', '/api/llm/case/ask').ignore);
     assert.deepStrictEqual(['POST /api/patterns', 'PUT /api/patterns/p_one', 'POST /api/patterns/p_one/status', 'POST /api/patterns/p_one/certainty', 'POST /api/patterns/p_one/run', 'POST /api/patterns/seed']
       .map(x => { const [m, p] = x.split(' '); const c = classify(m, p); return c.action + ':' + c.category + ':' + c.target; }),
       ['pattern.create:pattern:null', 'pattern.update:pattern:p_one', 'pattern.status:pattern:p_one', 'pattern.certainty:pattern:p_one', 'pattern.run:pattern:p_one', 'pattern.seed:pattern:null']);

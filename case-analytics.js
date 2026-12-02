@@ -6,7 +6,7 @@
 //   - validateAnalytic: the shape of one catalog analytic (plan section 5.1): an id, a title and the v1 / v3 / v4 functions it has.
 //   - validateResult: the Result shape every provider returns. Output, report and compare views render only this.
 // V3 and V5 (enriched codes) are listed but refused until phase G joins approved enrichment (NOT_READY below); source codes always win.
-// Part 3 (row D1c1): result cache. Later: D1c2 adds the catalog and run routes, D1c3 the first analytic.
+// Part 3 (row D1c1): result cache. Part 4 (row D1c2): the catalog and run routes. Later: D1c3 adds the first analytic.
 // Self-test:  node case-analytics.js --selftest
 
 const MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];
@@ -191,6 +191,11 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
         await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(left))}`);
         return (await client.query(`${views.with} ${select}`, [views.params[0], ...values])).rows;
       };
+      if (r.requireCases === true) {                                // opt-in: every chosen patient must exist in the scope (the route sets it)
+        const have = new Set((await query('SELECT DISTINCT patient_id FROM p')).map(x => x.patient_id));
+        const missing = views.params[0].filter(id => !have.has(id));
+        if (missing.length) throw new EngineError(404, 'CASES_NOT_FOUND', `${missing.length} case(s) not found in ${r.scope}: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''}.`);
+      }
       let key = null;
       if (cache) {                                                  // the stamp is read in this same transaction, so key and result describe one snapshot
         const row = (await query(STAMP_SQL))[0] || {};
@@ -220,7 +225,40 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
   return { register, list, run };
 }
 
-module.exports = { MODES, FN, ENRICHED, NOT_READY, DEFAULT_MODE, PROVIDER_KINDS, EGRESS_LEVELS, SECTION_KINDS, hasMode, modesOf, parseMode, validateProvider, validateAnalytic, validateResult, createEngine, EngineError, createResultCache, cacheKey, stableStringify };
+// ---- Routes (tracker row D1c2) ----
+//   GET  /api/case-analytics/catalog   { analytics: [{ id, title, modes }], modes, defaultMode }
+//   POST /api/case-analytics/run       { id, cases: ["batch:x/p1", ...], mode?, args?, context?: { asOf, mode, ... }, refresh? }  ->  { success, result }
+// `cases` is a basket of case keys (same rules as the Explorer and /api/cases: 1 to 20, one batch or group). Every patient must exist now (404 otherwise).
+// The mode comes from the body, else from context.mode, else V2. Reads go through the read-only pool; the audit rule `case.run` (security.js) records
+// the analytic, mode, scalar args and the NUMBER of cases, never patient ids. Failures from the engine keep their status; anything else is a plain 500.
+function register(app, { pool, engine } = {}) {
+  const eng = engine || createEngine({ getPool: () => (app.locals.readonly && app.locals.readonly.pool) || pool, cache: createResultCache() });
+  app.locals.caseAnalytics = eng;
+  const { parseBasketInput, parseContext } = require('./cases');
+  const bad = (res, m) => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
+
+  app.get('/api/case-analytics/catalog', (req, res) => res.json({ success: true, analytics: eng.list(), modes: MODES.filter(m => !NOT_READY.has(m)), defaultMode: DEFAULT_MODE }));
+
+  app.post('/api/case-analytics/run', async (req, res) => {
+    const b = req.body;
+    if (!isObj(b)) return bad(res, 'Send a JSON object.');
+    if (typeof b.id !== 'string' || !b.id) return bad(res, 'id (the analytic id) is required.');
+    if (!Array.isArray(b.cases)) return bad(res, 'cases must be a list of case keys.');
+    const basket = parseBasketInput({ keys: b.cases }); if (basket.error) return bad(res, basket.error);
+    let ctx = {};
+    if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context; }
+    try {
+      const result = await eng.run({ analyticId: b.id, scope: basket.scope, patientIds: basket.patientIds, mode: b.mode !== undefined ? b.mode : ctx.mode, asOf: ctx.asOf, params: b.args, refresh: b.refresh === true, requireCases: true });
+      res.json({ success: true, result });
+    } catch (e) {
+      if (e instanceof EngineError) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+      const l = app.locals.logger || console; if (l.error) l.error('case analytic failed:', e && e.message);
+      res.status(500).json({ success: false, error: 'The analytic failed.', code: 'INTERNAL' });
+    }
+  });
+}
+
+module.exports = { MODES, FN, ENRICHED, NOT_READY, DEFAULT_MODE, PROVIDER_KINDS, EGRESS_LEVELS, SECTION_KINDS, hasMode, modesOf, parseMode, validateProvider, validateAnalytic, validateResult, createEngine, EngineError, createResultCache, cacheKey, stableStringify, register };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
