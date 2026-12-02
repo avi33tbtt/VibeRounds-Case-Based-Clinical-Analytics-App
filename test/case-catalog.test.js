@@ -305,7 +305,7 @@ test('V1 lists problems and drugs by their text, counts records without text, sh
 test('all three modes ask for the extra view columns, V2 selects no free text; V1 SQL names no code or date column and no raw FHIR', async () => {
   const s = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] });
   await s.eng.run(req({ mode: 'v1', patientIds: ['p1'] }));
-  const w1 = viewsWith(s); assert.strictEqual((w1.match(/ AS note/g) || []).length, 2); assert.ok(/ AS display/.test(w1));
+  const w1 = viewsWith(s); assert.strictEqual((w1.match(/ AS note/g) || []).length, 3); assert.ok(/ AS display/.test(w1));
   const body1 = s.log.filter(q => / FROM (dx|rx) GROUP BY/.test(q.sql)).map(q => q.sql.slice(q.sql.lastIndexOf(') SELECT ') + 2));
   assert.strictEqual(body1.length, 2);
   for (const q of body1) { assert.ok(!/json_content|\bcode\b|medication_code|onset_date|prescribed_date/.test(q), q); assert.ok(/\$1|GROUP BY 1, 2, 3/.test(q)); assert.ok(q.includes('left(btrim(note), 120)') && !q.includes('400'), 'a narrative is cut to 120 characters'); }

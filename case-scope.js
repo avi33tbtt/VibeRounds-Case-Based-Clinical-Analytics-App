@@ -97,6 +97,7 @@ function findOrphans(basket, existingIds) {
 //   input is the table names, and those come from suffixes that must (a) exist in allSuffixes and (b) match the suffix pattern again here.
 //   json_content is left out of the views on purpose (raw FHIR can hold names and free text; the explorer reads it by its own audited route).
 //   Row D3c1: the same option also adds code, code_system and recorded_date to al (see TEXT_COLS).
+//   Row D4a3: and display, note and abnormal_flag to ob (display as dx; note as dx and rx; abnormal_flag is the first interpretation code the SOURCE stored, nothing computed).
 //   Row D1d2: opt-in `{ text: true }` adds three DERIVED text columns to dx and rx (and, from D3c1, al): display (name, 200 characters), status (source status code,
 //   50) and note (narrative with tags stripped, 400 characters; the same limits as the Explorer drawer). json_content itself is still never a
 //   column; its only appearance is inside the fixed expressions in TEXT_COLS below. Without `text` the views are exactly as before. Free text can
@@ -122,7 +123,10 @@ const TEXT_COLS = {   // alias -> [[column name, fixed SQL expression]]; constan
   rx: [['display', "left(COALESCE(json_content->'medicationCodeableConcept'->'coding'->0->>'display', json_content->'medicationCodeableConcept'->>'text'), 200)"], ['status', "left(json_content->>'status', 50)"], ['note', NOTE_EXPR]],
   // Row D3c1: allergy code, code system and recorded date (the table keeps only the display text in `substance`). recorded_date is the first 10
   // characters (YYYY-MM-DD) as TEXT, only when the stored value starts like a date, so one odd value cannot make a whole query fail on a cast.
-  al: [['code', "left(json_content->'code'->'coding'->0->>'code', 50)"], ['code_system', "left(json_content->'code'->'coding'->0->>'system', 255)"], ['recorded_date', "CASE WHEN json_content->>'recordedDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left(json_content->>'recordedDate', 10) END"]]
+  al: [['code', "left(json_content->'code'->'coding'->0->>'code', 50)"], ['code_system', "left(json_content->'code'->'coding'->0->>'system', 255)"], ['recorded_date', "CASE WHEN json_content->>'recordedDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left(json_content->>'recordedDate', 10) END"]],
+  // Row D4a3: observation test name (display, 200), narrative (note, 400, tags stripped) and the abnormal flag exactly as the source stored it (first
+  // interpretation coding code, cut at 50). No flag is ever worked out from a value or a range.
+  ob: [['display', "left(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text'), 200)"], ['note', NOTE_EXPR], ['abnormal_flag', "left(json_content->'interpretation'->0->'coding'->0->>'code', 50)"]]
 };
 
 function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
@@ -200,8 +204,8 @@ module.exports.selftest = () => {
   const strip = w => Object.values(M.TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), w);
   const tx = M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: true });
   assert.ok(!sv.with.includes(' AS note') && !strip(tx.with).includes('json_content'), 'json_content only inside the fixed expressions');
-  assert.strictEqual((tx.with.match(/ AS note/g) || []).length, 2); assert.deepStrictEqual(Object.keys(M.TEXT_COLS), ['dx', 'rx', 'al']);
-  assert.deepStrictEqual(M.TEXT_COLS.al.map(c => c[0]), ['code', 'code_system', 'recorded_date']);
+  assert.strictEqual((tx.with.match(/ AS note/g) || []).length, 3); assert.deepStrictEqual(Object.keys(M.TEXT_COLS), ['dx', 'rx', 'al', 'ob']);
+  assert.deepStrictEqual(M.TEXT_COLS.al.map(c => c[0]), ['code', 'code_system', 'recorded_date']); assert.deepStrictEqual(M.TEXT_COLS.ob.map(c => c[0]), ['display', 'note', 'abnormal_flag']);
   assert.strictEqual(M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: false }).with, M.buildScopedViews('batch:demo', ['demo'], ['p1']).with);
   for (const bad of ['yes', 1, null]) assert.throws(() => M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: bad }), /text option/);
   console.log('case-scope.js self-test: all checks passed');
