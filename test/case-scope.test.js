@@ -59,3 +59,37 @@ test('orphans: ids that vanished from the scope are listed, in basket order', ()
   const b = C.basketFromSet('batch:demo', ['p3', 'p1', 'p2']);
   assert.deepStrictEqual(C.findOrphans(b, ['p1']), { present: ['p1'], orphans: ['p3', 'p2'] });
 });
+
+// ---- Row C1b: scoped views ----
+test('C1b: every view column and table really exists in the per-batch schema the server creates', () => {
+  const C2 = require('../case-scope'), S2 = require('../server');
+  const ddl = Array.isArray(S2.batchDdl('demo')) ? S2.batchDdl('demo').join('\n') : String(S2.batchDdl('demo'));
+  const want = { p: 'fhir_patient', dx: 'fhir_diagnosis', ob: 'fhir_observation', rx: 'fhir_medication', pr: 'fhir_procedure', en: 'fhir_encounter', al: 'fhir_allergy', im: 'fhir_immunization', ref: 'fhir_organization' };
+  assert.deepStrictEqual([...C2.VIEW_ALIASES].sort(), Object.keys(want).sort());
+  for (const a of C2.VIEW_ALIASES) {
+    const v = C2.buildScopedViews('batch:demo', ['demo'], ['p1'], { aliases: [a] });
+    assert.ok(v.with.includes(`"${want[a]}_demo"`), a);
+    const cols = /SELECT (.+?) FROM/.exec(v.with)[1].split(', ');
+    const m = new RegExp(`CREATE TABLE IF NOT EXISTS "?${want[a]}_demo"? \\(([\\s\\S]*?)\\);`).exec(ddl);
+    assert.ok(m, 'table in schema: ' + want[a]);
+    for (const c of cols) assert.ok(new RegExp(`\\b${c}\\b`).test(m[1]), `${want[a]}.${c}`);
+    assert.ok(!cols.includes('json_content'), 'no raw FHIR in views');
+  }
+});
+
+test('C1b: ids are one bound parameter, hostile input never reaches the SQL text', () => {
+  const C2 = require('../case-scope');
+  const v = C2.buildScopedViews('group:demo', ['demo', 'demo_2'], ['syndemodefault23-p1', 'a.b-c']);
+  assert.deepStrictEqual(v.params, [['syndemodefault23-p1', 'a.b-c']]);
+  assert.ok(!v.with.includes('syndemodefault23') && !v.with.includes('a.b-c'));
+  v.params[0].push('zz'); assert.deepStrictEqual(C2.buildScopedViews('group:demo', ['demo'], ['p1']).params, [['p1']], 'params are a copy');
+  for (const bad of ["p1' OR '1'='1", 'p1;--', 'p1)', '$1', '']) assert.throws(() => C2.buildScopedViews('batch:demo', ['demo'], [bad]), /patient id/i, bad);
+  assert.throws(() => C2.buildScopedViews('batch:demo', ['demo"; DROP TABLE y;--'], ['p1']), /no batches/);
+  const ok = C2.buildScopedViews('batch:demo', ['demo', 'demo"; DROP TABLE y;--'], ['p1']);
+  assert.ok(!ok.with.includes('DROP'), 'a bad suffix in the list is ignored, never pasted');
+});
+
+test('C1b: a batch suffix that matches a group but breaks the suffix rule (too long) is refused, not pasted into SQL', () => {
+  const C2 = require('../case-scope');
+  assert.throws(() => C2.buildScopedViews('group:demo', ['demo', 'demo_' + '1'.repeat(40)], ['p1']), /Invalid batch suffix/);
+});

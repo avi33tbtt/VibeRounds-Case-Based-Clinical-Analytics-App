@@ -89,7 +89,49 @@ function findOrphans(basket, existingIds) {
   return { present, orphans };
 }
 
-module.exports = { MAX_CASES, MAX_ID, sanitize, baseOf, toScopeKey, parseScope, scopeSuffixes, scopeExists, validPatientId, caseKey, parseCaseKey, validateBasket, basketFromSet, findOrphans };
+// ---- Scoped views (tracker row C1b) ------------------------------------------------------------------------------------------
+// buildScopedViews(scope, allSuffixes, patientIds, { aliases }) -> { with, params, aliases, suffixes }
+//   `with` is a  WITH p AS (...), dx AS (...), ...  clause (no trailing space, no query after it). Every patient-level view is the UNION ALL of
+//   the batch tables the scope covers, restricted with  patient_id = ANY($1::text[])  so only the basket's patients are visible.
+//   The ids travel as ONE bound parameter (params[0]); nothing from the caller is ever pasted into the SQL text. The only text built from
+//   input is the table names, and those come from suffixes that must (a) exist in allSuffixes and (b) match the suffix pattern again here.
+//   json_content is left out of the views on purpose (raw FHIR can hold names and free text; the explorer reads it by its own audited route).
+//   `ref` is the organization table: reference data with no patient_id, limited to the same batches.
+// Alias map: p patient, dx diagnosis, ob observation, rx medication, pr procedure, en encounter, al allergy, im immunization, ref organization.
+const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
+const VIEW_DEFS = {
+  p:   { tbl: 'fhir_patient',      cols: ['fhir_resource_id', 'patient_id', 'gender', 'birth_date', 'ingestion_batch_id'] },
+  dx:  { tbl: 'fhir_diagnosis',    cols: ['fhir_resource_id', 'patient_id', 'code', 'code_system', 'onset_date', 'ingestion_batch_id'] },
+  ob:  { tbl: 'fhir_observation',  cols: ['fhir_resource_id', 'patient_id', 'code', 'code_system', 'value', 'unit', 'effective_date', 'ingestion_batch_id'] },
+  rx:  { tbl: 'fhir_medication',   cols: ['fhir_resource_id', 'patient_id', 'medication_code', 'prescribed_date', 'ingestion_batch_id'] },
+  pr:  { tbl: 'fhir_procedure',    cols: ['fhir_resource_id', 'patient_id', 'code', 'performed_date', 'ingestion_batch_id'] },
+  en:  { tbl: 'fhir_encounter',    cols: ['fhir_resource_id', 'patient_id', 'encounter_type', 'start_date', 'end_date', 'ingestion_batch_id'] },
+  al:  { tbl: 'fhir_allergy',      cols: ['fhir_resource_id', 'patient_id', 'substance', 'reaction', 'severity', 'ingestion_batch_id'] },
+  im:  { tbl: 'fhir_immunization', cols: ['fhir_resource_id', 'patient_id', 'vaccine_code', 'occurrence_date', 'ingestion_batch_id'] },
+  ref: { tbl: 'fhir_organization', cols: ['fhir_resource_id', 'name', 'city', 'state', 'zip'], noPatient: true }
+};
+const VIEW_ALIASES = Object.keys(VIEW_DEFS);
+
+function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
+  if (!parseScope(scope)) throw new Error('Invalid scope key');
+  const sfx = scopeSuffixes(scope, allSuffixes);
+  if (!sfx.length) throw new Error('Scope has no batches');
+  if (!sfx.every(x => SUFFIX_RE.test(x))) throw new Error('Invalid batch suffix');
+  if (!Array.isArray(patientIds) || !patientIds.length || patientIds.length > MAX_CASES) throw new Error(`Patient ids: 1 to ${MAX_CASES} required`);
+  if (!patientIds.every(validPatientId)) throw new Error('Invalid patient id');
+  if (new Set(patientIds).size !== patientIds.length) throw new Error('Repeated patient id');
+  const want = opts.aliases === undefined ? VIEW_ALIASES : opts.aliases;
+  if (!Array.isArray(want) || !want.length || !want.every(a => Object.prototype.hasOwnProperty.call(VIEW_DEFS, a))) throw new Error('Unknown view alias');
+  const aliases = VIEW_ALIASES.filter(a => want.includes(a));
+  const parts = aliases.map(a => {
+    const d = VIEW_DEFS[a];
+    const sel = sfx.map(x => `SELECT ${d.cols.join(', ')} FROM "${d.tbl}_${x}"${d.noPatient ? '' : ' WHERE patient_id = ANY($1::text[])'}`);
+    return `${a} AS (${sel.join(' UNION ALL ')})`;
+  });
+  return { with: `WITH ${parts.join(', ')}`, params: [patientIds.slice()], aliases, suffixes: sfx };
+}
+
+module.exports = { MAX_CASES, MAX_ID, sanitize, baseOf, toScopeKey, parseScope, scopeSuffixes, scopeExists, validPatientId, caseKey, parseCaseKey, validateBasket, basketFromSet, findOrphans, VIEW_ALIASES, buildScopedViews };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
@@ -128,6 +170,18 @@ module.exports.selftest = () => {
   assert.deepStrictEqual(o, { present: ['p2'], orphans: ['p1', 'p3'] });
   assert.deepStrictEqual(M.findOrphans(M.validateBasket(n(2)), new Set(['p0', 'p1'])), { present: ['p0', 'p1'], orphans: [] });
   assert.deepStrictEqual(M.findOrphans(null, ['p1']), { present: [], orphans: [] });
+  // scoped views: one bound parameter, no input in the SQL text, injection-style ids refused
+  const sv = M.buildScopedViews('group:demo', ['demo', 'demo_2', 'demo_pack', 'other'], ['p1', 'p2']);
+  assert.deepStrictEqual(sv.suffixes, ['demo', 'demo_2']); assert.deepStrictEqual(sv.params, [['p1', 'p2']]); assert.deepStrictEqual(sv.aliases, M.VIEW_ALIASES);
+  assert.ok(sv.with.startsWith('WITH p AS (') && sv.with.includes('"fhir_diagnosis_demo_2"') && !sv.with.includes('demo_pack') && !sv.with.includes('other') && !sv.with.includes('json_content'));
+  assert.ok(!/p1|p2/.test(sv.with), 'ids are never in the SQL text'); assert.strictEqual((sv.with.match(/\$1::text\[\]/g) || []).length, 16, '8 patient views x 2 batches');
+  assert.ok(!/ref AS \([^)]*\$1/.test(sv.with), 'ref has no patient filter');
+  const one = M.buildScopedViews('batch:demo', ['demo'], ['p1'], { aliases: ['dx', 'p'] }); assert.deepStrictEqual(one.aliases, ['p', 'dx']); assert.ok(!one.with.includes('fhir_observation'));
+  for (const ids of [["p1'; DROP TABLE x;--"], ['a/b'], [], null, 'p1', ['p1', 'p1'], Array.from({ length: 21 }, (_, i) => 'p' + i), [5]]) assert.throws(() => M.buildScopedViews('batch:demo', ['demo'], ids), /patient id|Patient ids|Repeated/i, JSON.stringify(ids));
+  for (const sc of ['junk', null, 'batch:a-b']) assert.throws(() => M.buildScopedViews(sc, ['demo'], ['p1']), /scope/i);
+  assert.throws(() => M.buildScopedViews('batch:nope', ['demo'], ['p1']), /no batches/);
+  assert.throws(() => M.buildScopedViews('batch:demo', ['demo"; DROP'], ['p1']), /no batches/);
+  for (const al of [['zz'], [], 'p', ['p', 'toString'], ['__proto__']]) assert.throws(() => M.buildScopedViews('batch:demo', ['demo'], ['p1'], { aliases: al }), /alias/i, JSON.stringify(al));
   console.log('case-scope.js self-test: all checks passed');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();
