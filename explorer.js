@@ -1,7 +1,11 @@
 'use strict';
 // Patient Data Explorer API (tracker row C2a): the list of patients in one batch or batch group, with filters and paging.
 // Columns: id, batch, gender, age in years (C2a) and per-patient richness (C2b): record counts per domain, date range, coded / dated /
-// narrative %, and a mode-fit flag per mode. The full record arrives in C2c.
+// narrative %, and a mode-fit flag per mode.
+//   GET /api/explorer/patient?id=<patient id>&batchId=<name> | batchGroup=<base> [&batch=<suffix>]      (row C2c)
+//        one patient's full record by domain (conditions, medications, labs, procedures, encounters, allergies, immunizations) plus one
+//        date-ordered timeline. In a group where the id exists in several batches the answer is 409 with the batch names; pass batch=.
+//        Not returned: name, birth date, address, raw FHIR (minimum necessary; the narrative is cut to 400 characters, tags removed).
 //   GET /api/explorer/patients?batchId=<name> | batchGroup=<base>  &q &concept &gender &ageMin &ageMax &hasDates &hasCodes &sort &limit &offset
 // Privacy: birth_date and json_content are never returned (age in whole years only; json_content is only tested for a narrative or a name match). Reads go through the read-only pool.
 // Every value from the request is parsed here first and then travels as a bound parameter; the only text built into the SQL is
@@ -104,8 +108,75 @@ function shapeRows(rows, scope) {
   });
 }
 
+// ---- one patient (row C2c) ----------------------------------------------------------------------------------------------------
+const MAX_ROWS = 1000, MAX_TIMELINE = 3000;
+function parsePatientQuery(query) {
+  const qs = query || {};
+  for (const k of Object.keys(qs)) if (typeof qs[k] !== 'string') return { error: `Parameter ${k} must be given once, as text.` };
+  const batchId = one(qs.batchId), batchGroup = one(qs.batchGroup);
+  if ((batchId === undefined) === (batchGroup === undefined)) return { error: 'Give exactly one of batchId or batchGroup.' };
+  const scope = C.toScopeKey((batchId !== undefined ? 'batch:' : 'group:') + (batchId !== undefined ? batchId : batchGroup));
+  if (!scope) return { error: 'That batch or group name is not valid.' };
+  if (!C.validPatientId(qs.id)) return { error: 'id must be a patient id (letters, digits, - and . only, up to 64 characters).' };
+  const batch = one(qs.batch);
+  if (batch !== undefined && !SUFFIX_RE.test(batch)) return { error: 'batch is not a valid batch name.' };
+  return { scope, id: qs.id, batch: batch === undefined ? null : batch };
+}
+
+const DISP = (c, col = 'json_content') => `COALESCE(${col}->'${c}'->'coding'->0->>'display', ${col}->'${c}'->>'text')`;
+const NOTE = `left(regexp_replace(regexp_replace(COALESCE(json_content->'text'->>'div', ''), '<[^>]*>', ' ', 'g'), '\\s+', ' ', 'g'), 400)`;
+const DAY = c => `to_char(${c}, 'YYYY-MM-DD')`;
+// $1 = patient id; sfx = one validated batch suffix. Each domain: newest rows beyond MAX_ROWS are cut (+1 probe row flags it).
+function detailSql(sfx) {
+  if (typeof sfx !== 'string' || !SUFFIX_RE.test(sfx)) throw new Error('Invalid batch suffix');
+  const agg = (tbl, cols, order) => `(SELECT COALESCE(json_agg(t), '[]'::json) FROM (SELECT ${cols} FROM "${tbl}_${sfx}" WHERE patient_id = $1 ORDER BY ${order} LIMIT ${MAX_ROWS + 1}) t)`;
+  return 'SELECT ' + [
+    `${agg('fhir_diagnosis', `code, code_system AS system, ${DISP('code')} AS display, ${DAY('onset_date')} AS date, json_content->'clinicalStatus'->'coding'->0->>'code' AS status, ${NOTE} AS note`, 'onset_date NULLS LAST, code')} AS conditions`,
+    `${agg('fhir_medication', `medication_code AS code, ${DISP('medicationCodeableConcept')} AS display, ${DAY('prescribed_date')} AS date, json_content->>'status' AS status, json_content->'dosageInstruction'->0->>'text' AS dosage, ${NOTE} AS note`, 'prescribed_date NULLS LAST, medication_code')} AS medications`,
+    `${agg('fhir_observation', `code, code_system AS system, ${DISP('code')} AS display, value, unit, ${DAY('effective_date')} AS date, json_content->'interpretation'->0->'coding'->0->>'code' AS interp, json_content->'referenceRange'->0->'high'->>'value' AS hi, json_content->'referenceRange'->0->'low'->>'value' AS lo, json_content->>'valueString' AS text_value`, 'effective_date NULLS LAST, code')} AS labs`,
+    `${agg('fhir_procedure', `code, ${DISP('code')} AS display, ${DAY('performed_date')} AS date, ${NOTE} AS note`, 'performed_date NULLS LAST, code')} AS procedures`,
+    `${agg('fhir_encounter', `encounter_type AS class, json_content->'type'->0->>'text' AS type, json_content->'reasonCode'->0->>'text' AS reason, ${DAY('start_date')} AS start, ${DAY('end_date')} AS "end", json_content->>'status' AS status`, 'start_date NULLS LAST, fhir_resource_id')} AS encounters`,
+    `${agg('fhir_allergy', 'substance, reaction, severity', 'substance, fhir_resource_id')} AS allergies`,
+    `${agg('fhir_immunization', `vaccine_code AS code, ${DISP('vaccineCode')} AS display, ${DAY('occurrence_date')} AS date`, 'occurrence_date NULLS LAST, vaccine_code')} AS immunizations`
+  ].join(', ');
+}
+
+const numOrNull = v => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
+// 'high' | 'low' | 'abnormal' | 'normal' | null. Only what the source sent: its flag, then its own reference range. No thresholds of ours (CD-8).
+function labFlag(o) {
+  const v = numOrNull(o.value); if (v === null) return null;
+  const i = String(o.interp || '').toUpperCase();
+  if (['H', 'HH', 'HU', '>'].includes(i)) return 'high'; if (['L', 'LL', 'LU', '<'].includes(i)) return 'low'; if (['A', 'AA'].includes(i)) return 'abnormal'; if (i === 'N') return 'normal';
+  const hi = numOrNull(o.hi), lo = numOrNull(o.lo);
+  if (hi !== null && v > hi) return 'high'; if (lo !== null && v < lo) return 'low'; if (hi !== null || lo !== null) return 'normal';
+  return null;
+}
+
+const TYPE_ORDER = { condition: 0, encounter: 1, procedure: 2, medication: 3, lab: 4, immunization: 5 };
+function shapeDetail(row, ctx) {
+  const truncated = {}, take = k => { const a = Array.isArray(row[k]) ? row[k] : []; if (a.length > MAX_ROWS) { truncated[k] = true; return a.slice(0, MAX_ROWS); } return a; };
+  const g = { conditions: take('conditions'), medications: take('medications'), labs: take('labs'), procedures: take('procedures'), encounters: take('encounters'), allergies: take('allergies'), immunizations: take('immunizations') };
+  g.labs = g.labs.map(o => ({ code: o.code || null, system: o.system || null, display: o.display || o.code || null, value: numOrNull(o.value), textValue: numOrNull(o.value) === null && typeof o.text_value === 'string' ? o.text_value : null, unit: o.unit || null, date: o.date || null, flag: labFlag(o) }));
+  const ev = [], undated = {};
+  const push = (type, date, label, code, end) => { if (date) ev.push({ date, type, label: label || code || type, code: code || null, end: end || null }); else undated[type] = (undated[type] || 0) + 1; };
+  for (const c of g.conditions) push('condition', c.date, c.display, c.code);
+  for (const m of g.medications) push('medication', m.date, m.display, m.code);
+  for (const o of g.labs) push('lab', o.date, o.display + (o.value !== null ? `: ${o.value}${o.unit ? ' ' + o.unit : ''}` : ''), o.code);
+  for (const x of g.procedures) push('procedure', x.date, x.display, x.code);
+  for (const e of g.encounters) push('encounter', e.start, e.type || e.reason || e.class, e.class, e.end);
+  for (const v of g.immunizations) push('immunization', v.date, v.display, v.code);
+  if (g.allergies.length) undated.allergy = g.allergies.length;
+  ev.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || String(a.label).localeCompare(String(b.label))));
+  if (ev.length > MAX_TIMELINE) truncated.timeline = true;
+  const counts = { conditions: g.conditions.length, medications: g.medications.length, labs: g.labs.length, procedures: g.procedures.length, encounters: g.encounters.length, allergies: g.allergies.length, immunizations: g.immunizations.length };
+  return { patient: { id: ctx.id, caseKey: C.caseKey(ctx.scope, ctx.id), gender: ctx.gender || null, ageYears: ctx.age === null || ctx.age === undefined ? null : Number(ctx.age) },
+    scope: ctx.scope, batch: ctx.batch, counts, ...g, timeline: ev.slice(0, MAX_TIMELINE), undated, truncated };
+}
+
 function register(app, { pool } = {}) {
   const db = () => (app.locals.readonly && app.locals.readonly.pool) || pool;
+  const logErr = (m, err) => { const l = app.locals.logger || console; if (l.error) l.error(m, err.message); };
+  const suffixesOf = async () => (await db().query("SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1")).rows.map(r => r.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x));
   app.get('/api/explorer/patients', async (req, res) => {
     const f = parseListQuery(req.query);
     if (f.error) return res.status(400).json({ success: false, error: f.error });
@@ -121,9 +192,23 @@ function register(app, { pool } = {}) {
       res.status(500).json({ success: false, error: 'The patient list could not be read.' });
     }
   });
+  app.get('/api/explorer/patient', async (req, res) => {
+    const f = parsePatientQuery(req.query);
+    if (f.error) return res.status(400).json({ success: false, error: f.error });
+    try {
+      let suffixes = C.scopeSuffixes(f.scope, await suffixesOf());
+      if (f.batch) suffixes = suffixes.filter(x => x === f.batch);
+      if (!suffixes.length) return res.status(404).json({ success: false, error: 'No such batch or group.' });
+      const found = (await db().query(suffixes.map(x => `SELECT '${x}'::text AS batch, gender, CASE WHEN birth_date IS NULL THEN NULL ELSE date_part('year', age(CURRENT_DATE, birth_date))::int END AS age FROM "fhir_patient_${x}" WHERE patient_id = $1`).join(' UNION ALL ') + ' ORDER BY batch', [f.id])).rows;
+      if (!found.length) return res.status(404).json({ success: false, error: 'No such patient in that batch or group.' });
+      if (found.length > 1) return res.status(409).json({ success: false, code: 'AMBIGUOUS_BATCH', error: 'That patient id exists in several batches of the group; pass batch=.', batches: found.map(r => r.batch) });
+      const hit = found[0], d = (await db().query(detailSql(hit.batch), [f.id])).rows[0] || {};
+      res.json({ success: true, ...shapeDetail(d, { scope: f.scope, id: f.id, batch: hit.batch, gender: hit.gender, age: hit.age }) });
+    } catch (err) { logErr('explorer patient failed:', err); res.status(500).json({ success: false, error: 'The patient record could not be read.' }); }
+  });
 }
 
-module.exports = { MAX_LIMIT, DEFAULT_LIMIT, DOMAINS, parseListQuery, buildListSql, shapeRows, register };
+module.exports = { MAX_LIMIT, DEFAULT_LIMIT, MAX_ROWS, DOMAINS, parsePatientQuery, detailSql, shapeDetail, labFlag, parseListQuery, buildListSql, shapeRows, register };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
@@ -152,6 +237,26 @@ module.exports.selftest = () => {
   assert.deepStrictEqual(rows[1].modeFit, { v1: false, v2: false, v4: false }); assert.deepStrictEqual(rows[1].dateRange, { first: null, last: null });
   const tx = M.shapeRows([{ ...full, coded: '0', coded_dated: '0', texted: '9' }], 'batch:d')[0].modeFit; assert.deepStrictEqual(tx, { v1: true, v2: false, v4: false });
   const nd = M.shapeRows([{ ...full, dated: '0', coded_dated: '0' }], 'batch:d')[0].modeFit; assert.deepStrictEqual(nd, { v1: true, v2: true, v4: false });
+  // one patient (C2c)
+  assert.deepStrictEqual(M.parsePatientQuery({ id: 'p1', batchGroup: 'demo', batch: 'demo_2' }), { scope: 'group:demo', id: 'p1', batch: 'demo_2' });
+  assert.deepStrictEqual(M.parsePatientQuery({ id: 'p.1-x', batchId: 'Demo' }), { scope: 'batch:demo', id: 'p.1-x', batch: null });
+  for (const q of [{}, { id: 'p1' }, { batchId: 'a' }, { id: 'p1', batchId: 'a', batchGroup: 'b' }, { id: "p1'; DROP--", batchId: 'a' }, { id: 'a/b', batchId: 'a' }, { id: 'x'.repeat(65), batchId: 'a' }, { id: ['p1', 'p2'], batchId: 'a' },
+    { id: 'p1', batchId: 'a', batch: 'A"; DROP' }, { id: 'p1', batchId: 'a', batch: 'x'.repeat(31) }, { id: 'p1', batchId: '___' }]) assert.ok(M.parsePatientQuery(q).error, JSON.stringify(q));
+  const dsql = M.detailSql('demo_2'); assert.ok(dsql.includes('"fhir_diagnosis_demo_2"') && dsql.includes('"fhir_allergy_demo_2"') && (dsql.match(/patient_id = \$1/g) || []).length === 7 && !/birth|address|name|telecom/i.test(dsql));
+  assert.ok(!/resource\b|json_content AS/.test(dsql), 'raw FHIR is never selected whole'); assert.ok(/<\[\^>\]\*>/.test(dsql) && (dsql.match(/regexp_replace/g) || []).length === 6, 'every narrative is stripped of tags (3 domains x 2 passes)');
+  for (const b of [null, '', 'A', 'x"; DROP', 'x'.repeat(31), 5]) assert.throws(() => M.detailSql(b), /suffix/);
+  const f1 = o => M.labFlag(o);
+  assert.strictEqual(f1({ value: '9', interp: 'H' }), 'high'); assert.strictEqual(f1({ value: 1, interp: 'LL' }), 'low'); assert.strictEqual(f1({ value: 5, hi: '4' }), 'high'); assert.strictEqual(f1({ value: 5, lo: '6' }), 'low');
+  assert.strictEqual(f1({ value: 5, lo: '1', hi: '9' }), 'normal'); assert.strictEqual(f1({ value: 5 }), null, 'no source flag or range: no flag (no invented thresholds)'); assert.strictEqual(f1({ value: 5000 }), null, 'a big number alone is not abnormal'); assert.strictEqual(f1({ value: 0 }), null); assert.strictEqual(f1({ value: 'abc', interp: 'H' }), null);
+  const row = { conditions: [{ code: 'C1', display: 'Diabetes', date: '2020-05-01' }, { code: 'C0', display: 'Early', date: '2019-01-01' }], medications: [{ code: 'M1', display: 'Metformin', date: '2020-05-01' }, { code: 'M2', display: 'NoDate', date: null }],
+    labs: [{ code: 'L1', display: 'HbA1c', value: '7.1', unit: '%', date: '2020-05-01', interp: 'H' }, { code: 'L2', display: 'Note', value: null, text_value: 'ok', date: null }], procedures: [], encounters: [{ class: 'IMP', type: 'Admission', start: '2021-01-01', end: '2021-01-04' }], allergies: [{ substance: 'Penicillin' }], immunizations: [] };
+  const d = M.shapeDetail(row, { scope: 'batch:d', id: 'p1', batch: 'd', gender: 'male', age: '40' });
+  assert.deepStrictEqual(d.timeline.map(e => e.type + ':' + e.date), ['condition:2019-01-01', 'condition:2020-05-01', 'medication:2020-05-01', 'lab:2020-05-01', 'encounter:2021-01-01']);
+  assert.strictEqual(d.timeline[3].label, 'HbA1c: 7.1 %'); assert.strictEqual(d.timeline[4].end, '2021-01-04'); assert.deepStrictEqual(d.undated, { medication: 1, lab: 1, allergy: 1 });
+  assert.strictEqual(d.labs[0].flag, 'high'); assert.strictEqual(d.labs[1].textValue, 'ok'); assert.strictEqual(d.patient.caseKey, 'batch:d/p1'); assert.strictEqual(d.patient.ageYears, 40); assert.deepStrictEqual(d.truncated, {});
+  assert.deepStrictEqual(d.counts, { conditions: 2, medications: 2, labs: 2, procedures: 0, encounters: 1, allergies: 1, immunizations: 0 });
+  const big = M.shapeDetail({ conditions: Array.from({ length: M.MAX_ROWS + 1 }, (_, i) => ({ code: 'c' + i, date: '2020-01-01' })) }, { scope: 'batch:d', id: 'p1', batch: 'd' });
+  assert.strictEqual(big.conditions.length, M.MAX_ROWS); assert.strictEqual(big.truncated.conditions, true); assert.deepStrictEqual(M.shapeDetail({}, { scope: 'batch:d', id: 'p1', batch: 'd' }).counts.labs, 0);
   console.log('explorer.js self-test: all checks passed');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();

@@ -122,3 +122,56 @@ test('richness filters and sort: concept, hasDates, hasCodes, sort go in as para
     assert.strictEqual(s.calls.length, before, 'no database call for refused input');
   } finally { await s.close(); }
 });
+
+// ---- Row C2c: one patient ----
+const DETAIL = { conditions: [{ code: 'C1', display: 'Diabetes', date: '2020-05-01' }], medications: [], labs: [{ code: 'L1', display: 'HbA1c', value: '7.1', unit: '%', date: '2021-01-01', interp: 'H' }], procedures: [], encounters: [], allergies: [{ substance: 'Penicillin' }], immunizations: [] };
+test('patient: reads through the read-only pool, one batch, no name or birth date, ordered timeline, audited as phi.view', async () => {
+  const store = memAuth(), events = [], calls = [];
+  const never = { query: async () => { throw new Error('the main pool must not be used'); } };
+  const ro = { query: async (sql, params) => {
+    calls.push({ sql, params });
+    if (SUFFIX_Q.test(sql)) return { rows: [{ suffix: 'demo' }, { suffix: 'demo_2' }, { suffix: 'other' }] };
+    if (/AS batch, gender/.test(sql)) return { rows: [{ batch: 'demo', gender: 'male', age: 40 }] };
+    return { rows: [DETAIL] };
+  } };
+  const app = S.createApp({ pool: never, env: ENV, logger: quiet, authStore: store, auditStore: { async init() {}, async append(e) { events.push(e); } }, readonlyPool: ro });
+  await app.locals.auth.ready();
+  const srv = await new Promise(r => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const cookie = (await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@example.org', password: PW }) })).headers.get('set-cookie').split(';')[0];
+    const get = async p => { const r = await fetch(base + p, { headers: { cookie } }); return { status: r.status, json: await r.json() }; };
+    const r = await get('/api/explorer/patient?id=p1&batchGroup=demo');
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.strictEqual(r.json.batch, 'demo'); assert.strictEqual(r.json.patient.caseKey, 'group:demo/p1', 'the key carries the scope that was asked for'); assert.strictEqual(r.json.patient.ageYears, 40);
+    assert.deepStrictEqual(r.json.timeline.map(e => e.type), ['condition', 'lab']); assert.strictEqual(r.json.labs[0].flag, 'high'); assert.deepStrictEqual(r.json.undated, { allergy: 1 });
+    assert.ok(!/birth|"name"|address|resource/i.test(JSON.stringify(r.json)));
+    const detailCall = calls.at(-1); assert.deepStrictEqual(detailCall.params, ['p1']); assert.ok(detailCall.sql.includes('"fhir_diagnosis_demo"') && !detailCall.sql.includes('demo_2') && !detailCall.sql.includes('other'));
+    assert.deepStrictEqual(calls[1].params, ['p1']); assert.ok(!/p1/.test(calls[1].sql) && !/p1/.test(detailCall.sql), 'the id is only ever a bound parameter'); assert.ok(calls[1].sql.includes('"fhir_patient_demo_2"'), 'the group is searched in every batch it covers');
+    const ok = events.filter(e => e.action === 'phi.view' && e.outcome === 'success'); assert.strictEqual(ok.length, 1); assert.match(JSON.stringify(ok[0]), /p1/);
+    const before = calls.length;
+    for (const q of ['', '?id=p1', "?id=p1'%3BDROP&batchId=demo", '?id=p1&batchId=demo&batch=x%22', '?id=a%2Fb&batchId=demo']) assert.strictEqual((await get('/api/explorer/patient' + q)).status, 400, q);
+    assert.strictEqual(calls.length, before, 'no database call for refused input');
+    assert.strictEqual((await get('/api/explorer/patient?id=p1&batchId=nope')).status, 404);
+  } finally { await new Promise(r => srv.close(r)); }
+});
+
+test('patient: an id present in several batches of a group is 409 with the batch names; batch= picks one; not found is 404; errors are 500 without detail', async () => {
+  const mk = async (found, fail) => {
+    const store = memAuth(), calls = [];
+    const ro = { query: async (sql, params) => { calls.push({ sql, params }); if (fail) throw new Error('boom: secret'); if (SUFFIX_Q.test(sql)) return { rows: [{ suffix: 'demo' }, { suffix: 'demo_2' }] }; if (/AS batch, gender/.test(sql)) return { rows: found }; return { rows: [DETAIL] }; } };
+    const app = S.createApp({ pool: ro, env: ENV, logger: quiet, authStore: store, auditStore: { async init() {}, async append() {} }, readonlyPool: ro });
+    await app.locals.auth.ready();
+    const srv = await new Promise(r => { const x = app.listen(0, '127.0.0.1', () => r(x)); }), base = `http://127.0.0.1:${srv.address().port}`;
+    const cookie = (await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@example.org', password: PW }) })).headers.get('set-cookie').split(';')[0];
+    return { calls, get: async p => { const r = await fetch(base + p, { headers: { cookie } }); return { status: r.status, json: await r.json() }; }, close: () => new Promise(r => srv.close(r)) };
+  };
+  let s = await mk([{ batch: 'demo', gender: 'f', age: 1 }, { batch: 'demo_2', gender: 'f', age: 1 }]);
+  try {
+    const r = await s.get('/api/explorer/patient?id=p1&batchGroup=demo'); assert.strictEqual(r.status, 409); assert.strictEqual(r.json.code, 'AMBIGUOUS_BATCH'); assert.deepStrictEqual(r.json.batches, ['demo', 'demo_2']);
+    assert.ok(!s.calls.some(c => /json_agg/.test(c.sql)), 'no record is read while the batch is unclear');
+  } finally { await s.close(); }
+  s = await mk([{ batch: 'demo_2', gender: 'f', age: 1 }]);
+  try { const r = await s.get('/api/explorer/patient?id=p1&batchGroup=demo&batch=demo_2'); assert.strictEqual(r.status, 200); assert.ok(!/"fhir_patient_demo"/.test(s.calls[1].sql), 'batch= narrows the search'); assert.strictEqual((await s.get('/api/explorer/patient?id=p1&batchGroup=demo&batch=other')).status, 404); } finally { await s.close(); }
+  s = await mk([]); try { assert.strictEqual((await s.get('/api/explorer/patient?id=p1&batchId=demo')).status, 404); } finally { await s.close(); }
+  s = await mk([], true); try { const r = await s.get('/api/explorer/patient?id=p1&batchId=demo'); assert.strictEqual(r.status, 500); assert.ok(!/boom|secret/.test(JSON.stringify(r.json))); } finally { await s.close(); }
+});
