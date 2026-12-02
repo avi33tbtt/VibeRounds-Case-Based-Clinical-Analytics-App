@@ -93,7 +93,7 @@ async function snapshotV2(params, ctx) {
 // V1 rules: text only. No code is read or shown. A problem or drug is named by its display text, else by the start of its narrative (120 characters,
 // marked "narrative"); records with neither are counted, not listed. Allergies are shown as stored. No record date is read. Age and sex as in V2.
 const LABEL_SQL = c => `SELECT patient_id, CASE WHEN NULLIF(btrim(display), '') IS NOT NULL THEN lower(left(btrim(display), 200)) ELSE NULLIF(left(btrim(note), 120), '') END AS label, CASE WHEN NULLIF(btrim(display), '') IS NOT NULL THEN 'name' ELSE 'narrative' END AS source, COUNT(*)::int AS n FROM ${c} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 LIMIT ${MAX_ROWS + 1}`;
-const SQL1 = { dx: LABEL_SQL('dx'), rx: LABEL_SQL('rx'), al: `SELECT patient_id, substance, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, substance, reaction, severity ORDER BY patient_id, substance, reaction, severity LIMIT ${MAX_ROWS + 1}`, ob: LABEL_SQL('ob') };
+const SQL1 = { dx: LABEL_SQL('dx'), rx: LABEL_SQL('rx'), al: `SELECT patient_id, substance, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, substance, reaction, severity ORDER BY patient_id, substance, reaction, severity LIMIT ${MAX_ROWS + 1}`, ob: LABEL_SQL('ob'), en: LABEL_SQL('en') };
 
 async function snapshotV1(params, ctx) {
   const ids = ctx.cases, order = new Map(ids.map((id, i) => [id, i])), asOf = ctx.asOf || null, notes = [];
@@ -959,7 +959,7 @@ async function controlV1(params, ctx) {
   ], notes };
 }
 
-// ---- Analytic 6: Encounter history (D5a1: V2 only so far; V4 comes in D5a2 and D5a3, V1 in D5a5) ----
+// ---- Analytic 6: Encounter history (D5a1: V2; V4 in D5a2 and D5a3; V1 in D5a5) ----
 // V2 reads the class code of each encounter exactly as stored (for example AMB, EMER, IMP). The demo dictionary has no class names, so none are invented (CD-8).
 // No dates are read, so there is no length of stay, no order and no readmission here; those need V4.
 const SQL_EN2 = `SELECT patient_id, NULLIF(btrim(encounter_type), '') AS cls, COUNT(*)::int AS n FROM en GROUP BY patient_id, NULLIF(btrim(encounter_type), '') ORDER BY patient_id, NULLIF(btrim(encounter_type), '') LIMIT ${MAX_ROWS + 1}`;
@@ -978,6 +978,45 @@ async function encountersV2(params, ctx) {
   return { sections: [
     { id: 'overview', title: 'Encounter history', kind: 'table', cols: ['Case', 'Encounter records', 'Distinct class codes', 'Records without a class code'], rows: ids.map(id => { const t = st.get(id); return [id, t.n, t.cls.size, t.no]; }) },
     { id: 'classes', title: 'Encounters by class code (as stored)', kind: 'table', cols: ['Case', 'Class code (as stored)', 'Records'], rows: list }
+  ], notes };
+}
+
+// D5a5: Encounter history V1. Text only: the visit type text (`display`, else the narrative cut to 120 characters) is searched for a few DEMO words per visit type
+// (emergency, admission, office visit), whole words, with the same simple negation check as the other V1 analytics. The words live here, not in the shared dictionary, and
+// are demo data, not a reviewed list (CD-8). No class code, no date, no length of stay, no order and no readmission: those need V2 or V4.
+const VISIT_TYPES = [
+  { key: 'emergency', display: 'Emergency visit', terms: ['emergency', 'emergency department', 'emergency room'] },
+  { key: 'admission', display: 'Admission', terms: ['admission', 'admitted', 'inpatient', 'hospital stay'] },
+  { key: 'office', display: 'Office visit', terms: ['office visit', 'clinic visit', 'outpatient', 'ambulatory'] }
+];
+const VISIT_RE = wordRes(VISIT_TYPES);
+
+async function encountersV1(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { ty: new Map(), named: 0, neg: 0, no: 0, other: 0, n: 0 }])), other = [];
+  for (const r of capRows((await ctx.query(SQL1.en)).slice().sort(cmpCase), notes, 'encounter')) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    t.n += r.n;
+    if (!text(r.label)) { t.no += r.n; continue; }
+    const ms = mentionsOf(r.label, VISIT_RE);
+    if (!ms.length) { t.other += r.n; other.push([r.patient_id, String(r.label), r.source === 'name' ? 'name' : 'narrative', r.n]); continue; }
+    if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
+    t.named += r.n;
+    for (const m of ms) if (!m.neg) t.ty.set(m.c.key, { c: m.c, n: ((t.ty.get(m.c.key) || {}).n || 0) + r.n });
+  }
+  const types = [];
+  for (const id of ids) {
+    const t = st.get(id);
+    for (const e of [...t.ty.values()].sort((a, b) => b.n - a.n || cmp(a.c.display, b.c.display))) types.push([id, e.c.display, e.n]);
+    if (t.neg > 0) notes.push(`${id}: ${t.neg} encounter record(s) mention a visit type only after a negation word (such as "no" or "denies"), so they are left out.`);
+    if (t.no > 0) notes.push(`${id}: ${t.no} encounter record(s) have no text, so V1 cannot read them (V2 reads their class codes).`);
+  }
+  other.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }) || b[3] - a[3] || cmp(a[1], b[1]));
+  notes.unshift('V1 reads text only: the visit type text (else the narrative, cut to 120 characters) is searched for a few demo words per visit type (emergency, admission, office visit), whole words, with a simple check for a negation word just before the match. Other text is listed as written. No class codes and no dates, so there is no length of stay, no order in time and no readmission flag (V2 reads class codes, V4 reads dates). Words come from demo data, not a reviewed list.');
+  return { sections: [
+    { id: 'overview', title: 'Encounter history', kind: 'table', cols: ['Case', 'Encounter records', 'Visit types named in text', 'Records naming a visit type', 'Records with other text', 'Records with a negated mention (left out)', 'Encounter records without text'], rows: ids.map(id => { const t = st.get(id); return [id, t.n, t.ty.size, t.named, t.other, t.neg, t.no]; }) },
+    { id: 'types', title: 'Visit types named in text', kind: 'table', cols: ['Case', 'Visit type (demo words)', 'Records'], rows: types },
+    { id: 'other', title: 'Other encounter text (not in the demo words)', kind: 'table', cols: ['Case', 'Text', 'Read from', 'Records'], rows: other }
   ], notes };
 }
 
@@ -1043,7 +1082,7 @@ const ANALYTICS = [
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
   { id: 'lab-trends', title: 'Lab and vital trends', version: '4', text: ['v1', 'v2', 'v4'], v1: labsV1, v3: labsV2, v4: labsV4 },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
-  { id: 'encounter-history', title: 'Encounter history', version: '2', v3: encountersV2, v4: encountersV4 }
+  { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 }
 ];
 
 function registerAll(engine) {
@@ -1051,13 +1090,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV2, encountersV4 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  const PARTIAL = new Set(['encounter-history']);   // offered without V1 until D5a5; take this line out then
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(PARTIAL.has(a.id) ? m.length >= 1 && m.every(x => ['v1', 'v2', 'v4'].includes(x)) : m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
