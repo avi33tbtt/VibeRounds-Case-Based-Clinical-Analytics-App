@@ -856,7 +856,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}</style>
 <script>
 (function () {
-  const KINDS_LATER = { series: 'D8b', timeline: 'D8c', graph: 'D8c' };   // drawn by later rows; D8a lists them as a note
+  const KINDS_LATER = { timeline: 'D8c', graph: 'D8c' };   // drawn by later rows; D8a lists them as a note
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); if (cls) e.className = cls; return e; };
   const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
   const cell = v => v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -865,6 +865,59 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (!g || g.sent !== true) return 'egress: none (nothing left this server)';
     const hash = typeof g.payloadHash === 'string' ? ' \u00b7 ' + g.payloadHash.slice(0, 12) : '';
     return `egress: case data sent (${(g.categories || []).join(', ')}; ${g.bytes} bytes${hash})`;
+  }
+  // Series section (D8b): { kind:'series', chart:'line'|'bar', xLabel, yLabel, series:[{ name, points:[{ x, y }] }] }. Plain SVG, no library.
+  const SVGNS = 'http://www.w3.org/2000/svg', PALETTE = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#0891b2'], DASH = ['', '6 3', '2 3', '8 3 2 3', '', '6 3'], MAXPTS = 2000;
+  const sv = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs || {}) e.setAttribute(k, String(attrs[k])); if (text !== undefined) e.textContent = String(text); return e; };
+  const num = v => typeof v === 'number' && Number.isFinite(v);
+  const dayOf = x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x + 'T00:00:00Z')) ? Date.parse(x + 'T00:00:00Z') / 86400000 : null;
+  const fmt = v => String(Number(v.toPrecision(4)));
+  function chart(b, sec) {
+    const kind = sec.chart === 'bar' ? 'bar' : 'line';
+    const list = Array.isArray(sec.series) ? sec.series.filter(x => x && Array.isArray(x.points)) : [];
+    let skipped = 0, cut = 0;
+    const data = list.slice(0, PALETTE.length).map((x, i) => {
+      const pts = [];
+      for (const p of x.points) { if (!p || !num(p.y)) { skipped++; continue; } if (pts.length >= MAXPTS) { cut++; continue; } pts.push({ x: p.x, y: p.y }); }
+      return { name: String(x.name === undefined ? 'Series ' + (i + 1) : x.name), pts, i };
+    });
+    const all = data.flatMap(d => d.pts);
+    if (list.length > PALETTE.length) b.appendChild(el('p', `Only the first ${PALETTE.length} series are drawn.`, 'muted'));
+    if (!all.length) { b.appendChild(el('p', 'No numeric points to draw.', 'muted')); return; }
+    const numeric = kind === 'line' && all.every(p => num(p.x) || dayOf(p.x) !== null);
+    const xv = p => num(p.x) ? p.x : dayOf(p.x);
+    const cats = []; if (!numeric) for (const p of all) { const k = String(p.x); if (!cats.includes(k)) cats.push(k); }
+    const W = 640, H = 260, L = 56, R = 12, T = 12, B = 44, pw = W - L - R, ph = H - T - B;
+    let y0 = Math.min(...all.map(p => p.y)), y1 = Math.max(...all.map(p => p.y));
+    if (kind === 'bar') { y0 = Math.min(0, y0); y1 = Math.max(0, y1); }
+    if (y0 === y1) { y0 -= 1; y1 += 1; }
+    const yp = v => T + ph - (v - y0) / (y1 - y0) * ph;
+    let x0 = 0, x1 = 1; if (numeric) { x0 = Math.min(...all.map(xv)); x1 = Math.max(...all.map(xv)); if (x0 === x1) { x0 -= 1; x1 += 1; } }
+    const xp = p => numeric ? L + (xv(p) - x0) / (x1 - x0) * pw : L + (cats.indexOf(String(p.x)) + 0.5) / cats.length * pw;
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': String(sec.title) + ' (' + kind + ' chart)' });
+    svg.appendChild(sv('line', { x1: L, y1: T, x2: L, y2: T + ph, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
+    svg.appendChild(sv('line', { x1: L, y1: T + ph, x2: L + pw, y2: T + ph, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
+    for (let k = 0; k <= 4; k++) { const v = y0 + (y1 - y0) * k / 4, y = yp(v); svg.appendChild(sv('line', { x1: L, y1: y, x2: L + pw, y2: y, stroke: 'currentColor', 'stroke-opacity': 0.12 })); svg.appendChild(sv('text', { x: L - 4, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, fmt(v))); }
+    const xlab = (x, t) => svg.appendChild(sv('text', { x, y: T + ph + 14, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor' }, t));
+    if (numeric) { xlab(L, sec.xIsDate === false || all.some(p => num(p.x)) ? fmt(x0) : new Date(x0 * 86400000).toISOString().slice(0, 10)); xlab(L + pw, all.some(p => num(p.x)) ? fmt(x1) : new Date(x1 * 86400000).toISOString().slice(0, 10)); }
+    else { const step = Math.ceil(cats.length / 8); cats.forEach((c, k) => { if (k % step === 0) xlab(L + (k + 0.5) / cats.length * pw, c.length > 12 ? c.slice(0, 11) + '\u2026' : c); }); }
+    if (sec.xLabel) svg.appendChild(sv('text', { x: L + pw / 2, y: H - 4, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor' }, sec.xLabel));
+    if (sec.yLabel) svg.appendChild(sv('text', { x: 12, y: T + ph / 2, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor', transform: `rotate(-90 12 ${T + ph / 2})` }, sec.yLabel));
+    for (const d of data) {
+      const col = PALETTE[d.i], pts = kind === 'line' && numeric ? d.pts.slice().sort((a, c) => xv(a) - xv(c)) : d.pts;
+      if (kind === 'line') {
+        if (pts.length > 1) svg.appendChild(sv('polyline', { points: pts.map(p => xp(p).toFixed(1) + ',' + yp(p.y).toFixed(1)).join(' '), fill: 'none', stroke: col, 'stroke-width': 2, 'stroke-dasharray': DASH[d.i] }));
+        for (const p of pts) { const c = sv('circle', { cx: xp(p).toFixed(1), cy: yp(p.y).toFixed(1), r: 3, fill: col }); c.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); svg.appendChild(c); }
+      } else {
+        const bw = Math.max(2, pw / cats.length / (data.length + 1)), zero = yp(0);
+        for (const p of pts) { const cx = L + (cats.indexOf(String(p.x)) + 0.5) / cats.length * pw, x = cx - bw * data.length / 2 + d.i * bw, y = yp(p.y);
+          const r = sv('rect', { x: x.toFixed(1), y: Math.min(y, zero).toFixed(1), width: bw.toFixed(1), height: Math.abs(zero - y).toFixed(1), fill: col }); r.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); svg.appendChild(r); }
+      }
+    }
+    b.appendChild(svg);
+    if (data.length > 1) { const lg = el('div', undefined, 'outlegend'); for (const d of data) lg.appendChild(el('span', '\u25a0 ' + d.name + (kind === 'line' && DASH[d.i] ? ' (dashed)' : '') + '  ')); b.appendChild(lg); }
+    const nt = []; if (skipped) nt.push(`${skipped} point(s) without a number not drawn.`); if (cut) nt.push(`${cut} point(s) beyond ${MAXPTS} per series not drawn.`);
+    if (nt.length) b.appendChild(el('p', nt.join(' '), 'muted'));
   }
   function body(sec) {
     const b = el('div', undefined, 'outbody');
@@ -879,6 +932,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       if (!(sec.rows || []).length) b.appendChild(el('p', 'No rows.', 'muted'));
       return b;
     }
+    if (sec.kind === 'series') { chart(b, sec); return b; }
     b.appendChild(el('p', `This ${sec.kind} section is drawn by row ${KINDS_LATER[sec.kind] || 'D8b'}; not drawn yet.`, 'muted'));
     return b;
   }
