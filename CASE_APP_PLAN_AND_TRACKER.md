@@ -12,7 +12,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | A Decide and scaffold | 3 | 3 | (phase done) |
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
-| D Case engine and analytics | 41 | 18 | D3c3 (D3b3 option (a) approved, waits for D3c4) |
+| D Case engine and analytics | 41 | 19 | D3c4 (D3b3 option (a) approved, waits for D3c4) |
 | E Templates | 10 | 0 | E1a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-D3c2-2026-12-03.zip`. Repo HEAD when cloned: `ea35f4d` (code for D3c1 is present in it). Cohort pin: `1589e5c`.
+Last delivered zip: `case-D3c3-2026-12-03.zip`. Repo HEAD when cloned: `80b99fa` (code for D3c2 is present in it). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | D3c3 | case-D3c3-2026-12-03.zip | `case-catalog.js` (`allergyV2`, `SQL_AL2`; `allergy-profile` version 2, V1 and V2, `text: ['v2']`), `test/case-allergy.test.js` (V2 stub test, real-DB test extended), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Full suite 297, PostgreSQL 16, Node 22, TZ=UTC: 296 pass, 0 fail, 1 skip (cohort checkout); TZ=Asia/Katmandu: the older `server.test.js` birth-date check fails; selftests pass | |
 | 2026-12-03 | D3c2 | case-D3c2-2026-12-03.zip | `case-catalog.js` (analytic `allergy-profile` V1: `allergyV1`; selftest allows it V1 only), `test/case-allergy.test.js` (new), mode lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` | Full suite 296, PostgreSQL 16, Node 22, TZ=UTC: 295 pass, 0 fail, 1 skip (cohort checkout); in TZ=Asia/Katmandu 1 older `server.test.js` date check fails (also on `ea35f4d`); selftests pass | |
 | 2026-12-02 | D3c1 | case-D3c1-2026-12-02.zip | `case-scope.js` (`TEXT_COLS.al`: code, code_system, recorded_date with `{text:true}`; selftest extended), `test/case-scope.test.js` (1 stub + 1 real-DB test, D1d2 test updated for `al`); tracker: D3b3 option (a) recorded, D3b2a/D3b2b row cells repaired | 12 pass in the file on PostgreSQL 16 (incl. 2 real-DB); related set 138 tests, 137 pass, 0 fail, 1 skip (cohort checkout); selftests pass; 5 breakage checks, all caught | |
 | 2026-12-02 | D3b2b | case-D3b2b-2026-12-02.zip | `case-catalog.js` (`safetyV4` takes optional `params.supplyDays`, adds `overlap` section), `test/case-med-safety.test.js` (2 new tests) | 12 pass, 1 real-DB test skipped (no database here); related set 124 tests, 109 pass, 0 fail, 15 DB tests skipped; selftests pass; 3 breakage checks caught | |
@@ -202,7 +203,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | D3c | D2a | (split 2026-12-02: the allergy view has only substance (display text), reaction and severity; no code and no date, so V2 cannot read codes and V4 cannot read recorded dates. The snapshot also looks allergy names up by code, but substance holds display text) | SPLIT | 2026-12-02 | §5.1 | Replaced by D3c1 to D3c5. Real demo data: substance `Shellfish`; code 735029006 and recordedDate exist only in `json_content`. |
 | D3c1 | D2a | **(YOU: OK given)** `case-scope.js`: the `al` view gains derived columns `code`, `code_system`, `recorded_date` (first coding of the allergy code; `recordedDate`) from fixed expressions over `json_content`, never `json_content` itself, as dx does for its columns. Selftest and test. | DONE | 2026-12-02 | §4, §10 | With `{text:true}` only. code cut 50, system 255; recorded_date is YYYY-MM-DD text (null if not date-like). Engine needs `text` on analytics that read them (D3c2+ sets it per mode). |
 | D3c2 | D2a | Analytic 8 Allergy profile, V1: allergens named in text (dictionary words searched in `substance`, simple negation as in D2b), reaction and severity as stored, other text listed. Test. | DONE | 2026-12-03 | §5.1 | `allergy-profile` V1 in `case-catalog.js` (`allergyV1`): whole-word allergen match, negation, other text listed; no new view columns. Tests pass (TZ=UTC). |
-| D3c3 | D3c1, D3c2 | Allergy profile V2: allergen codes with demo names, reaction, severity, record counts; no dates. Test. | TODO |  | §5.1 |  |
+| D3c3 | D3c1, D3c2 | Allergy profile V2: allergen codes with demo names, reaction, severity, record counts; no dates. Test. | DONE | 2026-12-03 | §5.1 | `allergyV2`: codes from `al` view columns (`text: ['v2']`), demo name for SNOMED or no system, uncoded counted. Tests pass (TZ=UTC). |
 | D3c4 | D3c3 | Allergy profile V4: recorded date per allergen (as-of cut, undated counted), order of recording. Relation to later prescriptions is left to D3b: it needs an allergen to drug mapping the demo dictionary does not have (CD-8). Test. | TODO |  | §5.1 | Say this in the notes |
 | D3c5 | D3c1 | **(YOU: OK to change finished rows D1c3 and D1d1)** Case snapshot allergies in V2 and V4: name from the new code column. Finding: the lookup used display text as a key, so the demo name is always empty on real data; the stub test passed because it fed a code. Test on the demo pack. | TODO |  | §5.1 row 1 | Bug fix, not a refactor |
 | D4a | D2a | Analytic 4 Lab and vital trends (V1, V2, V4). | TODO |  | §5.1 |  |

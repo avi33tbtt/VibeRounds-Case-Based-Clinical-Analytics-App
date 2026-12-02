@@ -551,7 +551,7 @@ async function safetyV4(params, ctx) {
   return { sections, notes };
 }
 
-// D3c2: analytic 8 "Allergy profile", V1 only so far. The demo dictionary words of each allergen are searched in `substance` (the stored display text), with the
+// D3c2: analytic 8 "Allergy profile", V1. The demo dictionary words of each allergen are searched in `substance` (the stored display text), with the
 // same simple negation check as analytic 9. Reaction and severity are shown as stored. No codes, no dates and no new view columns.
 const AL_RE = wordRes(Object.entries(T.ALLERGENS).map(([key, d]) => ({ key, display: d.display, terms: Array.isArray(d.terms) ? d.terms : [] })));
 
@@ -586,13 +586,36 @@ async function allergyV1(params, ctx) {
   ], notes };
 }
 
+// D3c3: allergy profile V2. Allergen codes from the derived `code` and `code_system` columns of the al view (row D3c1, so the analytic asks for them with
+// `text: ['v2']`). A demo name is given only for a SNOMED CT code (or one with no system). `substance` is not read, and no date.
+const SQL_AL2 = `SELECT patient_id, code, code_system, reaction, severity, COUNT(*)::int AS n FROM al GROUP BY patient_id, code, code_system, reaction, severity ORDER BY patient_id, code, code_system, reaction, severity LIMIT ${MAX_ROWS + 1}`;
+
+async function allergyV2(params, ctx) {
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { codes: new Map(), no: 0 }])), listed = [];
+  const rows = capRows((await ctx.query(SQL_AL2)).slice().sort((a, b) => cmpCase(a, b) || cmp(String(a.code ?? ''), String(b.code ?? '')) || cmp(String(a.code_system ?? ''), String(b.code_system ?? '')) || cmp(String(a.reaction ?? ''), String(b.reaction ?? '')) || cmp(String(a.severity ?? ''), String(b.severity ?? ''))), notes, 'allergy');
+  for (const r of rows) {
+    const t = st.get(r.patient_id); if (!t) continue;
+    if (!hasCode(r.code)) { t.no += r.n; continue; }
+    const sys = text(r.code_system), name = (!sys || sys === T.SYSTEMS.snomed ? NAMES.al.get(String(r.code)) : null) || null;
+    t.codes.set(JSON.stringify([String(r.code), sys]), name !== null);
+    listed.push([r.patient_id, String(r.code), sys, name, text(r.reaction), text(r.severity), r.n]);
+  }
+  for (const id of ids) { const t = st.get(id); if (t.no > 0) notes.push(`${id}: ${t.no} allergy record(s) have no code, so V2 cannot list them (V1 reads their text).`); }
+  notes.unshift('V2 uses codes only: the first code of each allergy record, with its code system. Names come from the demo dictionary, not a reviewed list; a code it does not know shows an empty name. Reaction and severity are shown as stored and are not interpreted. No substance text is read and no dates. An empty list is not a statement that there is no allergy. Allergy conflicts with drugs are not offered here.');
+  return { sections: [
+    { id: 'overview', title: 'Allergy profile', kind: 'table', cols: ['Case', 'Coded allergens', 'Of which named in the demo dictionary', 'Allergy records without a code'], rows: ids.map(id => { const t = st.get(id); return [id, t.codes.size, [...t.codes.values()].filter(Boolean).length, t.no]; }) },
+    { id: 'allergens', title: 'Coded allergens', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Reaction (as stored)', 'Severity (as stored)', 'Records'], rows: listed }
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '3', text: ['v1', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '1', text: ['v1', 'v4'], v1: problemsV1, v3: problemsV2, v4: problemsV4 },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
   { id: 'medication-safety', title: 'Medication safety', version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
-  { id: 'allergy-profile', title: 'Allergy profile', version: '1', v1: allergyV1 }
+  { id: 'allergy-profile', title: 'Allergy profile', version: '2', text: ['v2'], v1: allergyV1, v3: allergyV2 }
 ];
 
 function registerAll(engine) {
@@ -600,12 +623,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1 };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV4, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2 };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= (a.id === 'allergy-profile' ? 1 : 2) && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(m.length >= 2 && m.every((x, i) => x === ['v1', 'v2', 'v4'][i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
