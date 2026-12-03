@@ -247,7 +247,7 @@ function register(app, { pool, engine } = {}) {
   const { parseBasketInput, parseContext } = require('./cases');
   const bad = (res, m) => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
 
-  app.get('/api/case-analytics/catalog', (req, res) => res.json({ success: true, analytics: eng.list(), modes: MODES.filter(m => !NOT_READY.has(m)), defaultMode: DEFAULT_MODE }));
+  app.get('/api/case-analytics/catalog', (req, res) => res.json({ success: true, analytics: eng.list(), modes: MODES.slice(), defaultMode: DEFAULT_MODE }));   // V3 and V5 are listed; each analytic's own `modes` says whether it offers them (G3a4)
 
   app.post('/api/case-analytics/run', async (req, res) => {
     const b = req.body;
