@@ -54,6 +54,7 @@ test('case, phi and llm routes classify to the planned audit actions', () => {
   assert.strictEqual(c('POST', '/api/templates/run').action, 'case.template_run');
   assert.strictEqual(c('POST', '/api/report').action, 'case.report_build');
   assert.strictEqual(c('POST', '/api/llm/consent').action, 'llm.consent');
+  assert.strictEqual(c('GET', '/api/llm/status').action, 'data.view');   // F2a2
   assert.strictEqual(c('POST', '/api/llm/query/plan').action, 'llm.query_request');
   assert.strictEqual(c('POST', '/api/llm/case/preview').action, 'llm.preview');
   for (const p of ['/api/llm/case/ask', '/api/llm/case/summary', '/api/llm/insights', '/api/llm/next-steps', '/api/llm/explore/start']) assert.ok(c('POST', p).ignore, p + ' is recorded by llm.js, not by the request rule');
