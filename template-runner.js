@@ -3,7 +3,8 @@
 // Plan section 7.1. This file never touches the database: the caller passes in `readiness` (the entries for the chosen mode from
 // the case readiness endpoint) and `run` (a function that runs one analytic for the chosen cases, normally a thin wrapper around the
 // case engine with the scope and patient ids already bound). A step that cannot run is SKIPPED and says why; nothing is faked.
-// Part 2 (E2b) turns the steps into a Result with the skipped list and the fixed narrative.
+// Part 2 (E2b, `assembleResult`): turns the steps into one Result: the fixed narrative (placeholders filled), each step's sections in layout order,
+// a table of the steps that did not run and why, the template's banner, merged notes, evidence and egress. A template sends no data out.
 //
 // Parameter references: a param value that is exactly "{asOf}", "{indexEvent}" or "{window.NAME}" is filled from the case context.
 // A reference whose value is not set skips the step; an unknown reference skips it too. Any other text is left as it is.
@@ -85,7 +86,48 @@ async function runTemplate(t, { mode, ctx = {}, readiness, run }, known = knownA
   return runPlan(planSteps(t, { mode, ctx, readiness }, known), run, { mode, ctx });
 }
 
-module.exports = { resolveParams, planSteps, runPlan, runTemplate };
+// ---- E2b: assemble the Result ----
+const BANNERS = { starter: 'Starter template: demo wording, not clinician reviewed.', user: 'User template: saved by a person, not reviewed by this app.', draft: 'Draft template: not reviewed.', reviewed: null };
+const LIMIT = { notes: 200, evidence: 500 };
+
+// steps = the output of runPlan. -> a Result (see plan section 7), checked with validateResult before it is returned.
+function assembleResult(t, steps, { mode, ctx = {}, cases, runId } = {}, known = knownAnalytics()) {
+  const v = validateTemplate(t, known); if (!v.ok) throw new TypeError('invalid template: ' + v.errors[0]);
+  if (!MODES.includes(mode)) throw new TypeError(`mode must be one of ${MODES.join(', ')}`);
+  if (!Array.isArray(cases) || cases.length === 0) throw new TypeError('cases must be a non-empty list of case ids');
+  if (!Array.isArray(steps) || steps.length !== t.steps.length || steps.some((s, i) => !s || s.index !== i)) throw new TypeError('steps must be the runPlan output for this template, one per step in order');
+  const done = steps.filter(s => s.status === 'done'), off = steps.filter(s => s.status !== 'done');
+  const fill = { caseCount: String(cases.length), asOf: ctx.asOf || 'not set', mode: UP(mode), stepsRun: String(done.length), stepsSkipped: String(off.length) };
+  const sections = [{ id: 'summary', title: t.title.slice(0, 200), kind: 'text', text: t.narrative.map(s => s.replace(/\{(\w+)\}/g, (_, k) => fill[k] ?? '')).join('\n') }];
+  const order = [...t.layout.map(l => l.step), ...steps.map(s => s.index)].filter((x, i, a) => a.indexOf(x) === i), heading = new Map(t.layout.filter(l => l.title).map(l => [l.step, l.title]));
+  for (const i of order) {
+    const s = steps[i]; if (s.status !== 'done') continue;
+    for (const sec of s.result.sections) sections.push({ ...sec, id: `s${i + 1}-${String(sec.id).slice(0, 55)}`, title: (heading.has(i) ? `${heading.get(i)}: ${sec.title}` : sec.title).slice(0, 200) });
+  }
+  const notes = [BANNERS[t.status], `Template "${t.title}" (${t.key}) ran in ${UP(mode)}: ${done.length} of ${steps.length} step(s) ran.`].filter(Boolean);
+  if (off.length) {
+    sections.push({ id: 'steps-not-run', title: 'Steps that did not run', kind: 'table', cols: ['Step', 'Analytic', 'Required', 'Outcome', 'Reason'],
+      rows: off.map(s => [s.index + 1, s.analytic, s.optional ? 'no' : 'yes', s.status === 'failed' ? 'failed' : 'skipped', s.reasons.join(' ').slice(0, 500)]) });
+    const req = off.filter(s => !s.optional); if (req.length) notes.push(`${req.length} required step(s) did not run (${req.map(s => s.index + 1).join(', ')}), so this report is incomplete.`);
+  }
+  const evidence = [], seen = new Set(), eg = { sent: false, categories: [], bytes: 0, payloadHash: null };
+  for (const s of done) {
+    for (const n of s.result.notes || []) if (notes.length < LIMIT.notes) notes.push(`[${s.analytic}] ${n}`);
+    for (const e of s.result.evidence || []) { const k = e.resource + '\u0000' + e.id; if (!seen.has(k) && evidence.length < LIMIT.evidence) { seen.add(k); evidence.push(e); } }
+    const g = s.result.egress; if (g && g.sent) { eg.sent = true; eg.bytes += g.bytes; eg.categories = [...new Set([...eg.categories, ...g.categories])]; }
+  }
+  const result = { provider: 'templates', runId: runId || require('crypto').randomUUID(), mode, scope: { cases: cases.slice(), asOf: ctx.asOf || null }, sections, notes, evidence, egress: eg };
+  const ok = require('./case-analytics').validateResult(result); if (!ok.ok) throw new Error('template result is not valid: ' + ok.errors.slice(0, 3).join('; '));
+  return result;
+}
+
+// Plan, run and assemble in one call: -> the Result.
+async function runTemplateResult(t, { mode, ctx = {}, readiness, run, cases, runId }, known = knownAnalytics()) {
+  const steps = await runTemplate(t, { mode, ctx, readiness, run }, known);
+  return assembleResult(t, steps, { mode, ctx, cases, runId }, known);
+}
+
+module.exports = { resolveParams, planSteps, runPlan, runTemplate, assembleResult, runTemplateResult };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), known = new Map([['problem-list', ['v1', 'v2', 'v4']], ['what-changed', ['v4']]]);
@@ -97,6 +139,9 @@ module.exports.selftest = async () => {
   assert.deepStrictEqual(out.map(s => s.status), ['done', 'done']); assert.deepStrictEqual(calls[1].params, { since: '2025-01-01' });
   const out2 = await runTemplate(t, { mode: 'v2', ctx: {}, readiness: rd, run }, known);
   assert.deepStrictEqual(out2.map(s => s.code), [null, 'step-not-set-for-mode']);
+  const res = await runTemplateResult({ ...t, narrative: ['{stepsRun} of 2 ran for {caseCount} case(s) in {mode}.'] }, { mode: 'v2', ctx: {}, readiness: rd, run, cases: ['c1'] }, known);
+  assert.strictEqual(res.sections[0].text, '1 of 2 ran for 1 case(s) in V2.'); assert.ok(res.sections.some(x => x.id === 'steps-not-run'));
+  assert.ok(require('./case-analytics').validateResult(res).ok);
   console.log('template-runner selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });
