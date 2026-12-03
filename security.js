@@ -721,6 +721,7 @@ const RULES = [
   ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],
   ['POST',   /^\/api\/llm\/consent$/, 'llm.consent', 'llm'],
   ['POST',   /^\/api\/llm\/query\/plan$/, 'llm.query_request', 'external'],       // question and column names only, no patient data
+  ['POST',   /^\/api\/llm\/templates\/recommend$/, 'llm.template_recommend', 'external', { capture: 'recommend' }],   // F7a2: concept count, mode and a hash only; no concept text, no case data
   ['POST',   /^\/api\/llm\/query\/run$/, 'llm.query_run', 'analytics', { capture: 'caseq' }],   // the SQL run, mode, number of cases; never the result or patient ids
   ['POST',   /^\/api\/llm\/explore\/start$/, 'llm.explore_start', 'llm'],          // F6a3: starts or stops an exploration; nothing is sent
   ['POST',   /^\/api\/llm\/explore\/stop$/, 'llm.explore_stop', 'llm'],
@@ -753,6 +754,7 @@ const CAPTURE = {
   caserun: b => ({ analytic: clean(b.id, 60), mode: clean(b.mode, 10), params: scalars(b.args), cases: Array.isArray(b.cases) ? b.cases.length : undefined, enrich: Array.isArray(b.enrich) ? b.enrich.slice(0, 8).map(x => clean(x, 10)).join(',') : undefined }),
   sql: b => ({ mode: clean(b.mode, 10), ...sqlInfo(b.sql, 'sql'), question: clean(b.question, 200) }),
   explorev: b => ({ decision: clean(b.decision, 10), cases: Array.isArray(b.cases) ? b.cases.length : undefined, ...sqlInfo(b.sql, 'sql') }),
+  recommend: b => ({ mode: clean(b.mode, 10), concepts: Array.isArray(b.concepts) ? b.concepts.length : undefined, concepts_sha256: Array.isArray(b.concepts) ? sha16(JSON.stringify(b.concepts)) : undefined }),
   caseq: b => ({ mode: clean(b.mode, 10), cases: Array.isArray(b.cases) ? b.cases.length : undefined, ...sqlInfo(b.sql, 'sql') }),
   cohort: b => ({ ...sqlInfo(b.criteria_sql, 'criteria'), population: clean(b.population_scope, 80) })
 };

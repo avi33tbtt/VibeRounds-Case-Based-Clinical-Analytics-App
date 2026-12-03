@@ -44,11 +44,15 @@
 //   review. approve runs the proposed SQL, or the edited sql, in the exploration's mode through runQuery (read-only, re-checked); reply { success, result, rowCount,
 //   truncated, edited, session }: post the Result to the preview route (feature explorer) for the next round. A refused or failed run keeps the review open.
 //   reject runs nothing -> { success, session }. Nothing is sent to the model by this route.
+//   POST /api/llm/templates/recommend  (row F7a2) body { concepts: ["type 2 diabetes", ...] (1 to 10), mode } behind requireCaseData (fails closed). Query tier: only the
+//   concepts and the template catalog go to the model, no case data (llm-recommend.js). Reply { success, recommendations: [{ key, title, reason, source: "ai" }],
+//   notes, mode, model, source: "ai" }. An AI suggestion only: nothing is selected or run. 422 never; a bad concept list is 400, an unreadable reply 502.
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
 const { caseDataEnabled, getConfig, publicView, cleanSave, saveSettings, buildPayload, createClient } = require('./llm');
 const { planQuery } = require('./llm-query');
+const { recommend } = require('./llm-recommend');
 const { EVIDENCE_FORMAT, verifyFindings } = require('./llm-evidence');
 const { createPreviewStore } = require('./llm-preview');
 const { createExploreStore, buildRoundInstructions, parseRound } = require('./llm-explore');
@@ -146,6 +150,24 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
       if (err && err.name === 'LlmError') return no(err.status, err.code, err.message);
       logErr('LLM query plan failed:', err || {});
       no(500, 'PLAN_FAILED', 'The query could not be planned.');
+    }
+  });
+  // Template recommender (row F7a2), query tier: only the typed concepts and the template catalog (starters plus the caller's saved templates, as `user:<key>`) go to the model.
+  app.post('/api/llm/templates/recommend', requireCaseData({ pool, env }), async (req, res) => {
+    const b = req.body, no = (code, c, error) => res.status(code).json({ success: false, code: c, error });
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return no(400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+    try {
+      const T = require('./template-routes'), base = T.loadTemplates().templates;
+      let mine = [];   // saved templates never stop the starters
+      try { if (pool) mine = (await T.loadUserTemplates(pool, userIdOf(req))).templates.map(t => ({ ...t, key: T.USER_PREFIX + t.key })); } catch (e) { logErr('LLM recommend: saved templates could not be read:', e); }
+      const cfg = await getConfig(pool, env);
+      const r = await recommend({ client, cfg, concepts: b.concepts, mode: b.mode, catalog: [...base, ...mine] });
+      res.set('Cache-Control', 'no-store');
+      res.json({ success: true, recommendations: r.recommendations, notes: r.notes, mode: r.mode, model: r.model, source: 'ai' });
+    } catch (err) {
+      if (err && err.name === 'LlmError') return no(err.status, err.code, err.message);
+      logErr('LLM template recommendation failed:', err || {});
+      no(500, 'RECOMMEND_FAILED', 'The templates could not be recommended.');
     }
   });
   app.post('/api/llm/query/run', requireCaseData({ pool, env }), async (req, res) => {
