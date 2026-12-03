@@ -1,0 +1,59 @@
+'use strict';
+// Multi-case results (tracker row H1a). Pure: no database, no route, no model.
+// splitByCase(result, keys, readiness) -> { mode, cases: [{ alias, key, ready, readiness, sections, notes }], shared: { sections, notes }, differences }
+//   result     one Result of a basket run (case-analytics.js). keys: the basket's case keys ("batch:x/p1"), in basket order; they give the aliases CASE-1, CASE-2, ...
+//   readiness  per case data fit, as the readiness route builds it: [{ key, found, v1, v2, v3, v4, v5 }]. A case with no entry is unknown (null).
+//   sections   of a case: every table with a `Case` column, cut to that case's rows, the Case value replaced by the alias (an empty table stays, so cases line up).
+//   shared     tables without a `Case` column and other section kinds, as they are, and the notes that do not start with "<patient id>: ".
+//   differences  per mode, only where cases disagree: { mode, ready: [aliases], notReady: [aliases] }. Unknown cases are in neither list.
+// An alias is a label for lining cases up. It is NOT de-identification: `key` and other cells or shared text may still identify a case.
+// Self-test:  node case-multi.js --selftest
+const { MODES } = require('./case-analytics');
+
+const idOf = key => String(key).slice(String(key).lastIndexOf('/') + 1);
+
+function splitByCase(result, keys, readiness = []) {
+  if (!result || !Array.isArray(result.sections) || !Array.isArray(result.notes)) throw new Error('splitByCase needs a Result.');
+  if (!Array.isArray(keys) || !keys.length || keys.some(k => typeof k !== 'string' || !idOf(k))) throw new Error('keys must be a non-empty list of case keys.');
+  if (!Array.isArray(readiness)) throw new Error('readiness must be a list.');
+  const ids = keys.map(idOf);
+  if (new Set(ids).size !== ids.length) throw new Error('keys repeat a patient.');
+  const fit = new Map(readiness.map(r => [r.key, r]));
+  const cases = keys.map((key, n) => {
+    const f = fit.get(key), modes = f ? Object.fromEntries(MODES.map(m => [m, f.found !== false && f[m] === true])) : null;
+    return { alias: `CASE-${n + 1}`, key, ready: modes ? modes[result.mode] : null, readiness: modes, sections: [], notes: [] };
+  });
+  const byId = new Map(ids.map((id, n) => [id, cases[n]])), shared = { sections: [], notes: [] };
+  for (const s of result.sections) {
+    const at = s.kind === 'table' ? s.cols.indexOf('Case') : -1;
+    if (at < 0) { shared.sections.push(s); continue; }
+    const rows = new Map(ids.map(id => [id, []]));
+    for (const row of s.rows) {
+      const list = rows.get(String(row[at]));
+      if (!list) throw new Error(`Section "${s.id}" has a row for a case that is not in the basket.`);
+      list.push(row.map((v, i) => (i === at ? byId.get(String(row[at])).alias : v)));
+    }
+    for (const id of ids) byId.get(id).sections.push({ ...s, cols: s.cols.slice(), rows: rows.get(id) });
+  }
+  for (const note of result.notes) {
+    const id = ids.find(x => note.startsWith(`${x}: `));
+    if (id === undefined) shared.notes.push(note); else byId.get(id).notes.push(`${byId.get(id).alias}: ${note.slice(id.length + 2)}`);
+  }
+  const differences = [];
+  for (const mode of MODES) {
+    const ready = [], notReady = [];
+    for (const c of cases) if (c.readiness) (c.readiness[mode] ? ready : notReady).push(c.alias);
+    if (ready.length && notReady.length) differences.push({ mode, ready, notReady });
+  }
+  return { mode: result.mode, cases, shared, differences };
+}
+
+module.exports = { splitByCase };
+
+module.exports.selftest = () => {
+  const assert = require('assert');
+  const r = splitByCase({ mode: 'v2', notes: [], sections: [{ id: 's', title: 's', kind: 'table', cols: ['Case', 'N'], rows: [['p2', 2], ['p1', 1]] }] }, ['batch:d/p1', 'batch:d/p2']);
+  assert.deepStrictEqual(r.cases.map(c => c.sections[0].rows), [[['CASE-1', 1]], [['CASE-2', 2]]]);
+  console.log('case-multi.js self-test: all checks passed');
+};
+if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();
