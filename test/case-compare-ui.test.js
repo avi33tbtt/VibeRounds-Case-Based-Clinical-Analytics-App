@@ -72,7 +72,7 @@ test('no difference, an error, and a stale reply', async () => {
   const bad = await boot(async () => reply(400, { success: false, error: 'Not offered.' })); await bad.click();
   assert.deepStrictEqual([bad.els.ccMsg.textContent, bad.out(), bad.els.ccRun.disabled], ['Not offered.', '', false]);
   let release; const slow = await boot(() => new Promise(r => { release = () => r(reply(200, RES)); }));
-  await slow.els.ccRun.fire('click'); await slow.els.ccMode.fire('change'); release(); await slow.tick(); await slow.tick();
+  slow.els.ccRun.fire('click'); await slow.tick(); await slow.els.ccMode.fire('change');   // the click is not awaited: its reply is still held release(); await slow.tick(); await slow.tick();
   assert.strictEqual(slow.out(), ''); assert.match(slow.els.ccMsg.textContent, /choice changed/);
 });
 

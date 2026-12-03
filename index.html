@@ -1705,9 +1705,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <script>
   // Compare two cases (row H2b2): the Compare tab. POST /api/case-analytics/compare-cases (read only, no model) for two cases of the basket, one analytic and one mode,
   // then the differences as text tables (only in CASE-1, only in CASE-2, changed cells, same count). The analytic list comes from the catalog, read once when the
-  // basket first has two cases. Page text is set with textContent; nothing is stored. Side-by-side drawing is row H2b3.
+  // basket first has two cases. Page text is set with textContent; nothing is stored. Row H2b3d: the two cases are drawn side by side from `views` (window.drawSection), events present in only one case are marked, and a mode change re-runs a comparison that is on screen.
   (function () {
-    const v = { token: 0, busy: false, list: 'none', cat: [] }, basket = () => (Array.isArray(S.basket) ? S.basket : []), LIMIT = 50;
+    const v = { token: 0, busy: false, list: 'none', cat: [], shown: false }, basket = () => (Array.isArray(S.basket) ? S.basket : []), LIMIT = 50;
     const say = (t, bad) => { const m = $('ccMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
     const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
     const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
@@ -1749,10 +1749,35 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       out.appendChild(el('p', `${title}: ${rows.length}${rows.length > LIMIT ? ` (first ${LIMIT} shown)` : ''}`));
       out.appendChild(grid(cols, rows));
     }
+    // Side by side (H2b3d): one column per case, same lanes. An event with no event of the same lane, date and label in the other case is marked.
+    function views(out, res) {
+      const vw = res.views, tl = vw && Array.isArray(vw.timelines) && vw.timelines.length === 2 ? vw.timelines : null;
+      if (typeof window === 'undefined' || typeof window.drawSection !== 'function') return;
+      const key = (l, e) => [l.name, e.date, e.label].join('\u0001');
+      if (tl) {
+        const sets = tl.map(t => new Set(t.section.lanes.flatMap(l => (l.events || []).map(e => key(l, e))))), row = el('div', undefined, 'cmpcols');
+        row.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap';
+        tl.forEach((t, i) => {
+          const other = sets[1 - i], marked = [];
+          const sec = { ...t.section, lanes: t.section.lanes.map(l => ({ name: l.name, events: (l.events || []).map(e => {
+            if (other.has(key(l, e))) return e;
+            marked.push(`${l.name}, ${e.date}: ${e.label}`); return { date: e.date, label: `${e.label} (not in the other case)` };
+          }) })) };
+          const col = el('div'), host = el('div'); col.style.cssText = 'flex:1 1 320px;min-width:0';
+          col.appendChild(el('h4', `${t.alias}: ${marked.length} event(s) not in the other case`, 'bkh')); window.drawSection(sec, host); col.appendChild(host);
+          for (const m of marked.slice(0, 20)) col.appendChild(el('div', `Only here: ${m}`, 'muted'));
+          if (marked.length > 20) col.appendChild(el('div', `${marked.length - 20} more not listed.`, 'muted'));
+          row.appendChild(col);
+        });
+        out.appendChild(row);
+      }
+      for (const n of (vw && vw.notes) || []) out.appendChild(el('p', String(n), 'muted'));
+    }
     function draw(res) {
       const out = $('ccOut'); wipe(out);
       if (!res || !Array.isArray(res.tables)) { say('The reply is not a comparison.', true); return; }
       out.appendChild(el('p', `Mode ${String(res.mode).toUpperCase()}. ${res.a} is the first case, ${res.b} the second.`, 'chip'));
+      views(out, res);
       let diff = 0;
       for (const t of res.tables) {
         const a = t.onlyA || [], b = t.onlyB || [], c = t.changed || [], cols = t.cols || [];
@@ -1771,14 +1796,15 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       try {
         const body = { id: $('ccId').value, cases: [$('ccA').value, $('ccB').value], mode: $('ccMode').value, context: S.context };
         const d = await api('/api/case-analytics/compare-cases', { method: 'POST', body }); if (t !== v.token) return;
-        draw(d.result);
-      } catch (e) { if (t !== v.token) return; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); } }
+        draw(d.result); v.shown = true;
+      } catch (e) { if (t !== v.token) return; v.shown = false; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); } }
     }
-    const drop = m => { v.token++; v.busy = false; wipe($('ccOut')); say(m); gate(); };
+    const drop = m => { v.token++; v.busy = false; v.shown = false; wipe($('ccOut')); say(m); gate(); };
     document.addEventListener('DOMContentLoaded', () => {
       $('ccRun').addEventListener('click', run);
       $('ccId').addEventListener('change', () => { modes(); drop('The choice changed: compare again.'); });
-      for (const id of ['ccA', 'ccB', 'ccMode']) $(id).addEventListener('change', () => drop('The choice changed: compare again.'));
+      for (const id of ['ccA', 'ccB']) $(id).addEventListener('change', () => drop('The choice changed: compare again.'));
+      $('ccMode').addEventListener('change', () => { const again = v.shown; drop('The choice changed: compare again.'); if (again) run(); });
       document.addEventListener('basket-changed', () => { people(); drop(idle()); return load(); });
       people(); gate(); load();
     });
