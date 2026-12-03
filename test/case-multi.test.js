@@ -2,7 +2,9 @@
 // Checks for row H1a: splitting one basket Result into per-case results under aliases. Pure.
 const test = require('node:test');
 const assert = require('node:assert');
-const { splitByCase } = require('../case-multi');
+const express = require('express');
+const { splitByCase, register } = require('../case-multi');
+const E = require('../case-analytics');
 
 const KEYS = ['batch:demo/p1', 'batch:demo/p10'];
 const tbl = (id, cols, rows) => ({ id, title: id, kind: 'table', cols, rows });
@@ -37,4 +39,38 @@ test('bad input and a row for a case outside the basket are refused', () => {
   assert.throws(() => splitByCase(result(), ['batch:a/p1', 'batch:b/p1']), /repeat/);
   assert.throws(() => splitByCase(result(), KEYS, {}), /readiness/);
   assert.throws(() => splitByCase(result(), [KEYS[0]]), /not in the basket/);
+});
+
+async function serve({ failFit = false } = {}) {
+  const pool = { async query(sql) {
+    if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+    if (failFit) throw new Error('secret: password=hunter2');
+    return { rows: [{ patient_id: 'p1', batch: 'demo', coded: 1, coded_dated: 1 }, { patient_id: 'p10', batch: 'demo', coded: 1 }] };
+  } };
+  const engine = { async run(o) {
+    if (o.analyticId !== 'a') throw new E.EngineError(404, 'UNKNOWN_ANALYTIC', 'Unknown analytic.');
+    return result();
+  } };
+  const app = express(); app.use(express.json()); app.locals.logger = { error() {} }; register(app, { pool, engine });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const call = async body => { const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/case-analytics/multi`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: res.status, json: await res.json() }; };
+  return { call, close: () => new Promise(r => srv.close(r)) };
+}
+
+test('the route runs once over the basket and returns per-case results with readiness differences', async () => {
+  const s = await serve(); try {
+    const r = await s.call({ id: 'a', cases: KEYS });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.deepStrictEqual(r.json.result.cases.map(c => [c.alias, c.ready]), [['CASE-1', true], ['CASE-2', false]]);
+    assert.deepStrictEqual(r.json.result.differences.map(d => d.mode), ['v4', 'v5']);
+  } finally { await s.close(); }
+});
+
+test('the route refuses bad requests, passes engine errors on and hides other causes', async () => {
+  const s = await serve(), f = await serve({ failFit: true }); try {
+    for (const body of [{ cases: KEYS }, { id: 'a', cases: 'x' }, { id: 'a', cases: [] }, { id: 'a', cases: KEYS, context: 5 }]) assert.strictEqual((await s.call(body)).status, 400, JSON.stringify(body));
+    assert.strictEqual((await s.call({ id: 'nope', cases: KEYS })).json.code, 'UNKNOWN_ANALYTIC');
+    const r = await f.call({ id: 'a', cases: KEYS });
+    assert.strictEqual(r.status, 500); assert.ok(!/hunter2/.test(JSON.stringify(r.json)));
+  } finally { await s.close(); await f.close(); }
 });

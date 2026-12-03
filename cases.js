@@ -86,6 +86,22 @@ function buildReadiness(analytics, modes, cases) {
   return out;
 }
 
+// Data fit per patient id (also used by case-multi.js, row H1b): [{ key, found, v1, v2, v3, v4, v5 }] in the order of `ids`. db: the read-only pool.
+// suffixes: the existing batch suffixes of the scope. A patient in several batches of a group fits a mode if any copy does.
+async function dataFit(db, suffixes, scope, ids) {
+  const EX = require('./explorer');
+  const q = EX.buildListSql(suffixes, { ids, q: null, concept: null, gender: null, ageMin: null, ageMax: null, hasDates: null, hasCodes: null, sort: 'id', limit: 1000, offset: 0 });
+  const fit = new Map();
+  for (const p of EX.shapeRows((await db.query(q.sql, q.params)).rows, scope)) { const f = fit.get(p.patientId) || { v1: false, v2: false, v4: false }; for (const m of Object.keys(f)) f[m] = f[m] || p.modeFit[m]; fit.set(p.patientId, f); }
+  const withEnr = f => ({ ...f, v3: f.v1 || f.v2, v5: f.v4 });
+  return ids.map(pid => ({ key: C.caseKey(scope, pid), found: fit.has(pid), ...withEnr(fit.get(pid) || { v1: false, v2: false, v4: false }) }));
+}
+// The batch suffixes of a scope that exist now (empty when the scope does not exist).
+async function scopeSuffixesNow(db, scope) {
+  const r = await db.query("SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1");
+  return C.scopeSuffixes(scope, r.rows.map(x => x.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x)));
+}
+
 function register(app, { pool } = {}) {
   const db = () => (app.locals.readonly && app.locals.readonly.pool) || pool;
   const logErr = (m, err) => { const l = app.locals.logger || console; if (l.error) l.error(m, err.message); };
@@ -163,12 +179,8 @@ function register(app, { pool } = {}) {
       if (!r.rows.length) return res.status(404).json({ success: false, error: 'No such case set.' });
       const row = r.rows[0], suffixes = C.scopeSuffixes(row.batch_scope, await suffixesOf());
       if (!suffixes.length) return res.status(404).json({ success: false, error: 'No such batch or group.', code: 'SCOPE_NOT_FOUND' });
-      const EX = require('./explorer'), A = require('./case-analytics');
-      const q = EX.buildListSql(suffixes, { ids: row.patient_ids, q: null, concept: null, gender: null, ageMin: null, ageMax: null, hasDates: null, hasCodes: null, sort: 'id', limit: 1000, offset: 0 });
-      const fit = new Map();                                    // a patient in several batches of a group fits a mode if any copy does
-      for (const p of EX.shapeRows((await db().query(q.sql, q.params)).rows, row.batch_scope)) { const f = fit.get(p.patientId) || { v1: false, v2: false, v4: false }; for (const m of Object.keys(f)) f[m] = f[m] || p.modeFit[m]; fit.set(p.patientId, f); }
-      const withEnr = f => ({ ...f, v3: f.v1 || f.v2, v5: f.v4 });
-      const cases = row.patient_ids.map(pid => ({ key: C.caseKey(row.batch_scope, pid), found: fit.has(pid), ...withEnr(fit.get(pid) || { v1: false, v2: false, v4: false }) }));
+      const A = require('./case-analytics');
+      const cases = await dataFit(db(), suffixes, row.batch_scope, row.patient_ids);
       const analytics = (app.locals.caseAnalytics && app.locals.caseAnalytics.list()) || [];
       const modes = A.MODES.slice();   // all five; an analytic offers V3 and V5 only if it declares `enrich` (G3a2)
       res.json({ success: true, caseSetId: id, scope: row.batch_scope, defaultMode: A.DEFAULT_MODE, cases, orphans: cases.filter(c => !c.found).map(c => c.key), modes: buildReadiness(analytics, modes, cases) });
@@ -184,7 +196,7 @@ function register(app, { pool } = {}) {
   });
 }
 
-module.exports = { register, parseId, parseName, parseContext, parseBasketInput, buildReadiness, MAX_SETS };
+module.exports = { register, parseId, parseName, parseContext, parseBasketInput, buildReadiness, dataFit, scopeSuffixesNow, MAX_SETS };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
