@@ -2159,9 +2159,20 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   </div>
   <p id="repMsg" class="muted noprint" role="status">Run a template first, then build the report.</p>
   <article id="repView" aria-live="polite"></article>
+  <h3 class="noprint">Case-set report</h3>
+  <p class="muted noprint">Built from the cases in the basket (2 to 20), one analytic and the header mode. The cases are run together on the server (no model, nothing sent); with exactly two cases they are also compared. CASE-n labels are not de-identification. Nothing is stored.</p>
+  <div class="exrow noprint">
+    <label>Analytic <select id="csId" aria-label="Analytic for the case-set report"></select></label>
+    <button id="csBuild" type="button" disabled>Build case-set report</button>
+    <button id="csPrint" type="button" disabled>Print</button>
+    <button id="csHtml" type="button" disabled>Download HTML</button>
+    <button id="csJson" type="button" disabled>Download JSON</button>
+  </div>
+  <p id="csMsg" class="muted noprint" role="status">Add at least two cases to the basket.</p>
+  <article id="csView" aria-live="polite"></article>
 </section>
 <style>
-#repView table { border-collapse:collapse; width:100%; margin:6px 0; } #repView th, #repView td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; } #repView .repwarn { border:2px solid #b00; padding:6px 10px; }
+#repView table, #csView table { border-collapse:collapse; width:100%; margin:6px 0; } #csView th, #csView td, #repView th, #repView td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; } #repView .repwarn, #csView .repwarn { border:2px solid #b00; padding:6px 10px; }
 @media print { header, nav.tabs, .noprint { display:none !important; } }
 </style>
 <script>
@@ -2224,6 +2235,110 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('repHtml').addEventListener('click', () => download('html')); $('repJson').addEventListener('click', () => download('json'));
     document.addEventListener('result-ready', () => { rp.token++; rp.report = null; rp.result = null; wipe($('repView')); enable(); say('A new result is in Output. Build the report again.'); });
     enable();
+  });
+})();
+</script>
+<script>
+  // Case-set report (row H3c): the Report tab's second box. For the basket (2 to 20 cases), one analytic and the header mode it calls POST /api/case-analytics/multi, then for exactly
+  // two cases POST /api/case-analytics/compare-cases (a failed comparison only leaves the comparison out), then POST /api/report/case-set. The server builds the report; this page
+  // shows it with textContent only, prints it and downloads the server's HTML or JSON text. The two server bodies are kept in memory for the downloads. Nothing is stored.
+(function () {
+  const cs = { token: 0, list: 'none', cat: [], multi: null, compare: null, report: null, busy: false }, basket = () => (Array.isArray(S.basket) ? S.basket : []), ROWS = 500;
+  const say = (t, bad) => { const m = $('csMsg'); m.textContent = t; m.className = (bad ? 'chip bad' : 'muted') + ' noprint'; };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const cell = x => (x === null || x === undefined ? '' : String(x));
+  const mode = () => String(S.mode || '').toLowerCase();
+  const gate = () => { $('csBuild').disabled = cs.busy || cs.list !== 'ready' || basket().length < 2 || basket().length > 20 || !$('csId').value; for (const id of ['csPrint', 'csHtml', 'csJson']) $(id).disabled = !cs.report; };
+  const idle = () => (basket().length < 2 ? 'Add at least two cases to the basket.' : basket().length > 20 ? 'A case set has at most 20 cases.' : 'Choose an analytic, then build the report.');
+  function analytics() {
+    const sel = $('csId'), keep = sel.value, items = cs.cat.filter(a => (a.modes || []).includes(mode())); wipe(sel);
+    for (const a of items) { const o = el('option', a.title || a.id); o.value = a.id; sel.appendChild(o); }
+    sel.value = items.some(a => a.id === keep) ? keep : (items[0] ? items[0].id : '');
+  }
+  async function load() {
+    if (cs.list === 'ready' || cs.list === 'loading' || basket().length < 2) return;
+    cs.list = 'loading'; gate();
+    try { const d = await api('/api/case-analytics/catalog'); cs.cat = (d.analytics || []).filter(a => (a.modes || []).length); if (!cs.cat.length) throw new Error('No analytic is available.'); cs.list = 'ready'; analytics(); say(idle()); }
+    catch (e) { cs.list = 'none'; say(`The analytic list could not be read: ${e.message} Change the basket to try again.`, true); }
+    gate();
+  }
+  const reset = m => { cs.token++; cs.busy = false; cs.multi = cs.compare = cs.report = null; wipe($('csView')); say(m); gate(); };
+  async function post(format) {
+    const body = { multi: cs.multi, format }; if (cs.compare) body.compare = cs.compare;
+    const res = await fetch('/api/report/case-set', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) { let m = 'HTTP ' + res.status; try { const j = await res.json(); m = j.error || m; } catch (e) { /* not JSON */ } throw new Error(m); }
+    return res;
+  }
+  function paragraphs(box, text) { for (const l of String(text).split('\n')) box.appendChild(el('p', l)); }
+  function grid(cols, rows) {
+    const t = el('table'), h = el('tr'); for (const c of cols) h.appendChild(el('th', c)); t.appendChild(h);
+    for (const r of rows.slice(0, ROWS)) { const tr = el('tr'); for (const c of r) tr.appendChild(el('td', cell(c))); t.appendChild(tr); }
+    return t;
+  }
+  function sections(v, list) {
+    for (const s of list) {
+      v.appendChild(el('h5', s.title));
+      if (s.kind === 'text') paragraphs(v, s.text);
+      else if (s.kind === 'table') { v.appendChild(grid(s.cols, s.rows)); if (s.rows.length > ROWS) v.appendChild(el('p', `${s.rows.length - ROWS} more row(s) are in the JSON download.`, 'muted')); }
+      else v.appendChild(el('p', `This ${s.kind} section is in the JSON download; it is not drawn here.`, 'muted'));
+    }
+  }
+  const diffs = (v, list) => { for (const d of list) v.appendChild(el('p', `In ${String(d.mode).toUpperCase()} data fits ${d.ready.join(', ') || 'neither case'}; it does not fit ${d.notReady.join(', ') || 'neither case'}.`, 'muted')); };
+  function show(r) {
+    const v = $('csView'); wipe(v);
+    v.appendChild(el('h4', r.title)); v.appendChild(el('p', `Mode ${String(r.mode).toUpperCase()}; ${r.cases.length} case(s): ${r.cases.map(c => c.alias).join(', ')}.`, 'muted'));
+    v.appendChild(el('p', r.prototypeNote, 'repwarn')); v.appendChild(el('p', r.aliasNote, 'muted'));
+    if (r.differences.length) { v.appendChild(el('h4', 'Data fit differs between cases')); diffs(v, r.differences); }
+    for (const c of r.cases) {
+      v.appendChild(el('h4', c.alias)); v.appendChild(el('p', `${c.key}; ${c.fit}.`, 'muted'));
+      if (!c.sections.length) v.appendChild(el('p', 'No section for this case.', 'muted')); sections(v, c.sections);
+      if (c.notes.length) { const ul = el('ul'); for (const n of c.notes) ul.appendChild(el('li', n)); v.appendChild(ul); }
+    }
+    if (r.shared.sections.length || r.shared.notes.length) { v.appendChild(el('h4', 'Shared by all cases')); sections(v, r.shared.sections); for (const n of r.shared.notes) v.appendChild(el('p', n, 'muted')); }
+    const k = r.comparison;
+    if (!k.given) { v.appendChild(el('h4', 'Comparison')); v.appendChild(el('p', cs.compareNote || k.note, 'muted')); return; }
+    v.appendChild(el('h4', `Comparison: ${k.a} and ${k.b}`)); v.appendChild(el('p', 'A difference is in what was recorded or computed, not a clinical finding.', 'muted')); diffs(v, k.differences);
+    for (const t of k.tables) {
+      v.appendChild(el('h5', `${t.title}: ${t.same} the same, ${t.onlyA.length} only in ${k.a}, ${t.onlyB.length} only in ${k.b}, ${t.changed.length} changed`));
+      if (t.onlyA.length) { v.appendChild(el('p', `Only in ${k.a}`)); v.appendChild(grid(t.cols, t.onlyA)); }
+      if (t.onlyB.length) { v.appendChild(el('p', `Only in ${k.b}`)); v.appendChild(grid(t.cols, t.onlyB)); }
+      if (t.changed.length) { v.appendChild(el('p', 'Changed')); v.appendChild(grid(['Key', 'Column', k.a, k.b], t.changed.flatMap(x => x.cells.map(c => [(x.key || []).map(cell).join(' / '), c.col, c.a, c.b])))); }
+    }
+    for (const n of k.notes) v.appendChild(el('p', n, 'muted'));
+  }
+  async function build() {
+    if (cs.busy || $('csBuild').disabled) return;
+    if (!S.context) { say('Fix the case context form first; it has an error.', true); return; }
+    const t = ++cs.token, cases = basket().slice(), id = $('csId').value, m = mode(); cs.busy = true; cs.multi = cs.compare = cs.report = null; cs.compareNote = ''; wipe($('csView')); say('Running the cases...'); gate();
+    try {
+      const body = { id, cases, mode: m, context: S.context };
+      const a = await api('/api/case-analytics/multi', { method: 'POST', body }); if (t !== cs.token) return;
+      let compare = null;
+      if (cases.length === 2) {
+        say('Comparing the two cases...');
+        try { const c = await api('/api/case-analytics/compare-cases', { method: 'POST', body }); if (t !== cs.token) return; compare = c.result; }
+        catch (e) { if (t !== cs.token) return; cs.compareNote = `The comparison was left out: ${e.message}`; }
+      }
+      cs.multi = a.result; cs.compare = compare; say('Building the report...');
+      const j = await (await post('report')).json(); if (t !== cs.token) return;
+      cs.report = j.report; show(j.report); say('Case-set report built. Print it or download it.');
+    } catch (e) { if (t === cs.token) { cs.multi = cs.compare = null; say(e.message, true); } } finally { if (t === cs.token) { cs.busy = false; gate(); } }
+  }
+  async function download(fmt) {
+    if (!cs.report || !cs.multi) return;
+    try {
+      const text = await (await post(fmt)).text(), url = URL.createObjectURL(new Blob([text], { type: fmt === 'html' ? 'text/html' : 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'case-set-report.' + fmt; a.click(); URL.revokeObjectURL(url); say('Downloaded the case-set report as ' + fmt.toUpperCase() + '.');
+    } catch (e) { say(e.message, true); }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('csBuild').addEventListener('click', build); $('csPrint').addEventListener('click', () => window.print());
+    $('csHtml').addEventListener('click', () => download('html')); $('csJson').addEventListener('click', () => download('json'));
+    $('csId').addEventListener('change', () => reset('The choice changed: build the report again.'));
+    document.addEventListener('mode-changed', () => { analytics(); reset(idle()); });
+    document.addEventListener('basket-changed', () => { reset(idle()); return load(); });
+    gate(); load();
   });
 })();
 </script>
