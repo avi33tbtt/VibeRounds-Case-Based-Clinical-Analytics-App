@@ -186,6 +186,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label>Patients <input id="synCount" type="number" min="1" max="200" value="20" style="width:5em"></label>
     <label>Years <input id="synYears" type="number" min="1" max="20" value="8" style="width:4em"></label>
     <label>Seed <input id="synSeed" maxlength="60" value="case-app" style="width:9em"></label>
+    <label title="How many records keep their code. Fully coded: every record. Partially coded: a realistic share loses its code. Non coded: no codes at all, free text only. Diagnosis coded only: diagnoses keep their codes, drugs, labs, procedures, allergies and immunizations are text only.">Coding <select id="synCoding"><option value="full">Fully coded</option><option value="partial">Partially coded</option><option value="none">Non coded (text only)</option><option value="dx_only">Diagnosis coded only</option></select></label>
   </p>
   <button id="synGen" type="button">Generate</button>
   <button id="synDemo" type="button">Demo pack (6 cases)</button>
@@ -271,9 +272,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (seed.length > 60) { say('Seed can be at most 60 characters.', true); return; }
     try {
       say('Generating...');
-      const r = await api('/api/synthetic/generate', { method: 'POST', body: { profile: $('synProfile').value, count, years, seed } });
+      const r = await api('/api/synthetic/generate', { method: 'POST', body: { profile: $('synProfile').value, count, years, seed, coding: $('synCoding').value || 'full' } });
       const sm = r.summary || {};
-      hold(r.bundle, `profile ${sm.profile || 'default'}, seed ${sm.seed}, ${sm.patients != null ? sm.patients + ' patients, ' : ''}${sm.resources} resources`, `Generated ${sm.resources} resources. Tick the confirmation, enter a batch name and the password, then import.`);
+      hold(r.bundle, `profile ${sm.profile || 'default'}, ${sm.coding ? 'coding ' + sm.coding + ', ' : ''}seed ${sm.seed}, ${sm.patients != null ? sm.patients + ' patients, ' : ''}${sm.resources} resources`, `Generated ${sm.resources} resources. Tick the confirmation, enter a batch name and the password, then import.`);
     } catch (e) { held = null; gate(); say(e.message, true); }
   }
   async function demoPack() {
