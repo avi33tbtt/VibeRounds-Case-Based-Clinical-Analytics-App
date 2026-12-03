@@ -712,6 +712,7 @@ const RULES = [
   ['GET',    /^\/api\/cases\/([^/]+)\/readiness$/, 'case.readiness', 'access', { throttle: 30000 }],
   ['POST',   /^\/api\/case-analytics\/run$/, 'case.run', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/case-analytics\/compare$/, 'case.compare', 'analytics', { capture: 'caserun' }],
+  ['POST',   /^\/api\/templates\/suggest$/, 'case.template_suggest', 'analytics', { capture: 'caserun' }],   // reads case data; records the number of cases only
   ['POST',   /^\/api\/templates\/run$/, 'case.template_run', 'analytics'],
   ['POST',   /^\/api\/templates\/user$/, 'template.save', 'data'],
   ['PUT',    /^\/api\/templates\/user\/([^/]+)$/, 'template.update', 'data'],
@@ -721,7 +722,7 @@ const RULES = [
   ['POST',   /^\/api\/llm\/case\/preview$/, 'llm.preview', 'llm'],                // builds a payload, sends nothing
   ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary)|insights|next-steps|explore\/.*)$/, null, null],   // llm.js records llm.case_data_sent
   // reads of aggregate data (counts, code lists): recorded, at most once per person and path every 30 s
-  ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|db-overview|case-analytics\/catalog)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
+  ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|db-overview|case-analytics\/catalog|templates)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
   // noise: previews and polling are not audited one by one (use AUDIT_LEVEL=verbose to see them)
   ['POST',   /^\/api\/enrichment\/candidates$/, null, null],
   ['POST',   /^\/api\/(?:readiness\/.*|snomed\/(?:expand|query\/.*)|ehr\/jobs\/.*)$/, null, null]

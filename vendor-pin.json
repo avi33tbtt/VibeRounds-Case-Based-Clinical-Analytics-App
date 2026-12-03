@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "564cf005e03531abd11521dda14d777c53aebe811e186eb2e1a4099fe2c50e49",
-      "localEdit": "D1c2: case-analytics catalog read is audited as data.view"
+      "local": "9b91cea6dc295dee1b59adbdaa5ad67f6dfa651026ed666ed6469e9d56449cdf",
+      "localEdit": "D1c2: case-analytics catalog read is audited as data.view; E4a2b: template list and suggest audit rules"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
