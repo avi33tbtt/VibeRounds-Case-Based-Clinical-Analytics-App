@@ -567,7 +567,8 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // LLM consent API (rows F2a1, F2a2): status and consent; `requireCaseData` (llm-routes.js) is the gate for every case-data LLM route added later.
   // The master switch LLM_CASE_DATA_ENABLED is read from the same env as the rest of the app; audited by the llm.consent rule and the data.view rule in security.js
-  require('./llm-routes').register(app, { pool, env });
+  // Row F2c3 adds POST /api/llm/case/preview: the case record comes from the Explorer loader (read-only pool); the route builds and keeps a preview and sends nothing.
+  require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key) });
 
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
