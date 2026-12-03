@@ -5,14 +5,15 @@
 //   - validateProvider: the Provider contract (plan section 7). Templates, the LLM and the future library all fit it.
 //   - validateAnalytic: the shape of one catalog analytic (plan section 5.1): an id, a title and the v1 / v3 / v4 functions it has.
 //   - validateResult: the Result shape every provider returns. Output, report and compare views render only this.
-// V3 and V5 (enriched codes) are listed but refused until phase G joins approved enrichment (NOT_READY below); source codes always win.
+// V3 and V5 (enriched codes) are offered only by an analytic that declares `enrich: [domains]` (row G3a2); the engine then joins the separate lookup of
+// case-enrich.js (CTEs `enr_<d>`, `<d>_e`) and the analytic reads it itself. Source codes always win. Other analytics refuse V3/V5 (MODE_NOT_OFFERED).
 // Part 3 (row D1c1): result cache. Part 4 (row D1c2): the catalog and run routes. Later: D1c3 adds the first analytic.
 // Self-test:  node case-analytics.js --selftest
 
 const MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];
 const FN = { v1: 'v1', v2: 'v3', v3: 'v3', v4: 'v4', v5: 'v4' };   // internal function per mode: V2 runs `v3`, V5 runs `v4` (enrichment joined in)
 const ENRICHED = new Set(['v3', 'v5']);
-const NOT_READY = new Set(['v3', 'v5']);                            // phase G (rows G3a, G3b) removes these
+const NOT_READY = new Set(['v3', 'v5']);                            // modes not offered in general: parseMode refuses them unless the engine asks (allowEnriched); per analytic see hasMode
 const DEFAULT_MODE = 'v2';
 const PROVIDER_KINDS = ['template', 'llm', 'library'];
 const EGRESS_LEVELS = ['none', 'query-only', 'case-data', 'declared'];
@@ -24,14 +25,16 @@ const isText = (v, max = 200) => typeof v === 'string' && v.trim().length > 0 &&
 const isCount = v => Number.isInteger(v) && v >= 0;
 
 // Does this analytic offer this mode? Its function for the mode must exist, and `only` (optional) can narrow the list further.
-const hasMode = (a, m) => MODES.includes(m) && isObj(a) && typeof a[FN[m]] === 'function' && (!Array.isArray(a.only) || a.only.includes(m));
-const modesOf = a => MODES.filter(m => !NOT_READY.has(m) && hasMode(a, m));
+// V3 and V5 also need `enrich` (a non-empty list of enrichment domains) on the analytic.
+const hasEnrich = a => isObj(a) && Array.isArray(a.enrich) && a.enrich.length > 0;
+const hasMode = (a, m) => MODES.includes(m) && isObj(a) && typeof a[FN[m]] === 'function' && (!Array.isArray(a.only) || a.only.includes(m)) && (!ENRICHED.has(m) || hasEnrich(a));
+const modesOf = a => MODES.filter(m => hasMode(a, m));
 
 // Mode text from a request or a saved context. undefined or null means V2. Anything else must be one of the five, lower case.
-function parseMode(v) {
+function parseMode(v, allowEnriched = false) {
   if (v === undefined || v === null) return { mode: DEFAULT_MODE, fn: FN[DEFAULT_MODE], status: 200 };
   if (typeof v !== 'string' || !MODES.includes(v)) return { error: `mode must be one of ${MODES.filter(m => !NOT_READY.has(m)).join(', ')}.`, status: 400 };
-  if (NOT_READY.has(v)) return { error: `Mode ${v.toUpperCase()} (enriched codes) is not available yet.`, status: 400 };
+  if (NOT_READY.has(v) && allowEnriched !== true) return { error: `Mode ${v.toUpperCase()} (enriched codes) is not available yet.`, status: 400 };
   return { mode: v, fn: FN[v], enriched: ENRICHED.has(v), status: 200 };
 }
 
@@ -59,6 +62,10 @@ function validateAnalytic(a) {
   for (const f of ['v1', 'v3', 'v4']) if (a[f] !== undefined && typeof a[f] !== 'function') bad(`${f} must be a function`);
   if (!['v1', 'v3', 'v4'].some(f => typeof a[f] === 'function')) bad('at least one of v1, v3, v4 is required');
   if (a.text !== undefined && typeof a.text !== 'boolean' && !(Array.isArray(a.text) && a.text.length > 0 && a.text.every(m => MODES.includes(m)))) bad('text must be true, false or a list of modes');
+  if (a.enrich !== undefined) {
+    const known = Object.keys(require('./enrichment').DOMAINS);
+    if (!Array.isArray(a.enrich) || a.enrich.length === 0 || a.enrich.some(d => typeof d !== 'string' || !known.includes(d)) || new Set(a.enrich).size !== a.enrich.length) bad(`enrich must be a non-empty list of distinct domains from: ${known.join(', ')}`);
+  }
   if (a.only !== undefined && (!Array.isArray(a.only) || a.only.some(m => !MODES.includes(m)))) bad('only must be a list of modes');
   if (errors.length === 0 && modesOf(a).length === 0) bad('no offered mode: check the functions and `only`');
   return { ok: errors.length === 0, errors };
@@ -169,7 +176,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
     const r = req && typeof req === 'object' ? req : {};
     const a = typeof r.analyticId === 'string' ? catalog.get(r.analyticId) : undefined;
     if (!a) throw new EngineError(404, 'UNKNOWN_ANALYTIC', 'Unknown analytic.');
-    const m = parseMode(r.mode); if (m.error) throw new EngineError(400, 'BAD_MODE', m.error);
+    const m = parseMode(r.mode, true); if (m.error) throw new EngineError(400, 'BAD_MODE', m.error);
     if (!hasMode(a, m.mode)) throw new EngineError(400, 'MODE_NOT_OFFERED', `${a.title} is not offered in mode ${m.mode.toUpperCase()}. It offers: ${modesOf(a).map(x => x.toUpperCase()).join(', ')}.`);
     const asOf = r.asOf === undefined || r.asOf === null ? null : r.asOf;
     if (asOf !== null && !validDate(asOf)) throw new EngineError(400, 'BAD_REQUEST', 'asOf must be a real YYYY-MM-DD date.');
@@ -182,15 +189,17 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       const names = (await client.query(SUFFIX_SQL)).rows.map(x => x.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x));
       if (!CS.parseScope(r.scope)) throw new EngineError(400, 'BAD_REQUEST', 'Invalid scope.');
       if (!CS.scopeExists(r.scope, names)) throw new EngineError(404, 'SCOPE_NOT_FOUND', 'That batch or group does not exist.');
-      try { views = CS.buildScopedViews(r.scope, names, r.patientIds, { text: a.text === true || (Array.isArray(a.text) && a.text.includes(m.mode)) }); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
+      try { views = CS.buildScopedViews(r.scope, names, r.patientIds, { text: m.enriched === true || a.text === true || (Array.isArray(a.text) && a.text.includes(m.mode)) }); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
       const deadline = now() + timeoutMs;
       await client.query('BEGIN READ ONLY');
+      let withSql = views.with;                                      // V3 / V5: the scoped views plus the separate enrichment lookup (never a view change)
+      if (m.enriched === true) { const CE = require('./case-enrich'); try { withSql = CE.withEnrichment(views.with, a.enrich, { table: await CE.tablePresent(client) }); } catch (e) { if (e && e.status === 400) throw new EngineError(500, 'INTERNAL', 'The enrichment lookup could not be built.'); throw e; } }
       const query = async (select, values = []) => {
         if (typeof select !== 'string' || !/^\s*SELECT\b/i.test(select) || select.includes(';')) throw new Error('query() takes one SELECT, no semicolon, no WITH.');
         if (!Array.isArray(values) || values.length > 50) throw new Error('query() values must be a short list.');
         const left = deadline - now(); if (left <= 0) throw new EngineError(504, 'TIMEOUT', 'The analytic ran out of time.');
         await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(left))}`);
-        return (await client.query(`${views.with} ${select}`, [views.params[0], ...values])).rows;
+        return (await client.query(`${withSql} ${select}`, [views.params[0], ...values])).rows;
       };
       if (r.requireCases === true) {                                // opt-in: every chosen patient must exist in the scope (the route sets it)
         const have = new Set((await query('SELECT DISTINCT patient_id FROM p')).map(x => x.patient_id));
@@ -200,11 +209,11 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       let key = null;
       if (cache) {                                                  // the stamp is read in this same transaction, so key and result describe one snapshot
         const row = (await query(STAMP_SQL))[0] || {};
-        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, enrich: String(enrichVersion()), stamp: Object.values(row).join('.') });
+        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, enrich: m.enriched === true ? await require('./case-enrich').stamp(client) : String(enrichVersion()), stamp: Object.values(row).join('.') });
         const hit = r.refresh === true ? undefined : cache.get(key);
         if (hit) return { ...hit, cached: true };
       }
-      const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query });
+      const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query, enrich: m.enriched === true ? a.enrich.slice() : [] });
       const o = isObj(out) ? out : {};
       const result = { provider: 'case-analytics', runId: newRunId(), mode: m.mode, scope: { cases: views.params[0].slice(), asOf },
         sections: o.sections === undefined ? [] : o.sections, notes: o.notes === undefined ? [] : o.notes, evidence: o.evidence === undefined ? [] : o.evidence,
@@ -273,7 +282,12 @@ module.exports.selftest = () => {
   assert.deepStrictEqual(M.modesOf(a), ['v1', 'v2', 'v4']);
   assert.deepStrictEqual(M.modesOf({ id: 'x', title: 'x', v4() {} }), ['v4']);
   assert.deepStrictEqual(M.modesOf({ ...a, only: ['v2', 'v5'] }), ['v2']);
-  assert.ok(M.hasMode(a, 'v5') && !M.hasMode(a, 'v9') && !M.hasMode(null, 'v1'));
+  assert.ok(!M.hasMode(a, 'v5') && !M.hasMode(a, 'v3') && !M.hasMode(a, 'v9') && !M.hasMode(null, 'v1'));   // V3/V5 need `enrich`
+  const ea = { ...a, enrich: ['dx'] };
+  assert.deepStrictEqual(M.modesOf(ea), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.ok(M.validateAnalytic(ea).ok);
+  assert.deepStrictEqual(M.modesOf({ id: 'x', title: 'x', v4() {}, enrich: ['dx'] }), ['v4', 'v5']);
+  for (const e of [[], ['im'], ['zz'], ['dx', 'dx'], 'dx', [1]]) assert.ok(!M.validateAnalytic({ ...a, enrich: e }).ok, JSON.stringify(e));
+  assert.strictEqual(M.parseMode('v3', true).status, 200); assert.strictEqual(M.parseMode('v5', true).enriched, true); assert.strictEqual(M.parseMode('v3').status, 400);
   assert.ok(M.validateAnalytic(a).ok);
   for (const b of [null, {}, { ...a, id: 'bad id' }, { ...a, title: ' ' }, { id: 'x', title: 'x' }, { ...a, v1: 'no' }, { ...a, only: ['v9'] }, { ...a, only: ['v3'] }]) assert.ok(!M.validateAnalytic(b).ok, JSON.stringify(b));
   // provider

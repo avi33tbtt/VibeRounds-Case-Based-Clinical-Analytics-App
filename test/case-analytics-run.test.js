@@ -40,13 +40,14 @@ test('a run opens a read-only transaction, scopes the views and always rolls bac
   assert.ok(E.validateResult(r).ok);
 });
 
-test('mode dispatch: none means V2 (runs v3), V4 runs v4, V1 is not offered, V3 and V5 are refused', async () => {
+test('mode dispatch: none means V2 (runs v3), V4 runs v4, V1 is not offered, V3 and V5 are not offered without `enrich`', async () => {
   const { eng } = mk();
   assert.strictEqual((await eng.run(req())).sections.length, 1);
   assert.strictEqual((await eng.run(req({ mode: 'v4' }))).mode, 'v4');
   assert.strictEqual((await eng.run(req({ mode: 'v4' }))).sections.length, 0);
   await fails(eng.run(req({ mode: 'v1' })), 400, 'MODE_NOT_OFFERED');
-  await fails(eng.run(req({ mode: 'v5' })), 400, 'BAD_MODE');
+  await fails(eng.run(req({ mode: 'v5' })), 400, 'MODE_NOT_OFFERED');
+  await fails(eng.run(req({ mode: 'v3' })), 400, 'MODE_NOT_OFFERED');
   await fails(eng.run(req({ mode: 'v9' })), 400, 'BAD_MODE');
 });
 
