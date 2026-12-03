@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 42 | 33 | F6b |
+| F LLM | 44 | 33 | F6b1 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F6a5-2026-12-03.zip`. Repo HEAD when cloned: `c7d2589` (it holds F6a4). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F6b-split-2026-12-03.zip`. Repo HEAD when cloned: `c7d2589` (it holds F6a4). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (split) | case-F6b-split-2026-12-03.zip | F6b split into F6b1 (explorer box: start, stop, round preview and send, findings, next step as text) and F6b2 (SQL review box, analytic run, round loop); I1 now needs F6b2 (tracker only). Found: the F3b5 query box and the F4b2 ask box show the size of one UI row; the explorer needs both plus a loop | n/a | |
 | 2026-12-03 | F6a5 | case-F6a5-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/explore/review`), `security.js` (audit rule `llm.explore_review`, `explorev` capture; `vendor-pin.json`), `test/permissions.test.js` (1 POLICY entry), `test/llm-explore-review.test.js` (5 real-server tests, F0 stub, stub pools) | Only `node --check`; tests not run (zip first). `sync-from-cohort --check` ok | |
 | 2026-12-03 | F6a4 | case-F6a4-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/explore/continue`), `test/permissions.test.js` (1 POLICY entry), `test/llm-explore-continue.test.js` (3 real-server tests, F0 stub) | Only `node --check`; tests not run (zip first) | |
 | 2026-12-03 | F6a3 | case-F6a3-2026-12-03.zip | `llm-routes.js` (explore start, stop, round preview), `security.js` (2 audit rules; `vendor-pin.json`), `test/permissions.test.js` (2 POLICY entries), `test/llm-explore-route.test.js` (3 real-server tests) | Only syntax checks; tests not run (zip first) | |
@@ -411,7 +412,9 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F6a3 | F6a2 | `llm-routes.js`: `POST /api/llm/explore/start` and `stop` (nothing sent) behind `requireCaseData`; `explorer` preview of a Result with a per-round consent reminder; matrix entries; audit rule for start and stop; real-server test. | DONE | 2026-12-03 | §7.2, §9.2, §10 | Start and stop routes, `explorer` round preview with reminder; audit `llm.explore_start`/`stop` (pin updated), matrix entries. Tests not run yet. |
 | F6a4 | F6a3 | `POST /api/llm/explore/continue`: sends one round's preview (`sendPreview`), checks the reply, logs the round, never runs anything itself; matrix entry; real-server test (F0 stub). | DONE | 2026-12-03 | §7.2, §9.2 | Continue route: sends only this round's preview, checks the reply, logs the round, holds a proposed SQL for review, runs nothing. Tests not run yet. |
 | F6a5 | F6a4, F3b4 | Pause to review AI SQL: the person approves or edits it, it runs through `runQuery` (read-only, re-checked), its Result feeds the next preview; audited; test. | DONE | 2026-12-03 | §7.2, §10 | `POST /api/llm/explore/review`: approve (as proposed or edited) runs via `runQuery`, returns the Result; reject runs nothing; failed run keeps review open. Audit `llm.explore_review` (pin updated). Tests not run yet. |
-| F6b | F6a5 | AI case explorer UI. | TODO |  | §7.2 |  |
+| F6b | F6a5 | (split 2026-12-03: start and stop, seed Result, per-round reminder, preview and send, findings, an SQL review box, running an analytic step and the round loop are more than one UI section plus a vm test) | SPLIT | 2026-12-03 | §7.2, §8 | Replaced by F6b1 and F6b2. |
+| F6b1 | F6a5 | Explorer box in the LLM panel (`index.html`, workspace): mode and rounds, Start and Stop, seed Result from `S.result` (Output), round preview (`feature: explorer`) with the per-round reminder shown, Send round (`/api/llm/explore/continue`, held preview used once), findings with unverified marking and egress badge, the proposed next step shown as text only. Nothing is run. vm test. | TODO |  | §7.2, §8 |  |
+| F6b2 | F6b1 | Explorer step actions: SQL review box (edit, Approve runs `/api/llm/explore/review` on the basket, Reject), analytic step Run via `/api/case-analytics/run`; the Result becomes `S.result` (`result-ready`) and the next round is previewed from it; stale replies dropped. vm test. | TODO |  | §7.2, §8 |  |
 | F7a | F1a, E3b | AI template recommender (concept list only, query tier), marked as AI suggestion. | TODO |  | §7.2 |  |
 | F7b | F7a | AI-drafted template saved as `draft`; cannot run until a person marks `reviewed`. Test. | TODO |  | §7.1 |  |
 | F8a | F1a, F2a2 | **(added on your request)** AI settings routes: `GET/POST /api/llm/settings`, `POST /api/llm/test`, admin only; `.env` keeps working. Test. | DONE | 2026-12-03 | §7.2, §10 | Routes in `llm-routes.js`; permission `settings:llm` in `security.js` (pin updated); key never returned. Tests not run yet. |
@@ -442,7 +445,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| I1 | F6b, G4, H3 | `e2e-case.js`: import demo pack, choose case, run template, stub LLM question, compare two cases; one `ok` line per step. Not in `npm test`. | TODO |  | §14 |  |
+| I1 | F6b2, G4, H3 | `e2e-case.js`: import demo pack, choose case, run template, stub LLM question, compare two cases; one `ok` line per step. Not in `npm test`. | TODO |  | §14 |  |
 | I2 | F2c4 | Fail-closed test: case-data calls refused with switch off, without consent, and without preview (uses F0 stub). | TODO |  | §9.2 | Test row |
 | I3 | I2 | `docs/SECURITY-REVIEW.md`: egress matrix, threat notes, non-guarantees. | TODO |  | §9, §7.2 | Docs row |
 | I4a | I3, E5b2 | Architecture tab with the egress matrix and disclaimer. | TODO |  | §9 |  |
