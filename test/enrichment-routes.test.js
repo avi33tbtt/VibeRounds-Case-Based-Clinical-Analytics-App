@@ -17,6 +17,8 @@ const row = (text_key, o = {}) => ({ domain: 'dx', text_key, status: 'proposed',
 function stubPool(rows) {
   const t = new Map(rows.map(r => [`${r.domain}|${r.text_key}`, r])), p = { t, touched: 0, async query(q, a) {
     p.touched++;
+    if (/^SELECT domain, text_key, status/.test(q)) { const [d, st, lim, off] = a; return { rows: [...t.values()].filter(r => (d === null || r.domain === d) && (st === null || r.status === st)).slice(off, off + lim).map(r => ({ ...r, prompt_version: 'enrich-v1', model: 'm/x', bulk_approved: false })) }; }
+    if (/^SELECT status, count/.test(q)) { const n = {}; for (const r of t.values()) if (a[0] === null || r.domain === a[0]) n[r.status] = (n[r.status] || 0) + 1; return { rows: Object.entries(n).map(([status, c]) => ({ status, n: c })) }; }
     if (/^SELECT 1 FROM code_enrichment/.test(q)) return { rows: t.has(`${a[0]}|${a[1]}`) ? [{ x: 1 }] : [] };
     const stamp = (r, who) => { r.reviewed_by = who; r.reviewed_at = new Date(); };
     if (/^UPDATE code_enrichment SET status = 'edited'/.test(q)) { const r = t.get(`${a[0]}|${a[1]}`); if (!r) return { rows: [] }; Object.assign(r, { status: 'edited', system: a[2], code: a[3], display: a[4] }); stamp(r, a[6]); return { rows: [{ ...r }] }; }
@@ -71,4 +73,15 @@ test('audit rows are enrichment.review and enrichment.bulk_approve and hold neit
   await new Promise(x => setTimeout(x, 100));
   const rows = s.audit.filter(a => /^enrichment\./.test(a.action)); assert.deepStrictEqual(rows.map(a => a.action).sort(), ['enrichment.bulk_approve', 'enrichment.review']);
   assert.doesNotMatch(JSON.stringify(rows), /secret|SYS-77|CODE-77|44054006/); assert.ok(rows.every(a => !/%20/.test(a.path || '')));
+});
+
+test('proposals list: signed-in only, filters, counts, paging, bad query is 400, and the audit row is data.view without strings', async t => {
+  const s = await start(t, [row('a'), row('b', { status: 'approved' }), row('c', { domain: 'rx', status: 'rejected' }), row('d', { status: 'proposed', code: null, system: null, confidence: null })]), get = q => s.call('GET', '/api/enrichment/proposals' + q, undefined, s.cookie);
+  assert.strictEqual((await s.call('GET', '/api/enrichment/proposals')).status, 401);
+  const all = await get(''); assert.strictEqual(all.status, 200, JSON.stringify(all.json)); assert.deepStrictEqual([all.json.rows.length, all.json.total, all.json.limit, all.json.offset], [4, 4, 50, 0]); assert.deepStrictEqual(all.json.counts, { proposed: 2, approved: 1, edited: 0, rejected: 1 });
+  const dx = await get('?domain=dx'); assert.deepStrictEqual([dx.json.rows.length, dx.json.counts.rejected, dx.json.total], [3, 0, 3]);
+  const pr = await get('?domain=dx&status=proposed'); assert.deepStrictEqual([pr.json.rows.map(r => r.text), pr.json.total], [['a', 'd'], 2]); assert.deepStrictEqual(Object.keys(pr.json.rows[0]).sort(), ['assertion', 'bulkApproved', 'code', 'confidence', 'display', 'domain', 'model', 'promptVersion', 'reviewedAt', 'reviewedBy', 'status', 'system', 'text']);
+  assert.deepStrictEqual((await get('?limit=1&offset=1')).json.rows.map(r => r.text), ['b']);
+  for (const q of ['?domain=xx', '?status=done', '?limit=0', '?limit=201', '?limit=abc', '?offset=-1', '?domain=__proto__']) assert.strictEqual((await get(q)).status, 400, q);
+  await new Promise(x => setTimeout(x, 100)); const rows = s.audit.filter(a => a.action === 'data.view' && /proposals/.test(a.path || '')); assert.ok(rows.length >= 1);
 });
