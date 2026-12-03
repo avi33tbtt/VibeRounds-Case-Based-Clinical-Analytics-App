@@ -600,6 +600,22 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <div class="exrow"><button id="llmAccept" type="button" disabled>Accept for this session</button></div>
   </div>
   <p id="llmNext" class="muted" hidden>The AI features open here in the next steps. Nothing is sent yet.</p>
+  <div id="llmPrev" hidden>
+    <h4 class="bkh">Preview what will be sent</h4>
+    <p class="muted">Pick one case from the basket and what to prepare. The preview shows the exact JSON that a send would use. It is not sent from here.</p>
+    <div class="exrow">
+      <label>Case <select id="llmCase" aria-label="Case to preview"></select></label>
+      <label>Feature <select id="llmFeat" aria-label="Feature"><option value="case-summary">Case summary</option><option value="case-ask">Ask about this case</option></select></label>
+      <label>Mode <select id="llmMode" aria-label="Mode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
+    </div>
+    <div class="exrow">
+      <label><input id="llmNarr" type="checkbox" disabled> Include free-text narratives (V1 only; may hold identifying details)</label>
+      <label><input id="llmShift" type="checkbox" disabled> Shift dates by one random offset (V4 only; intervals kept)</label>
+    </div>
+    <div class="exrow"><button id="llmPreviewBtn" type="button" disabled>Preview what will be sent</button></div>
+    <p id="llmPrevMsg" class="muted" role="status">Add a case to the basket to preview.</p>
+    <div id="llmPrevOut" aria-live="polite"></div>
+  </div>
 </div>
 </section>
 <style>
@@ -1026,7 +1042,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const st = lm.st, disc = $('llmDisc'), accept = $('llmAccept'), tick = $('llmAttest');
     const on = !!(st && st.caseDataEnabled && st.consented);
     setLlmBadge(on);
-    $('llmNext').hidden = !on;
+    $('llmNext').hidden = !on; const pv = $('llmPrev'); if (pv) pv.hidden = !on;   // part 2 (row F2c5) lives in llmPrev
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
     if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' for this session.' + (st.configured ? '' : ' No AI model is set up yet.')); return; }
@@ -1055,6 +1071,55 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('llmToggle').addEventListener('click', toggle); $('llmAccept').addEventListener('click', accept);
     $('llmAttest').addEventListener('change', () => { $('llmAccept').disabled = !($('llmAttest').checked && lm.st && lm.st.caseDataEnabled && !lm.st.consented); });
     load();
+  });
+})();
+</script>
+<script>
+  // LLM panel part 2 (row F2c5): Preview only. The server builds the de-identified payload (POST /api/llm/case/preview) and keeps it; this page shows it
+  // (text set with textContent, never innerHTML). Nothing is sent to a model from here: Send arrives with the feature rows. Nothing is stored in the browser.
+(function () {
+  const pv = { token: 0 };
+  const say = (t, bad) => { const m = $('llmPrevMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  function clearOut(msg) { pv.token++; wipe($('llmPrevOut')); S.llmPreview = null; if (msg) say(msg); }
+  function gates() {
+    const mode = $('llmMode').value, hasCase = !!$('llmCase').value;
+    $('llmNarr').disabled = mode !== 'v1'; if (mode !== 'v1') $('llmNarr').checked = false;
+    $('llmShift').disabled = mode !== 'v4'; if (mode !== 'v4') $('llmShift').checked = false;
+    $('llmPreviewBtn').disabled = !hasCase;
+  }
+  function fillCases() {
+    const sel = $('llmCase'), keep = sel.value, list = Array.isArray(S.basket) ? S.basket : [];
+    wipe(sel); for (const k of list) { const o = el('option', k); o.value = k; sel.appendChild(o); }
+    sel.value = list.includes(keep) ? keep : (list[0] || '');
+    gates(); if (!list.length) say('Add a case to the basket to preview.');
+  }
+  function show(j) {
+    const out = $('llmPrevOut'); wipe(out);
+    out.appendChild(el('p', `Preview only, nothing has been sent. ${j.feature}, mode ${String(j.mode).toUpperCase()}, ${j.cases} case, alias ${j.alias}; ${j.bytes} bytes; SHA-256 ${j.payloadHash}.`, 'chip llm'));
+    out.appendChild(el('p', 'Categories of data: ' + (j.categories.length ? j.categories.join(', ') : 'none') + '.'));
+    if (j.notes && j.notes.length) { const ul = el('ul'); for (const n of j.notes) ul.appendChild(el('li', n)); out.appendChild(ul); }
+    out.appendChild(el('pre', JSON.stringify(j.payload, null, 2)));
+    out.appendChild(el('p', 'Send is not available yet: it arrives with the AI feature rows. The preview is kept on the server for a short time and can be used once.', 'muted'));
+  }
+  async function preview() {
+    const key = $('llmCase').value; if (!key) { say('Add a case to the basket to preview.', true); return; }
+    const t = ++pv.token, body = { case: key, feature: $('llmFeat').value, mode: $('llmMode').value, narratives: $('llmNarr').checked, dateShift: $('llmShift').checked };
+    wipe($('llmPrevOut')); S.llmPreview = null; say('Preparing the preview...');
+    try {
+      const j = await api('/api/llm/case/preview', { method: 'POST', body });
+      if (t !== pv.token) return;
+      S.llmPreview = { previewId: j.previewId, case: key, feature: j.feature, mode: j.mode, payloadHash: j.payloadHash };
+      show(j); say('This is exactly what a send would use.');
+      document.dispatchEvent(new CustomEvent('llm-preview-ready', { detail: S.llmPreview }));
+    } catch (e) { if (t === pv.token) say(e.message, true); }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('llmPreviewBtn').addEventListener('click', preview);
+    for (const id of ['llmCase', 'llmFeat', 'llmMode', 'llmNarr', 'llmShift']) $(id).addEventListener('change', () => { gates(); clearOut('Settings changed: preview again.'); });
+    document.addEventListener('basket-changed', () => { fillCases(); clearOut(); });
+    fillCases();
   });
 })();
 </script>
