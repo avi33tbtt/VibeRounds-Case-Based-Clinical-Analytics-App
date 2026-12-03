@@ -14,19 +14,21 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 44 | 34 | F6b2 |
+| F LLM | 47 | 35 | F7a1 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F6b1-2026-12-03.zip`. Repo HEAD when cloned: `c7d2589` (it holds F6a4). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F7a-split-2026-12-03.zip`. Repo HEAD when cloned: `c7d2589` (it holds F6a4). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (split) | case-F7a-split-2026-12-03.zip | F7a split into F7a1 (recommender module and reply check), F7a2 (route, audit, matrix) and F7a3 (Templates panel UI); F7b now needs F7a2 (tracker only). Found: the plan gives the recommender a typed concept list only, so no case record is read | n/a | |
+| 2026-12-03 | F6b2 | case-F6b2-2026-12-03.zip | `index.html` (workspace: explorer box gets the step area, Approve and Reject on a proposed query, Run for an analytic, round loop through `result-ready`), `test/llm-explore-ui.test.js` (2 more vm tests, 8 in all; F6b1 expectations updated) | Only syntax checks of the page scripts and the test file; tests not run (zip first) | |
 | 2026-12-03 | F6b1 | case-F6b1-2026-12-03.zip | `index.html` (workspace: explorer box in the LLM panel, one line in the F2b `render`, own script), `test/llm-explore-ui.test.js` (6 vm tests). A proposed query only waits: Stop is the way out until F6b2 | Only syntax checks of the page scripts and the test file; tests not run (zip first). F2b/F2c5 test fake DOMs lack `llmExp`; the `render` line is guarded | |
 | 2026-12-03 | (split) | case-F6b-split-2026-12-03.zip | F6b split into F6b1 (explorer box: start, stop, round preview and send, findings, next step as text) and F6b2 (SQL review box, analytic run, round loop); I1 now needs F6b2 (tracker only). Found: the F3b5 query box and the F4b2 ask box show the size of one UI row; the explorer needs both plus a loop | n/a | |
 | 2026-12-03 | F6a5 | case-F6a5-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/explore/review`), `security.js` (audit rule `llm.explore_review`, `explorev` capture; `vendor-pin.json`), `test/permissions.test.js` (1 POLICY entry), `test/llm-explore-review.test.js` (5 real-server tests, F0 stub, stub pools) | Only `node --check`; tests not run (zip first). `sync-from-cohort --check` ok | |
@@ -415,9 +417,12 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F6a5 | F6a4, F3b4 | Pause to review AI SQL: the person approves or edits it, it runs through `runQuery` (read-only, re-checked), its Result feeds the next preview; audited; test. | DONE | 2026-12-03 | §7.2, §10 | `POST /api/llm/explore/review`: approve (as proposed or edited) runs via `runQuery`, returns the Result; reject runs nothing; failed run keeps review open. Audit `llm.explore_review` (pin updated). Tests not run yet. |
 | F6b | F6a5 | (split 2026-12-03: start and stop, seed Result, per-round reminder, preview and send, findings, an SQL review box, running an analytic step and the round loop are more than one UI section plus a vm test) | SPLIT | 2026-12-03 | §7.2, §8 | Replaced by F6b1 and F6b2. |
 | F6b1 | F6a5 | Explorer box in the LLM panel (`index.html`, workspace): mode and rounds, Start and Stop, seed Result from `S.result` (Output), round preview (`feature: explorer`) with the per-round reminder shown, Send round (`/api/llm/explore/continue`, held preview used once), findings with unverified marking and egress badge, the proposed next step shown as text only. Nothing is run. vm test. | DONE | 2026-12-03 | §7.2, §8 | Explorer box in the LLM panel: Start/Stop, round preview from `S.result` with reminder, Send by id (used once), findings, next step as text only, never run. Tests not run yet. |
-| F6b2 | F6b1 | Explorer step actions: SQL review box (edit, Approve runs `/api/llm/explore/review` on the basket, Reject), analytic step Run via `/api/case-analytics/run`; the Result becomes `S.result` (`result-ready`) and the next round is previewed from it; stale replies dropped. vm test. | TODO |  | §7.2, §8 |  |
-| F7a | F1a, E3b | AI template recommender (concept list only, query tier), marked as AI suggestion. | TODO |  | §7.2 |  |
-| F7b | F7a | AI-drafted template saved as `draft`; cannot run until a person marks `reviewed`. Test. | TODO |  | §7.1 |  |
+| F6b2 | F6b1 | Explorer step actions: SQL review box (edit, Approve runs `/api/llm/explore/review` on the basket, Reject), analytic step Run via `/api/case-analytics/run`; the Result becomes `S.result` (`result-ready`) and the next round is previewed from it; stale replies dropped. vm test. | DONE | 2026-12-03 | §7.2, §8 | Explorer step actions: Approve (edited SQL)/Reject via review route, analytic Run via `/api/case-analytics/run`, each on click on the basket; Result to Output. F6b complete. Tests not run yet. |
+| F7a | F1a, E3b | (split 2026-12-03: a new module with prompt and reply check, a route with audit rule, pin and permission entry, and a UI box exceed one row) | SPLIT | 2026-12-03 | §7.1, §7.2 | Replaced by F7a1 to F7a3. |
+| F7a1 | F1a, E3b | `llm-recommend.js` (new, pure, `--selftest`): `buildMessages` from a typed concept list (at most 10 short words, cleaned) and the mode, plus the template catalog (key, title, `appliesWhen`, step analytic ids; no case data, starters and the person's saved templates by key only); `parseReply` keeps only known keys, at most 3, each with a reason (300 chars), marked `source: "ai"`; unknown keys dropped and noted. `recommend({client, cfg, concepts, catalog, mode})`. Test with the F0 stub. | TODO |  | §7.1, §7.2 |  |
+| F7a2 | F7a1, F2a2 | `llm-routes.js`: `POST /api/llm/templates/recommend` body `{concepts, mode}` behind the consent gate (query tier, no case data); catalog from the template files and the caller's saved templates; audit rule in `security.js` (concepts count and hash only; pin update); matrix entry; real-server test (F0 stub). | TODO |  | §7.2, §10 |  |
+| F7a3 | F7a2, E4a4 | UI in the Templates panel (`index.html`): concepts box, Recommend, results marked "AI suggestion, not reviewed" next to the deterministic suggestions, a click selects the template as today. vm test. | TODO |  | §7.1, §8 |  |
+| F7b | F7a2 | AI-drafted template saved as `draft`; cannot run until a person marks `reviewed`. Test. | TODO |  | §7.1 |  |
 | F8a | F1a, F2a2 | **(added on your request)** AI settings routes: `GET/POST /api/llm/settings`, `POST /api/llm/test`, admin only; `.env` keeps working. Test. | DONE | 2026-12-03 | §7.2, §10 | Routes in `llm-routes.js`; permission `settings:llm` in `security.js` (pin updated); key never returned. Tests not run yet. |
 | F8b | F8a | AI settings form on the Connect tab. vm test. | DONE | 2026-12-03 | §8 | Key (password field, cleared on send) and model slug, Save and Test buttons. Case-data switch stays server only. Tests not run yet. |
 

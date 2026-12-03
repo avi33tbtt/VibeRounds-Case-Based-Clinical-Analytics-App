@@ -1,5 +1,5 @@
 'use strict';
-// Checks for row F6b1: the explorer box in the LLM panel. The page script runs against a tiny fake DOM; the server is a stub.
+// Checks for rows F6b1 and F6b2: the explorer box in the LLM panel (rounds, and the actions on a proposed step). The page script runs against a tiny fake DOM; the server is a stub.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['llmExp', 'llmXMode', 'llmXRounds', 'llmXStart', 'llmXStop', 'llmXPreview', 'llmXSend', 'llmXMsg', 'llmXPrev', 'llmXOut'];
+const IDS = ['llmExp', 'llmXMode', 'llmXRounds', 'llmXStart', 'llmXStop', 'llmXPreview', 'llmXSend', 'llmXMsg', 'llmXPrev', 'llmXOut', 'llmXStep', 'llmXRunA', 'llmXRev', 'llmXSql', 'llmXApprove', 'llmXReject'];
 const mine = () => scripts.find(x => x.includes('llmXStart') && x.includes('DOMContentLoaded'));
 const ID = 'e'.repeat(32), PID = 'a'.repeat(32), EGRESS = { model: 'stub/model', sentAt: '2026-12-03T00:00:00.000Z', disclaimerVersion: 'DISC-1' };
 const session = (state = 'ready', rounds = 0) => ({ id: ID, mode: 'v2', maxRounds: 3, rounds, state, busy: false, log: [] });
@@ -17,7 +17,8 @@ const PREVIEW = { success: true, previewId: PID, feature: 'explorer', mode: 'v2'
 const ANSWER = (next, state = 'ready') => ({ success: true, round: 1, egress: EGRESS, notes: [], counts: { total: 1, verified: 0, unverified: 1 }, findings: [{ text: '<b>f</b>', verified: false, evidence: [] }], step: next ? next.kind : 'none', next: next || null, session: session(state, 1) });
 const SQLSTEP = { kind: 'sql', title: 'Codes', sql: 'SELECT code FROM dx', reason: 'Because.' };
 
-async function boot(responder, { result = { sections: [] } } = {}) {
+const CASES = ['batch:demo/pat-77'];
+async function boot(responder, { result = { sections: [] }, basket = CASES } = {}) {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, hidden: false, children: [], listeners: {},
     appendChild(c) { this.children.push(c); }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); }, get firstChild() { return this.children[0] || null; },
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, async fire(t) { for (const f of this.listeners[t] || []) await f({}); } });
@@ -28,6 +29,7 @@ async function boot(responder, { result = { sections: [] } } = {}) {
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);
   if (result) vm.runInContext(`S.result = ${JSON.stringify(result)};`, sb);
+  vm.runInContext(`S.basket = ${JSON.stringify(basket)};`, sb);
   doc.l = []; vm.runInContext(mine(), sb);
   for (const [t, f] of doc.l.slice()) if (t === 'DOMContentLoaded') await f();
   const tick = () => new Promise(r => setImmediate(r)), texts = n => n.children.flatMap(c => [c.textContent, ...texts(c)]).filter(Boolean);
@@ -46,7 +48,7 @@ test('static: the box is inside the LLM panel, shown by consent, text only, only
   for (const id of IDS) assert.ok(block.includes(`id="${id}"`), id);
   assert.ok(block.indexOf('id="llmPanel"') < block.indexOf('id="llmExp"') && block.indexOf('id="llmExp"') < block.indexOf('</section>'));
   assert.doesNotMatch(mine(), /innerHTML|localStorage|sessionStorage|eval\(/);
-  assert.deepStrictEqual([...new Set([...mine().matchAll(/'(\/api\/[a-z/-]+)'/g)].map(m => m[1]))].sort(), ['/api/llm/case/preview', '/api/llm/explore/continue', '/api/llm/explore/start', '/api/llm/explore/stop']);
+  assert.deepStrictEqual([...new Set([...mine().matchAll(/'(\/api\/[a-z/-]+)'/g)].map(m => m[1]))].sort(), ['/api/case-analytics/run', '/api/llm/case/preview', '/api/llm/explore/continue', '/api/llm/explore/review', '/api/llm/explore/start', '/api/llm/explore/stop']);
   assert.match(scripts.find(x => x.includes('llmToggle')), /\$\('llmExp'\)/);
 });
 
@@ -69,7 +71,7 @@ test('Preview shows the exact payload; Send posts ids only, shows badge, marks f
   await b.click('llmXSend');
   assert.deepStrictEqual(b.calls[2], { path: '/api/llm/explore/continue', body: { exploreId: ID, previewId: PID } });
   const o = b.out(); assert.ok(o.includes('Case data was sent to stub/model') && o.includes('<b>f</b>') && o.includes('Unverified') && o.includes('Proposed query (AI-written, not run): Codes') && o.includes('SELECT code FROM dx'));
-  assert.match(b.els.llmXMsg.textContent, /waiting for review/); assert.strictEqual(b.calls.length, 3);
+  assert.match(b.els.llmXMsg.textContent, /waiting for your review/); assert.strictEqual(b.calls.length, 3); assert.strictEqual(b.els.llmXSql.value, SQLSTEP.sql);
   assert.deepStrictEqual([b.els.llmXSend.disabled, b.els.llmXPreview.disabled, b.els.llmXStop.disabled], [true, true, false]); assert.strictEqual(b.prev(), '');
 });
 
@@ -90,4 +92,30 @@ test('a new Output result drops the held preview; Stop posts the id and ends the
   const c = await boot(server({ '/api/llm/explore/continue': async () => { await gate; return reply(200, ANSWER(null)); } })); await c.click('llmXStart'); await c.click('llmXPreview');
   const going = c.els.llmXSend.fire('click'); await c.tick(); await c.els.llmXStop.fire('click'); release(); await going; await c.tick();
   assert.strictEqual(c.out(), '');
+});
+
+const round = async b => { await b.click('llmXStart'); await b.click('llmXPreview'); await b.click('llmXSend'); };
+const ANA = { kind: 'analytic', id: 'problem-list', title: 'Problem list', reason: 'r' };
+const RAN = { success: true, result: { sections: [] }, rowCount: 1, truncated: false, edited: true, session: session('ready', 1) };
+
+test('F6b2: an analytic step runs only on its click, on the basket, and its Result goes to Output', async () => {
+  const b = await boot(server({ '/api/llm/explore/continue': () => reply(200, ANSWER(ANA)), '/api/case-analytics/run': () => reply(200, { success: true, result: { sections: [] } }) }));
+  let got = 0; b.doc.addEventListener('result-ready', () => { got++; }); await round(b);
+  assert.strictEqual(b.calls.length, 3); assert.deepStrictEqual([b.els.llmXRunA.hidden, b.els.llmXRunA.disabled, b.els.llmXRev.hidden], [false, false, true]);
+  await b.click('llmXRunA'); assert.deepStrictEqual(b.calls[3], { path: '/api/case-analytics/run', body: { id: 'problem-list', cases: CASES, mode: 'v2' } });
+  assert.strictEqual(got, 1); assert.strictEqual(b.els.llmXStep.hidden, true); assert.match(b.els.llmXMsg.textContent, /Output tab/);
+  const n = await boot(server({ '/api/llm/explore/continue': () => reply(200, ANSWER(ANA)) }), { basket: [] }); await round(n); assert.strictEqual(n.els.llmXRunA.disabled, true);
+});
+
+test('F6b2: Approve posts the edited SQL and the basket; a refused run keeps the review open; Reject posts no SQL', async () => {
+  const go = () => reply(200, ANSWER(SQLSTEP, 'awaiting-review')), bad = () => reply(422, { success: false, code: 'QUERY_REFUSED', error: 'Not allowed.' });
+  const a = await boot(server({ '/api/llm/explore/continue': go, '/api/llm/explore/review': bad })); await round(a);
+  a.els.llmXSql.value = 'SELECT 1'; await a.els.llmXSql.fire('input'); await a.click('llmXApprove');
+  assert.deepStrictEqual(a.calls[3], { path: '/api/llm/explore/review', body: { exploreId: ID, decision: 'approve', cases: CASES, sql: 'SELECT 1' } });
+  assert.strictEqual(a.els.llmXMsg.textContent, 'Not allowed.'); assert.deepStrictEqual([a.els.llmXRev.hidden, a.els.llmXSql.value, a.els.llmXApprove.disabled], [false, 'SELECT 1', false]);
+  const b = await boot(server({ '/api/llm/explore/continue': go, '/api/llm/explore/review': () => reply(200, RAN) })); let got = 0; b.doc.addEventListener('result-ready', () => { got++; }); await round(b); await b.click('llmXApprove');
+  assert.strictEqual(got, 1); assert.match(b.els.llmXMsg.textContent, /1 row\(s\).*your edited SQL/); assert.strictEqual(b.els.llmXStep.hidden, true); assert.strictEqual(b.els.llmXPreview.disabled, false);
+  const c = await boot(server({ '/api/llm/explore/continue': go, '/api/llm/explore/review': () => reply(200, { success: true, session: session('ready', 1) }) })); await round(c); await c.click('llmXReject');
+  assert.deepStrictEqual(c.calls[3], { path: '/api/llm/explore/review', body: { exploreId: ID, decision: 'reject' } }); assert.strictEqual(c.els.llmXStep.hidden, true); assert.strictEqual(c.els.llmXPreview.disabled, false);
+  const n = await boot(server({ '/api/llm/explore/continue': go }), { basket: [] }); await round(n); assert.strictEqual(n.els.llmXApprove.disabled, true); assert.strictEqual(n.els.llmXReject.disabled, false);
 });

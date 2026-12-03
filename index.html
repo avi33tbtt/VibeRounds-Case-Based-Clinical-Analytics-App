@@ -696,7 +696,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   </div>
   <div id="llmExp" hidden>
     <h4 class="bkh">AI case explorer</h4>
-    <p class="muted">Rounds, one at a time. Each round starts from the latest result in the Output tab: you preview exactly what would be sent, then send that round. Consent applies to every round; nothing is sent without your click on Send round. AI answers can be wrong; check them against the record. In this version the proposed next step is only shown, never run.</p>
+    <p class="muted">Rounds, one at a time. Each round starts from the latest result in the Output tab: you preview exactly what would be sent, then send that round. Consent applies to every round; nothing is sent without your click on Send round. AI answers can be wrong; check them against the record. A proposed next step runs only when you click it (a query is checked again on the server and runs read-only); its result goes to the Output tab and starts the next round's preview.</p>
     <div class="exrow">
       <label>Mode <select id="llmXMode" aria-label="Explorer mode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
       <label>Rounds <input id="llmXRounds" type="number" min="1" max="20" value="3" aria-label="Number of rounds"></label>
@@ -706,6 +706,13 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <p id="llmXMsg" class="muted" role="status">Run something so a result is in the Output tab, then start.</p>
     <div id="llmXPrev" aria-live="polite"></div>
     <div id="llmXOut" aria-live="polite"></div>
+    <div id="llmXStep" hidden>
+      <div class="exrow"><button id="llmXRunA" type="button" disabled hidden>Run this analytic on the basket</button></div>
+      <div id="llmXRev" hidden>
+        <label>Proposed SQL (AI-written, not reviewed; you can edit it) <textarea id="llmXSql" rows="8" maxlength="8000" spellcheck="false" aria-label="Proposed SQL"></textarea></label>
+        <div class="exrow"><button id="llmXApprove" type="button" disabled>Approve and run on the basket</button><button id="llmXReject" type="button" disabled>Reject</button></div>
+      </div>
+    </div>
   </div>
 </div>
 </section>
@@ -1272,9 +1279,11 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <script>
   // LLM panel part 3b (row F6b1): AI case explorer. Start and Stop (POST /api/llm/explore/start, stop); each round is previewed from the latest Output result
   // (POST /api/llm/case/preview, feature explorer) and sent by id only (POST /api/llm/explore/continue). The proposed next step is shown as text and never run
-  // here (row F6b2). Model text is set with textContent only. Nothing is stored in the browser.
+  // here (row F6b2 adds the step actions below: Approve or Reject a proposed query via POST /api/llm/explore/review, Run an analytic via POST
+  // /api/case-analytics/run; each runs only on its own click, on the basket). Model text is set with textContent only. Nothing is stored in the browser.
 (function () {
-  const x = { token: 0, id: null, state: null, busy: false, previewId: null, mode: null };
+  const x = { token: 0, id: null, state: null, busy: false, previewId: null, mode: null, next: null };
+  const basket = () => (Array.isArray(S.basket) ? S.basket : []);
   const say = (t, bad) => { const m = $('llmXMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
@@ -1284,8 +1293,11 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('llmXStop').disabled = !active();
     $('llmXPreview').disabled = x.busy || x.state !== 'ready' || !S.result;
     $('llmXSend').disabled = x.busy || !active() || !x.previewId;
+    const sql = x.next && x.next.kind === 'sql' && x.state === 'awaiting-review';
+    $('llmXRunA').disabled = x.busy || !(x.next && x.next.kind === 'analytic' && x.state === 'ready') || !basket().length;
+    $('llmXApprove').disabled = x.busy || !sql || !$('llmXSql').value.trim() || !basket().length; $('llmXReject').disabled = x.busy || !sql;
   }
-  const drop = () => { x.token++; x.busy = false; x.previewId = null; wipe($('llmXPrev')); };   // a preview or answer on screen, or still coming, belongs to the old state
+  const drop = () => { x.token++; x.busy = false; x.previewId = null; x.next = null; wipe($('llmXPrev')); $('llmXStep').hidden = true; $('llmXRev').hidden = true; $('llmXRunA').hidden = true; };   // a preview or answer on screen, or still coming, belongs to the old state
   const mark = j => { x.state = j.session.state; };
   function showPreview(j) {
     const out = $('llmXPrev'); wipe(out);
@@ -1311,6 +1323,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       if (j.next.reason) out.appendChild(el('p', j.next.reason, 'muted'));
       if (j.next.kind === 'sql') out.appendChild(el('pre', j.next.sql));
     }
+  }
+  function showStep(n) {   // the proposed next step gets its action; nothing runs until it is clicked
+    x.next = n || null; $('llmXStep').hidden = !n; $('llmXRunA').hidden = !(n && n.kind === 'analytic'); $('llmXRev').hidden = !(n && n.kind === 'sql');
+    $('llmXSql').value = n && n.kind === 'sql' ? n.sql : '';
   }
   async function call(path, body, fail) {
     const t = ++x.token; x.busy = true; gates();
@@ -1338,11 +1354,33 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   async function send() {
     const id = x.previewId; if (x.busy || !active() || !id) return; wipe($('llmXOut')); say('Sending this round...');
     const j = await call('/api/llm/explore/continue', { exploreId: x.id, previewId: id }, e => { if (e.status !== 400 && e.status !== 409) { x.previewId = null; wipe($('llmXPrev')); } }); if (!j) return;
-    x.previewId = null; wipe($('llmXPrev')); mark(j); showAnswer(j);
-    say(j.session.state === 'awaiting-review' ? 'A query is waiting for review. Reviewing it is not in this page yet: Stop ends the exploration.' : j.session.state === 'done' ? 'All rounds are used.' : `${j.counts.total} finding(s), ${j.counts.unverified} unverified. Preview the next round when ready.`);
+    x.previewId = null; wipe($('llmXPrev')); mark(j); showAnswer(j); showStep(j.next);
+    say(j.session.state === 'awaiting-review' ? 'A query is waiting for your review below: approve (it runs read-only on the basket) or reject it.' : j.session.state === 'done' ? 'All rounds are used.' : `${j.counts.total} finding(s), ${j.counts.unverified} unverified. Preview the next round when ready.`);
+    gates();
+  }
+  const finish = (j, text) => {   // a step ran: its Result is the next round's seed (Output takes it through result-ready)
+    showStep(null); document.dispatchEvent(new CustomEvent('result-ready', { detail: j.result }));
+    say(`${text} The result is in the Output tab. Preview the next round when ready.`);
+  };
+  async function runAnalytic() {
+    const n = x.next, cases = basket().slice(); if (x.busy || x.state !== 'ready' || !n || n.kind !== 'analytic' || !cases.length) return; say('Running the analytic...');
+    const j = await call('/api/case-analytics/run', { id: n.id, cases, mode: x.mode }); if (!j) return;
+    finish(j, `${n.title} ran on ${cases.length} case(s).`); gates();
+  }
+  async function review(decision) {
+    const n = x.next, cases = basket().slice(), sql = $('llmXSql').value.trim();
+    if (x.busy || x.state !== 'awaiting-review' || !n || n.kind !== 'sql') return;
+    if (decision === 'approve' && (!sql || !cases.length)) return;
+    say(decision === 'approve' ? 'Running the query...' : 'Rejecting...');
+    const j = await call('/api/llm/explore/review', decision === 'approve' ? { exploreId: x.id, decision, cases, sql } : { exploreId: x.id, decision }); if (!j) return;
+    mark(j);
+    if (decision === 'approve') finish(j, `${j.rowCount} row(s)${j.truncated ? ' (cut off: there are more)' : ''} from ${cases.length} case(s)${j.edited ? ', your edited SQL' : ''}.`);
+    else { showStep(null); say('Query rejected. Nothing was run.'); }
     gates();
   }
   document.addEventListener('DOMContentLoaded', () => {
+    $('llmXRunA').addEventListener('click', runAnalytic); $('llmXApprove').addEventListener('click', () => review('approve')); $('llmXReject').addEventListener('click', () => review('reject'));
+    $('llmXSql').addEventListener('input', gates); document.addEventListener('basket-changed', gates);
     $('llmXStart').addEventListener('click', start); $('llmXStop').addEventListener('click', stop);
     $('llmXPreview').addEventListener('click', preview); $('llmXSend').addEventListener('click', send);
     document.addEventListener('result-ready', () => { const had = !!x.previewId; if (had) { drop(); say('The result changed: preview this round again.'); } gates(); });
