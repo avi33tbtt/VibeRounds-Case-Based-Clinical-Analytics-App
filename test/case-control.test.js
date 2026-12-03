@@ -39,7 +39,7 @@ const row = (r, sec, id, label) => r.sections.find(s => s.id === sec).rows.find(
 
 test('registered with V1, V2 and V4; only V1 asks for the text columns; the three demo measures are read from the dictionary', () => {
   const a = C.ANALYTICS.find(x => x.id === 'chronic-control');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v1']); assert.deepStrictEqual(a.enrich, ['dx', 'ob']);
   assert.deepStrictEqual(C.MEASURES.map(m => [m.key, m.lab.code, m.goal, m.poor]), Object.entries(T.CONTROL_MEASURES).map(([k, m]) => [k, T.LABS[m.lab].code, m.goalBelow, m.poorAtOrAbove]));
 });
 
