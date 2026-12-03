@@ -161,3 +161,23 @@ test('the script uses no innerHTML, no browser storage and no model route; write
   const src = mine(); assert.doesNotMatch(src, /innerHTML|localStorage|sessionStorage|\/api\/llm\//);
   const paths = [...src.matchAll(/api\('(\/api\/[a-z\/-]+)/g)].map(m => m[1]); assert.deepStrictEqual([...new Set(paths)].sort(), ['/api/enrichment/', '/api/enrichment/bulk-approve', '/api/enrichment/coverage', '/api/enrichment/propose', '/api/enrichment/proposals'].sort());
 });
+
+// ---- row I6b3: mobile and accessibility, code review and enrichment view ----
+test('I6b3 static: visible labels name the controls, status lines can take focus, lists are not live regions', () => {
+  const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
+  const tag = id => block.match(new RegExp(`id="${id}"[^>]*>`))[0];
+  for (const id of ['llmRvDom', 'llmRvSys', 'llmRvCode', 'llmRvDisp', 'llmRvConf', 'llmRvSt', 'llmEnMode', 'llmCmpId', 'llmCmpPair']) assert.doesNotMatch(tag(id), /aria-label/, id);
+  for (const id of ['llmRvMsg', 'llmRvSMsg', 'llmEnMsg', 'llmCmpMsg']) { assert.match(tag(id), /role="status"/, id); assert.match(tag(id), /tabindex="-1"/, id); }
+  for (const id of ['llmRvOut', 'llmRvSOut', 'llmEnOut', 'llmCmpOut']) assert.doesNotMatch(tag(id), /aria-live/, id);
+});
+
+test('I6b3: Edit focuses the code system, a missing code is focused, Escape closes and returns to the Edit button without writing', async () => {
+  const b = await boot(ok()); await b.click();
+  const edit = btns(b, 'Edit')[1], seen = { edit: 0, sys: 0, code: 0 };
+  edit.focus = () => seen.edit++; b.els.llmRvSys.focus = () => seen.sys++; b.els.llmRvCode.focus = () => seen.code++;
+  await edit.fire('click'); assert.strictEqual(seen.sys, 1);
+  b.els.llmRvCode.value = ''; await b.els.llmRvEditSave.fire('click'); assert.strictEqual(seen.code, 1);
+  for (const f of b.els.llmRvEdit.listeners.keydown) f({ key: 'Escape', preventDefault() {} });
+  assert.strictEqual(b.els.llmRvEdit.hidden, true); assert.strictEqual(seen.edit, 1); assert.strictEqual(writes(b).length, 0);
+});
+
