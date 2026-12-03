@@ -28,9 +28,9 @@ function stub({ p = P, rows = [], rows4 = [], rows1 = [] } = {}) {
 }
 const req = (o = {}) => ({ analyticId: 'care-gaps', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
 
-test('registered in V1, V2 and V4; V1 asks for the text columns, V2 and V4 do not', async () => {
+test('registered in V1 to V5; V1 asks for the text columns, V2 and V4 do not', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'care-gaps');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v1']); assert.deepStrictEqual(a.enrich, ['pr']);
 });
 
 test('V2 checks eligibility by the demo rules, counts coded records per screening, other procedures and records without a code, and ignores other cases', async () => {
