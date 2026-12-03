@@ -14,19 +14,21 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 35 | 22 | F4c1 |
+| F LLM | 35 | 23 | F4c2 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F4b2-2026-12-03.zip`. Repo HEAD when cloned: `1071730` (commits are all named "5th commit", so rows cannot be matched). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F4c1-2026-12-03.zip`. Repo HEAD when cloned: `c00760d` (it holds F4b2 but not the test fix; this zip includes the fix files). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F4c1 | case-F4c1-2026-12-03.zip | `llm-routes.js` (shared send handler, `POST /api/llm/case/summary`), `test/permissions.test.js` (1 POLICY entry), `test/llm-summary-route.test.js` (3 real-server tests, F0 stub). Zip also carries the earlier fix files | Only `node --check`; tests not run (zip first) | |
+| 2026-12-03 | (fix) | case-fix-tests-F3b-F4b2-2026-12-03.zip | REAL BUG: `realDay` in `llm.js` and `llm-query.js` threw on dates such as 2026-13-40 (plan route gave 500). Test fixes in `query-runner.test.js` (refusal wording; timed-out connection is dropped); 1 test added to `llm-deid.test.js` | Full suite on F3b3 to F4b2, PostgreSQL 16, cohort pin 1589e5c, Node 22: first run 696 tests, 693 pass, 3 fail; after fixes 697 pass, 0 fail, 0 skip, twice. `npm run smoke`: 52 ok. Module selftests pass | |
 | 2026-12-03 | F4b2 | case-F4b2-2026-12-03.zip | `index.html` (workspace: ask box, `llm-preview-cleared` event in the preview script, guard in `render`, texts), `test/llm-ask-ui.test.js` (5 vm tests) | Only syntax checks of the page scripts and the test file; tests not run (zip first) | |
 | 2026-12-03 | F4b1 | case-F4b1-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/case/ask`), `llm-send.js` (`feature` check, `sentJson`), `test/permissions.test.js` (1 POLICY entry), `test/llm-ask-route.test.js` (5 real-server tests, F0 stub) | Only `node --check`; tests not run (zip first) | |
 | 2026-12-03 | (split) | case-F4b-split-2026-12-03.zip | F4b split into F4b1 (ask route), F4b2 (ask UI); F4c into F4c1 (summary route), F4c2 (button) (tracker only). Found: `sendPreview` neither checks the preview's feature nor returns the sent JSON the verifier needs. Phase F row count corrected (all rows, split ones included) | n/a | |
@@ -389,7 +391,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F4b1 | F4a, F2c5 | Ask route. `llm-send.js` `sendPreview` takes `feature` (another feature's preview: 409, nothing sent) and returns the sent JSON. `llm-routes.js`: `POST /api/llm/case/ask` `{previewId, question}` behind `requireCaseData`: send with `EVIDENCE_FORMAT`, `verifyFindings`, return findings, notes, egress; matrix entry; real-server test (F0 stub). | DONE | 2026-12-03 | §7.2 | `POST /api/llm/case/ask`: sends the `case-ask` preview plus question, returns checked findings and egress; `sendPreview` takes `feature`, returns `sentJson`. Tests not run yet. |
 | F4b2 | F4b1 | Ask UI box in the LLM panel: question, Send on the held `case-ask` preview (used once), findings with unverified marking and egress badge, text only. vm test. | DONE | 2026-12-03 | §7.2, §8 | Ask box in the LLM panel: sends the held `case-ask` preview once, findings with unverified marking, sent badge; `llm-preview-cleared` event. Tests not run yet. |
 | F4c | F4a | (split 2026-12-03: same shape as F4b: route, then UI) | SPLIT | 2026-12-03 | §7.2 | Replaced by F4c1 and F4c2. |
-| F4c1 | F4b1 | `llm-routes.js`: `POST /api/llm/case/summary` `{previewId}` (`case-summary` preview only), reusing the F4b1 handler with fixed instructions; matrix entry; real-server test. | TODO |  | §7.2 |  |
+| F4c1 | F4b1 | `llm-routes.js`: `POST /api/llm/case/summary` `{previewId}` (`case-summary` preview only), reusing the F4b1 handler with fixed instructions; matrix entry; real-server test. | DONE | 2026-12-03 | §7.2 | `POST /api/llm/case/summary`: `case-summary` preview only, fixed instructions, no caller text sent; ask and summary share one handler. Tests not run yet. |
 | F4c2 | F4c1, F4b2 | Summary button in the LLM panel on the held `case-summary` preview, same findings view as F4b2. vm test. | TODO |  | §7.2, §8 |  |
 | F5a | F2c4, D8a | Insights on a result (`/api/llm/insights`): tables with id columns aliased, rows capped. | TODO |  | §7.2 | Pattern: cohort `/api/ai/insights` (sed ~611, 80 lines) |
 | F5b | F5a | Next-step suggestions (`/api/llm/next-steps`): catalog analytics or questions, never repeat tried ones. | TODO |  | §7.2 | Pattern: cohort ~700, 80 lines |

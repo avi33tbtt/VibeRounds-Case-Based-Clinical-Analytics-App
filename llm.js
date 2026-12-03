@@ -140,7 +140,7 @@ const clip = v => (typeof v === 'string' ? v.slice(0, 400) : v);
 
 // ---- Row F1c: de-identification helpers ----
 const ISO_RE = /\b\d{4}-\d{2}-\d{2}\b/g, DATE_ANY = /\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/g, EMAIL_RE = /[^\s@]+@[^\s@]+\.[A-Za-z]{2,}/g, LONGNUM_RE = /\b\d{6,}\b/g, PHONE_RE = /\+?\d[\d ()\-.]{6,}\d/g, MRN_RE = /\b(?:MRN|NHS|SSN|ID)\s*[:#]?\s*[A-Za-z0-9-]{3,}/gi;
-const realDay = t => /^\d{4}-\d{2}-\d{2}$/.test(t) && new Date(t + 'T00:00:00Z').toISOString().slice(0, 10) === t;
+const realDay = t => { if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return false; const d = new Date(t + 'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t; };
 function shiftDay(t, days) { if (!realDay(t)) return null; const d = new Date(t + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); }
 function makeDeid({ identifiers = [], dateShift = false, offsetDays } = {}) {
   if (!Array.isArray(identifiers) || identifiers.some(x => typeof x !== 'string')) throw bp('identifiers must be a list of text');

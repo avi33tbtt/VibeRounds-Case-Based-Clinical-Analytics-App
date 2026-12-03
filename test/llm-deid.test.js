@@ -97,3 +97,9 @@ test('builder with F1c options still only builds: no fetch, input unchanged', ()
   const real = globalThis.fetch; let called = 0; globalThis.fetch = () => { called++; };
   try { const c = JSON.stringify(REC); b('v4', { dateShift: true }); b('v1', { narratives: true, identifiers: ['x1'] }); assert.strictEqual(JSON.stringify(REC), c); assert.strictEqual(called, 0); } finally { globalThis.fetch = real; }
 });
+
+test('an impossible date such as month 13 is dropped by date shifting, not a crash', () => {
+  const { buildPayload } = require('../llm');
+  const out = buildPayload({ feature: 'case-summary', mode: 'v4', dateShift: true, offsetDays: 10, caseRecord: { patient: { id: 'p1' }, conditions: [{ code: '1', date: '2020-13-40' }] } });
+  assert.ok(!JSON.stringify(out.payload).includes('2020-13-40')); assert.ok(out.notes.some(n => /could not be shifted/.test(n)));
+});
