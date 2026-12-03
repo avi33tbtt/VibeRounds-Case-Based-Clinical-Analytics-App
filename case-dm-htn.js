@@ -179,10 +179,10 @@ async function hba1cV1(params, ctx) {
 }
 
 // Bars for the V2 value chart (docs/REPORT-V2.md section 2): records per whole percentage point, labelled plainly; no band, no judgement. More than 40 bars: no chart.
-function distributionBars(hist) {
+function distributionBars(hist, step = 1) {   // hist keys are the lower ends of the steps
   if (!hist.size) return null;
-  const lo = Math.min(...hist.keys()), hi = Math.max(...hist.keys()); if (hi - lo > 40) return null;
-  const out = []; for (let b = lo; b <= hi; b++) out.push({ x: `${b} to under ${b + 1}`, y: hist.get(b) || 0 });
+  const lo = Math.min(...hist.keys()), hi = Math.max(...hist.keys()); if ((hi - lo) / step > 40) return null;
+  const out = []; for (let b = lo; b <= hi; b += step) out.push({ x: `${b} to under ${b + step}`, y: hist.get(b) || 0 });
   return out;
 }
 
@@ -791,6 +791,10 @@ const bpNote = (on, goal) => (on
   : 'Demo thresholds are OFF (CD-8): no stage, goal or share at goal is judged. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
 const countHtn = rows => rows.filter(r => hasCondition(r, HTN)).reduce((a, r) => a + r.n, 0);
 
+// Charts of htn-bp-control (docs/REPORT-V2.md section 2): systolic and diastolic apart, each paired with the `detail` table.
+const bpChart = (kind, chart, series) => ({ id: `detail-chart-${kind}`, title: `Blood pressure, ${kind} (chart)`, kind: 'series', chart, unit: 'mmHg',
+  xLabel: chart === 'line' ? 'Day' : `${kind} (mmHg)`, yLabel: chart === 'line' ? `${kind} (mmHg)` : 'Records', pairedWith: 'detail', series });
+
 async function bpV1(params, ctx) {
   const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
@@ -820,13 +824,14 @@ async function bpV1(params, ctx) {
 async function bpV2(params, ctx) {
   const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params), g = THRESHOLDS.bpGoals[goal]; await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.bp2), notes, 'lab'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], hs = new Map(), hd = new Map();
   for (const id of ctx.cases) {
     const v = { s: [], d: [] }; let other = 0, ns = 0, nd = 0, gs = 0, gd = 0;
     for (const r of ob.get(id) || []) {
       const lab = isLab(r, SBP) ? SBP : isLab(r, DBP) ? DBP : null; if (!lab) continue;
       if (!sameUnit(r.unit, lab)) { other += r.n; continue; }
       const x = Number(r.v), k = lab === SBP ? 's' : 'd'; v[k].push(x); detail.push([id, k === 's' ? 'systolic' : 'diastolic', x, r.n]);
+      if (Number.isFinite(x)) { const bin = Math.floor(x / 10) * 10, h = k === 's' ? hs : hd; h.set(bin, (h.get(bin) || 0) + r.n); }
       if (k === 's') { ns += r.n; if (x < g.s) gs += r.n; } else { nd += r.n; if (x < g.d) gd += r.n; }
     }
     const lo = a => (a.length ? Math.min(...a) : null), hi = a => (a.length ? Math.max(...a) : null), pct = (a, b) => (b ? Math.round(a / b * 100) : null);
@@ -834,11 +839,16 @@ async function bpV2(params, ctx) {
   }
   notes.unshift('V2 uses codes only (LOINC 8480-6 and 8462-4 in mm[Hg]): no record dates are read, so systolic and diastolic cannot be paired and there is no latest value, mean, trend or time to control (V4 reads dates).', bpNote(on, goal));
   if (on) notes.push(`DEMO thresholds are ON: the shares below are of systolic readings below ${g.s} and of diastolic readings below ${g.d}, counted separately (not paired readings).`);
-  return { sections: [
+  const sections = [
     section('overview', BP_TITLE, ['Case', 'Coded hypertension records', 'Systolic results', 'Diastolic results', 'Lowest systolic', 'Highest systolic', 'Lowest diastolic', 'Highest diastolic', 'Results in another unit (not read)',
       ...(on ? ['Systolic readings at goal (%, demo)', 'Diastolic readings at goal (%, demo)'] : []), 'Data status'], overview),
     section('detail', 'Blood pressure values (no time order)', ['Case', 'Kind', 'Value (mmHg)', 'Records'], detail)
-  ], notes };
+  ];
+  const bs = distributionBars(hs, 10), bd = distributionBars(hd, 10);
+  if (bs) sections.push(bpChart('systolic', 'bar', [{ name: 'Records', points: bs }]));
+  if (bd) sections.push(bpChart('diastolic', 'bar', [{ name: 'Records', points: bd }]));
+  if (bs || bd) notes.push('The bar charts count records in steps of 10 mmHg, all cases together, systolic and diastolic apart. They have no time order, pair no readings and judge nothing.');
+  return { sections, notes };
 }
 
 async function bpV4(params, ctx) {
@@ -846,10 +856,11 @@ async function bpV4(params, ctx) {
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem'));
   const obRows = await ctx.query(SQL.bp4), cut = obRows.length > MAX_ROWS, ob = group(capRows(obRows, notes, 'lab'));
   const complete = new Set([...ob.keys()].slice(0, -1));     // when the rows are cut off, only cases before the last patient are complete
-  const overview = [], detail = [];
+  const overview = [], detail = [], lineS = [], lineD = [];
   for (const id of ctx.cases) {
     const skipped = cut && !complete.has(id) && ob.has(id), P = skipped ? pairDays([], asOf) : pairDays(ob.get(id) || [], asOf), pr = P.pairs, l = pr[pr.length - 1] || null, last = pr.slice(-THRESHOLDS.bpMeanN);
     for (const p of pr) detail.push([id, p.d, p.s, p.dd, ...(on ? [bpStage(p.s, p.dd), yn(atBpGoal(p.s, p.dd, goal))] : [])]);
+    if (pr.length) { lineS.push({ name: id, points: pr.map(p => ({ x: p.d, y: p.s })) }); lineD.push({ name: id, points: pr.map(p => ({ x: p.d, y: p.dd })) }); }
     const row = [id, countHtn(codedRows(dx.get(id) || [])), pr.length, l ? l.d : null, l ? l.s : null, l ? l.dd : null,
       last.length ? round1(last.reduce((a, p) => a + p.s, 0) / last.length) : null, last.length ? round1(last.reduce((a, p) => a + p.dd, 0) / last.length) : null,
       bpTrend(pr), l && asOf ? daysBetween(l.d, asOf) : null, P.single, P.after, P.undated, P.otherUnit];
@@ -863,11 +874,13 @@ async function bpV4(params, ctx) {
   }
   notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so days since the latest reading cannot be given.')
     + ` A reading is a day with both a systolic and a diastolic result (a day with several values is shown as their mean). "Mean" is of the last ${THRESHOLDS.bpMeanN} such days. Trend compares the systolic of the last and first of up to ${THRESHOLDS.trendPoints} latest days; a change under ${THRESHOLDS.bpTrendDelta} mmHg is "stable" (demo value, clinician review needed). Days with only one of the two are counted, not used.`, bpNote(on, goal));
-  return { sections: [
+  const sections = [
     section('overview', BP_TITLE, ['Case', 'Coded hypertension records', 'Blood pressure days', 'Latest day', 'Latest systolic', 'Latest diastolic', 'Mean systolic (last days)', 'Mean diastolic (last days)', 'Systolic trend', 'Days since latest reading', 'Days with only one of systolic / diastolic (not used)', 'Results after as-of (left out)', 'Results without a usable date', 'Results in another unit (not read)',
       ...(on ? ['Goal used (mmHg)', 'Latest stage (demo)', 'Latest at goal (demo)', 'Mean of last days at goal (demo)', 'Readings at goal (%, demo)', 'Days from first above goal to first at goal (demo)'] : []), 'Data status'], overview),
     section('detail', 'Blood pressure by day', ['Case', 'Day', 'Systolic', 'Diastolic', ...(on ? ['Stage (demo)', 'At goal (demo)'] : [])], detail)
-  ], notes };
+  ];
+  if (lineS.length) sections.push(bpChart('systolic', 'line', lineS), bpChart('diastolic', 'line', lineD));
+  return { sections, notes };
 }
 
 // ---- Analytic: htn-treatment ----
