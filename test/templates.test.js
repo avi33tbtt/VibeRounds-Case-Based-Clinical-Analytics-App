@@ -94,3 +94,47 @@ test('templates.js is plain: no eval, no Function, no network or file access, an
   assert.doesNotMatch(src, /\beval\s*\(|new Function|require\(['"](fs|http|https|net|child_process)['"]\)|\bfetch\(/);
   assert.doesNotThrow(() => T.selftest());
 });
+
+// Task 2.14: the three DM2 / HTN templates, read from templates/*.json and checked against the real catalog.
+const NEW = {
+  'dm2-comprehensive': { required: ['case-snapshot', 'problem-list', 'dm2-hba1c-control', 'dm2-treatment', 'dm2-screening', 'dm2-safety', 'dm2-complications', 'lab-trends', 'medication-history'], optional: ['care-gaps', 'what-changed'] },
+  'htn-comprehensive': { required: ['case-snapshot', 'problem-list', 'htn-bp-control', 'htn-treatment', 'htn-safety', 'htn-risk-followup', 'lab-trends', 'medication-history'], optional: ['medication-safety', 'what-changed'] },
+  'dm2-htn-cardiometabolic': { required: ['case-snapshot', 'problem-list', 'dm2-htn-bundle', 'dm2-hba1c-control', 'htn-bp-control'], optional: ['dm2-treatment', 'htn-treatment', 'dm2-screening', 'dm2-complications', 'dm2-safety', 'htn-safety', 'htn-risk-followup', 'lab-trends', 'medication-history', 'what-changed'] },
+};
+const loadNew = key => JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'templates', key + '.json'), 'utf8'));
+
+test('DM2 / HTN templates: valid against the real catalog, key equals file name, starter with the not-reviewed banner', () => {
+  for (const key of Object.keys(NEW)) {
+    const t = loadNew(key);
+    assert.deepStrictEqual(T.validateTemplate(t), { ok: true, errors: [] }, key);
+    assert.strictEqual(t.key, key); assert.strictEqual(t.status, 'starter');
+    assert.match(t.narrative.join(' '), /not clinician reviewed/i, key);
+  }
+});
+
+test('DM2 / HTN templates: the required and optional steps are the ones the plan names, in V1, V2 and V4, and what-changed is V4 only', () => {
+  for (const [key, want] of Object.entries(NEW)) {
+    const t = loadNew(key);
+    assert.deepStrictEqual(t.steps.filter(s => !s.optional).map(s => s.analytic).sort(), want.required.slice().sort(), key + ' required');
+    assert.deepStrictEqual(t.steps.filter(s => s.optional).map(s => s.analytic).sort(), want.optional.slice().sort(), key + ' optional');
+    for (const s of t.steps) assert.deepStrictEqual(s.modes, s.analytic === 'what-changed' ? ['v4'] : ['v1', 'v2', 'v4'], `${key} ${s.analytic}`);
+    assert.deepStrictEqual(t.steps.find(s => s.analytic === 'what-changed').params, { since: '{window.sinceDate}' }, key);
+  }
+});
+
+test('DM2 / HTN templates: every step has a heading in the layout, headings are not repeated, and all dm2-* / htn-* analytics are offered in V1, V2 and V4', () => {
+  const known = T.knownAnalytics();
+  for (const key of Object.keys(NEW)) {
+    const t = loadNew(key);
+    assert.deepStrictEqual(t.layout.map(l => l.step), t.steps.map((_, i) => i), key + ' layout covers every step in order');
+    assert.strictEqual(new Set(t.layout.map(l => l.title)).size, t.layout.length, key + ' headings are distinct');
+    for (const s of t.steps.filter(x => /^(dm2|htn)-/.test(x.analytic))) assert.deepStrictEqual(known.get(s.analytic).filter(m => ['v1', 'v2', 'v4'].includes(m)), ['v1', 'v2', 'v4'], `${key} ${s.analytic}`);
+  }
+});
+
+test('DM2 / HTN templates: the bundle template leads with the combined analytic, and the other two do not use it', () => {
+  assert.strictEqual(loadNew('dm2-htn-cardiometabolic').steps[2].analytic, 'dm2-htn-bundle');
+  for (const key of ['dm2-comprehensive', 'htn-comprehensive']) assert.ok(!loadNew(key).steps.some(s => s.analytic === 'dm2-htn-bundle'), key);
+  assert.ok(!loadNew('dm2-comprehensive').steps.some(s => /^htn-/.test(s.analytic)));
+  assert.ok(!loadNew('htn-comprehensive').steps.some(s => /^dm2-/.test(s.analytic)));
+});
