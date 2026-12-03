@@ -2363,10 +2363,20 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </section>
 <!-- END:architecture -->
 <!-- BEGIN:capabilities -->
-<section class="tab" id="tab-capabilities" role="tabpanel" hidden><h2>Capabilities</h2><p class="note">Arrives with row I4b.</p></section>
+<section class="tab" id="tab-capabilities" role="tabpanel" hidden><h2>Capabilities</h2>
+  <div class="extable"><table id="capTable"><thead><tr><th align="left">Area</th><th align="left">What you can do</th><th align="left">Limits</th></tr></thead><tbody><tr><td>Import data</td><td>FHIR files, fetch from an open FHIR server, synthetic generator and a demo case pack</td><td>Attestation box; import password</td></tr><tr><td>Patient Data Explorer</td><td>Find cases in a batch or batch group and put 1 to 20 of them in the basket</td><td>A case is one patient in one batch</td></tr><tr><td>Case analytics</td><td>Snapshot, problems, comorbidity, medications and safety, allergies, labs and vitals, chronic control, encounters, care gaps, pathway, what changed, data quality, and type 2 diabetes and hypertension reviews</td><td>Not every analytic runs in every mode; thresholds and wording are demo content</td></tr><tr><td>Templates</td><td>Ready-made reviews that run several analytics and list the steps they skipped; you can save private templates</td><td>Starter templates are not clinician reviewed</td></tr><tr><td>AI features</td><td>Query planning, template suggestions, code proposals, case summary, questions, result insights, next steps and a step-by-step case explorer</td><td>Off by default; see the Architecture tab for what leaves the server</td></tr><tr><td>Enrichment</td><td>Propose codes for text-only records, review them, and use approved codes in V3 and V5</td><td>Source records are not changed; source codes win</td></tr><tr><td>Compare and report</td><td>Compare two cases; build a report for one case or the whole basket, to print or download as HTML or JSON</td><td>Case aliases are labels, not de-identification</td></tr></tbody></table></div>
+  <h3>Modes</h3>
+  <div class="extable"><table id="capModes"><thead><tr><th align="left">Mode</th><th align="left">Data used</th></tr></thead><tbody><tr><td>V1</td><td>Text only</td></tr><tr><td>V2</td><td>Codes, no dates (the default)</td></tr><tr><td>V3</td><td>V2 plus approved enrichment codes</td></tr><tr><td>V4</td><td>Codes with dates</td></tr><tr><td>V5</td><td>V4 plus approved enrichment codes</td></tr></tbody></table></div>
+  <h3>Not available yet</h3>
+  <ul id="capNot"><li>The Analytics Marketplace (a disabled placeholder).</li><li>The Audit log tab (actions are recorded, but this view is not built).</li><li>Pooled statistics across cases.</li></ul>
+</section>
 <!-- END:capabilities -->
 <!-- BEGIN:about -->
-<section class="tab" id="tab-about" role="tabpanel" hidden><h2>About</h2><p>VibeRounds Case Based Clinical Analytics App answers questions about one patient case or a small set of cases. Prototype for synthetic or de-identified data only.</p><p class="muted">Not for clinical use.</p></section>
+<section class="tab" id="tab-about" role="tabpanel" hidden><h2>About</h2><p>VibeRounds Case Based Clinical Analytics App answers questions about one patient case or a small set of cases. Prototype for synthetic or de-identified data only.</p><h3>How to use it</h3>
+  <ol id="aboutSteps"><li>Connect: check the database and initialize the schema.</li><li>Import data: load synthetic or de-identified FHIR data.</li><li>Patient Data Explorer: choose 1 to 20 cases.</li><li>Case workspace: set the context, then run a template or another analysis.</li><li>Output, Compare and Report: read, compare and export the results.</li></ol>
+  <h3>Rules for data and results</h3>
+  <p>Use only de-identified data that is ethically approved and legally permitted. Clinical wording, thresholds and templates are demo content until the content owner, Avinash, reviews them. Results are exploratory: check every statement against the source record.</p>
+  <p class="muted">MIT license. Not for clinical use.</p></section>
 <!-- END:about -->
 </main>
 <script>
