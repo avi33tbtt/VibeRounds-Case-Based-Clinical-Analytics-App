@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 19 | 5 | F2a |
+| F LLM | 21 | 5 | F2a1 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F1d-2026-12-03.zip`. Repo HEAD when cloned: `9a54109` (the tracker said `d177e7c`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F2a-split-2026-12-03.zip`. Repo HEAD when cloned: `5564601` (the tracker said `9a54109`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (split) | case-F2a-split-2026-12-03.zip | F2a split into F2a1 (`llm-routes.js`: status, consent, 403 gate) and F2a2 (mount, audit rule, permission matrix, real-server test); F2b now needs F2a2 (tracker only). Found: `llm_consent` table and the `llm.consent` audit rule already exist; no rule for `GET /api/llm/status`. Still no row builds the LLM settings and test routes (see the F1a line): say if you want one | n/a | |
 | 2026-12-03 | F1d | case-F1d-2026-12-03.zip | `llm.js` (`caps` option, `applyCaps`, `serialize`, `sha256`; `buildPayload` result gains `bytes`, `payloadHash`; selftest extended), `test/llm-caps.test.js` (11 tests). Notes text is not capped: a cap too small for it is refused | All 4 LLM test files (`llm`, `llm-stub`, `llm-payload`, `llm-deid`, `llm-caps`): 58 tests, 58 pass, 0 fail, Node 22; `node llm.js --selftest` passes. Full suite not run; no breakage checks | |
 | 2026-12-03 | F1c | case-F1c-2026-12-03.zip | `llm.js` (`makeDeid`, `buildPayload` options `identifiers`, `dateShift`, `offsetDays` (tests only); selftest extended), `test/llm-deid.test.js` (12 tests). Offset is non-enumerable `shiftDays`, so it is never in the payload or JSON. F1b already kept ids and narratives out by whitelist | `test/llm-deid.test.js`, `llm-payload.test.js`, `llm.test.js`: 38 tests, 38 pass, 0 fail, Node 22; `node llm.js --selftest` passes. 1 test of mine had a wrong expected date (fixed). Full suite not run; no breakage checks | |
 | 2026-12-03 | F1b | case-F1b-2026-12-03.zip | `llm.js` (`buildPayload`, `FEATURES`, `PAYLOAD_MODES`; selftest extended), `test/llm-payload.test.js` (11 tests). Case record (Explorer shape) for case-summary and case-ask; validated Result for insights, next-steps, explorer. Narratives only in V1 and only when `narratives` is true | `test/llm-payload.test.js` and `test/llm.test.js`: 26 tests, 26 pass, 0 fail, Node 22; `node llm.js --selftest` passes. I ran these before the zip although you asked for zip first (my slip). Full suite not run; no breakage checks. E4b5, E5a, E5b1a, E5b1b, E5b2, F0, F1a tests still not run in full | |
@@ -345,8 +346,10 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F1b | F1a, D1c3 | `llm.js` part 2: payload builder per feature, reduced by mode (V1 text, V2 codes no dates, V4 codes with dates). | DONE | 2026-12-03 | §9.2, §2 CD-7 | `buildPayload`: whitelist fields per mode; V2 sorted (no date order); Result tables only, case keys to aliases; V3/V5 refused. No de-id options (F1c), caps or hash (F1d). Tests pass. |
 | F1c | F1b | `llm.js` part 3: de-identification (identifiers out, age, aliases, narratives off by default, optional date shift); selftest: no identifier fields, no dates in V2. | DONE | 2026-12-03 | §9.2 | **Core safety row.** Text scrubbed (dates, phone, e-mail, long numbers, ids); `dateShift` one offset per call, kept server side; ids never in V2/V4. Names in text not findable. Tests pass. |
 | F1d | F1c | `llm.js` part 4: caps (records, bytes) with truncation notes, SHA-256 payload hash. | DONE | 2026-12-03 | §9.2 | `caps` {maxRecords 200, maxBytes 60000}; V4 keeps newest; `truncated` list in payload plus note; `bytes`, `payloadHash` = SHA-256 of `serialize(payload)`. Tests pass. |
-| F2a | F1d | Consent API: `llm_consent`, `/api/llm/status`, `/api/llm/consent`, 403 on case-data calls without switch or consent. Test. | TODO |  | §9.1, §9.2 |  |
-| F2b | F2a, B4a | LLM panel UI: `DISC-1` disclaimer banner and attestation checkbox gate; header amber badge. | TODO |  | §9.1 | Disclaimer text from §9.1 verbatim |
+| F2a | F1d | (split 2026-12-03: handlers with the consent store, plus mount, permission, audit rule, vendor pin and matrix entries touch 3 source files and a vendored file; same split as E4a2 and E5b1) | SPLIT | 2026-12-03 | §9.1, §10 | Replaced by F2a1 and F2a2. |
+| F2a1 | F1d | `llm-routes.js` (new, `--selftest`): `register(app, {pool, env})` with `GET /api/llm/status` (switch on/off, disclaimer version `DISC-1`, whether this user and session has consented, model set or not; never the key) and `POST /api/llm/consent` (body `attested:true` exactly and `version:"DISC-1"`, written to `llm_consent` with a hash of the session id); exported gate `requireCaseData` answering 403 `LLM_DISABLED` (switch off) or 403 `LLM_NO_CONSENT` before anything else runs. Bare-app test with a stub pool. Not mounted. | TODO |  | §9.1, §9.2 | Consent is per session: a new session or a new version asks again. |
+| F2a2 | F2a1 | Mount in `server.js`; audit rule for `GET /api/llm/status` in `security.js` (accept-local, pin update; the consent rule exists); permission matrix entries for status, consent and one gated case-data path; real-server test (needs `llm_consent`). | TODO |  | §10 |  |
+| F2b | F2a2, B4a | LLM panel UI: `DISC-1` disclaimer banner and attestation checkbox gate; header amber badge. | TODO |  | §9.1 | Disclaimer text from §9.1 verbatim |
 | F2c | F2b | Preview and Send: `/api/llm/case/preview` shows exact payload, size, categories; separate Send; audit `llm.case_data_sent`; egress badge on results. Test fail-closed without preview. | TODO |  | §9.2 |  |
 | F3a | F1a, D1c3 | Query tier part 1: question to one read-only SELECT over case-scoped views; prompt plus validator enforcing mode rules; no patient data sent. | TODO |  | §7.2 | Pattern: cohort `checkQuery` (grep) |
 | F3b | F3a, F2b | Query tier part 2: one automatic repair, review/edit box, run on read-only connection; UI. | TODO |  | §7.2 |  |
