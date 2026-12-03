@@ -31,7 +31,7 @@ const l1 = (id, label, n) => ({ patient_id: id, label, source: 'name', n });
 
 test('the analytic is registered with V1, V2 and V4 and asks for text columns in V1 and V4 only', () => {
   const a = C.ANALYTICS.find(x => x.id === 'comorbidity-burden');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1', 'v4']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v1', 'v4']);
 });
 
 test('V1 finds chronic conditions by word, leaves out negated mentions, ignores look-alike words, counts other and no-text records', async () => {

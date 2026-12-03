@@ -399,6 +399,57 @@ async function comorbidV4(params, ctx) {
   ], notes };
 }
 
+// ---- G3b1: Comorbidity V3 and V5 = V2 and V4 plus chronic conditions found only through APPROVED ENRICHMENT (separate layer, as problem-list) ----
+// The source tables are those of V2 and V4. The `enriched` section lists chronic conditions (same demo list, CD-8) that an enriched code gives to problem records
+// with no source code; it is marked as enriched. The overview gains three labelled columns: conditions added by enrichment (not already in the source),
+// the chronic total with enrichment, and the pairs with enrichment. Burden stays a plain count. V3 reads no date; V5 shows the records' own dates.
+async function enrichedChronic(ctx, notes, sql, params, dated) {
+  const ids = ctx.cases, cmpCase = caseOrder(ids), by = new Map(ids.map(id => [id, new Map()])), gone = new Map(ids.map(id => [id, 0]));
+  for (const r of capRows((await ctx.query(sql, params)).slice().sort(cmpCase), notes, 'enriched problem')) {
+    const m = by.get(r.patient_id); if (!m) continue;
+    const c = chronicOf(r.code, r.code_system); if (!c) continue;
+    const n = dated ? r.n_asof : r.n, und = dated ? r.n_undated : 0;
+    if (n + und === 0) { gone.set(r.patient_id, gone.get(r.patient_id) + 1); continue; }
+    const e = m.get(c.key) || { c, code: String(r.code), n: 0, und: 0, first: null, last: null };
+    e.n += n; e.und += und; if (dated) { if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; if (r.last_date && (e.last === null || r.last_date > e.last)) e.last = r.last_date; }
+    m.set(c.key, e);
+  }
+  return { by, gone };
+}
+function withEnrichedBurden(out, ids, srcNames, by, notes) {
+  const ov = out.sections[0], extra = new Map();
+  for (const id of ids) {
+    const src = srcNames.get(id) || new Set(), enr = [...by.get(id).values()].map(e => e.c.display), added = enr.filter(d => !src.has(d)), total = new Set([...src, ...enr]).size;
+    extra.set(id, [added.length, total, nPairs(total)]);
+    if (enr.length) notes.push(`${id}: ${added.length} chronic condition(s) are known only through approved enrichment; the total with enrichment is ${total}.`);
+  }
+  return { ...ov, cols: [...ov.cols, 'Chronic conditions added by enrichment', 'Chronic conditions with enrichment', 'Pairs with enrichment'], rows: ov.rows.map(r => [...r, ...(extra.get(r[0]) || [0, 0, 0])]) };
+}
+async function comorbidV3(params, ctx) {
+  const out = await comorbidV2(params, ctx), ids = ctx.cases, notes = out.notes.slice(), src = new Map(ids.map(id => [id, new Set()]));
+  for (const r of out.sections[1].rows) if (src.has(r[0])) src.get(r[0]).add(r[2]);
+  const { by } = await enrichedChronic(ctx, notes, SQL_DXE3, [], false), rows = [];
+  for (const id of ids) for (const e of [...by.get(id).values()].sort((a, b) => b.n - a.n || cmp(a.code, b.code))) rows.push([id, e.code, e.c.display, e.n, 'enriched']);
+  notes.unshift(`V3 is V2 (source codes, unchanged) plus a separate table of chronic conditions that approved enrichment found. ${ENR_WORDS} No record dates are read.`);
+  return { sections: [withEnrichedBurden(out, ids, src, by, notes), out.sections[1], out.sections[2],
+    { id: 'enriched', title: 'Chronic conditions found through enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'Condition (demo dictionary)', 'Records', 'Source of the code'], rows }], notes };
+}
+async function comorbidV5(params, ctx) {
+  const out = await comorbidV4(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), src = new Map(ids.map(id => [id, new Set()]));
+  for (const r of out.sections[1].rows) if (src.has(r[0])) src.get(r[0]).add(r[3]);
+  const { by, gone } = await enrichedChronic(ctx, notes, SQL_DXE4, [asOf], true), rows = [];
+  for (const id of ids) {
+    const l = [...by.get(id).values()].sort((a, b) => (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code));
+    for (const e of l) rows.push([id, e.code, e.c.display, e.first, e.last, e.n, e.und, 'enriched']);
+    if (gone.get(id) > 0) notes.push(`${id}: ${gone.get(id)} enriched chronic code(s) have records only after ${asOf}, so they are left out.`);
+  }
+  notes.unshift(`V5 is V4 (source codes, unchanged) plus a separate table of chronic conditions that approved enrichment found. ${ENR_WORDS} The dates are the records' own source dates (cut at the as-of date as in V4); enrichment never adds a date.`);
+  return { sections: [withEnrichedBurden(out, ids, src, by, notes), out.sections[1],
+    { id: 'enriched', title: 'Chronic conditions found through enrichment (not in the source), by first recorded date', kind: 'table', cols: ['Case', 'Code (enriched)', 'Condition (demo dictionary)', 'First recorded', 'Last recorded', 'Records (on or before as-of)', 'Undated records', 'Source of the code'], rows }], notes };
+}
+const comorbMid = (p, ctx) => (ctx.mode === 'v3' ? comorbidV3 : comorbidV2)(p, ctx);
+const comorbDated = (p, ctx) => (ctx.mode === 'v5' ? comorbidV5 : comorbidV4)(p, ctx);
+
 // ---- Analytic 3: Medication history (V1 text, V2 codes; V4 follows in row D3a2) ----
 // A medication record has one date only (prescribed_date) and no stop date, so there are no episodes, overlaps or durations here, and the demo dictionary
 // has no drug class, so none is shown (CD-8). V1 searches drug text for the demo dictionary words (simple negation as in analytic 9); V2 lists codes.
@@ -1470,7 +1521,7 @@ async function qualityV1(params, ctx) {
 const ANALYTICS = [
   { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
   { id: 'problem-list', title: 'Problem list and chronology', version: '2', text: ['v1', 'v4'], enrich: ['dx'], v1: problemsV1, v3: problemsMid, v4: problemsDated },
-  { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '1', text: ['v1', 'v4'], v1: comorbidV1, v3: comorbidV2, v4: comorbidV4 },
+  { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '2', text: ['v1', 'v4'], enrich: ['dx'], v1: comorbidV1, v3: comorbMid, v4: comorbDated },
   { id: 'medication-history', title: 'Medication history', version: '1', text: ['v1', 'v4'], v1: medsV1, v3: medsV2, v4: medsV4 },
   { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
@@ -1488,12 +1539,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV4, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV4, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV4, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (a.id === 'problem-list' ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['problem-list', 'comorbidity-burden'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
