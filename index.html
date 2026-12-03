@@ -728,9 +728,20 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <div class="exrow">
       <label>Domain <select id="llmRvDom" aria-label="Domain"><option value="dx">Conditions</option><option value="rx">Medications</option><option value="ob">Observations</option><option value="pr">Procedures</option><option value="al">Allergies</option></select></label>
       <button id="llmRvLoad" type="button" disabled>Load strings for the basket</button>
+      <button id="llmRvProp" type="button" disabled>Propose codes with AI</button>
     </div>
+    <p class="muted">Propose sends only the listed record names that have no stored decision, with their candidate codes, to the AI model (no patient data). A proposal is not a decision: a person approves, edits or rejects it.</p>
     <p id="llmRvMsg" class="muted" role="status">Add a case to the basket to load its uncoded strings.</p>
     <div id="llmRvOut" aria-live="polite"></div>
+    <div id="llmRvEdit" hidden>
+      <p>Edit the code for: <strong id="llmRvEditFor"></strong></p>
+      <div class="exrow">
+        <label>Code system <input id="llmRvSys" type="text" maxlength="255" aria-label="Code system"></label>
+        <label>Code <input id="llmRvCode" type="text" maxlength="50" aria-label="Code"></label>
+        <label>Name <input id="llmRvDisp" type="text" maxlength="200" aria-label="Code name"></label>
+        <button id="llmRvEditSave" type="button">Save as edited</button><button id="llmRvEditCancel" type="button">Cancel</button>
+      </div>
+    </div>
   </div>
 </div>
 </section>
@@ -1455,18 +1466,19 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <script>
   // LLM panel part 5 (row G2b4a): code review list, READ ONLY. Loads the uncoded record names of the basket with candidate codes (GET /api/enrichment/coverage on the
   // basket; no model, nothing sent). Strings and counts are set with textContent only. A reply that arrives after the basket or domain changed is dropped. Nothing is
-  // stored in the browser. Proposing and deciding come in rows G2b4b and G2b4c.
+  // stored in the browser. Row G2b4b adds Propose (POST /api/enrichment/propose: strings and candidates only go out) and per string Approve, Edit, Reject
+  // (PUT /api/enrichment/:domain/decision, the string in the body); each runs only on its own click, then the list is loaded again. Bulk approve is row G2b4c.
 (function () {
-  const r = { token: 0, busy: false };
+  const r = { token: 0, busy: false, strings: [], btns: [] };
   const basket = () => (Array.isArray(S.basket) ? S.basket : []);
   const say = (t, bad) => { const m = $('llmRvMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
-  const gates = () => { $('llmRvLoad').disabled = r.busy || !basket().length; };
-  function drop(msg) { r.token++; wipe($('llmRvOut')); if (msg) say(msg); gates(); }
+  const gates = () => { $('llmRvLoad').disabled = r.busy || !basket().length; $('llmRvProp').disabled = r.busy || !r.strings.some(s => !s.enrichment); for (const b of r.btns) b.disabled = r.busy; };
+  function drop(msg) { r.token++; r.strings = []; r.btns = []; $('llmRvEdit').hidden = true; wipe($('llmRvOut')); if (msg) say(msg); gates(); }
   function draw(d) {
     const out = $('llmRvOut'), c = d.coverage, t = c.totals, cand = new Map(((d.candidates && d.candidates.strings) || []).map(x => [x.text, x]));
-    wipe(out);
+    wipe(out); r.strings = c.strings; r.btns = []; $('llmRvEdit').hidden = true;
     out.appendChild(el('p', `${t.cases} case(s), ${t.records} record(s): ${t.codedBySource} coded by the source, ${t.codedByEnrichment} by an approved decision, ${t.stillUncoded} still uncoded, ${t.uncodedWithoutText} without text.`));
     if (!c.strings.length) out.appendChild(el('p', 'No uncoded text strings in these cases.', 'muted'));
     const ul = el('ul'); out.appendChild(ul);
@@ -1479,23 +1491,51 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
         const cl = el('ul'); li.appendChild(cl);
         for (const k of x.candidates) cl.appendChild(el('li', `${k.system || ''} ${k.code}: ${k.display}`));
       } else if (!e || e.status === 'proposed') li.appendChild(el('div', 'Unverified: no candidate code found.', 'muted'));
+      const row = el('div'), add = (label, fn) => { const b = el('button', label); b.type = 'button'; b.addEventListener('click', fn); r.btns.push(b); row.appendChild(b); };
+      if (e && e.code && e.status !== 'approved') add('Approve', () => decide(s.text, { decision: 'approve' }, 'Approved.'));
+      if (!e || e.status !== 'approved') add('Edit', () => openEdit(s.text, e));
+      if (!e || e.status !== 'rejected') add('Reject', () => decide(s.text, { decision: 'reject' }, 'Rejected.'));
+      li.appendChild(row);
       ul.appendChild(li);
     }
     const n = (c.notes || []).slice(); if (c.truncated) n.push(`Only ${c.strings.length} of ${c.stringsTotal} strings are listed.`);
     const cn = d.candidates && d.candidates.counts; if (cn && cn.notListed) n.push(`${cn.notListed} string(s) are listed without candidates (limit reached).`);
     for (const m of n) out.appendChild(el('p', m, 'muted'));
   }
-  async function load() {
+  async function load(note) {
     if (r.busy || !basket().length) return;
     const my = ++r.token; r.busy = true; gates(); wipe($('llmRvOut')); say('Loading...');
     try {
       const d = await api('/api/enrichment/coverage?cases=' + encodeURIComponent(basket().join(',')) + '&domain=' + encodeURIComponent($('llmRvDom').value));
-      if (my !== r.token) return; draw(d); say(`Loaded ${d.coverage.strings.length} string(s).`);
+      if (my !== r.token) return; draw(d); say((note ? note + ' ' : '') + `Loaded ${d.coverage.strings.length} string(s).`);
     } catch (err) { if (my !== r.token) return; say(err.message || 'The strings could not be loaded.', true); }
     finally { if (my === r.token) { r.busy = false; gates(); } }
   }
+  // One write at a time. `fn` makes the request; when the basket or domain changed meanwhile, the list is not redrawn.
+  async function act(fn, note) {
+    if (r.busy) return; const tk = r.token; r.busy = true; gates();
+    try { await fn(); } catch (err) { if (tk === r.token) { r.busy = false; gates(); say(err.message || 'That did not work.', true); } return; }
+    if (tk !== r.token) { say(note + ' The basket or domain changed: load the strings again.'); return; }
+    r.busy = false; await load(note);
+  }
+  const decide = (text, body, note) => act(() => api('/api/enrichment/' + encodeURIComponent($('llmRvDom').value) + '/decision', { method: 'PUT', body: { text, ...body } }), note);
+  function openEdit(text, e) {
+    $('llmRvEdit').hidden = false; $('llmRvEditFor').textContent = text; $('llmRvSys').value = e && e.system || ''; $('llmRvCode').value = e && e.code || ''; $('llmRvDisp').value = '';
+  }
+  function saveEdit() {
+    const text = $('llmRvEditFor').textContent, system = $('llmRvSys').value.trim(), code = $('llmRvCode').value.trim(), display = $('llmRvDisp').value.trim();
+    if (!system || !code) return say('Give the code system and the code.', true);
+    const body = { decision: 'edit', system, code }; if (display) body.display = display;
+    return decide(text, body, 'Saved as edited.');
+  }
+  function propose() {
+    const strings = r.strings.filter(s => !s.enrichment).map(s => s.text).slice(0, 100);
+    if (!strings.length) return say('No string without a stored decision.');
+    return act(() => api('/api/enrichment/propose', { method: 'POST', body: { domain: $('llmRvDom').value, strings } }), `Proposed codes for ${strings.length} string(s) (AI proposals, not reviewed).`);
+  }
   document.addEventListener('DOMContentLoaded', () => {
-    $('llmRvLoad').addEventListener('click', load);
+    $('llmRvLoad').addEventListener('click', () => load()); $('llmRvProp').addEventListener('click', propose);
+    $('llmRvEditSave').addEventListener('click', saveEdit); $('llmRvEditCancel').addEventListener('click', () => { $('llmRvEdit').hidden = true; });
     $('llmRvDom').addEventListener('change', () => { r.busy = false; drop('Domain changed: load the strings again.'); });
     document.addEventListener('basket-changed', () => { const had = $('llmRvOut').firstChild; r.busy = false; drop(had ? 'The basket changed: load the strings again.' : null); });
     gates();

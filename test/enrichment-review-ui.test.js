@@ -1,5 +1,5 @@
 'use strict';
-// Checks for row G2b4a: the code review list in the LLM panel (read only). The page script runs against a tiny fake DOM; the server is a stub.
+// Checks for rows G2b4a and G2b4b: the code review box in the LLM panel (the list, then Propose, Approve, Edit, Reject). The page script runs against a tiny fake DOM; the server is a stub.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['llmRev', 'llmRvDom', 'llmRvLoad', 'llmRvMsg', 'llmRvOut'];
+const IDS = ['llmRev', 'llmRvDom', 'llmRvLoad', 'llmRvMsg', 'llmRvOut', 'llmRvProp', 'llmRvEdit', 'llmRvEditFor', 'llmRvSys', 'llmRvCode', 'llmRvDisp', 'llmRvEditSave', 'llmRvEditCancel'];
 const mine = () => scripts.find(x => x.includes('llmRvLoad') && x.includes('DOMContentLoaded'));
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
 const COV = { success: true, domain: 'dx', coverage: { cases: [], totals: { cases: 2, records: 9, codedBySource: 3, codedByEnrichment: 1, stillUncoded: 4, uncodedWithoutText: 1 },
@@ -20,10 +20,10 @@ async function boot(responder, basket = ['batch:demo/p1', 'batch:demo/p2']) {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, hidden: false, children: [], listeners: {},
     appendChild(c) { this.children.push(c); }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); }, get firstChild() { return this.children[0] || null; },
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, async fire(t) { for (const f of this.listeners[t] || []) await f({}); } });
-  const els = {}; for (const id of IDS) els[id] = mk(); els.llmRvDom.value = 'dx';
+  const els = {}; for (const id of IDS) els[id] = mk(); els.llmRvDom.value = 'dx'; els.llmRvEdit.hidden = true;
   const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
   const calls = [], sb = { document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
-    fetch: async (p, init = {}) => { calls.push({ path: p, method: init.method || 'GET', body: init.body }); return responder(p); } };
+    fetch: async (p, init = {}) => { calls.push({ path: p, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : undefined }); return responder(p, init.method || 'GET'); } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);
   vm.runInContext(`S.basket = ${JSON.stringify(basket)};`, sb);
@@ -72,6 +72,53 @@ test('a reply that arrives after the basket changed is dropped, and the list is 
   await c.click(); await c.els.llmRvDom.fire('change'); assert.strictEqual(c.out(), ''); assert.match(c.els.llmRvMsg.textContent, /Domain changed/);
 });
 
-test('the script is read only: no write method and no model route', () => {
-  const src = mine(); assert.doesNotMatch(src, /method:\s*'(POST|PUT|DELETE)'/); assert.doesNotMatch(src, /\/api\/llm\//); assert.doesNotMatch(src, /innerHTML|localStorage|sessionStorage/);
+
+const btns = (b, label) => { const all = []; const walk = n => { for (const c of n.children) { if (c.textContent === label && c.listeners.click) all.push(c); walk(c); } }; walk(b.els.llmRvOut); return all; };
+const ok = (over = {}) => (p, m) => { const k = m + ' ' + p.split('?')[0]; if (over[k]) return over[k](); if (m === 'GET') return reply(200, COV); return reply(200, { success: true }); };
+const writes = b => b.calls.filter(c => c.method !== 'GET');
+
+test('G2b4a part: loading alone never writes', async () => {
+  const b = await boot(ok()); await b.click(); assert.strictEqual(writes(b).length, 0); assert.doesNotMatch(mine(), /\/api\/llm\//);
+});
+
+test('Propose sends only the strings without a stored decision, with the domain, then loads the list again', async () => {
+  const b = await boot(ok()); assert.strictEqual(b.els.llmRvProp.disabled, true); await b.click(); assert.strictEqual(b.els.llmRvProp.disabled, false);
+  await b.els.llmRvProp.fire('click'); await b.tick(); const w = writes(b);
+  assert.deepStrictEqual(w.map(c => [c.method, c.path]), [['POST', '/api/enrichment/propose']]); assert.deepStrictEqual(w[0].body, { domain: 'dx', strings: ['<b>sugar</b> diabetes', 'zzz'] });
+  assert.strictEqual(b.calls.filter(c => c.method === 'GET').length, 2); assert.match(b.els.llmRvMsg.textContent, /^Proposed codes for 2 string\(s\) \(AI proposals, not reviewed\)\. Loaded 4/);
+});
+
+test('Approve and Reject send the string in the body and the decision; buttons follow the stored status', async () => {
+  const b = await boot(ok()); await b.click();
+  assert.strictEqual(btns(b, 'Approve').length, 1); assert.strictEqual(btns(b, 'Reject').length, 4); assert.strictEqual(btns(b, 'Edit').length, 3);   // approved row: no Approve or Edit
+  await btns(b, 'Approve')[0].fire('click'); await b.tick(); await b.tick();
+  assert.deepStrictEqual(writes(b)[0], { path: '/api/enrichment/dx/decision', method: 'PUT', body: { text: 'htn', decision: 'approve' } }); assert.doesNotMatch(writes(b)[0].path, /htn/);
+  await btns(b, 'Reject')[1].fire('click'); await b.tick(); await b.tick(); assert.deepStrictEqual(writes(b)[1].body, { text: 'htn', decision: 'reject' });
+  assert.match(b.els.llmRvMsg.textContent, /^Rejected\. Loaded/);
+});
+
+test('Edit opens the form with the stored code; Save sends system, code and name; missing code is refused; Cancel closes', async () => {
+  const b = await boot(ok()); await b.click(); const edits = btns(b, 'Edit'); await edits[1].fire('click');
+  assert.strictEqual(b.els.llmRvEdit.hidden, false); assert.strictEqual(b.els.llmRvEditFor.textContent, 'htn'); assert.deepStrictEqual([b.els.llmRvSys.value, b.els.llmRvCode.value], ['S', '38341003']);
+  b.els.llmRvCode.value = ''; await b.els.llmRvEditSave.fire('click'); await b.tick(); assert.strictEqual(writes(b).length, 0); assert.strictEqual(b.els.llmRvMsg.className, 'chip bad');
+  b.els.llmRvSys.value = ' SNOMED '; b.els.llmRvCode.value = ' 38341003 '; b.els.llmRvDisp.value = 'Hypertensive disorder'; await b.els.llmRvEditSave.fire('click'); await b.tick(); await b.tick();
+  assert.deepStrictEqual(writes(b)[0].body, { text: 'htn', decision: 'edit', system: 'SNOMED', code: '38341003', display: 'Hypertensive disorder' }); assert.strictEqual(b.els.llmRvEdit.hidden, true);
+  await edits[0].fire('click'); await b.els.llmRvEditCancel.fire('click'); assert.strictEqual(b.els.llmRvEdit.hidden, true);
+});
+
+test('a failed write is shown, the list stays, and a second click is not blocked', async () => {
+  const b = await boot(ok({ 'PUT /api/enrichment/dx/decision': () => reply(409, { success: false, code: 'NO_CODE', error: 'That string has no stored code.' }) })); await b.click();
+  await btns(b, 'Reject')[0].fire('click'); await b.tick(); assert.strictEqual(b.els.llmRvMsg.textContent, 'That string has no stored code.'); assert.strictEqual(b.els.llmRvMsg.className, 'chip bad'); assert.ok(b.out()); assert.strictEqual(b.els.llmRvLoad.disabled, false);
+  const p = await boot(ok({ 'POST /api/enrichment/propose': () => reply(403, { success: false, code: 'LLM_NO_CONSENT', error: 'Accept the disclaimer first.' }) })); await p.click(); await p.els.llmRvProp.fire('click'); await p.tick();
+  assert.strictEqual(p.els.llmRvMsg.textContent, 'Accept the disclaimer first.'); assert.strictEqual(p.calls.filter(c => c.method === 'GET').length, 1);
+});
+
+test('when the basket changes during a write the list is not redrawn', async () => {
+  let release; const gate = new Promise(r => { release = r; }), b = await boot(async (p, m) => { if (m === 'PUT') await gate; return m === 'GET' ? reply(200, COV) : reply(200, { success: true }); });
+  await b.click(); const pending = btns(b, 'Reject')[0].fire('click'); await b.tick(); b.doc.dispatchEvent({ type: 'basket-changed' }); release(); await pending; await b.tick();
+  assert.strictEqual(b.out(), ''); assert.strictEqual(b.calls.filter(c => c.method === 'GET').length, 1); assert.match(b.els.llmRvMsg.textContent, /basket or domain changed/);
+});
+
+test('the script uses no innerHTML, no browser storage, no model route and no bulk route', () => {
+  const src = mine(); assert.doesNotMatch(src, /innerHTML|localStorage|sessionStorage|\/api\/llm\/|bulk-approve/);
 });
