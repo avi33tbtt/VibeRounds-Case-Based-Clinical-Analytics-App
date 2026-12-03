@@ -13,7 +13,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
-| E Templates | 18 | 17 | E5a |
+| E Templates | 18 | 17 | E5b |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-E4b5-2026-12-03.zip`. Repo HEAD when cloned: `a617e6c` (the tracker said `dc37dd5`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
+Last delivered zip: `case-E5a-2026-12-03.zip`. Repo HEAD when cloned: `a617e6c` (the tracker said `dc37dd5`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | E5a | case-E5a-2026-12-03.zip | `report.js` (new, pure, `--selftest`), `test/report.test.js` (10 tests). No route yet (the `/api/report` routes are not in a row; E5b UI can build from the Output Result) | Not run yet (zip first), only `node --check` on the 2 files. E4b5 test run: see its line | |
 | 2026-12-03 | E4b5 | case-E4b5-2026-12-03.zip | `index.html` (workspace: Templates panel part 2: edit step settings as JSON, save as own template, saved ones in the list as `user:<key>`, disabled Marketplace text), `test/templates-edit-ui.test.js` (7 tests). Tracker: E4b1 row repaired to DONE | Not run as asked, except one debug run of the new file: 6 of 7 passed, 1 failed from a stub slip of mine (fixed, not re-run). Syntax check of page scripts passed. E4a4 UI, E4b2 to E4b4 tests also not run | |
 | 2026-12-03 | E4b4 | case-E4b4-2026-12-03.zip | `template-routes.js` (`loadUserTemplates`, `USER_PREFIX`; list, suggest and run read the caller's saved templates as `user:<key>`), `server.js` (passes `pool`), `test/template-routes.test.js` (6 new tests). List gains `userTemplates`; the UI does not read it yet (E4b5) | Not run yet (zip first), only `node --check` on the 3 files. E4a4, E4b2, E4b3 tests also not run | |
 | 2026-12-03 | E4b3 | case-E4b3-2026-12-03.zip | `server.js` (schema: `owner_id`, global key constraint dropped, unique per owner and key; mounts `user-templates.js`), `test/user-templates.test.js` (2 new tests), `test/permissions.test.js` (3 POLICY entries). `security.js` and `vendor-pin.json` unchanged: the `template.save` and `template.update` audit rules already existed from B2b | Not run yet (zip first), only `node --check` on the 3 files. E4a4 UI tests and E4b2 tests also not run | |
@@ -319,7 +320,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | E4b3 | E4b2 | Mount in `server.js`; schema change there: `ALTER TABLE case_templates ADD COLUMN IF NOT EXISTS owner_id`, drop the global key constraint, unique index on (owner_id, key); permission and audit rules in `security.js`, update `vendor-pin.json`; permission matrix entries. Test. Split if over the guard. | DONE | 2026-12-03 | §10 | Schema `ALTER` plus unique (COALESCE(owner_id,0), key); mounted on the main pool; default app:access; audit rules were already in `security.js`, so no pin change. Tests not run yet. |
 | E4b4 | E4b3 | `template-routes.js`: list, suggest and run also read the user's saved templates (id kept apart from starter keys). Test. | DONE | 2026-12-03 | §7.1 | Saved templates as `user:<key>`, status forced to `user`, owner-only; unreadable ones are listed, starters keep working. List field `userTemplates`. Tests not run yet. |
 | E4b5 | E4b4 | Templates panel UI part 2: edit step params (JSON-safe fields only), save as user template, disabled Marketplace placeholder text. vm test. | DONE | 2026-12-03 | §7.3, §8 | Editor: JSON box and optional tick per step, key, title; POST, or PUT for the same saved key. Saved ones listed "saved by you". Tests: 6 of 7 passed once, stub fixed, not re-run. |
-| E5a | E2b | `report.js`: assemble case report from template layout and skipped-step notes; JSON and HTML export; test. | TODO |  | §10 |  |
+| E5a | E2b | `report.js`: assemble case report from template layout and skipped-step notes; JSON and HTML export; test. | DONE | 2026-12-03 | §10 | `report.js` (pure): `assembleReport`, `toJson`, `toHtml`; skipped steps pulled out, required one marks incomplete; HTML escaped, text and table drawn. No route. Tests not run. |
 | E5b | E5a, D8a | Report tab UI: view, print-friendly, download. | TODO |  | §8 |  |
 
 ## PHASE F: LLM
