@@ -640,7 +640,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <p class="muted">Templates are fixed sequences of the built-in analytics. They run on the cases in the basket, in the mode chosen in the header, with the context above. Nothing leaves this server.</p>
   <div class="exrow">
     <button id="tpSuggest" type="button" disabled>Suggest templates</button>
-    <label>Template <select id="tpSelect" aria-label="Template to run" disabled></select></label>
+    <label>Template <select id="tpSelect" disabled></select></label>
     <button id="tpRun" type="button" disabled>Run template</button>
   </div>
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
@@ -648,17 +648,17 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <div id="tpAi" hidden>
     <h4 class="bkh">AI template suggestions</h4>
     <p class="muted">Only the words you type below, and the titles, conditions and analytic names of the templates, go to the AI model; no case data is sent. Do not type names, ids or other identifying details. A suggestion is a lead, not reviewed, and selects nothing until you click Use.</p>
-    <label>Concepts (separate with commas, up to 10) <input id="tpAiConcepts" type="text" maxlength="400" aria-label="Concepts for the AI suggestion"></label>
+    <label>Concepts (separate with commas, up to 10) <input id="tpAiConcepts" type="text" maxlength="400"></label>
     <div class="exrow"><button id="tpAiBtn" type="button" disabled>Recommend with AI</button></div>
     <p id="tpAiMsg" class="muted" role="status">Type a few concepts, for example: type 2 diabetes, hypertension.</p>
     <div id="tpAiOut" aria-live="polite"></div>
   </div>
   <div class="exrow">
-    <button id="tpEdit" type="button" disabled>Edit step settings of the selected template</button>
+    <button id="tpEdit" type="button" aria-expanded="false" aria-controls="tpEditor" disabled>Edit step settings of the selected template</button>
     <button id="tpMkt" type="button" disabled title="The Marketplace is locked until phase J.">Marketplace templates (later)</button>
   </div>
   <p class="muted">Marketplace templates are not available yet. A template you save here is private to you, is marked "not reviewed" when it runs, and cannot contain code: only the JSON settings of its steps can be changed.</p>
-  <div id="tpEditor" aria-live="polite"></div>
+  <div id="tpEditor" role="group" aria-label="Template step settings"></div>
 <div id="llmPanel" class="llmpanel" hidden>
   <h3 class="bkh">AI (LLM) panel</h3>
   <p id="llmState" class="muted" role="status">Checking the AI settings...</p>
@@ -802,6 +802,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 .snbody { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; } .snitem { border:1px solid var(--line); border-radius:6px; padding:6px 10px; background:var(--bg); }
 .rdstrip { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; } .rdstrip button.chip { cursor:pointer; } .rddetail ul { margin:4px 0; padding-left:18px; }
 .snitem strong { display:block; font-size:12px; color:var(--muted); } .snitem ul { margin:2px 0; padding-left:18px; }
+/* row I6b2a: template panel */
+#tpList, #tpAiOut, #tpEditor { overflow-wrap:anywhere; } #tpList li, #tpAiOut li { margin-bottom:6px; }
+#tpEditor label { display:block; margin:6px 0; } #tpEditor textarea { display:block; width:100%; box-sizing:border-box; } #tpEditor input:not([type="checkbox"]) { max-width:100%; } #tpEditor button { margin:0 6px 6px 0; } #tpEditor [aria-invalid="true"] { border-color:var(--bad); border-width:2px; }
 /* row I6b1: contrast, state and touch targets for the whole workspace tab */
 #tab-workspace input, #tab-workspace select, #tab-workspace textarea, #tab-workspace button { border-color:var(--muted); }
 #tab-workspace button:disabled { border-style:dashed; cursor:default; }
@@ -1093,6 +1096,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
   const idOf = k => String(k).split('/').pop();
+  const focus = n => { if (n && n.focus) n.focus(); };
+  // A button that is disabled while a request runs loses focus; give it back unless the person has moved elsewhere (row I6b2a).
+  const refocus = n => { const f = document.activeElement; if (!f || f === document.body || f === n) focus(n); };
   const titleOf = key => { const t = tp.list.find(x => x.key === key); return t ? t.title : key; };
   function enable() {
     const some = S.basket.length > 0;
@@ -1123,7 +1129,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       const ul = el('ul');
       for (const s of c.suggestions || []) {
         const li = el('li', `${s.title} (${s.status}): ${(s.reasons || []).join(' ')} `);
-        const b = el('button', 'Use'); b.setAttribute('type', 'button'); b.setAttribute('aria-label', 'Select the template ' + s.title);
+        const b = el('button', 'Use'); b.setAttribute('type', 'button'); b.setAttribute('aria-label', 'Use the template ' + s.title);
         b.addEventListener('click', () => { $('tpSelect').value = s.key; say(`Selected "${s.title}".`); });
         li.appendChild(b); ul.appendChild(li);
       }
@@ -1143,7 +1149,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       if (t !== tp.token) return;
       render(d); say(d.asOf ? `Suggestions for the cases in the basket, cut at ${d.asOf}.` : 'Suggestions for the cases in the basket.');
     } catch (e) { if (t === tp.token) say(e.message, true); }
-    finally { if (t === tp.token) { tp.busy = false; enable(); } }
+    finally { if (t === tp.token) { tp.busy = false; enable(); refocus($('tpSuggest')); } }
   }
   async function run() {
     const id = $('tpSelect').value;
@@ -1155,13 +1161,16 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       say(`Ran "${titleOf(id)}" on ${n} case(s) in ${mode.toUpperCase()}. The result is in the Output tab.`);
       document.dispatchEvent(new CustomEvent('result-ready', { detail: d.result }));
       if (typeof showTab === 'function') showTab('output');
-    } catch (e) { if (t === tp.token) say(e.message, true); }
+    } catch (e) { if (t === tp.token) { say(e.message, true); tp.busy = false; enable(); refocus($('tpRun')); } }
     finally { if (t === tp.token) { tp.busy = false; enable(); } }
   }
   // Part 2 (row E4b5): edit the JSON settings (params, optional) of each step of the selected template and save the result as the user's own
   // template (POST /api/templates/user, or PUT when the key is the selected saved template's). Nothing else can be edited; the server checks the body.
   const KEYRE = /^[a-z0-9][a-z0-9-]{0,39}$/;
-  const ed = { body: null, id: null };
+  const ed = { body: null, id: null, fields: null };
+  const expanded = on => $('tpEdit').setAttribute('aria-expanded', on ? 'true' : 'false');
+  function closeEditor() { wipe($('tpEditor')); ed.body = null; ed.id = null; ed.fields = null; expanded(false); }
+  function dismiss() { if (!ed.body || tp.busy) return; closeEditor(); say('Editor closed.'); focus($('tpEdit')); }
   async function openEditor() {
     if (tp.busy) return;
     const key = $('tpSelect').value, box = $('tpEditor'); if (!key) return;
@@ -1174,48 +1183,52 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       } else body = tp.list.find(x => x.key === key);
       if (t !== tp.token) return;
       if (!body || !Array.isArray(body.steps)) throw new Error('That template cannot be edited.');
-      ed.body = body; ed.id = id; wipe(box);
+      ed.body = body; ed.id = id; ed.fields = { params: [], optional: [] }; wipe(box);
       box.appendChild(el('strong', 'Edit settings of "' + body.title + '"'));
       body.steps.forEach((s, i) => {
         const row = el('div'); row.appendChild(el('p', `Step ${i + 1}: ${s.analytic} (modes ${s.modes.join(', ')})`));
-        const ta = el('textarea'); ta.value = JSON.stringify(s.params); ta.setAttribute('data-params', String(i)); ta.setAttribute('aria-label', `Settings of step ${i + 1} as JSON`); ta.setAttribute('rows', '2'); row.appendChild(ta);
-        const lab = el('label', ' optional step '); const cb = el('input'); cb.setAttribute('type', 'checkbox'); cb.checked = s.optional === true; cb.setAttribute('data-optional', String(i)); lab.appendChild(cb); row.appendChild(lab);
+        const ta = el('textarea'); ta.value = JSON.stringify(s.params); ta.setAttribute('data-params', String(i)); ta.setAttribute('rows', '2'); ta.setAttribute('spellcheck', 'false'); const pl = el('label', `Settings of step ${i + 1} (JSON) `); pl.appendChild(ta); row.appendChild(pl);
+        const lab = el('label', `Step ${i + 1} is optional `); lab.className = 'llmtick'; const cb = el('input'); cb.setAttribute('type', 'checkbox'); cb.checked = s.optional === true; cb.setAttribute('data-optional', String(i)); lab.appendChild(cb); row.appendChild(lab);
+        ed.fields.params.push(ta); ed.fields.optional.push(cb);
         box.appendChild(row);
       });
-      const k = el('input'); k.setAttribute('aria-label', 'Key of the saved template'); k.value = id ? body.key : ''; k.setAttribute('data-field', 'key'); k.setAttribute('placeholder', 'my-template-key');
-      const ti = el('input'); ti.setAttribute('aria-label', 'Title of the saved template'); ti.value = body.title; ti.setAttribute('data-field', 'title');
+      const k = el('input'); k.value = id ? body.key : ''; k.setAttribute('data-field', 'key'); k.setAttribute('placeholder', 'my-template-key');
+      const ti = el('input'); ti.value = body.title; ti.setAttribute('data-field', 'title');
       const sv = el('button', id ? 'Save changes' : 'Save as my template'); sv.setAttribute('type', 'button'); sv.addEventListener('click', save);
-      const cx = el('button', 'Close'); cx.setAttribute('type', 'button'); cx.addEventListener('click', () => { wipe(box); say('Editor closed.'); });
+      const cx = el('button', 'Close'); cx.setAttribute('type', 'button'); cx.addEventListener('click', dismiss);
       const kl = el('label', 'Key '), tl = el('label', ' Title '); kl.appendChild(k); tl.appendChild(ti);
       for (const n of [kl, tl, sv, cx]) box.appendChild(n);
+      ed.fields.key = k; ed.fields.title = ti; expanded(true);
       say('Change the JSON settings, give the template a key and a title, then save.');
     } catch (e) { if (t === tp.token) say(e.message, true); }
-    finally { if (t === tp.token) { tp.busy = false; enable(); } }
+    finally { if (t === tp.token) { tp.busy = false; enable(); if (ed.fields) focus(ed.fields.params[0]); else refocus($('tpEdit')); } }
   }
-  const find = (n, attr, v) => { if (n.attrs && n.attrs[attr] === v) return n; for (const c of n.children || []) { const r = find(c, attr, v); if (r) return r; } return null; };
+  function invalid(field, text) { field.setAttribute('aria-invalid', 'true'); say(text, true); focus(field); }
   async function save() {
     if (tp.busy || !ed.body) return;
-    const box = $('tpEditor'), key = find(box, 'data-field', 'key').value.trim(), title = find(box, 'data-field', 'title').value.trim();
-    if (!KEYRE.test(key)) return say('The key must be 1 to 40 characters: lower-case letters, digits and "-", not starting with "-".', true);
-    if (!title) return say('Give the template a title.', true);
+    const f = ed.fields, key = f.key.value.trim(), title = f.title.value.trim();
+    for (const n of [f.key, f.title, ...f.params]) n.setAttribute('aria-invalid', 'false');
+    if (!KEYRE.test(key)) return invalid(f.key, 'The key must be 1 to 40 characters: lower-case letters, digits and "-", not starting with "-".');
+    if (!title) return invalid(f.title, 'Give the template a title.');
     const steps = [];
     for (let i = 0; i < ed.body.steps.length; i++) {
-      let p; try { p = JSON.parse(find(box, 'data-params', String(i)).value); } catch { return say(`Step ${i + 1}: the settings are not valid JSON.`, true); }
-      if (p === null || typeof p !== 'object' || Array.isArray(p)) return say(`Step ${i + 1}: the settings must be a JSON object, such as {} .`, true);
-      steps.push({ ...ed.body.steps[i], params: p, optional: find(box, 'data-optional', String(i)).checked === true });
+      let p; try { p = JSON.parse(f.params[i].value); } catch { return invalid(f.params[i], `Step ${i + 1}: the settings are not valid JSON.`); }
+      if (p === null || typeof p !== 'object' || Array.isArray(p)) return invalid(f.params[i], `Step ${i + 1}: the settings must be a JSON object, such as {} .`);
+      steps.push({ ...ed.body.steps[i], params: p, optional: f.optional[i].checked === true });
     }
     const template = { ...ed.body, key, title, steps }; delete template.status;
     const put = ed.id !== null && key === ed.body.key, t = ++tp.token; tp.busy = true; enable(); say('Saving...');
     try {
       await api(put ? '/api/templates/user/' + ed.id : '/api/templates/user', { method: put ? 'PUT' : 'POST', body: { template } });
       if (t !== tp.token) return;
-      wipe(box); ed.body = null; ed.id = null; tp.busy = false;
-      await loadList('user:' + key); say(`Saved "${title}" as your own template (not reviewed). It is in the list as "saved by you".`);
+      closeEditor(); tp.busy = false;
+      await loadList('user:' + key); say(`Saved "${title}" as your own template (not reviewed). It is in the list as "saved by you".`); refocus($('tpSelect'));
     } catch (e) { if (t === tp.token) say(e.message, true); }
     finally { if (t === tp.token) { tp.busy = false; enable(); } }
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('tpEdit').addEventListener('click', openEditor);
+    $('tpEditor').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
     $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run);
     document.addEventListener('basket-changed', () => { clearList(); tp.busy = false; enable(); say(S.basket.length ? 'The basket changed. Suggest again if you want suggestions for it.' : 'Add cases to the basket to suggest or run a template.'); });
     enable(); loadList();
@@ -1390,7 +1403,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const ul = el('ul');
     for (const r of j.recommendations) {
       const li = el('li'); li.appendChild(el('span', 'AI suggestion, not reviewed', 'chip bad')); li.appendChild(el('span', ` ${r.title}: ${r.reason} `));
-      const b = el('button', 'Use'); b.setAttribute('type', 'button'); b.setAttribute('aria-label', 'Select the template ' + r.title);
+      const b = el('button', 'Use'); b.setAttribute('type', 'button'); b.setAttribute('aria-label', 'Use the template ' + r.title);
       b.addEventListener('click', () => { const sel = $('tpSelect'); sel.value = r.key; say(sel.value === r.key ? `Selected "${r.title}" (an AI suggestion).` : 'That template is not in the list above: reload the page.', sel.value !== r.key); });
       li.appendChild(b); ul.appendChild(li);
     }
@@ -1408,7 +1421,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       if (t !== a.token) return;
       show(j); say(`${j.recommendations.length} AI suggestion(s). Check them yourself before you run anything.`);
     } catch (e) { if (t === a.token) say(e.message, true); }
-    finally { if (t === a.token) { a.busy = false; gates(); } }
+    finally { if (t === a.token) { a.busy = false; gates(); const f = document.activeElement, n = $('tpAiBtn'); if ((!f || f === document.body) && n.focus) n.focus(); } }
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('tpAiBtn').addEventListener('click', recommend);
