@@ -207,6 +207,16 @@ function register(app, { pool } = {}) {
       res.json({ success: true, ...shapeDetail(d, { scope: f.scope, id: f.id, batch: hit.batch, gender: hit.gender, age: hit.age }) });
     } catch (err) { logErr('explorer patient failed:', err); res.status(500).json({ success: false, error: 'The patient record could not be read.' }); }
   });
+  // Row F2c3: the same record as the route above, for one case key, for server-side callers (the LLM preview). Reads through the same read-only pool.
+  // Returns null for a bad key, an unknown batch or patient, or a patient id found in several batches of a group (the key cannot say which). Never throws for those.
+  app.locals.explorerLoadCase = async key => {
+    const c = C.parseCaseKey(key); if (!c) return null;
+    const suffixes = C.scopeSuffixes(c.scope, await suffixesOf()); if (!suffixes.length) return null;
+    const found = (await db().query(suffixes.map(x => `SELECT '${x}'::text AS batch, gender, CASE WHEN birth_date IS NULL THEN NULL ELSE date_part('year', age(CURRENT_DATE, birth_date))::int END AS age FROM "fhir_patient_${x}" WHERE patient_id = $1`).join(' UNION ALL ') + ' ORDER BY batch', [c.patientId])).rows;
+    if (found.length !== 1) return null;
+    const d = (await db().query(detailSql(found[0].batch), [c.patientId])).rows[0] || {};
+    return shapeDetail(d, { scope: c.scope, id: c.patientId, batch: found[0].batch, gender: found[0].gender, age: found[0].age });
+  };
 }
 
 module.exports = { MAX_LIMIT, DEFAULT_LIMIT, MAX_ROWS, DOMAINS, parsePatientQuery, detailSql, shapeDetail, labFlag, parseListQuery, buildListSql, shapeRows, register };
