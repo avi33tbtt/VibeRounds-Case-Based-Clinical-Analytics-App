@@ -99,13 +99,14 @@ async function basketReadiness({ db, scope, patientIds, analytics, mode }) {
 //        The mode comes from the body, else from context.mode, else V2. Steps that cannot run are listed in the result, never faked.
 // `cases` is a basket of case keys (same rules as the case analytics run route). Suggestions are per case. Nothing leaves the server.
 // The caller's saved templates (row E4b4), from case_templates through the main pool, owner-only. Each body is checked again with its status
-// FORCED to `user`, so a row edited by hand cannot pose as a starter or reviewed template. A bad row is reported and left out.
+// FORCED from the row (`user`; an AI draft is `draft` until the row says who reviewed it and when), so a row edited by hand cannot pose as a starter or reviewed template. A bad row is reported and left out.
+const { statusOf } = require('./user-templates');
 const USER_PREFIX = 'user:';
 async function loadUserTemplates(pool, ownerId, known = knownAnalytics()) {
   const templates = [], errors = [], seen = new Set();
-  const r = await pool.query("SELECT body FROM case_templates WHERE origin = 'user' AND owner_id IS NOT DISTINCT FROM $1 ORDER BY id", [ownerId]);
+  const r = await pool.query("SELECT body, status, origin, reviewed_by, reviewed_at FROM case_templates WHERE origin IN ('user', 'ai') AND owner_id IS NOT DISTINCT FROM $1 ORDER BY id", [ownerId]);
   for (const row of r.rows) {
-    const t = row && row.body && typeof row.body === 'object' && !Array.isArray(row.body) ? { ...row.body, status: 'user' } : null, name = t && typeof t.key === 'string' ? t.key.slice(0, 40) : '(no key)';
+    const t = row && row.body && typeof row.body === 'object' && !Array.isArray(row.body) ? { ...row.body, status: statusOf(row) } : null, name = t && typeof t.key === 'string' ? t.key.slice(0, 40) : '(no key)';
     const v = t ? validateTemplate(t, known) : { ok: false, errors: ['not a template'] };
     if (!v.ok) errors.push({ file: 'saved template ' + name, error: v.errors[0] });
     else if (seen.has(t.key)) errors.push({ file: 'saved template ' + name, error: 'another saved template has the same key' });
@@ -135,7 +136,7 @@ function register(app, { engine, dir = DIR, pool } = {}) {
   app.get('/api/templates', async (req, res) => {
     try {
       const base = loadTemplates(dir), mine = await userOf(req);
-      res.json({ success: true, templates: base.templates, errors: [...base.errors, ...mine.errors], userTemplates: mine.templates.map(t => ({ key: USER_PREFIX + t.key, title: t.title, status: 'user' })) });
+      res.json({ success: true, templates: base.templates, errors: [...base.errors, ...mine.errors], userTemplates: mine.templates.map(t => ({ key: USER_PREFIX + t.key, title: t.title, status: t.status })) });
     } catch (e) { fail(res, 'template list failed:', e); }
   });
 
@@ -169,6 +170,7 @@ function register(app, { engine, dir = DIR, pool } = {}) {
       const isMine = b.id.startsWith(USER_PREFIX);   // a saved template is addressed as user:<key>, so it can never replace or shadow a starter
       const template = isMine ? (await userOf(req)).templates.find(t => USER_PREFIX + t.key === b.id) : loadTemplates(dir).templates.find(t => t.key === b.id);
       if (!template) return res.status(404).json({ success: false, error: 'Unknown template.', code: 'UNKNOWN_TEMPLATE' });
+      if (template.status === 'draft') return res.status(409).json({ success: false, error: 'This template is an AI draft. It cannot run until a person reviews it.', code: 'DRAFT_TEMPLATE' });
       const { scope, patientIds } = basket, e = eng();
       const readiness = await basketReadiness({ db: app.locals.readonly.pool, scope, patientIds, analytics: e.list(), mode: m.mode });
       const run = async step => {

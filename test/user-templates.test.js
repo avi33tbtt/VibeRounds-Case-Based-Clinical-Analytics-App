@@ -11,10 +11,10 @@ const base = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'templates', 
 const mine = (key = 'my-review', extra = {}) => ({ template: { ...base, key, title: 'My review', ...extra } });
 
 // rows: what the stub returns for a SELECT / RETURNING; the stub records every query
-async function setup(t, { userId = 7, rows = [], failWith = null } = {}) {
+async function setup(t, { userId = 7, rows = [], failWith = null, email } = {}) {
   const app = express(), log = [], q = [];
   app.use(express.json()); app.locals.logger = { error: (...a) => log.push(a.join(' ')) };
-  app.use((req, res, next) => { if (userId !== undefined) req.user = { id: userId }; next(); });
+  app.use((req, res, next) => { if (userId !== undefined) req.user = email ? { id: userId, email } : { id: userId }; next(); });
   const pool = { query: async (sql, params) => { q.push({ sql, params }); if (failWith) throw new Error(failWith);
     const r = typeof rows === 'function' ? rows(sql, params) : rows; return { rows: r }; } };
   register(app, { pool });
@@ -35,7 +35,7 @@ test('parseBody forces status user and refuses code, unknown analytics and overs
 test('list returns only this owner\'s user templates, filtered in the query', async t => {
   const s = await setup(t, { userId: 7, rows: [row(3, 'my-review')] }), r = await s.call('GET', '/api/templates/user');
   assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.templates.map(x => [x.id, x.key, x.status]), [[3, 'my-review', 'user']]);
-  assert.match(s.q[0].sql, /origin = 'user' AND owner_id IS NOT DISTINCT FROM \$1/); assert.deepStrictEqual(s.q[0].params, [7]);
+  assert.match(s.q[0].sql, /origin IN \('user', 'ai'\) AND owner_id IS NOT DISTINCT FROM \$1/); assert.deepStrictEqual(s.q[0].params, [7]);
 });
 
 test('create stores owner, column status draft, origin user and body status user; answers 201', async t => {
@@ -43,7 +43,7 @@ test('create stores owner, column status draft, origin user and body status user
   const r = await s.call('POST', '/api/templates/user', mine('my-review', { status: 'reviewed' }));
   assert.strictEqual(r.status, 201, JSON.stringify(r.json)); assert.strictEqual(r.json.template.id, 9);
   const ins = s.q.find(c => /INSERT/.test(c.sql));
-  assert.match(ins.sql, /'draft', 'user', \$4/); assert.strictEqual(ins.params[0], 'my-review'); assert.strictEqual(ins.params[3], 7);
+  assert.match(ins.sql, /'draft', \$5, \$4/); assert.strictEqual(ins.params[4], 'user'); assert.strictEqual(ins.params[0], 'my-review'); assert.strictEqual(ins.params[3], 7);
   assert.strictEqual(JSON.parse(ins.params[2]).status, 'user');
 });
 
@@ -102,4 +102,41 @@ test('mounted in the real server: save and list reach the pool, and the save is 
   assert.ok(q.some(c => /INSERT INTO case_templates/.test(c.sql)));
   assert.ok(audit.some(a => a.action === 'template.save'), JSON.stringify(audit.map(a => a.action)));
   assert.doesNotMatch(JSON.stringify(audit), /secrettitle/);
+});
+
+// ---- F7b: AI-drafted templates are saved as draft and run only after a person reviews them ----
+const aiRow = (id, key, over = {}) => ({ id, key, title: 'AI draft', origin: 'ai', status: 'draft', reviewed_by: null, reviewed_at: null, body: { ...base, key, status: 'draft' }, ...over });
+
+test('F7b: source ai saves origin ai, status draft in column and body, even when the body says reviewed', async t => {
+  const s = await setup(t, { rows: sql => /^SELECT key/.test(sql) ? [] : [aiRow(5, 'ai-1')] });
+  const r = await s.call('POST', '/api/templates/user', { ...mine('ai-1', { status: 'reviewed' }), source: 'ai' });
+  assert.strictEqual(r.status, 201, JSON.stringify(r.json)); assert.strictEqual(r.json.template.status, 'draft'); assert.strictEqual(r.json.template.origin, 'ai');
+  const ins = s.q.find(x => /INSERT/.test(x.sql)); assert.strictEqual(ins.params[4], 'ai'); assert.strictEqual(JSON.parse(ins.params[2]).status, 'draft');
+  for (const bad of [{ source: 'human' }, { source: 'ai', review: true }, { review: 'yes' }]) assert.strictEqual((await s.call('POST', '/api/templates/user', { ...mine('ai-2'), ...bad })).status, 400);
+});
+
+test('F7b: review on an AI draft stores reviewed with who and when; a plain save puts it back to draft', async t => {
+  const calls = [], s = await setup(t, { rows: sql => /^SELECT key/.test(sql) ? [{ key: 'ai-1', origin: 'ai' }] : [aiRow(5, 'ai-1', /reviewed_at = NOW/.test(sql) ? { status: 'reviewed', reviewed_by: 'a@b.test', reviewed_at: '2026-12-03T10:00:00Z' } : {})] });
+  s.q.length = 0; calls.push(s);
+  const noMail = await s.call('PUT', '/api/templates/user/5', { ...mine('ai-1'), review: true });
+  assert.strictEqual(noMail.status, 400); assert.ok(!s.q.some(x => /UPDATE/.test(x.sql)), 'no reviewer known, nothing written');
+  const s2 = await setup(t, { rows: sql => /^SELECT key/.test(sql) ? [{ key: 'ai-1', origin: 'ai' }] : [aiRow(5, 'ai-1', /reviewed_at = NOW/.test(sql) ? { status: 'reviewed', reviewed_by: 'a@b.test', reviewed_at: '2026-12-03T10:00:00Z' } : {})], email: 'a@b.test' });
+  const ok = await s2.call('PUT', '/api/templates/user/5', { ...mine('ai-1'), review: true });
+  assert.strictEqual(ok.status, 200, JSON.stringify(ok.json)); assert.deepStrictEqual([ok.json.template.status, ok.json.template.reviewedBy], ['reviewed', 'a@b.test']);
+  const up = s2.q.find(x => /UPDATE/.test(x.sql)); assert.strictEqual(up.params[4], 'reviewed'); assert.strictEqual(up.params[5], 'a@b.test'); assert.strictEqual(JSON.parse(up.params[1]).status, 'reviewed');
+  const plain = await s2.call('PUT', '/api/templates/user/5', mine('ai-1', { status: 'reviewed' }));
+  assert.strictEqual(plain.json.template.status, 'draft'); const up2 = s2.q.filter(x => /UPDATE/.test(x.sql)).pop();
+  assert.strictEqual(up2.params[4], 'draft'); assert.strictEqual(up2.params[5], null); assert.match(up2.sql, /reviewed_at = NULL/); assert.strictEqual(JSON.parse(up2.params[1]).status, 'draft');
+});
+
+test('F7b: a person\'s own template cannot be "reviewed", and source cannot be sent on update', async t => {
+  const s = await setup(t, { email: 'a@b.test', rows: sql => /^SELECT key/.test(sql) ? [{ key: 'my-review', origin: 'user' }] : [row(3, 'my-review')] });
+  assert.strictEqual((await s.call('PUT', '/api/templates/user/3', { ...mine(), review: true })).status, 400);
+  assert.strictEqual((await s.call('PUT', '/api/templates/user/3', { ...mine(), source: 'ai' })).status, 400);
+  assert.ok(!s.q.some(x => /UPDATE/.test(x.sql)));
+});
+
+test('F7b: a row that says reviewed without a name and time is still a draft', async t => {
+  const s = await setup(t, { rows: [aiRow(5, 'ai-1', { status: 'reviewed' })] }), r = await s.call('GET', '/api/templates/user');
+  assert.strictEqual(r.json.templates[0].status, 'draft'); assert.strictEqual(r.json.templates[0].reviewedBy, null);
 });

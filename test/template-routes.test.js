@@ -152,7 +152,7 @@ test('saved: list adds the caller\'s templates as user:<key>, reads only that ow
   const s = await setupUser(t, [saved('generic'), saved('mine')]), r = await s.call('GET', '/api/templates');
   assert.strictEqual(r.status, 200); assert.strictEqual(r.json.templates.length, 7); assert.deepStrictEqual(r.json.errors, []);
   assert.deepStrictEqual(r.json.userTemplates, [{ key: 'user:generic', title: 'Saved generic', status: 'user' }, { key: 'user:mine', title: 'Saved mine', status: 'user' }]);
-  assert.match(s.q[0].sql, /origin = 'user' AND owner_id IS NOT DISTINCT FROM \$1/); assert.deepStrictEqual(s.q[0].params, [null]);
+  assert.match(s.q[0].sql, /origin IN \('user', 'ai'\) AND owner_id IS NOT DISTINCT FROM \$1/); assert.deepStrictEqual(s.q[0].params, [null]);
 });
 
 test('saved: a bad or duplicate saved row is reported and left out; a stored status cannot make it a starter', async t => {
@@ -190,4 +190,24 @@ test('saved: when the saved templates cannot be read the starters still work and
 test('saved: without a pool nothing changes (no user templates, no query)', async t => {
   const s = await setup(t, { engine: stub() }), r = await s.call('GET', '/api/templates');
   assert.deepStrictEqual(r.json.userTemplates, []); assert.strictEqual(r.json.templates.length, 7);
+});
+
+// ---- F7b: an AI draft is listed as draft, never suggested, and refused by the run route until a person reviews it ----
+const aiSaved = (key, over = {}) => ({ origin: 'ai', status: 'draft', reviewed_by: null, reviewed_at: null, ...saved(key, { status: 'user' }), ...over });
+
+test('F7b: AI draft is listed as draft, not suggested, and the run route answers 409 without running anything', async t => {
+  const s = await setupUser(t, [aiSaved('ai-1')]), l = await s.call('GET', '/api/templates');
+  assert.deepStrictEqual(l.json.userTemplates, [{ key: 'user:ai-1', title: 'Saved ai-1', status: 'draft' }]);   // row status wins over the body's `user`
+  const r = await s.run({ id: 'user:ai-1' }); assert.deepStrictEqual([r.status, r.json.code], [409, 'DRAFT_TEMPLATE']); assert.strictEqual(s.calls.length, 0);
+  const g = await setupUser(t, [aiSaved('ai-1')], { engine: stub() }), sg = await g.call('POST', '/api/templates/suggest', { cases: ['batch:demo/p1'] });
+  assert.ok(!sg.json.cases[0].suggestions.some(x => x.key === 'user:ai-1')); assert.ok(sg.json.cases[0].notSuggested.some(x => x.key === 'user:ai-1'));
+});
+
+test('F7b: a reviewed AI template (name and time stored) runs; "reviewed" without a name or time stays a draft', async t => {
+  const rev = aiSaved('ai-2', { status: 'reviewed', reviewed_by: 'a@b.test', reviewed_at: '2026-12-03T10:00:00Z' });
+  const s = await setupUser(t, [rev]), l = await s.call('GET', '/api/templates');
+  assert.strictEqual(l.json.userTemplates[0].status, 'reviewed');
+  const r = await s.run({ id: 'user:ai-2' }); assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.ok(s.calls.length > 0);
+  const s2 = await setupUser(t, [aiSaved('ai-3', { status: 'reviewed' })]);
+  assert.strictEqual((await s2.run({ id: 'user:ai-3' })).status, 409); assert.strictEqual(s2.calls.length, 0);
 });
