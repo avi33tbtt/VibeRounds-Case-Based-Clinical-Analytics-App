@@ -41,11 +41,17 @@ const allergenName = r => (hasCode(r.code) && (!text(r.code_system) || r.code_sy
 const inAsOf = c => `($2::date IS NULL OR ${c}::date <= $2::date)`;
 const inWin = c => `(${c} IS NULL OR ${inAsOf(c)})`;           // the as-of window for status: dated up to the as-of date, or undated (kept)
 const statusCount = (c, list) => `COUNT(*) FILTER (WHERE ${inWin(c)} AND lower(status) IN (${list.map(x => `'${x}'`).join(', ')}))::int`;   // constants only
-const datedSql = (sel, from, grp, c, active, ended) => `SELECT patient_id, ${sel}, COUNT(*) FILTER (WHERE ${c} IS NOT NULL AND ${inAsOf(c)})::int AS n_asof, COUNT(*) FILTER (WHERE ${c} IS NULL)::int AS n_undated, COUNT(*) FILTER (WHERE ${c}::date > $2::date)::int AS n_after, ${statusCount(c, active)} AS n_active, ${statusCount(c, ended)} AS n_ended, to_char(MIN(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS first_date, to_char(MAX(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS last_date FROM ${from} GROUP BY patient_id, ${grp} ORDER BY patient_id, ${grp} LIMIT ${MAX_ROWS + 1}`;
+const datedSql = (sel, from, grp, c, active, ended) => `SELECT patient_id, ${sel}, COUNT(*) FILTER (WHERE ${c} IS NOT NULL AND ${inAsOf(c)})::int AS n_asof, COUNT(*) FILTER (WHERE ${c} IS NULL)::int AS n_undated, COUNT(*) FILTER (WHERE ${c}::date > $2::date)::int AS n_after, ${active ? `${statusCount(c, active)} AS n_active, ${statusCount(c, ended)} AS n_ended, ` : ''}to_char(MIN(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS first_date, to_char(MAX(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS last_date FROM ${from} GROUP BY patient_id, ${grp} ORDER BY patient_id, ${grp} LIMIT ${MAX_ROWS + 1}`;
 const SQL4 = {
   dx: datedSql('code, code_system', 'dx', 'code, code_system', 'onset_date', ['active', 'recurrence', 'relapse'], ['resolved', 'inactive', 'remission']),
   rx: datedSql('medication_code AS code', 'rx', 'medication_code', 'prescribed_date', ['active'], ['completed', 'stopped', 'cancelled']),
   en: `SELECT patient_id, to_char(MAX(start_date::date) FILTER (WHERE start_date IS NOT NULL AND ${inAsOf('start_date')}), 'YYYY-MM-DD') AS last_date FROM en GROUP BY patient_id ORDER BY patient_id`
+};
+
+// The same two queries without the status counts, for analytics that read no status: `status` is a derived text column they do not ask for.
+const SQL4N = {
+  dx: datedSql('code, code_system', 'dx', 'code, code_system', 'onset_date'),
+  rx: datedSql('medication_code AS code', 'rx', 'medication_code', 'prescribed_date')
 };
 
 // D3a2: gaps between consecutive prescription dates per drug (dated records on or before the as-of date). $3 is the optional assumed supply (days):
@@ -889,7 +895,7 @@ async function controlV2(params, ctx) {
 
 async function controlV4(params, ctx) {
   const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), dx = new Map(), res = new Map(); await patients(ctx, notes);
-  for (const r of capRows((await ctx.query(SQL4.dx, [asOf])).slice().sort(cmpCase), notes, 'problem')) {
+  for (const r of capRows((await ctx.query(SQL4N.dx, [asOf])).slice().sort(cmpCase), notes, 'problem')) {
     if (!tally.has(r.patient_id)) continue;
     for (const m of MEASURES) if (condOf(r, m)) { const e = dx.get(ck(r.patient_id, m.key)) || { n: 0, undated: 0, first: null }; e.n += r.n_asof; e.undated += r.n_undated; if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; dx.set(ck(r.patient_id, m.key), e); }
   }
@@ -1215,7 +1221,7 @@ async function pathwayV4(params, ctx) {
   const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
   const st = new Map(ids.map(id => [id, { dx: null, rx: null, lo: null, hi: null, adm: new Set(), after: 0, undated: 0 }]));
   const early = (cur, d) => (d !== null && (cur === null || d < cur) ? d : cur);
-  for (const [dom, sql] of [['dx', SQL4.dx], ['rx', SQL4.rx]]) {
+  for (const [dom, sql] of [['dx', SQL4N.dx], ['rx', SQL4N.rx]]) {
     for (const r of capRows((await ctx.query(sql, [asOf])).slice().sort(cmpCase), notes, dom === 'dx' ? 'problem' : 'drug')) {
       const t = st.get(r.patient_id); if (!t) continue;
       t.after += r.n_after; t.undated += r.n_undated;
@@ -1271,7 +1277,7 @@ function sinceOf(params, asOf) {
 async function changedV4(params, ctx) {
   const ids = ctx.cases, asOf = ctx.asOf || null, since = sinceOf(params, asOf), notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
   const st = new Map(ids.map(id => [id, { after: 0, undated: 0, np: 0, nd: 0, stale: 0, nl: 0 }])), prob = [], drug = [];
-  for (const [dom, sql, out] of [['dx', SQL4.dx, prob], ['rx', SQL4.rx, drug]]) {
+  for (const [dom, sql, out] of [['dx', SQL4N.dx, prob], ['rx', SQL4N.rx, drug]]) {
     for (const r of capRows((await ctx.query(sql, [asOf])).slice().sort(cmpCase), notes, dom === 'dx' ? 'problem' : 'drug')) {
       const t = st.get(r.patient_id); if (!t) continue;
       t.after += r.n_after; t.undated += r.n_undated;
@@ -1354,7 +1360,7 @@ async function qualityV2(params, ctx) {
 // JavaScript (an unreal date counts as unusable), and the birth date rule is not applied to them. A date is never shown for a single record, only years and counts.
 const DQ_DATES = [['dx', 'Problems', 'onset_date'], ['ob', 'Observations', 'effective_date'], ['rx', 'Medications', 'prescribed_date'], ['pr', 'Procedures', 'performed_date'], ['en', 'Encounters', 'start_date'], ['im', 'Immunizations', 'occurrence_date']];
 const SQL_DQ4 = Object.fromEntries(DQ_DATES.map(([v, , c]) => [v, `SELECT x.patient_id, to_char(x.${c}::date, 'YYYY') AS yr, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE x.${c}::date < DATE '1900-01-01')::int AS ancient, COUNT(*) FILTER (WHERE x.${c}::date > CURRENT_DATE)::int AS future, COUNT(*) FILTER (WHERE $2::date IS NOT NULL AND x.${c}::date > $2::date)::int AS after_asof, COUNT(*) FILTER (WHERE x.${c}::date >= DATE '1900-01-01' AND x.${c}::date < (SELECT MIN(b.birth_date::date) FROM p b WHERE b.patient_id = x.patient_id))::int AS before_birth, ${v === 'en' ? 'COUNT(*) FILTER (WHERE x.end_date IS NOT NULL AND x.start_date IS NOT NULL AND x.end_date::date < x.start_date::date)::int' : '0::int'} AS end_before FROM ${v} x GROUP BY x.patient_id, to_char(x.${c}::date, 'YYYY') ORDER BY x.patient_id, to_char(x.${c}::date, 'YYYY') LIMIT ${MAX_ROWS + 1}`]));
-const SQL_DQ4AL = `SELECT patient_id, recorded_date AS d, COUNT(*)::int AS n FROM al GROUP BY patient_id, recorded_date ORDER BY patient_id, recorded_date LIMIT ${MAX_ROWS + 1}`;
+const SQL_DQ4AL = `SELECT patient_id, recorded_date AS d, COUNT(*) FILTER (WHERE $2::date IS NULL OR TRUE)::int AS n FROM al GROUP BY patient_id, recorded_date ORDER BY patient_id, recorded_date LIMIT ${MAX_ROWS + 1}`;
 async function qualityV4(params, ctx) {
   const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), today = ctx.today || new Date().toISOString().slice(0, 10); await patients(ctx, notes);
   const blank = () => ({ n: 0, dated: 0, undated: 0, unusable: 0, ancient: 0, future: 0, after: 0, birth: 0, endBad: 0, years: new Map() });

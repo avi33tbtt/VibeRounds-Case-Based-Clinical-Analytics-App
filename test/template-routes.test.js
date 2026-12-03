@@ -10,7 +10,7 @@ const { EngineError } = require('../case-analytics');
 const sec = (id, cols, rows) => ({ sections: [{ id, cols, rows }] });
 const stub = (calls = []) => ({ run: async r => {
   calls.push(r);
-  if (r.analyticId === 'problem-list') return sec('problems', ['Case', 'Name (demo dictionary)'], [['p1', 'Diabetes mellitus type 2']]);
+  if (r.analyticId === 'problem-list') return sec(r.mode === 'v4' ? 'chronology' : 'problems', ['Case', 'Name (demo dictionary)'], [['p1', 'Diabetes mellitus type 2']]);
   if (r.analyticId === 'comorbidity-burden') return sec('conditions', ['Case', 'Condition (demo dictionary)'], []);
   return sec('domains', ['Case', 'Record type', 'Records', 'Dated', 'After as-of date'], [['p1', 'Problems', 1, 1, 0]]);
 } });

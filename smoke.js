@@ -58,10 +58,10 @@ const nPairs = n => n * (n - 1) / 2;
 
 // ---- pure checks: each returns a list of problem texts ----
 function genericProblems(r, { mode, asOf, ids }) {
-  const p = [], text = JSON.stringify(r);
+  const p = [], text = JSON.stringify(r).replace(/Demo (?=thresholds)/g, '');   // that fixed note wording is not a patient name
   for (const n of NAMES) if (text.includes(n)) p.push(`the result contains "${n}" (a patient name part)`);
   const dated = [];
-  for (const s of r.sections || []) if (s.kind === 'table') for (const row of s.rows) for (const v of row) if (typeof v === 'string' && DATE.test(v)) dated.push(v);
+  for (const s of r.sections || []) if (s.kind === 'table') for (const row of s.rows) row.forEach((v, i) => { if (s.cols[i] !== 'Next due' && typeof v === 'string' && DATE.test(v)) dated.push(v); });   // "Next due" is a computed future date, not a record date
   if (mode !== 'v4' && dated.length) p.push(`${mode.toUpperCase()} shows a date (${dated[0]}); only V4 may`);
   if (mode === 'v4') for (const v of dated) if (v > asOf) { p.push(`a date ${v} is after the as-of date ${asOf}`); break; }
   const ov = sec(r, 'overview');
@@ -88,8 +88,9 @@ function countProblems(id, mode, r) {
 }
 // D9b: an overview number equals the sum (or the filtered row count) of a detail column, per case.
 function sumProblems(id, mode, r) {
+  const rules = (SUMS[id] || {})[mode] || []; if (!rules.length) return [];
   const p = [], ov = sec(r, 'overview'); if (!ov) return ['no overview section'];
-  for (const [col, det, add, fcol, fval] of (SUMS[id] || {})[mode] || []) {
+  for (const [col, det, add, fcol, fval] of rules) {
     const d = sec(r, det), i = colOf(ov, col), a = add === null || add === undefined ? -1 : d ? colOf(d, add) : -1, f = fcol ? (d ? colOf(d, fcol) : -1) : -1;
     if (!d || i < 0 || (add && a < 0) || (fcol && f < 0)) { p.push(`missing ${!d ? 'section ' + det : i < 0 ? 'column ' + col : 'column in ' + det}`); continue; }
     for (const row of ov.rows) {
