@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan tasks 2.1-2.8: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications`, `htn-bp-control`, `htn-treatment` and `htn-safety`. Stub pool only.
+// Checks for plan tasks 2.1-2.9: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications`, `htn-bp-control`, `htn-treatment`, `htn-safety` and `htn-risk-followup`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -303,4 +303,33 @@ test('htn-safety V2: undated potassium and sodium are prompts only; no coded med
 test('htn-safety V1: drugs, asthma / COPD and written labs are read from text, a negated mention is not', async () => {
   const r = await stub({ rx1: [{ patient_id: 'p1', label: 'lisinopril 10', n: 1 }, { patient_id: 'p2', label: 'not on metoprolol', n: 1 }], dx1: [{ patient_id: 'p1', label: 'asthma', n: 1 }], ob1: [{ patient_id: 'p1', label: 'potassium 5.8', n: 1 }, { patient_id: 'p1', label: 'sodium 133', n: 1 }] }).run(hsReq({ mode: 'v1' }));
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 1, 0, 0, 0, 1, 5.8, 133, null, 'text read'], ['p2', 0, 0, 0, 0, 0, null, null, null, 'text read']]);
+});
+
+const rfReq = (o = {}) => req({ analyticId: 'htn-risk-followup', ...o });
+
+test('htn-risk-followup is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'htn-risk-followup');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('htn-risk-followup V4: findings, latest values, BP at encounters and missed follow-up; no judgement unless asked', async () => {
+  const rows = { dx4: [dxRow('I51.7'), dxRow('I48.91'), dxRow('N18.3')], bp4: [sbp(150, '2024-01-01'), dbp(95, '2024-01-01')], egd4: [{ patient_id: 'p1', v: 55, d: '2024-01-01' }], uc4: [{ patient_id: 'p1', v: 350, d: '2024-01-01' }],
+    ld4: [{ patient_id: 'p1', v: 118, d: '2024-01-01' }], bm4: [{ patient_id: 'p1', v: 31, d: '2024-01-01' }], sm4: [{ patient_id: 'p1', n: 2, d: '2023-06-01' }],
+    en4: [{ patient_id: 'p1', d: '2024-05-01', bp: false }, { patient_id: 'p1', d: '2024-03-01', bp: true }, { patient_id: 'p1', d: '2024-01-01', bp: true }] };
+  const run = (params = { demoThresholds: true }) => stub(rows).run(rfReq({ mode: 'v4', asOf: '2024-07-01', params }));
+  const a = await run(); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
+  const c = n => col4(a, n);
+  assert.strictEqual(c('Target-organ findings coded'), 'CKD, LVH, AF'); assert.strictEqual(c('Days since latest BP'), 182); assert.strictEqual(c('Of these with a BP on the day'), 2);
+  assert.strictEqual(c('CKD stage by eGFR (demo)'), 'G3a'); assert.strictEqual(c('Albuminuria category (demo)'), 'A3'); assert.strictEqual(c('Obesity (demo)'), 'yes');
+  assert.strictEqual(c('Expected BP interval (days, demo)'), 90); assert.strictEqual(c('Missed follow-up (demo)'), 'overdue by 92 days (expected within 90)');
+  assert.strictEqual(a.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const off = await run({}); assert.ok(!off.sections[0].cols.some(x => /demo/.test(x))); assert.strictEqual(col4(off, 'Latest LDL (mg/dL)'), 118); assert.strictEqual(col4(off, 'Smoking-status records'), 2);
+});
+
+test('htn-risk-followup V2: undated worst values and counts; V1: findings read from text', async () => {
+  const r = await stub({ dx2: [dxRow('I50.9')], eg2: [{ patient_id: 'p1', v: 25 }], uc2: [{ patient_id: 'p1', v: 40 }], sm2: [{ patient_id: 'p1', n: 3 }], en2: [{ patient_id: 'p1', n: 7 }] }).run(rfReq({ params: { demoThresholds: true } }));
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 'HF', 25, 40, 3, 7, 'G4', 'A2', 'coded data found']); assert.strictEqual(r.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const t = await stub({ dx1: [{ patient_id: 'p1', label: 'left ventricular hypertrophy', n: 1 }, { patient_id: 'p2', label: 'no stroke', n: 1 }], ob1: [{ patient_id: 'p1', label: 'LDL 140', n: 1 }, { patient_id: 'p1', label: 'current smoker', n: 1 }] }).run(rfReq({ mode: 'v1' }));
+  assert.deepStrictEqual(t.sections[0].rows, [['p1', 'LVH', null, null, 140, null, 1, 'text read'], ['p2', 'none named', null, null, null, null, 0, 'text read']]);
 });

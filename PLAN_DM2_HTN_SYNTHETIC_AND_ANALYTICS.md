@@ -110,7 +110,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - [x] **2.6 HTN BP control analytic** `htn-bp-control`
 - [x] **2.7 HTN treatment analytic** `htn-treatment` (classes, resistant HTN, inertia, dual RAAS)
 - [x] **2.8 HTN monitoring and safety analytic** `htn-safety` (K and creatinine after ACEi/ARB, eGFR drop, electrolytes)
-- [ ] **2.9 HTN target-organ and follow-up analytic** `htn-risk-followup`
+- [x] **2.9 HTN target-organ and follow-up analytic** `htn-risk-followup`
 - [ ] **2.10 Combined analytic** `dm2-htn-bundle` (ABCS goals, priority gap list)
   Each of 2.2 to 2.10: one analytic = one chat. Prompt pattern: "Task 2.N. Add analytic `<id>` to `case-dm-htn.js` (V1, V2, V4) using the helpers already there and the clinical rules in section 'Clinical content' of the plan; register it; zip first, then ask about tests." Every analytic must: return `{overview, detail}` tables like the others, state thresholds used, say "not enough coded data" when inputs are missing, never invent values.
 
@@ -151,6 +151,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-04 | 2.6 `htn-bp-control` | case-DMHTN-task2.6.zip | selftest + `node --test test/case-dm-htn.test.js` (25 pass, run to check probed values); other test files not run | |
 | 2026-12-04 | 2.7 `htn-treatment` | case-DMHTN-task2.7.zip | selftest + `node --test test/case-dm-htn.test.js` (29 pass, run to check probed values); other test files not run | |
 | 2026-12-04 | 2.8 `htn-safety` | case-DMHTN-task2.8.zip | selftest + `node --test test/case-dm-htn.test.js` (33 pass, run to check probed values); other test files not run | |
+| 2026-12-04 | 2.9 `htn-risk-followup` | case-DMHTN-task2.9.zip | selftest + `node --test test/case-dm-htn.test.js` (36 pass, run to check probed values); other test files not run | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
@@ -190,3 +191,8 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - 2.8: a case with no coded lab record at all (new query `obc4`) is "not enough coded data" for monitoring, not "gap". Undated labs are not read in V4. Potassium and sodium are read only in mmol/L, creatinine in mg/dL, eGFR in the dictionary unit (demo codes 2823-3 and 2951-2 are the `DMX` ones).
 - 2.8: V2 has no dates: highest potassium and lowest sodium ever, worded "possible ... undated"; monitoring and eGFR fall are not judged. Beta blocker with asthma / COPD (SNOMED or ICD-10 J45, J43-J44) is judged on recent records in V4, on any record in V2. V1 judges nothing.
 - 2.8: hyperkalaemia, hyponatraemia and eGFR fall are not tied to a cause (diet, other drugs, acute illness); they are prompts to review. The lab query is capped at 2000 rows; cases after the cut show "not read (row limit reached)". Catalog lists updated in the two tests; 4 new tests in `test/case-dm-htn.test.js`.
+- 2.9: judgements show only with `params.demoThresholds = true` (CD-8); `params.bpGoal` as in 2.6. New `THRESHOLDS`: `followupDaysAtGoal` 180, `followupDaysAbove` 90, `encountersLookedAt` 3 (demo values). No risk score is computed (plan).
+- 2.9: SMOKING CATEGORY IS NOT READABLE: the case view `ob.value` is numeric only, so the generator's categorical smoking status (never / former / current) is not visible to analytics. The analytic shows only the number of smoking-status records (LOINC 72166-2) and the latest record date. Reading the category would need a change to `case-scope.js` (not done here). Revisit if the 2.13 bundle needs the "S" of ABCS.
+- 2.9: target-organ findings = coded CKD, LVH (SNOMED 55827005 / ICD-10 I51.7, demo code), HF, stroke, CAD, AF. LVH and AF are not made by the `dm2-htn` generator (AF and HF sparse, see 1.6b), so they will mostly show "none coded" on synthetic data. CKD stage / albuminuria category / obesity reuse the 2.5 helpers and say "eGFR only, not a diagnosis".
+- 2.9: follow-up is read from the latest paired BP day (see 2.6) and from encounters (view `en`, `start_date`). "BP at the last 3 encounters" = a systolic or diastolic result on the same date as the encounter start. The new `en4` query uses a sub-select with a window function and EXISTS; it passes the engine's "one SELECT" rule and the stub tests, but like the other queries it has NOT been run against a real database here: run it once in 3.1. V2 shows encounter and smoking-record counts only (no dates).
+- 2.9: catalog lists updated in the two tests; 3 new tests in `test/case-dm-htn.test.js`.

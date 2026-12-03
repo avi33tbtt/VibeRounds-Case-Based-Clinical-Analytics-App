@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.8: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications`, `htn-bp-control`, `htn-treatment` and `htn-safety`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.9: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications`, `htn-bp-control`, `htn-treatment`, `htn-safety` and `htn-risk-followup`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -1048,6 +1048,101 @@ async function hsV4(params, ctx) {
   return { sections, notes };
 }
 
+// ---- Analytic: htn-risk-followup ----
+// Target-organ findings, risk factors (LDL, BMI, smoking records) and follow-up (days since the last BP, missed follow-up, BP at the last 3 encounters).
+// No risk score is computed. Judgements show only with params.demoThresholds = true (CD-8); params.bpGoal as in `htn-bp-control`.
+Object.assign(THRESHOLDS, {
+  followupDaysAtGoal: 180,                        // next BP expected within this many days of a reading at goal
+  followupDaysAbove: 90,                          // ... or this many after a reading not at goal
+  encountersLookedAt: 3                           // "BP measured at the last N encounters"
+});
+const SMOKING = { code: '72166-2', terms: ['smoker', 'smoking', 'tobacco'] };
+const TARGET = [
+  { name: 'CKD', c: CKD },
+  { name: 'LVH', c: { snomed: '55827005', icd10: /^I51\.7/, terms: ['left ventricular hypertrophy', 'lvh'] } },
+  { name: 'HF', c: INDICATIONS.HF },
+  { name: 'stroke', c: INDICATIONS.ASCVD[1] },
+  { name: 'CAD', c: INDICATIONS.ASCVD[0] },
+  { name: 'AF', c: snomed('afib', /^I48(\.|$)/) }
+];
+const tNamed = dxRows => TARGET.filter(x => dxRows.some(r => hasCondition(r, x.c))).map(x => x.name);
+Object.assign(SQL, {
+  sm2: `SELECT patient_id, COUNT(*)::int AS n FROM ob WHERE code = '${SMOKING.code}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
+  sm4: `SELECT patient_id, COUNT(*)::int AS n, to_char(MAX(effective_date::date) FILTER (WHERE $2::date IS NULL OR effective_date::date <= $2::date), 'YYYY-MM-DD') AS d FROM ob WHERE code = '${SMOKING.code}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
+  en2: `SELECT patient_id, COUNT(*)::int AS n FROM en GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
+  en4: `SELECT patient_id, d, bp FROM (SELECT e.patient_id, to_char(e.start_date::date, 'YYYY-MM-DD') AS d, EXISTS (SELECT 1 FROM ob o WHERE o.patient_id = e.patient_id AND o.value IS NOT NULL AND o.code IN ('${SBP.code}', '${DBP.code}') AND o.effective_date::date = e.start_date::date) AS bp, ROW_NUMBER() OVER (PARTITION BY e.patient_id ORDER BY e.start_date::date DESC) AS rn FROM en e WHERE e.start_date IS NOT NULL AND ($2::date IS NULL OR e.start_date::date <= $2::date)) t WHERE rn <= ${THRESHOLDS.encountersLookedAt} ORDER BY patient_id, rn ${LIMIT}`
+});
+const RF_TITLE = 'Hypertension: target organ, risk factors and follow-up';
+const RF_ITEMS = 'Items: CKD, LVH, HF, stroke, CAD, AF; eGFR and UACR; latest LDL and BMI; smoking-status records (the category is not available in the case view, only that a record exists); follow-up. No risk score is computed.';
+const rfNote = (on, goal) => (on
+  ? `DEMO thresholds are ON, clinician review needed: CKD stage by eGFR only (G1 90+, G2 60-89, G3a 45-59, G3b 30-44, G4 15-29, G5 below 15, not a diagnosis); albuminuria A1 below ${THRESHOLDS.albuminuriaA2}, A2 ${THRESHOLDS.albuminuriaA2}-${THRESHOLDS.albuminuriaA3}, A3 above ${THRESHOLDS.albuminuriaA3} mg/g; obesity = coded or BMI ${THRESHOLDS.obeseBmi}+; next BP expected within ${THRESHOLDS.followupDaysAtGoal} days of a reading below ${goal} and within ${THRESHOLDS.followupDaysAbove} days of one not below it.`
+  : 'Demo thresholds are OFF (CD-8): no stage, category, obesity or follow-up judgement. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
+
+async function rfV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
+  const overview = [];
+  for (const id of ctx.cases) {
+    const dxRows = dx.get(id) || [], obRows = ob.get(id) || [];
+    const found = TARGET.filter(x => dxRows.some(r => mention(r.label, x.c.terms) !== null)).map(x => x.name);
+    const vals = terms => { const v = []; for (const r of obRows) { const a = mention(r.label, terms), w = a === null ? null : writtenValue(a); if (w && !w.unit) v.push(w.value); } return v; };
+    const eg = vals(EGFR.terms), ua = vals(UACR.terms), ld = vals(['ldl']), bm = vals(['bmi', 'body mass index']);
+    const text = dxRows.length || obRows.length;
+    overview.push([id, dxRows.length ? found.join(', ') || 'none named' : null, eg.length ? Math.min(...eg) : null, ua.length ? Math.max(...ua) : null, ld.length ? Math.max(...ld) : null, bm.length ? Math.max(...bm) : null,
+      countWhere(obRows, r => mention(r.label, SMOKING.terms) !== null), text ? 'text read' : 'not enough data in text']);
+  }
+  notes.unshift(`V1 reads text only: findings are found by demo dictionary words; a lab counts only when a number is written straight after its word. ${RF_ITEMS} No codes and no dates, so nothing is judged and follow-up is not assessed (V4 reads dates).`, rfNote(false, goal));
+  return { sections: [section('overview', RF_TITLE, ['Case', 'Target-organ findings named', 'Lowest eGFR written', 'Highest UACR written', 'Highest LDL written', 'Highest BMI written', 'Records naming smoking', 'Data status'], overview)],
+    notes: on ? [...notes, 'V1 judges nothing: demoThresholds has no effect in text mode.'] : notes };
+}
+
+async function rfV2(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem'));
+  const val = async sql => new Map((await ctx.query(sql)).map(r => [r.patient_id, Number(r.v ?? r.n)]));
+  const egfr = await val(SQL.eg2), uacr = await val(SQL.uc2), smoke = await val(SQL.sm2), enc = await val(SQL.en2);
+  const overview = [];
+  for (const id of ctx.cases) {
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, named = tNamed(dxRows), e = egfr.get(id), u = uacr.get(id);
+    const row = [id, has ? named.join(', ') || 'none coded' : null, e === undefined ? null : e, u === undefined ? null : u, smoke.get(id) || 0, enc.get(id) || 0];
+    if (on) row.push(ckdStage(e), albCategory(u));
+    row.push(has || e !== undefined || u !== undefined ? 'coded data found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift(`V2 uses codes only. No dates, so the eGFR is the LOWEST and the UACR the HIGHEST value ever recorded, LDL and BMI are not read, and follow-up (days since the last BP, missed follow-up, BP at the last encounters) is not assessed (V4 reads dates). ${RF_ITEMS}`, rfNote(false, goal));
+  if (on) notes.push('DEMO thresholds are ON for the CKD stage and albuminuria category only, from the worst undated value (a prompt to look, not a stage).');
+  return { sections: [section('overview', RF_TITLE, ['Case', 'Target-organ findings coded', 'Lowest eGFR (undated)', 'Highest UACR (undated, mg/g)', 'Smoking-status records', 'Encounter records', ...(on ? ['CKD stage by eGFR (demo, undated)', 'Albuminuria category (demo, undated)'] : []), 'Data status'], overview)], notes };
+}
+
+async function rfV4(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem'));
+  const bpRows = await ctx.query(SQL.bp4), cut = bpRows.length > MAX_ROWS, bp = group(capRows(bpRows, notes, 'lab')), done = new Set([...bp.keys()].slice(0, -1));
+  const latest = async sql => new Map((await ctx.query(sql, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d) }]));
+  const egfr = await latest(SQL.egd4), uacr = await latest(SQL.uc4), ldl = await latest(SQL.ld4), bmi = await latest(SQL.bm4);
+  const smoke = new Map((await ctx.query(SQL.sm4, [asOf])).map(r => [r.patient_id, r])), enc = group(capRows(await ctx.query(SQL.en4, [asOf]), notes, 'encounter'));
+  const overview = [];
+  for (const id of ctx.cases) {
+    const skipped = cut && !done.has(id) && bp.has(id), P = pairDays(skipped ? [] : bp.get(id) || [], asOf), l = P.pairs[P.pairs.length - 1] || null;
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, named = tNamed(dxRows), e = egfr.get(id), u = uacr.get(id), b = bmi.get(id), ld = ldl.get(id), sm = smoke.get(id), en = enc.get(id) || [];
+    const days = l && asOf ? daysBetween(l.d, asOf) : null;
+    const row = [id, has ? named.join(', ') || 'none coded' : null, e ? e.v : null, u ? u.v : null, ld ? ld.v : null, b ? b.v : null, sm ? sm.n : 0, sm && sm.d ? sm.d : null, l ? l.d : null, days,
+      en.length || null, en.length ? en.filter(r => r.bp).length : null];
+    if (on) {
+      const obese = named.includes('obesity') || (b && b.v >= THRESHOLDS.obeseBmi), atGoal = l ? atBpGoal(l.s, l.dd, goal) : null;
+      const interval = l ? (atGoal ? THRESHOLDS.followupDaysAtGoal : THRESHOLDS.followupDaysAbove) : null;
+      const missed = !l ? NOT_ENOUGH : !asOf ? 'cannot judge (no as-of date)' : days > interval ? `overdue by ${days - interval} days (expected within ${interval})` : 'on time';
+      row.push(e ? ckdStage(e.v) : null, u ? albCategory(u.v) : null, b || has ? yn(obese) : null, interval, missed);
+    }
+    row.push(skipped ? 'not read (row limit reached)' : has || e || u || l ? 'coded data found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}; the eGFR, UACR, LDL and BMI are the latest on or before that date.` : 'V4 uses codes and record dates. No as-of date was given: days since the last BP and missed follow-up cannot be given.')
+    + ` ${RF_ITEMS} "BP at the last ${THRESHOLDS.encountersLookedAt} encounters" counts encounters with a systolic or diastolic result on the same date as the encounter start; encounters without a start date are not used.`, rfNote(on, goal));
+  return { sections: [section('overview', RF_TITLE, ['Case', 'Target-organ findings coded', 'Latest eGFR', 'Latest UACR (mg/g)', 'Latest LDL (mg/dL)', 'Latest BMI', 'Smoking-status records', 'Latest smoking-status record', 'Latest BP day', 'Days since latest BP', `Encounters looked at (last ${THRESHOLDS.encountersLookedAt})`, 'Of these with a BP on the day',
+    ...(on ? ['CKD stage by eGFR (demo)', 'Albuminuria category (demo)', 'Obesity (demo)', 'Expected BP interval (days, demo)', 'Missed follow-up (demo)'] : []), 'Data status'], overview)], notes };
+}
+
 const ANALYTICS = [
   { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
   { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 },
@@ -1056,7 +1151,8 @@ const ANALYTICS = [
   { id: 'dm2-complications', title: COMPL_TITLE, version: '1', text: ['v1'], v1: complV1, v3: complV2, v4: complV4 },
   { id: 'htn-bp-control', title: BP_TITLE, version: '1', text: ['v1'], v1: bpV1, v3: bpV2, v4: bpV4 },
   { id: 'htn-treatment', title: HTN_TITLE, version: '1', text: ['v1'], v1: htnTreatV1, v3: htnTreatV2, v4: htnTreatV4 },
-  { id: 'htn-safety', title: HS_TITLE, version: '1', text: ['v1'], v1: hsV1, v3: hsV2, v4: hsV4 }
+  { id: 'htn-safety', title: HS_TITLE, version: '1', text: ['v1'], v1: hsV1, v3: hsV2, v4: hsV4 },
+  { id: 'htn-risk-followup', title: RF_TITLE, version: '1', text: ['v1'], v1: rfV1, v3: rfV2, v4: rfV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
