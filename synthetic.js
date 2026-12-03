@@ -359,6 +359,7 @@ const PROFILES = {
   'text-only': { defaults: { uncoded: 'all' }, textReactions: true },        // narrative kept, every code removed (V1 only; V3/V5 need enrichment)
   inpatient: { defaults: { inpatient: true } },         // admissions with stay detail
   'no-dates': { noDates: true },                        // codes and text kept, every clinical date removed (V2 only)
+  'dm2-htn': { defaults: { years: 8 }, dm2htn: true },  // every patient is an adult with BOTH T2DM and HTN (combine with `coding`)
 };
 const PROFILE_NAMES = Object.keys(PROFILES);
 function profileOf(name) {
@@ -437,7 +438,8 @@ function generateBundle(opts = {}) {
     // ---------- demographics ----------
     const female = rnd() < 0.51;
     const r = rnd();
-    const age = r < 0.20 ? between(0, 18) : r < 0.45 ? between(18, 40) : r < 0.80 ? between(40, 65) : r < 0.97 ? between(65, 85) : between(85, 97);
+    const age = prof && prof.dm2htn ? between(38, 72)   // dm2-htn: adults old enough for T2DM onset at 35-70
+      : r < 0.20 ? between(0, 18) : r < 0.45 ? between(18, 40) : r < 0.80 ? between(40, 65) : r < 0.97 ? between(65, 85) : between(85, 97);
     const birth = end - age * YEAR - rnd() * 30 * DAY;
     const pid = `${prefix}-p${n}`;
     const ref = `Patient/${pid}`;
@@ -528,8 +530,17 @@ function generateBundle(opts = {}) {
     if (adult) {
       chance('obesity', 0.30);
       const ob = onset.obesity !== undefined;
+      if (prof && prof.dm2htn) {
+        // dm2-htn: both diseases for everyone. T2DM onset at age 35-70 inside the record window; HTN onset at or up to ~2.5 years before it.
+        const lo = Math.max(start, birth + 35 * YEAR), hi = Math.min(end - 45 * DAY, birth + 70 * YEAR);
+        const dmAt = lo + Math.max(0, hi - lo) * Math.pow(rnd(), 1.3);
+        const htnAt = Math.max(start, birth + 25 * YEAR, dmAt - between(0, 900) * DAY);
+        addCondition('diabetes', dmAt);
+        addCondition('hypertension', htnAt);
+      } else {
       chance('diabetes', clamp((age - 30) / 160, 0, 0.3) * (ob ? 1.8 : 1));
       chance('hypertension', clamp((age - 25) / 90, 0, 0.6) * (onset.diabetes ? 1.3 : 1));
+      }
       chance('hyperlipidemia', clamp((age - 30) / 100, 0, 0.5) * (onset.diabetes ? 1.3 : 1));
       chance('ckd', clamp(age / 60 * (onset.diabetes ? 0.2 : 0.05), 0, 0.4));
       chance('cad', clamp((age - 45) / 150, 0, 0.3) * (female ? 0.7 : 1.4));
@@ -794,6 +805,13 @@ if (require.main === module && process.argv.includes('--selftest')) {
   { const d = generateBundle({ ...base, uncoded: 'dx_only' }), u = d.summary.uncoded;
     assert.ok(u && u.mode === 'dx_only' && u.uncoded.dx === 0 && u.records.dx > 0, 'dx_only keeps every diagnosis coded');
     assert.ok(['rx', 'ob', 'pr', 'al', 'im'].every(k => u.uncoded[k] === u.records[k]), 'dx_only strips all other domains'); }
+  // dm2-htn profile: every patient has both diseases coded (E11 / I10), is deterministic, and combines with coding
+  { const d = generateBundle({ ...base, count: 30, profile: 'dm2-htn' }), again = generateBundle({ ...base, count: 30, profile: 'dm2-htn' });
+    const has = { dm: new Set(), htn: new Set() };
+    for (const e of d.bundle.entry) { const r = e.resource; if (r.resourceType !== 'Condition') continue; const c = (r.code.coding || [])[0]; if (!c) continue; if (/^E11/.test(c.code) || /44054006/.test(c.code)) has.dm.add(r.subject.reference); if (/^I10/.test(c.code) || /38341003/.test(c.code)) has.htn.add(r.subject.reference); }
+    assert.strictEqual(d.summary.patients, 30); assert.strictEqual(has.dm.size, 30, 'dm2-htn: all have T2DM'); assert.strictEqual(has.htn.size, 30, 'dm2-htn: all have HTN');
+    assert.strictEqual(JSON.stringify(d.bundle), JSON.stringify(again.bundle), 'dm2-htn deterministic'); assert.strictEqual(d.summary.profile, 'dm2-htn');
+    assert.ok(generateBundle({ ...base, count: 5, profile: 'dm2-htn', coding: 'none' }).summary.coding === 'none', 'dm2-htn + coding'); }
   // coding option: same bundle as the matching `uncoded`; absent -> identical to before; bad value -> clear error
   { const same = (a, b) => assert.strictEqual(json(a), json(b));
     same(generateBundle({ ...base, coding: 'full' }), generateBundle(base));
