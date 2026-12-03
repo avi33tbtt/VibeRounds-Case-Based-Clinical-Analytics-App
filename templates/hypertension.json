@@ -1,0 +1,30 @@
+{
+  "key": "hypertension",
+  "title": "Hypertension review",
+  "status": "starter",
+  "appliesWhen": {"conditions": ["hypertension", "hypertensive", "htn", "high blood pressure", "elevated bp"], "minData": ["problems"]},
+  "steps": [
+    {"analytic": "case-snapshot", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "problem-list", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "chronic-control", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "lab-trends", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "medication-history", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "medication-safety", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
+    {"analytic": "comorbidity-burden", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
+    {"analytic": "what-changed", "params": {"since": "{window.sinceDate}"}, "modes": ["v4"], "optional": true}
+  ],
+  "layout": [
+    {"step": 0, "title": "Snapshot"},
+    {"step": 1, "title": "Problems"},
+    {"step": 2, "title": "Chronic disease control"},
+    {"step": 3, "title": "Labs and vitals"},
+    {"step": 4, "title": "Medications"},
+    {"step": 5, "title": "Medication safety"},
+    {"step": 6, "title": "Comorbidity"},
+    {"step": 7, "title": "What changed"}
+  ],
+  "narrative": [
+    "Demo starter template, not clinician reviewed. Not for clinical use.",
+    "{stepsRun} step(s) ran and {stepsSkipped} did not, for {caseCount} case(s) as of {asOf} in {mode}."
+  ]
+}
