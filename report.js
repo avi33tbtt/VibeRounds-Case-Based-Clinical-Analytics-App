@@ -4,6 +4,7 @@
 //   assembleReport(result, { template? })  -> { title, status, mode, asOf, cases, incomplete, summary, sections, skipped, notes, evidence, egress, prototypeNote }
 //   toJson(report)  -> text (pretty JSON of the whole report, every section in full)
 //   toHtml(report)  -> text (text and table sections drawn; series, timeline and graph sections are named and left to the JSON export)
+//   register(app)   -> POST /api/report (row E5b1a; mounted by row E5b1b)
 // The Result already holds the template's layout order, so the order is kept. The `steps-not-run` table becomes `skipped`, so a report
 // never hides a step that did not run; a skipped REQUIRED step marks the report `incomplete` (shown at the top).
 // Self-test:  node report.js --selftest
@@ -59,7 +60,38 @@ function toHtml(report) {
     + `<section><h2>Data use</h2><p>${eg}</p><p class="note">${esc(report.evidence.length)} evidence reference(s) are listed in the JSON export.</p></section></body></html>`;
 }
 
-module.exports = { assembleReport, toJson, toHtml, esc, PROTOTYPE };
+// ---- E5b1a: the route handler (not mounted yet; row E5b1b mounts it, with audit and permission rules) ----
+//   POST /api/report   { result, template?: { title, status }, format?: 'report' | 'html' | 'json' }   (default 'report')
+//   'report' -> { success: true, report }    'html' -> the HTML text, as a download    'json' -> the JSON text, as a download
+// Stateless: nothing is read from or written to the database, and the Result is only what the caller sent (the page holds it from a run).
+// The Result is validated first, so a bad body is a 400 and never a half report. The posted Result is capped at 5 MB, as the Output file check is.
+const MAX_RESULT = 5 * 1024 * 1024, FORMATS = ['report', 'html', 'json'], STATUSES = ['draft', 'starter', 'reviewed', 'user'];
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function register(app) {
+  const bad = (res, m) => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
+  app.post('/api/report', (req, res) => {
+    const b = req.body;
+    if (!isObj(b) || !isObj(b.result)) return bad(res, 'Send { "result": { ... } }.');
+    const format = b.format === undefined ? 'report' : b.format;
+    if (!FORMATS.includes(format)) return bad(res, `format must be one of ${FORMATS.join(', ')}.`);
+    let size; try { size = JSON.stringify(b.result).length; } catch { return bad(res, 'The result must be plain JSON.'); }
+    if (size > MAX_RESULT) return bad(res, 'The result is larger than 5 MB.');
+    let template;
+    if (b.template !== undefined) {
+      const t = b.template;
+      if (!isObj(t) || (t.title !== undefined && (typeof t.title !== 'string' || t.title.length > 200)) || (t.status !== undefined && !STATUSES.includes(t.status))) return bad(res, 'template must be { title (text up to 200 characters), status (draft, starter, reviewed or user) }.');
+      template = { title: t.title, status: t.status };
+    }
+    let report;
+    try { report = assembleReport(b.result, { template }); } catch (e) { return bad(res, e instanceof TypeError ? e.message : 'The report could not be made.'); }
+    if (format === 'report') return res.json({ success: true, report });
+    res.setHeader('Content-Disposition', `attachment; filename="case-report.${format}"`);
+    res.type(format === 'html' ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8').send(format === 'html' ? toHtml(report) : toJson(report));
+  });
+}
+
+module.exports = { assembleReport, toJson, toHtml, esc, PROTOTYPE, register };
 
 module.exports.selftest = () => {
   const assert = require('assert');
