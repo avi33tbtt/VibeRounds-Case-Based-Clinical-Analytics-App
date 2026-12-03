@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 21 | 8 | F2c |
+| F LLM | 26 | 8 | F2c1 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F2b-2026-12-03.zip`. Repo HEAD when cloned: `37cf47c` (the tracker said `4981f95`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F2c-split-2026-12-03.zip`. Repo HEAD when cloned: `4be9b69` (F2b is in it; the tracker said `37cf47c`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (split) | case-F2c-split-2026-12-03.zip | F2c split into F2c1 (preview store), F2c2 (preview route), F2c3 (mount, matrix, real-server test), F2c4 (send function with audit), F2c5 (preview UI); F4a, F5a, I2 now need F2c4 and F4b needs F2c5 (tracker only). Found: no case-record loader exists outside the Explorer route; send has no route in the plan | n/a | |
 | 2026-12-03 | F2b | case-F2b-2026-12-03.zip | `index.html` (workspace: AI (LLM) button replaces the disabled one; panel with DISC-1 disclaimer, attestation tick, Accept; header badge follows `GET /api/llm/status`), `test/llm-panel-ui.test.js` (7 tests). No case data is sent; the panel shows nothing else until F2c | Not run yet (zip first), only syntax checks of the page scripts and the test file. Cloned HEAD `37cf47c` differs from the tracker's `4981f95`; not checked further. Earlier unrun: see the F0 to F2a2 lines | |
 | 2026-12-03 | F2a2 | case-F2a2-2026-12-03.zip | `server.js` (mounts `llm-routes.js`), `security.js` (`llm/status` joins the `data.view` rule), `vendor-pin.json`, `test/llm-routes.test.js` (2 real-server tests), `test/permissions.test.js` (2 POLICY entries), `test/audit.test.js` (1 classify check). Found: the row asked for a matrix entry for a gated case-data path, but none exists until F2c; F2c must add its own | `llm-routes`, `permissions`, `audit`, `vendor`, `scaffold` tests: 36 tests, 35 pass, 0 fail, 1 skip (cohort checkout), Node 22. Full suite not run; no breakage checks | |
 | 2026-12-03 | F2a1 | case-F2a1-2026-12-03.zip | `llm-routes.js` (new, `--selftest`: `register`, `requireCaseData`, `hasConsent`, `sessionHash`), `test/llm-routes.test.js` (14 tests, bare app with a stub pool). Session is identified by the `vr_session` cookie (hashed with a prefix, token never stored); no `security.js` change. Gate order: switch, then consent | `test/llm-routes.test.js`: 14 tests, 14 pass, 0 fail, Node 22 (after `npm ci`); `node llm-routes.js --selftest` passes. Not mounted, so no real-server run. Full suite not run; no breakage checks | |
@@ -353,13 +354,18 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F2a1 | F1d | `llm-routes.js` (new, `--selftest`): `register(app, {pool, env})` with `GET /api/llm/status` (switch on/off, disclaimer version `DISC-1`, whether this user and session has consented, model set or not; never the key) and `POST /api/llm/consent` (body `attested:true` exactly and `version:"DISC-1"`, written to `llm_consent` with a hash of the session id); exported gate `requireCaseData` answering 403 `LLM_DISABLED` (switch off) or 403 `LLM_NO_CONSENT` before anything else runs. Bare-app test with a stub pool. Not mounted. | DONE | 2026-12-03 | §9.1, §9.2 | `llm-routes.js`: status, consent (attested exactly true, version DISC-1), gate `requireCaseData` fails closed. Per session, user and version; session hash only. Not mounted. Tests pass. |
 | F2a2 | F2a1 | Mount in `server.js`; audit rule for `GET /api/llm/status` in `security.js` (accept-local, pin update; the consent rule exists); permission matrix entries for status, consent and one gated case-data path; real-server test (needs `llm_consent`). | DONE | 2026-12-03 | §10 | Mounted in `server.js`; `GET /api/llm/status` audited as `data.view` (pin updated); matrix and audit tests, 2 real-server tests. No gated case-data route exists yet, so the gate is only tested on a bare app. |
 | F2b | F2a2, B4a | LLM panel UI: `DISC-1` disclaimer banner and attestation checkbox gate; header amber badge. | DONE | 2026-12-03 | §9.1 | Panel in the workspace: DISC-1 text as in §9.1, tick gate, Accept posts to consent; badge on only while the server says consented. Tests not run yet. |
-| F2c | F2b | Preview and Send: `/api/llm/case/preview` shows exact payload, size, categories; separate Send; audit `llm.case_data_sent`; egress badge on results. Test fail-closed without preview. | TODO |  | §9.2 |  |
+| F2c | F2b | (split 2026-12-03: preview store, preview route, mount with matrix entries, send with audit, and a preview UI are five concerns over `llm.js`, `llm-routes.js`, `server.js`, `index.html`; no case-record loader exists outside the Explorer route) | SPLIT | 2026-12-03 | §9.2 | Replaced by F2c1 to F2c5. Send has no route of its own: the plan puts it in the feature routes (F4b, F4c, F5a), so F2c4 is a function they call. |
+| F2c1 | F2b | `llm-preview.js` (new, pure, `--selftest`): `createPreviewStore({ttlMs, max})`: `put({userId, sessionHash, feature, mode, alias count, payload, hash})` returns an unguessable id; `take(id, {userId, sessionHash})` returns the entry once only (single use), refuses another user or session, an expired or unknown id. In memory, never on disk. Test. | TODO |  | §9.2 | Holds the payload only until sent or expired |
+| F2c2 | F2c1, F1d | `llm-routes.js`: `POST /api/llm/case/preview` behind `requireCaseData`; body `{case, feature (case-summary or case-ask), mode, narratives, dateShift}`; case record from an injected `loadCase`; `buildPayload`; stores in the preview store; returns `{previewId, payload, bytes, payloadHash, categories, truncated}`; sends nothing. Bare-app test with stubs. Not mounted. | TODO |  | §9.2 | Reply never has names or ids; one preview per call |
+| F2c3 | F2c2 | Mount the preview route in `server.js` with `loadCase` built from the Explorer record code (export it from `explorer.js` if needed); audit rule `llm.preview` already exists; permission matrix entry; real-server test (route is 403 with switch off, 403 without consent). Split if over the guard. | TODO |  | §10 | This is the gated case-data path F2a2 could not test |
+| F2c4 | F2c1, F1a, F0 | `llm-send.js` (new): `sendPreview({client, store, audit, previewId, user, session, model})`: takes the stored payload once, calls the model with exactly that payload, records `llm.case_data_sent` (user, time, case count, mode, model, feature, categories, bytes, SHA-256; never the payload); returns the egress record `{model, sentAt, disclaimerVersion}`. No preview or an expired one: 409, nothing sent, nothing recorded. Test with the F0 stub. | TODO |  | §9.2 | Fail closed. Called by F4b, F4c, F5a routes; no route of its own |
+| F2c5 | F2c3, F2b | LLM panel UI part 2: choose case from the basket, feature, mode, narratives and date-shift ticks; **Preview** shows the exact JSON, size and categories; amber note that Send is not on until the feature rows (F4b, F4c) arrive. vm test. | TODO |  | §9.2, §8 | Send button and result egress badge come with F4b and F4c |
 | F3a | F1a, D1c3 | Query tier part 1: question to one read-only SELECT over case-scoped views; prompt plus validator enforcing mode rules; no patient data sent. | TODO |  | §7.2 | Pattern: cohort `checkQuery` (grep) |
 | F3b | F3a, F2b | Query tier part 2: one automatic repair, review/edit box, run on read-only connection; UI. | TODO |  | §7.2 |  |
-| F4a | F2c | Evidence verifier: model JSON `{findings:[{text, evidence:[{resource,id}]}]}`; server checks refs exist in the sent payload; unverified marking. Pure plus test. | TODO |  | §7.2 |  |
-| F4b | F4a | Ask about this case (`/api/llm/case/ask`) and UI box. | TODO |  | §7.2 |  |
+| F4a | F2c4 | Evidence verifier: model JSON `{findings:[{text, evidence:[{resource,id}]}]}`; server checks refs exist in the sent payload; unverified marking. Pure plus test. | TODO |  | §7.2 |  |
+| F4b | F4a, F2c5 | Ask about this case (`/api/llm/case/ask`) and UI box. | TODO |  | §7.2 |  |
 | F4c | F4a | Case summary (`/api/llm/case/summary`) and UI button. | TODO |  | §7.2 |  |
-| F5a | F2c, D8a | Insights on a result (`/api/llm/insights`): tables with id columns aliased, rows capped. | TODO |  | §7.2 | Pattern: cohort `/api/ai/insights` (sed ~611, 80 lines) |
+| F5a | F2c4, D8a | Insights on a result (`/api/llm/insights`): tables with id columns aliased, rows capped. | TODO |  | §7.2 | Pattern: cohort `/api/ai/insights` (sed ~611, 80 lines) |
 | F5b | F5a | Next-step suggestions (`/api/llm/next-steps`): catalog analytics or questions, never repeat tried ones. | TODO |  | §7.2 | Pattern: cohort ~700, 80 lines |
 | F6a | F3b, F5b | AI case explorer engine: rounds 1 to 20, start/continue/stop, pause-to-review for AI SQL, per-round consent reminder, log. API and test only. | TODO |  | §7.2 |  |
 | F6b | F6a | AI case explorer UI. | TODO |  | §7.2 |  |
@@ -392,7 +398,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | I1 | F6b, G4, H3 | `e2e-case.js`: import demo pack, choose case, run template, stub LLM question, compare two cases; one `ok` line per step. Not in `npm test`. | TODO |  | §14 |  |
-| I2 | F2c | Fail-closed test: case-data calls refused with switch off, without consent, and without preview (uses F0 stub). | TODO |  | §9.2 | Test row |
+| I2 | F2c4 | Fail-closed test: case-data calls refused with switch off, without consent, and without preview (uses F0 stub). | TODO |  | §9.2 | Test row |
 | I3 | I2 | `docs/SECURITY-REVIEW.md`: egress matrix, threat notes, non-guarantees. | TODO |  | §9, §7.2 | Docs row |
 | I4a | I3, E5b2 | Architecture tab with the egress matrix and disclaimer. | TODO |  | §9 |  |
 | I4b | I4a | Capabilities and About tabs; README run/test/deploy. | TODO |  |  |  |
