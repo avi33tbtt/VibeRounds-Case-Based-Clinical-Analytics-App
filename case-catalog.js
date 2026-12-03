@@ -1446,6 +1446,61 @@ async function careGapsV4(params, ctx) {
   ], notes };
 }
 
+// ---- G3b7: Care gaps V3 and V5 = V2 and V4 plus screenings seen by an APPROVED ENRICHED procedure code (domain pr) ----
+// Source tables are those of V2 and V4. A procedure record with NO source code and an approved, confirmed SNOMED CT decision that matches a demo screening rule is
+// listed in the `enriched` section; any status there is labelled as depending on enrichment. V3 reads no date; V5 uses the record's own performed dates.
+const SQL_PRE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, COUNT(*)::int AS n FROM pr_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
+const SQL_PRE5 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, to_char(performed_date::date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n FROM pr_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, performed_date::date ORDER BY patient_id, enrich_code, enrich_system, performed_date::date LIMIT ${MAX_ROWS + 1}`;
+const enrichedRule = r => (hasCode(r.code) && r.code_system === T.SYSTEMS.snomed ? SCREEN_RULES.find(x => x.code === String(r.code).trim()) || null : null);
+
+async function careGapsV3(params, ctx) {
+  const out = await careGapsV2(params, ctx), ids = ctx.cases, notes = out.notes.slice(), cmpCase = caseOrder(ids), rec = new Map();
+  for (const r of capRows((await ctx.query(SQL_PRE3)).slice().sort(cmpCase), notes, 'enriched procedure')) { const rule = enrichedRule(r); if (rule) rec.set(r.patient_id + '|' + rule.key, (rec.get(r.patient_id + '|' + rule.key) || 0) + r.n); }
+  const rows = [], per = new Map(ids.map(id => [id, 0]));
+  for (const id of ids) for (const rule of SCREEN_RULES) {
+    const n = rec.get(id + '|' + rule.key); if (!n) continue;
+    const src = out.sections[1].rows.find(x => x[0] === id && x[1] === rule.label), only = src[4] === 'no';
+    if (only && src[2] === 'yes') per.set(id, per.get(id) + 1);
+    rows.push([id, rule.label, src[2], n, src[4], only ? 'recorded only through enrichment (depends on enrichment)' : 'also recorded with a source code', 'enriched']);
+  }
+  for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} eligible screening(s) are recorded only through approved enrichment; the source-coded table still shows no record.`);
+  notes.unshift('V3 is V2 (source codes, unchanged) plus a separate table of screenings seen by an enriched procedure code. ENRICHED: a SNOMED CT code from an approved, confirmed decision of the Code review box, given to a procedure record that has no code in the source. It is not source data. No record dates are read.');
+  const ov = out.sections[0];
+  return { sections: [{ ...ov, cols: [...ov.cols, 'Eligible screenings recorded only through enrichment'], rows: ov.rows.map(r => [...r, per.get(r[0]) || 0]) }, ...out.sections.slice(1),
+    { id: 'enriched', title: 'Screenings seen by an enriched procedure code (not in the source)', kind: 'table', cols: ['Case', 'Screening (demo rule)', 'Eligible', 'Enriched procedure records', 'Ever recorded with a source code', 'Status (with enrichment)', 'Source of the code'], rows }], notes };
+}
+
+async function careGapsV5(params, ctx) {
+  const out = await careGapsV4(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), cmpCase = caseOrder(ids), rec = new Map();
+  for (const r of capRows((await ctx.query(SQL_PRE5)).slice().sort(cmpCase), notes, 'enriched procedure')) {
+    const rule = enrichedRule(r); if (!rule) continue;
+    const k = r.patient_id + '|' + rule.key, e = rec.get(k) || { used: 0, after: 0, undated: 0, last: null }; rec.set(k, e); const d = realDate(r.d);
+    if (d === null) e.undated += r.n; else if (asOf !== null && d > asOf) e.after += r.n; else { e.used += r.n; if (e.last === null || d > e.last) e.last = d; }
+  }
+  const rows = [], per = new Map(ids.map(id => [id, 0]));
+  for (const id of ids) for (const rule of SCREEN_RULES) {
+    const e = rec.get(id + '|' + rule.key); if (!e) continue;
+    const src = out.sections[1].rows.find(x => x[0] === id && x[1] === rule.label), el = src[2], srcLast = src[4];
+    const last = [srcLast, e.last].filter(Boolean).sort(cmp).pop() || null, due = last ? addYears(last, rule.windowYears) : null;
+    let status = src[7];                                           // not eligible or eligibility unknown stay as in V4
+    if (el === 'yes') {
+      if (last) status = asOf === null ? 'no as-of date' : asOf <= due ? 'inside interval' : 'overdue';
+      else if (e.undated + src[9] > 0) status = 'only undated records';
+      else status = e.after + src[8] > 0 ? 'no record up to as-of' : 'never recorded';
+    }
+    const depends = el === 'yes' && (status !== src[7] || last !== srcLast);
+    if (el === 'yes' && status !== src[7]) per.set(id, per.get(id) + 1);
+    rows.push([id, rule.label, el, e.used, e.last, srcLast, due, depends ? `${status} (depends on enrichment)` : status, e.after, e.undated, 'enriched']);
+  }
+  for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} screening status(es) differ once approved enrichment is included; the source-coded table is unchanged.`);
+  notes.unshift(`V5 is V4 (source codes, unchanged) plus a separate table of screenings seen by an enriched procedure code. ENRICHED: a SNOMED CT code from an approved, confirmed decision of the Code review box, given to a procedure record that has no code in the source. It is not source data. Dates are the records' own performed dates${asOf ? `, cut at ${asOf}` : ''}; enrichment never adds a date. The status and next due date there use source and enriched dates together, by the same demo rules.`);
+  const ov = out.sections[0];
+  return { sections: [{ ...ov, cols: [...ov.cols, 'Screening statuses that differ with enrichment'], rows: ov.rows.map(r => [...r, per.get(r[0]) || 0]) }, ...out.sections.slice(1),
+    { id: 'enriched', title: 'Screenings seen by an enriched procedure code (not in the source)', kind: 'table', cols: ['Case', 'Screening (demo rule)', 'Eligible', 'Enriched records used', 'Last recorded (enriched)', 'Last recorded (source)', 'Next due (with enrichment)', 'Status (with enrichment)', 'Enriched records after as-of (left out)', 'Enriched undated records', 'Source of the code'], rows }], notes };
+}
+const careGapsMid = (p, ctx) => (ctx.mode === 'v3' ? careGapsV3 : careGapsV2)(p, ctx);
+const careGapsDated = (p, ctx) => (ctx.mode === 'v5' ? careGapsV5 : careGapsV4)(p, ctx);
+
 // D5b4: Care gaps V1. Text only: the procedure name (`display`, else the narrative cut to 120 characters) is searched for the demo words of each screening procedure
 // (whole words, for example mammogram or colonoscopy), with the same simple negation check as the other V1 analytics. Age and sex decide eligibility as in V2 (age today, or on the
 // as-of date). No codes and no dates, so no interval, no overdue and no last screening date. "None named" does not show that the screening was not done.
@@ -1741,7 +1796,7 @@ const ANALYTICS = [
   { id: 'lab-trends', title: 'Lab and vital trends', version: '5', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
-  { id: 'care-gaps', title: 'Care gaps and screening', version: '3', text: ['v1'], v1: careGapsV1, v3: careGapsV2, v4: careGapsV4 },
+  { id: 'care-gaps', title: 'Care gaps and screening', version: '4', text: ['v1'], enrich: ['pr'], v1: careGapsV1, v3: careGapsMid, v4: careGapsDated },
   { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
   { id: 'what-changed', title: 'What changed since', version: '1', v4: changedV4 },
   { id: 'data-quality', title: 'Data quality of the case', version: '3', text: ['v1', 'v2', 'v4'], v1: qualityV1, v3: qualityV2, v4: qualityV4 }
@@ -1752,12 +1807,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV3, snapshotV4, snapshotV5, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV3, snapshotV4, snapshotV5, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV3, careGapsV4, careGapsV5, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['case-snapshot', 'problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['case-snapshot', 'problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends', 'care-gaps'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
