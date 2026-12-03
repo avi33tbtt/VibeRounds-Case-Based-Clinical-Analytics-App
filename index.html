@@ -642,6 +642,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <button id="tpSuggest" type="button" disabled>Suggest templates</button>
     <label>Template <select id="tpSelect" disabled></select></label>
     <button id="tpRun" type="button" disabled>Run template</button>
+    <button id="tpRunV4" type="button" hidden>Run again in V4</button>
   </div>
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
   <div id="tpList" aria-live="polite"></div>
@@ -1156,11 +1157,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   async function run() {
     const id = $('tpSelect').value;
     if (tp.busy || !id || !check()) return;
-    const t = ++tp.token, mode = S.mode, n = S.basket.length; tp.busy = true; enable(); say('Running...');
+    const t = ++tp.token, mode = S.mode, n = S.basket.length; tp.busy = true; enable(); say('Running...'); $('tpRunV4').hidden = true;
     try {
       const d = await api('/api/templates/run', { method: 'POST', body: { id, cases: S.basket.slice(), mode, context: S.context } });
       if (t !== tp.token) return;
-      say(`Ran "${titleOf(id)}" on ${n} case(s) in ${mode.toUpperCase()}. The result is in the Output tab.`);
+      say(`Ran "${titleOf(id)}" on ${n} case(s) in ${mode.toUpperCase()}. The result is in the Output tab.` + (mode === 'v1' || mode === 'v2' ? ' Dates and trends need V4.' : ''));
+      $('tpRunV4').hidden = !(mode === 'v1' || mode === 'v2');
       document.dispatchEvent(new CustomEvent('result-ready', { detail: d.result }));
       if (typeof showTab === 'function') showTab('output');
     } catch (e) { if (t === tp.token) { say(e.message, true); tp.busy = false; enable(); refocus($('tpRun')); } }
@@ -1232,6 +1234,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('tpEdit').addEventListener('click', openEditor);
     $('tpEditor').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
     $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run);
+    $('tpRunV4').addEventListener('click', () => { if (tp.busy) return; S.mode = 'v4'; const ms = $('modeSelect'); if (ms) ms.value = 'v4'; document.dispatchEvent(new CustomEvent('mode-changed', { detail: 'v4' })); run(); });
     document.addEventListener('basket-changed', () => { clearList(); tp.busy = false; enable(); say(S.basket.length ? 'The basket changed. Suggest again if you want suggestions for it.' : 'Add cases to the basket to suggest or run a template.'); });
     enable(); loadList();
   });
@@ -2299,6 +2302,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const v = $('repView'); wipe(v);
     v.appendChild(el('h3', r.title));
     v.appendChild(el('p', `Mode ${String(r.mode).toUpperCase()}; as of ${r.asOf || 'not set'}; ${r.cases.length} case(s): ${r.cases.join(', ')}.`, 'muted'));
+    if (r.modeName) v.appendChild(el('p', `Data used: ${r.modeName}.`, 'muted'));
+    if (r.modeNote) {
+      v.appendChild(el('p', r.modeNote, 'muted'));
+      const b = el('button', 'Run again in V4', 'noprint'); b.type = 'button'; b.addEventListener('click', rerunV4);
+      v.appendChild(b);
+    }
     v.appendChild(el('p', r.prototypeNote, 'repwarn'));
     if (r.incomplete) v.appendChild(el('p', 'Incomplete: at least one required step did not run.', 'repwarn'));
     if (r.summary) paragraphs(v, r.summary);
@@ -2315,6 +2324,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (r.notes.length) { v.appendChild(el('h4', 'Notes')); const ul = el('ul'); for (const n of r.notes) ul.appendChild(el('li', n)); v.appendChild(ul); }
     v.appendChild(el('h4', 'Data use'));
     v.appendChild(el('p', r.egress.sent ? `Data was sent out (${r.egress.categories.join(', ')}; ${r.egress.bytes} bytes).` : 'No data left this server to make this report.'));
+  }
+  // Row IR2: switch the header mode to V4 and go to the workspace; the person runs the template there. Nothing is run or sent from here.
+  function rerunV4() {
+    S.mode = 'v4'; const ms = $('modeSelect'); if (ms) ms.value = 'v4';
+    document.dispatchEvent(new CustomEvent('mode-changed', { detail: 'v4' }));
+    say('Mode is now V4. Run the template again in the Case workspace.'); if (typeof showTab === 'function') showTab('workspace');
   }
   async function build() {
     if (!S.result) { say('There is no result in Output yet. Run a template or load an output file first.', true); return; }
