@@ -1,0 +1,85 @@
+'use strict';
+// Template routes, part 1 (tracker row E4a1): load the template files and build the suggestion facts for cases. No route yet (E4a2, E4a3).
+// Plan section 7.1. Nothing leaves the server. Facts come only from analytics run through the case engine (read-only, case-scoped):
+//   conditions  demo dictionary names of coded problems (problem-list: V2, or V4 when an as-of date is set), plus chronic conditions
+//               named in problem text without a negation word (comorbidity-burden V1). V1 reads no dates, so the as-of date cannot cut those.
+//   data        record counts per kind from data-quality V4. With an as-of date, records dated after it are not counted; undated ones are.
+//
+// Self-test:  node template-routes.js --selftest
+
+const fs = require('fs'), path = require('path');
+const { validateTemplate, knownAnalytics, FACT_LIMITS } = require('./templates');
+
+const DIR = path.join(__dirname, 'templates');
+const FILE_STATUSES = ['starter', 'reviewed'], MAX_BYTES = 20000;
+
+// -> { templates (sorted by key), errors: [{ file, error }] }. A bad file is reported and left out; it never stops the others.
+function loadTemplates(dir = DIR, known = knownAnalytics()) {
+  const templates = [], errors = [];
+  for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort()) {
+    const bad = error => errors.push({ file, error });
+    let t;
+    try {
+      const full = path.join(dir, file);
+      if (fs.statSync(full).size > MAX_BYTES) { bad(`larger than ${MAX_BYTES} bytes`); continue; }
+      t = JSON.parse(fs.readFileSync(full, 'utf8'));
+    } catch { bad('cannot be read as JSON'); continue; }
+    const v = validateTemplate(t, known);
+    if (!v.ok) bad(v.errors[0]);
+    else if (t.key + '.json' !== file) bad('key does not match the file name');
+    else if (!FILE_STATUSES.includes(t.status)) bad(`a template file must be ${FILE_STATUSES.join(' or ')}`);
+    else templates.push(t);
+  }
+  return { templates: templates.sort((a, b) => (a.key < b.key ? -1 : 1)), errors };
+}
+
+// Rows of one table section as objects keyed by column title. A missing section or column is an error, never read as "no data".
+function table(result, id, cols) {
+  const s = result && Array.isArray(result.sections) ? result.sections.find(x => x.id === id) : undefined;
+  if (!s || !Array.isArray(s.cols) || !Array.isArray(s.rows)) throw new Error(`case facts: section "${id}" is missing`);
+  const at = cols.map(c => { const i = s.cols.indexOf(c); if (i < 0) throw new Error(`case facts: column "${c}" is missing in "${id}"`); return i; });
+  return s.rows.map(r => Object.fromEntries(cols.map((c, i) => [c, r[at[i]]])));
+}
+
+const KIND_OF = { Problems: 'problems', Medications: 'drugs', Allergies: 'allergies', Observations: 'labs', Encounters: 'encounters', Procedures: 'procedures' };
+const NAME = 'Name (demo dictionary)', COND = 'Condition (demo dictionary)', AFTER = 'After as-of date';
+
+// -> { cases: [{ case, facts: { conditions, data }, notes }] } in the order of patientIds. `engine` is the case engine (case-analytics.js).
+async function caseFacts({ engine, scope, patientIds, asOf = null }) {
+  if (!engine || typeof engine.run !== 'function') throw new TypeError('engine with run() is required');
+  if (!Array.isArray(patientIds) || patientIds.length === 0) throw new TypeError('patientIds must be a non-empty list');
+  const run = (analyticId, mode) => engine.run({ analyticId, scope, patientIds, mode, asOf, params: {}, requireCases: true });
+  const coded = table(await run('problem-list', asOf ? 'v4' : 'v2'), 'problems', ['Case', NAME]);
+  const named = table(await run('comorbidity-burden', 'v1'), 'conditions', ['Case', COND]);
+  const counts = table(await run('data-quality', 'v4'), 'domains', ['Case', 'Record type', 'Records', 'Dated', AFTER]);
+  return { cases: patientIds.map(id => {
+    const notes = [];
+    const all = [...new Set([...coded.filter(r => r.Case === id).map(r => r[NAME]), ...named.filter(r => r.Case === id).map(r => r[COND])]
+      .filter(x => typeof x === 'string' && x.trim()).map(x => x.slice(0, FACT_LIMITS.text)))].sort();
+    if (all.length > FACT_LIMITS.conditions) notes.push(`Only the first ${FACT_LIMITS.conditions} condition names are used.`);
+    const data = { problems: 0, drugs: 0, allergies: 0, labs: 0, encounters: 0, procedures: 0, dates: 0 };
+    for (const r of counts.filter(x => x.Case === id)) {
+      const after = asOf ? r[AFTER] || 0 : 0, kind = KIND_OF[r['Record type']];
+      if (kind) data[kind] += Math.max(r.Records - after, 0);
+      data.dates += Math.max(r.Dated - after, 0);
+    }
+    if (asOf) notes.push(`Condition names read from text are not cut at the as-of date (${asOf}), because text carries no record date.`);
+    return { case: id, facts: { conditions: all.slice(0, FACT_LIMITS.conditions), data }, notes };
+  }) };
+}
+
+module.exports = { loadTemplates, caseFacts };
+
+module.exports.selftest = async () => {
+  const assert = require('assert');
+  const { templates, errors } = loadTemplates();
+  assert.deepStrictEqual(errors, []); assert.ok(templates.some(t => t.key === 'generic'));
+  const sec = (id, cols, rows) => ({ sections: [{ id, cols, rows }] });
+  const engine = { run: async r => r.analyticId === 'problem-list' ? sec('problems', ['Case', NAME], [['p1', 'Hypertensive disorder']])
+    : r.analyticId === 'comorbidity-burden' ? sec('conditions', ['Case', COND], [])
+      : sec('domains', ['Case', 'Record type', 'Records', 'Dated', AFTER], [['p1', 'Problems', 2, 1, 0]]) };
+  const [c] = (await caseFacts({ engine, scope: 'batch:x', patientIds: ['p1'] })).cases;
+  assert.deepStrictEqual(c.facts.conditions, ['Hypertensive disorder']); assert.strictEqual(c.facts.data.problems, 2);
+  console.log('template-routes selftest ok');
+};
+if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });
