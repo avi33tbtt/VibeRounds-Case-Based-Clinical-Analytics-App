@@ -45,7 +45,7 @@ AI features stay off unless `LLM_CASE_DATA_ENABLED=true`; they also need an Open
 
 ## Deploy
 
-Run `npm ci`, then `npm start`, with the variables from `.env.example` set on the host. Set `NODE_ENV=production` (this makes `AUTH_DISABLED` ignored), serve over HTTPS, and use the read-only role. Full deploy notes are tracker row I5 and are not written yet.
+Run `npm ci`, then `npm start`, with the variables from `.env.example` set on the host. Set `NODE_ENV=production` (this makes `AUTH_DISABLED` ignored), serve over HTTPS, and use the read-only role. Render steps, environment variables, the read-only role and the first admin: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## License
 
