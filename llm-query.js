@@ -8,6 +8,7 @@
 //                                                      -> { ok: true, title, explanation, sql, mode, model, usage } or { ok: false, error, reply, mode, model }
 //      One model call. A query that fails the validator is NOT thrown: it comes back with ok:false, the error and the model's reply, so F3b can make its one
 //      automatic repair (pass `repair: { reply, error }`). The reply text is for that repair only; it must not be logged.
+//   planQuery({ client, cfg, question, mode, asOf?, maxTokens? })  (F3b1) generateQuery plus at most ONE automatic repair; never returns the reply text.
 //   QUERY_ALIASES, VIEW_OPTIONS                        what F3b must give `buildScopedViews`: `{ aliases: QUERY_ALIASES, text: true }`. The query may start with
 //                                                         SELECT or WITH; F3b has to merge its own CTEs with the scoped-view WITH clause (F3a does not run anything).
 // Rules in the validator (all on the query text with string literals blanked out):
@@ -169,7 +170,17 @@ async function generateQuery({ client, cfg, question, mode, asOf, repair, maxTok
   return { ok: true, title: p.title, explanation: p.explanation, sql: c.sql, mode: m, model: r.model, usage: r.usage };
 }
 
-module.exports = { MODES, MAX_Q, MAX_SQL, QUERY_ALIASES, VIEW_OPTIONS, COLUMNS, buildMessages, checkQuery, parseReply, generateQuery };
+// Row F3b1: one question, at most TWO model calls. If the validator refuses the first query, ONE repair call carries the error back; no more.
+// -> { ok: true, title, explanation, sql, mode, model, repaired } | { ok: false, error, mode, repaired }   (the model's reply text is never returned)
+async function planQuery({ client, cfg, question, mode, asOf, maxTokens } = {}) {
+  const first = await generateQuery({ client, cfg, question, mode, asOf, maxTokens });
+  if (first.ok) return { ok: true, title: first.title, explanation: first.explanation, sql: first.sql, mode: first.mode, model: first.model, repaired: false };
+  const second = await generateQuery({ client, cfg, question, mode, asOf, maxTokens, repair: { reply: first.reply, error: first.error } });
+  if (second.ok) return { ok: true, title: second.title, explanation: second.explanation, sql: second.sql, mode: second.mode, model: second.model, repaired: true };
+  return { ok: false, error: second.error, mode: second.mode, repaired: true };
+}
+
+module.exports = { planQuery, MODES, MAX_Q, MAX_SQL, QUERY_ALIASES, VIEW_OPTIONS, COLUMNS, buildMessages, checkQuery, parseReply, generateQuery };
 
 module.exports.selftest = () => {
   const assert = require('assert'), ok = (s, m) => assert.ok(checkQuery(s, m).ok, `should pass in ${m}: ${s} -> ${JSON.stringify(checkQuery(s, m))}`), no = (s, m) => assert.ok(!checkQuery(s, m).ok, `should be refused in ${m}: ${s}`);
