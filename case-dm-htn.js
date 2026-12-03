@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Task 2.1: constants, shared helpers and `dm2-hba1c-control`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.2: constants, shared helpers, `dm2-hba1c-control` and `dm2-treatment`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -17,7 +17,14 @@ const THRESHOLDS = {
     { label: '>9.0', test: () => true }
   ],
   trendPoints: 4,                                 // trend looks at the last N result days
-  trendDelta: 0.5                                 // HbA1c points: a smaller change (last minus first) is called "stable"
+  trendDelta: 0.5,                                // HbA1c points: a smaller change (last minus first) is called "stable"
+  target: 7.0,                                    // default individual HbA1c target (%): at or below is on target
+  targetRelaxed: 8.0,                             // used at age relaxedAge+ or with advanced CKD
+  relaxedAge: 75,
+  advancedCkdEgfr: 30,                            // latest eGFR below this counts as advanced CKD
+  inertiaMinDays: 90,                             // after the second above-target result: no change before this is "too early to judge"
+  inertiaMaxDays: 180,                            // a change up to this many days after it counts as a response
+  recentRxDays: 365                               // "recorded recently": a medication record this close to the as-of date
 };
 const NOT_ENOUGH = 'not enough coded data';
 const MAX_ROWS = 2000;
@@ -201,12 +208,158 @@ async function hba1cV4(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic: dm2-treatment ----
+const GLUCOSE_CLASSES = ['metformin', 'sulfonylurea', 'dpp4', 'sglt2i', 'glp1ra', 'insulin'];
+const CLASS_NAMES = { metformin: 'metformin', sulfonylurea: 'sulfonylurea', dpp4: 'DPP4 inhibitor', sglt2i: 'SGLT2 inhibitor', glp1ra: 'GLP1 receptor agonist', insulin: 'insulin' };
+const snomed = (k, icd10) => ({ snomed: T.CONDITIONS[k].code, icd10, terms: T.CONDITIONS[k].terms });
+const INDICATIONS = {                              // conditions for which an SGLT2 inhibitor or GLP1 receptor agonist is looked for
+  CKD: snomed('ckd', /^N18(\.|$)/),
+  HF: snomed('heart_failure', /^I50(\.|$)/),
+  ASCVD: [snomed('cad', /^I2[0-5](\.|$)/), snomed('stroke', /^(I63|I69\.3|Z86\.73)/)]
+};
+const ADVANCED_CKD_ICD = /^N18\.[456]/;
+const hasIndication = (rows, key, test) => [].concat(INDICATIONS[key]).some(c => rows.some(r => test(r, c)));
+const indicationsOf = (rows, test) => Object.keys(INDICATIONS).filter(k => hasIndication(rows, k, test));
+const classList = set => GLUCOSE_CLASSES.filter(c => set.has(c)).map(c => CLASS_NAMES[c]).join(', ') || 'none recognised';
+const cardioRenal = (indications, classes) => (!indications.length ? 'no indication found'
+  : classes.has('sglt2i') || classes.has('glp1ra') ? 'recorded' : 'not recorded (gap to review)');
+
+// drugs: [{ code, cls, first }] with `first` the first dated record of that code. A new code is a new drug class or a drug / dose change
+// (RxNorm codes carry the strength); repeat records of the same code are renewals, not changes.
+function changesOf(drugs) {
+  const seen = new Set();
+  return drugs.filter(d => d.first).sort((a, b) => cmp(a.first, b.first) || cmp(a.code, b.code)).map(d => {
+    const kind = seen.has(d.cls) ? 'drug or dose change' : 'new class'; seen.add(d.cls);
+    return { ...d, kind };
+  });
+}
+// Every pair of consecutive result days that are both above target. A response is a change dated after the first result of the pair and no
+// later than inertiaMaxDays after the second.
+function inertiaPairs(points, changes, target, asOf) {
+  const out = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    if (!(a.v > target && b.v > target)) continue;
+    const change = changes.find(c => c.first > a.d && daysBetween(b.d, c.first) <= THRESHOLDS.inertiaMaxDays) || null;
+    const open = asOf ? daysBetween(b.d, asOf) : null;
+    const status = change ? 'change recorded' : open === null ? 'cannot judge (no as-of date)'
+      : open >= THRESHOLDS.inertiaMaxDays ? 'inertia' : open >= THRESHOLDS.inertiaMinDays ? 'possible inertia (window still open)' : 'too early to judge';
+    out.push({ first: a, second: b, change, status });
+  }
+  return out;
+}
+function targetFor(age, advancedCkd) {
+  const why = [age !== null && age >= THRESHOLDS.relaxedAge ? `age ${age}` : null, advancedCkd ? 'advanced CKD' : null].filter(Boolean);
+  return why.length ? { value: THRESHOLDS.targetRelaxed, why: why.join(', ') } : { value: THRESHOLDS.target, why: age === null ? 'default (age unknown)' : 'default' };
+}
+const treatmentThresholdNote = on => (on
+  ? `DEMO thresholds are ON, clinician review needed: HbA1c target ${THRESHOLDS.target}% (${THRESHOLDS.targetRelaxed}% at age ${THRESHOLDS.relaxedAge}+ or with advanced CKD: ICD-10 N18.4-N18.6 or latest eGFR below ${THRESHOLDS.advancedCkdEgfr}); inertia = two consecutive results above target with no new class or drug / dose change up to ${THRESHOLDS.inertiaMaxDays} days after the second (${THRESHOLDS.inertiaMinDays} to ${THRESHOLDS.inertiaMaxDays - 1} days elapsed is "possible").`
+  : 'Demo thresholds are OFF (CD-8): no HbA1c target is set and inertia is not judged. Send params.demoThresholds = true to show them.');
+
+const EGFR = T.LABS.egfr;
+Object.assign(SQL, {
+  rx1: labelSql('rx'),
+  rx2: `SELECT patient_id, medication_code AS code, COUNT(*)::int AS n FROM rx GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
+  rx4: `SELECT patient_id, medication_code AS code, to_char(MIN(prescribed_date::date), 'YYYY-MM-DD') AS first, to_char(MAX(prescribed_date::date), 'YYYY-MM-DD') AS last, COUNT(*)::int AS n FROM rx WHERE prescribed_date IS NULL OR $2::date IS NULL OR prescribed_date::date <= $2::date GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
+  pt4: "SELECT patient_id, to_char(birth_date::date, 'YYYY-MM-DD') AS birth FROM p ORDER BY patient_id",
+  eg4: `SELECT DISTINCT ON (patient_id) patient_id, value::float8 AS v FROM ob WHERE value IS NOT NULL AND code = '${EGFR.code}' AND unit = '${EGFR.unit}' AND effective_date IS NOT NULL AND ($2::date IS NULL OR effective_date::date <= $2::date) ORDER BY patient_id, effective_date DESC, value`
+});
+const TREAT_TITLE = 'Type 2 diabetes: treatment and inertia';
+const codedRows = rows => rows.filter(r => hasText(r.code));
+const records = rows => rows.reduce((a, r) => a + r.n, 0);
+
+async function treatV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication'));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], found = new Map();
+    for (const r of meds) for (const cls of GLUCOSE_CLASSES)
+      if (DRUG_CLASSES[cls].some(d => mention(r.label, d.terms) !== null)) found.set(cls, (found.get(cls) || 0) + r.n);
+    const ind = indicationsOf(dx.get(id) || [], (r, c) => mention(r.label, c.terms) !== null);
+    for (const cls of GLUCOSE_CLASSES) if (found.has(cls)) detail.push([id, CLASS_NAMES[cls], found.get(cls)]);
+    overview.push([id, records(meds), classList(found), found.size ? (found.has('metformin') ? 'named' : 'not named') : null, ind.join(', ') || null,
+      found.size ? cardioRenal(ind, found) : null, found.size ? 'drug names found in text' : 'not enough data in text']);
+  }
+  notes.unshift('V1 reads text only: drug classes and CKD / HF / ASCVD are found by demo dictionary words. A mention is not proof of current use. No dates, so inertia is not judged (V4 reads dates).', treatmentThresholdNote(false));
+  return { sections: [
+    section('overview', TREAT_TITLE, ['Case', 'Medication records', 'Glucose-lowering classes named', 'Metformin (first line)', 'CKD / HF / ASCVD named', 'SGLT2i or GLP1-RA where indicated', 'Data status'], overview),
+    section('detail', 'Glucose-lowering classes named in text', ['Case', 'Class', 'Records'], detail)
+  ], notes: on ? [...notes, 'V1 sets no target: demoThresholds has no effect on this analytic in text mode.'] : notes };
+}
+
+async function treatV2(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], coded = codedRows(meds), found = new Map();
+    for (const r of coded) { const cls = drugClass({ code: r.code }); if (GLUCOSE_CLASSES.includes(cls)) found.set(cls, (found.get(cls) || 0) + r.n); }
+    const dxRows = codedRows(dx.get(id) || []), ind = indicationsOf(dxRows, hasCondition), ok = coded.length > 0;
+    for (const cls of GLUCOSE_CLASSES) if (found.has(cls)) detail.push([id, CLASS_NAMES[cls], found.get(cls)]);
+    overview.push([id, records(coded), records(meds) - records(coded), ok ? classList(found) : null, ok ? (found.has('metformin') ? 'recorded' : 'not recorded') : null,
+      dxRows.length ? ind.join(', ') || 'none coded' : null, ok && dxRows.length ? cardioRenal(ind, found) : NOT_ENOUGH, ok ? 'coded medications found' : NOT_ENOUGH]);
+  }
+  notes.unshift('V2 uses codes only (demo RxNorm list; other codes and strengths are not recognised). A recorded class may be past use. A record without a code is not read, so "not recorded" is not proof of absence. No dates, so inertia is not judged (V4 reads dates).', treatmentThresholdNote(false));
+  return { sections: [
+    section('overview', TREAT_TITLE, ['Case', 'Coded medication records', 'Medication records without a code', 'Glucose-lowering classes recorded', 'Metformin (first line)', 'CKD / HF / ASCVD coded', 'SGLT2i or GLP1-RA where indicated', 'Data status'], overview),
+    section('detail', 'Glucose-lowering classes (no time order)', ['Case', 'Class', 'Records'], detail)
+  ], notes: on ? [...notes, 'V2 sets no target: demoThresholds has no effect on this analytic without dates.'] : notes };
+}
+
+async function treatV4(params, ctx) {
+  const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
+  const labRows = await ctx.query(SQL.ob4), cut = labRows.length > MAX_ROWS, ob = group(capRows(labRows, notes, 'lab'));
+  // When the lab rows are cut off, only cases before the last patient returned are known to be complete.
+  const complete = new Set([...ob.keys()].slice(0, -1));
+  const birth = new Map((on ? await ctx.query(SQL.pt4) : []).map(r => [r.patient_id, r.birth]));
+  const egfr = new Map((on ? await ctx.query(SQL.eg4, [asOf]) : []).map(r => [r.patient_id, Number(r.v)]));
+  const overview = [], detail = [], episodes = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0;
+    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last) })).filter(d => GLUCOSE_CLASSES.includes(d.cls));
+    const found = new Set(drugs.map(d => d.cls)), changes = changesOf(drugs);
+    const recent = new Set(drugs.filter(d => asOf && d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays).map(d => d.cls));
+    const dxRows = codedRows(dx.get(id) || []), ind = indicationsOf(dxRows, hasCondition);
+    for (const c of changes) detail.push([id, c.first, CLASS_NAMES[c.cls], c.code, c.kind, c.last]);
+    const row = [id, records(coded), records(meds) - records(coded), ok ? classList(found) : null, ok && asOf ? classList(recent) : null,
+      ok ? (found.has('metformin') ? 'recorded' : 'not recorded') : null, dxRows.length ? ind.join(', ') || 'none coded' : null,
+      ok && dxRows.length ? cardioRenal(ind, asOf ? recent : found) : NOT_ENOUGH];
+    if (on) {
+      const e = egfr.get(id), advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim())) || (e !== undefined && e < THRESHOLDS.advancedCkdEgfr);
+      const target = targetFor(ageAt(birth.get(id), asOf), advanced);
+      const points = cut && !complete.has(id) ? [] : seriesOf(ob.get(id) || [], LAB.hba1c, asOf).points;
+      const pairs = inertiaPairs(points, changes, target.value, asOf), n = points.length;
+      const current = n >= 2 && points[n - 1].v > target.value && points[n - 2].v > target.value ? pairs[pairs.length - 1] : null;
+      // Without any coded medication a missing change cannot be told apart from missing data.
+      const status = !ok || n < 2 ? NOT_ENOUGH : current ? current.status : 'last two results not both above target';
+      for (const p of ok ? pairs : []) episodes.push([id, p.first.d, p.first.v, p.second.d, p.second.v, target.value, p.change ? p.change.first : null, p.change ? CLASS_NAMES[p.change.cls] : null, p.status]);
+      row.push(target.value, target.why, n ? points[n - 1].v : null, status, ok ? pairs.filter(p => p.status === 'inertia').length : null);
+    }
+    row.push(ok ? 'coded medications found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}. "Recorded recently" means a record in the last ${THRESHOLDS.recentRxDays} days; SGLT2i / GLP1-RA is judged on recent records.`
+    : 'V4 uses codes and record dates. No as-of date was given, so recent use cannot be told and SGLT2i / GLP1-RA is judged on any record.')
+    + ' Medication records have no stop date. A "new class" is the first record of a class in the data (it may have started earlier); a different code in the same class is a drug or dose change; a dose change under an unchanged code, or to a code outside the demo list, is not seen. Undated medication records are not used as changes.', treatmentThresholdNote(on));
+  const sections = [
+    section('overview', TREAT_TITLE, ['Case', 'Coded medication records', 'Medication records without a code', 'Glucose-lowering classes recorded', `Recorded in last ${THRESHOLDS.recentRxDays} days`, 'Metformin (first line)', 'CKD / HF / ASCVD coded', 'SGLT2i or GLP1-RA where indicated',
+      ...(on ? ['HbA1c target (%, demo)', 'Target basis', 'Latest HbA1c (%)', 'Inertia now (demo)', 'Past inertia pairs (demo)'] : []), 'Data status'], overview),
+    section('detail', 'Glucose-lowering drug starts and changes', ['Case', 'First record', 'Class', 'RxNorm code', 'Kind', 'Last record'], detail)
+  ];
+  if (on) sections.push(section('inertia', 'Consecutive HbA1c results above target (demo)', ['Case', 'First day', 'First HbA1c (%)', 'Second day', 'Second HbA1c (%)', 'Target (%)', 'Change on', 'Changed class', 'Status'], episodes));
+  return { sections, notes };
+}
+
 const ANALYTICS = [
-  { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 }
+  { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
+  { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
-  mention, writtenValue, sameUnit, isLab, hasCondition, drugClass, realDate, daysBetween, ageAt, seriesOf, trendOf, bandOf, thresholdsOn };
+  mention, writtenValue, sameUnit, isLab, hasCondition, drugClass, realDate, daysBetween, ageAt, seriesOf, trendOf, bandOf, thresholdsOn,
+  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
@@ -219,6 +372,10 @@ module.exports.selftest = async () => {
   const out = await hba1cV4({ demoThresholds: true }, { cases: ['p1', 'p2'], asOf: '2024-07-31', query: async sql => rows[sql] || [{ patient_id: 'p1' }, { patient_id: 'p2' }].filter(() => /FROM p$/.test(sql)) });
   assert.deepStrictEqual(out.sections[0].rows[0], ['p1', 1, 2, '2024-07-01', 9, '8.0 to 9.0', 'rising', 30, 0, 0, 0, 'dated results found']);
   assert.strictEqual(out.sections[0].rows[1].at(-1), NOT_ENOUGH);
+  assert.deepStrictEqual(targetFor(80, false), { value: 8, why: 'age 80' }); assert.strictEqual(targetFor(50, false).value, 7);
+  const pts = [{ d: '2024-01-01', v: 8 }, { d: '2024-04-01', v: 8.5 }];
+  assert.strictEqual(inertiaPairs(pts, [], 7, '2024-12-31')[0].status, 'inertia');
+  assert.strictEqual(inertiaPairs(pts, changesOf([{ code: '1545653', cls: 'sglt2i', first: '2024-05-01' }]), 7, '2024-12-31')[0].status, 'change recorded');
   console.log('case-dm-htn selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });
