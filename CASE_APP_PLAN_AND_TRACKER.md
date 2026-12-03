@@ -18,15 +18,17 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | G V3 / V5 enrichment | 28 | 28 | (phase done) |
 | H Multi-case | 14 | 13 | (phase done; H2b3c to H3c finished) |
 | I Hardening and docs | 11 | 6 | I6b1; I5 deployment is YOURS |
+| IR DM2 / HTN report improvements | 21 | 0 | IR1 (after the I rows, or say `do IR1`) |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-I6b-split-2026-12-04.zip` (tracker only; earlier zips: `case-I6a-2026-12-04.zip`; `case-I5-2026-12-04.zip`; `case-I4b-2026-12-04.zip`; `case-I1-2026-12-04.zip`; `case-H3c-2026-12-04.zip`; `case-H3b-2026-12-04.zip`; `case-H3a-2026-12-04.zip`; `case-H3-split-2026-12-04.zip` (tracker only); `case-H2b3d-2026-12-04.zip`; `case-H2b3c-2026-12-04.zip`; `case-H2b3b-2026-12-03.zip`; `case-H2b3a-2026-12-03.zip` (tracker only); `case-I4a-2026-12-03.zip`; `case-I3-2026-12-03.zip`; `case-I2-2026-12-03.zip`; `case-H2b3-split-2026-12-03.zip`; `case-H2b2-2026-12-03.zip`; `case-H2b1-2026-12-03.zip`; `case-H2b-split-2026-12-03.zip`; `case-FIX-tests-2026-12-03.zip`; `case-H2a-2026-12-03.zip`; `case-H1c-2026-12-03.zip`; `case-H1b-2026-12-03.zip`; `case-H1a-2026-12-03.zip`; `case-H1-split-2026-12-03.zip`; `case-G4-2026-12-03.zip`; `case-G3b10-2026-12-03.zip`; `case-G3b9-2026-12-03.zip`; `case-G3b8-2026-12-03.zip`; `case-G3b7-2026-12-03.zip`; `case-G3b6-2026-12-03.zip`; `case-G3b5-2026-12-03.zip`; `case-G3b4-2026-12-03.zip`; `case-G3b3-2026-12-03.zip`; `case-G3b2-2026-12-03.zip`; `case-G3b1-2026-12-03.zip`; `case-G3b-split-2026-12-03.zip`; `case-G3a5-2026-12-03.zip`; `case-G3a4-2026-12-03.zip`; `case-G3a3-2026-12-03.zip`; `case-G3a2-2026-12-03.zip`; `case-G3a1-2026-12-03.zip`; `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned for the I6b split: `fed1073` (I6a pushed). For I6a: `9b3e6f5` (I5 pushed). For I5: `62fc003` (I4b pushed). For I4b: `5f052d6` (I1 pushed). For I1: `8752874` (H3c files present). Earlier note: HEAD `d72be5a` (the tracker said `021e505`, which is 4 commits earlier; not checked further). `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are in the FIX zip; the server now starts from a clean clone. Cohort pin: `1589e5c`.
+Last delivered zip: `case-IR-plan-2026-12-04.zip` (tracker only; plan read at `bbe10fe`). Previous: `case-I6b-split-2026-12-04.zip` (tracker only; earlier zips: `case-I6a-2026-12-04.zip`; `case-I5-2026-12-04.zip`; `case-I4b-2026-12-04.zip`; `case-I1-2026-12-04.zip`; `case-H3c-2026-12-04.zip`; `case-H3b-2026-12-04.zip`; `case-H3a-2026-12-04.zip`; `case-H3-split-2026-12-04.zip` (tracker only); `case-H2b3d-2026-12-04.zip`; `case-H2b3c-2026-12-04.zip`; `case-H2b3b-2026-12-03.zip`; `case-H2b3a-2026-12-03.zip` (tracker only); `case-I4a-2026-12-03.zip`; `case-I3-2026-12-03.zip`; `case-I2-2026-12-03.zip`; `case-H2b3-split-2026-12-03.zip`; `case-H2b2-2026-12-03.zip`; `case-H2b1-2026-12-03.zip`; `case-H2b-split-2026-12-03.zip`; `case-FIX-tests-2026-12-03.zip`; `case-H2a-2026-12-03.zip`; `case-H1c-2026-12-03.zip`; `case-H1b-2026-12-03.zip`; `case-H1a-2026-12-03.zip`; `case-H1-split-2026-12-03.zip`; `case-G4-2026-12-03.zip`; `case-G3b10-2026-12-03.zip`; `case-G3b9-2026-12-03.zip`; `case-G3b8-2026-12-03.zip`; `case-G3b7-2026-12-03.zip`; `case-G3b6-2026-12-03.zip`; `case-G3b5-2026-12-03.zip`; `case-G3b4-2026-12-03.zip`; `case-G3b3-2026-12-03.zip`; `case-G3b2-2026-12-03.zip`; `case-G3b1-2026-12-03.zip`; `case-G3b-split-2026-12-03.zip`; `case-G3a5-2026-12-03.zip`; `case-G3a4-2026-12-03.zip`; `case-G3a3-2026-12-03.zip`; `case-G3a2-2026-12-03.zip`; `case-G3a1-2026-12-03.zip`; `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned for the I6b split: `fed1073` (I6a pushed). For I6a: `9b3e6f5` (I5 pushed). For I5: `62fc003` (I4b pushed). For I4b: `5f052d6` (I1 pushed). For I1: `8752874` (H3c files present). Earlier note: HEAD `d72be5a` (the tracker said `021e505`, which is 4 commits earlier; not checked further). `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are in the FIX zip; the server now starts from a clean clone. Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-04 | (plan) | case-IR-plan-2026-12-04.zip | Phase IR added between I and J: DM2, HTN and combined reports (V4 dates, charts, view switch, drill-down, readability, reusable disease profile, Studio mapping); tracker only | n/a | |
 | 2026-12-04 | (split) | case-I6b-split-2026-12-04.zip | I6b split into I6b1 (workspace top), I6b2 (templates and AI panel), I6b3 (code review and enrichment view), I6b4 (Output); tracker only | n/a | |
 | 2026-12-04 | I6a | case-I6a-2026-12-04.zip | `index.html` (Explorer section only), `test/explorer-ui.test.js` (3 tests added) | Syntax check of page scripts and the test file only. Tests not run, no browser view | |
 | 2026-12-04 | I5 | case-I5-2026-12-04.zip | `docs/DEPLOY.md` (new), `README.md` (link). Found: `EHR_ALLOWED_HOSTS` exists in `knowledge.js`, while `docs/SECURITY-REVIEW.md` T6 says no allow-list is applied (not changed) | Docs only; no tests run, nothing deployed | |
@@ -291,7 +293,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 ## BUILD ORDER
 
-`A` scaffold, `B` data in, `C` Explorer and basket, `D` engine and analytics, `E` templates, `F` LLM, `G` enrichment, `H` multi-case, `I` hardening, `J` marketplace (LOCKED), `K` cohort links (LOCKED). Acceptance for v1 (A to I): `docs/PLAN_REFERENCE.md` section 14.
+`A` scaffold, `B` data in, `C` Explorer and basket, `D` engine and analytics, `E` templates, `F` LLM, `G` enrichment, `H` multi-case, `I` hardening, `IR` DM2 / HTN report improvements, `J` marketplace (LOCKED), `K` cohort links (LOCKED). Acceptance for v1 (A to I): `docs/PLAN_REFERENCE.md` section 14.
 
 ## PHASE A: Decide and scaffold
 
@@ -569,6 +571,34 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | I6b2 | I6b1 | Mobile and accessibility pass (labels, focus, contrast, touch targets): workspace: template panel with AI suggestions, and the AI panel (preview, ask, summary, query, explorer). Split again if over the guard. vm test. | TODO |  |  |  |
 | I6b3 | I6b1 | Mobile and accessibility pass (labels, focus, contrast, touch targets): workspace: code review, bulk approve, stored decisions, enrichment view and compare. vm test. | TODO |  |  |  |
 | I6b4 | I6b1 | Mobile and accessibility pass (labels, focus, contrast, touch targets): Output section: section headers, tables, charts, download and upload. vm test. | TODO |  |  |  |
+
+## PHASE IR: DM2 / HTN report improvements
+
+Asked 2026-12-04 after reviewing an exported V2 combined report. Scope: type 2 diabetes, hypertension and both together; they are the pattern for later diseases. Found: that report was V2, so it has no dates (run V4); `case-dm-htn.js` makes no chart sections; exported HTML does not draw charts; the report had 0 evidence references. CD-8 and case scoping apply to every row.
+
+| ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
+|----|-------|------------------|--------|------|-----|-------|
+| IR1 | none | Contract, docs only (`docs/REPORT-V2.md`): chart sections (existing `series` and `timeline`), how a chart is paired with its table, drill reference on a row or point, view choice, what stays reusable per disease. Thresholds are kept apart from the template. | TODO |  | §7, §8 |  |
+| IR2 | IR1 | Report header states the mode and as-of date plainly; in V1 / V2 a note says dates and trends need V4; template run and report offer "run again in V4". Test. | TODO |  | §7, §8 |  |
+| IR3a | IR1 | `dm2-hba1c-control`: V4 dated HbA1c line series; V2 value distribution bars (no dates). Tables stay. Test. | TODO |  | §7, §8 |  |
+| IR3b | IR1 | `htn-bp-control`: V4 systolic and diastolic line series; V2 distribution bars. Test. | TODO |  | §7, §8 |  |
+| IR3c | IR3a | `dm2-htn-bundle`: V4 series for eGFR, UACR, potassium, BMI or weight, one chart per unit, units never mixed. Split if over the guard. Test. | TODO |  | §7, §8 |  |
+| IR3d | IR3a | V4 timeline: drug classes, screening items and coded complications on lanes (DM2, HTN, combined). Test. | TODO |  | §7, §8 |  |
+| IR4a | IR3a, IR3b | `report-charts.js` (pure): `series` drawn as inline SVG in the exported HTML, escaped, no script, with a text alternative. Test. | TODO |  | §7, §8 |  |
+| IR4b | IR4a, IR3d | Exported HTML draws `timeline` sections. Test. | TODO |  | §7, §8 |  |
+| IR5a | IR1, IR3b | View switch in Output: Tables, Charts, Both. A section with only one form always shows it. vm test. | TODO |  | §7, §8 |  |
+| IR5b | IR5a, IR4b | Same switch in the Report tab and in the exported HTML (style-only controls, no script); print follows the choice. Test. | TODO |  | §7, §8 |  |
+| IR6a | IR1 | Drill-down route: source records (case, record type, codes, date in V4, value, unit, record id) for cases in the basket only; read-only connection, permission, audited as a patient-data read, row cap, mode respected (no dates in V2). Matrix and tests. | TODO |  | §7, §8 |  |
+| IR6b | IR6a, IR3c | DM2 / HTN analytics attach drill references to table rows and chart points (fills the empty `evidence`). Split per analytic if needed. Test. | TODO |  | §7, §8 |  |
+| IR6c | IR6b, IR5a | Click or Enter on a row or point opens a panel with the case id and its source records; link to the Explorer record; stale replies dropped. vm test. | TODO |  | §7, §8 |  |
+| IR6d | IR6c, IR5b | Optional source-record appendix in HTML and JSON export, off by default, with a warning that it holds case-level data. Test. | TODO |  | §7, §8 |  |
+| IR7 | IR3c | Summary at the top of the DM2, HTN and combined reports: latest values with dates (V4), records found or missing, open prompts. Nothing is judged while thresholds are off. Test. | TODO |  | §7, §8 |  |
+| IR8 | IR2 | Readability: combined template does not repeat snapshot, problem and drug tables; notes folded under their section; user wording instead of `params.demoThresholds`. Test. | TODO |  | §7, §8 |  |
+| IR9 | IR1 | **(YOU confirm names)** Demo dictionary names for DM2 / HTN codes that show blank (drugs, problems, labs). Claude lists each code with a proposed name and source; only confirmed ones are added. | TODO |  | §7, §8 |  |
+| IR10 | IR7 | **(YOU review thresholds, CD-8)** Visible "demo thresholds" switch, off by default, with banner; individual HbA1c and BP targets entered in the case context. Test. | TODO |  | §7, §8 |  |
+| IR11 | IR3a | Synthetic DM2 + HTN data: stop dates or status for old drug courses, and written values in text so V1 can read HbA1c and BP (Part 3 findings). Demo pack unchanged. Test. | TODO |  | §7, §8 |  |
+| IR12 | IR6c, IR7, IR8 | Disease profile (JSON, validated): template, charts, drill codes, summary items for DM2, HTN and combined, so a new disease is added as data. Split if over the guard. Test. | TODO |  | §7, §8 |  |
+| IR13 | IR12 | Docs only: map the disease profile to Studio / CCIS artefacts (pathway, analytics package, rule pack) from Studio `docs/PACKAGE-DESIGN.md` (`7e9d207`); numbers go to rule packs, not packages. Input to J0. | TODO |  | §7, §8 |  |
 
 ## PHASE J: Marketplace / CCIS library
 
