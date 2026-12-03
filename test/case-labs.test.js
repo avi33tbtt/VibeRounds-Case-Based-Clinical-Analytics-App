@@ -31,7 +31,7 @@ const req = (o = {}) => ({ analyticId: 'lab-trends', scope: 'batch:demo', patien
 
 test('the analytic is registered with V1, V2 and V4; all three modes ask for the text columns', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'lab-trends');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1', 'v2', 'v4']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.enrich, ['ob']);
 });
 
 test('V2 lists each code and unit apart with counts, lowest and highest, names LOINC codes only, counts records without a number or code, reads no date', async () => {
