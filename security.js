@@ -722,6 +722,8 @@ const RULES = [
   ['POST',   /^\/api\/llm\/consent$/, 'llm.consent', 'llm'],
   ['POST',   /^\/api\/llm\/query\/plan$/, 'llm.query_request', 'external'],       // question and column names only, no patient data
   ['POST',   /^\/api\/llm\/query\/run$/, 'llm.query_run', 'analytics', { capture: 'caseq' }],   // the SQL run, mode, number of cases; never the result or patient ids
+  ['POST',   /^\/api\/llm\/explore\/start$/, 'llm.explore_start', 'llm'],          // F6a3: starts or stops an exploration; nothing is sent
+  ['POST',   /^\/api\/llm\/explore\/stop$/, 'llm.explore_stop', 'llm'],
   ['POST',   /^\/api\/llm\/case\/preview$/, 'llm.preview', 'llm'],                // builds a payload, sends nothing
   ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary)|insights|next-steps|explore\/.*)$/, null, null],   // llm.js records llm.case_data_sent
   // reads of aggregate data (counts, code lists): recorded, at most once per person and path every 30 s
