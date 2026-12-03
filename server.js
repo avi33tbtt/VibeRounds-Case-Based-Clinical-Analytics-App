@@ -363,12 +363,12 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // ---- Synthetic data (row B4d1): generate in memory and return; nothing is written to the database. Loading the result goes
   // through /api/import-fhir (password gate and attestation). Permission data:import (security.js ROUTE_PERMISSIONS).
   app.get('/api/synthetic/profiles', (req, res) => {
-    const { PROFILE_NAMES } = require('./synthetic');
-    res.json({ success: true, profiles: ['default', ...PROFILE_NAMES], limits: { count: { min: 1, max: 200 }, years: { min: 1, max: 20 } } });
+    const { PROFILE_NAMES, CODINGS } = require('./synthetic');
+    res.json({ success: true, profiles: ['default', ...PROFILE_NAMES], codings: CODINGS, limits: { count: { min: 1, max: 200 }, years: { min: 1, max: 20 } } });
   });
   app.post('/api/synthetic/generate', (req, res) => {
     const b = req.body || {};
-    const { generateBundle, PROFILE_NAMES } = require('./synthetic');
+    const { generateBundle, PROFILE_NAMES, CODINGS } = require('./synthetic');
     const intIn = (v, lo, hi, d) => { if (v === undefined || v === null || v === '') return d; const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
     const count = intIn(b.count, 1, 200, 20), years = intIn(b.years, 1, 20, 8);
     if (count === null) return res.status(400).json({ success: false, error: 'count must be a whole number from 1 to 200.' });
@@ -377,8 +377,10 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     if (profile !== 'default' && !PROFILE_NAMES.includes(profile)) return res.status(400).json({ success: false, error: 'Unknown profile. Known: default, ' + PROFILE_NAMES.join(', ') });
     const seed = b.seed === undefined || b.seed === null || b.seed === '' ? 'case-app' : String(b.seed);
     if (seed.length > 60) return res.status(400).json({ success: false, error: 'seed must be at most 60 characters.' });
+    const coding = b.coding === undefined || b.coding === null || b.coding === '' ? undefined : b.coding;
+    if (coding !== undefined && !(typeof coding === 'string' && CODINGS.includes(coding))) return res.status(400).json({ success: false, error: 'Unknown coding. Known: ' + CODINGS.join(', ') });
     try {
-      const r = generateBundle({ count, years, seed, profile: profile === 'default' ? undefined : profile });
+      const r = generateBundle({ count, years, seed, profile: profile === 'default' ? undefined : profile, ...(coding ? { coding } : {}) });
       res.json({ success: true, bundle: r.bundle, summary: r.summary });
     } catch (err) { fail(res, 'Synthetic generation failed', err); }
   });
