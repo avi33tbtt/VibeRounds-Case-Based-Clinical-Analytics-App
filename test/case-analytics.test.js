@@ -38,7 +38,7 @@ test('an unknown mode is refused with 400 and no mode comes back', () => {
   }
 });
 
-test('V3 and V5 are listed but refused until enrichment exists', () => {
+test('V3 and V5 are refused by parseMode and offered only by an analytic that declares `enrich` (G3a2)', () => {
   for (const v of ['v3', 'v5']) {
     const r = M.parseMode(v);
     assert.strictEqual(r.status, 400);
@@ -47,6 +47,8 @@ test('V3 and V5 are listed but refused until enrichment exists', () => {
   }
   assert.match(M.parseMode('v9').error, /v1, v2, v4/, 'the allowed list names only the offered modes');
   assert.deepStrictEqual(M.modesOf(analytic), ['v1', 'v2', 'v4']);
+  assert.deepStrictEqual(M.modesOf({ ...analytic, enrich: ['dx'] }), ['v1', 'v2', 'v3', 'v4', 'v5']);
+  assert.strictEqual(M.parseMode('v5', true).status, 200);
 });
 
 test('modesOf follows the functions an analytic has, and `only`', () => {

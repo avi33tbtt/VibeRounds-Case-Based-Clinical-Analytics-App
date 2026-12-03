@@ -46,7 +46,7 @@ test('bad requests get 400 or 404 with a code, and nothing runs', async () => {
     const many = Array.from({ length: 21 }, (_, i) => ok('p' + i));
     const cases = [[{ id: '' }, 400, 'BAD_REQUEST'], [{ id: 5 }, 400, 'BAD_REQUEST'], [{ cases: 'x' }, 400, 'BAD_REQUEST'], [{ cases: [] }, 400, 'BAD_REQUEST'], [{ cases: ['junk'] }, 400, 'BAD_REQUEST'],
       [{ cases: [ok('p1'), ok('p2', 'batch:other')] }, 400, 'BAD_REQUEST'], [{ cases: many }, 400, 'BAD_REQUEST'], [{ context: { asOf: '2026-02-30' } }, 400, 'BAD_REQUEST'], [{ context: 5 }, 400, 'BAD_REQUEST'],
-      [{ args: [] }, 400, 'BAD_REQUEST'], [{ mode: 'v9' }, 400, 'BAD_MODE'], [{ mode: 'v5' }, 400, 'BAD_MODE'], [{ mode: 'v1' }, 400, 'MODE_NOT_OFFERED'], [{ id: 'nope' }, 404, 'UNKNOWN_ANALYTIC'],
+      [{ args: [] }, 400, 'BAD_REQUEST'], [{ mode: 'v9' }, 400, 'BAD_MODE'], [{ mode: 'v5' }, 400, 'MODE_NOT_OFFERED'], [{ mode: 'v1' }, 400, 'MODE_NOT_OFFERED'], [{ id: 'nope' }, 404, 'UNKNOWN_ANALYTIC'],
       [{ cases: [ok('p1', 'batch:zzz')] }, 404, 'SCOPE_NOT_FOUND'], [{ cases: [ok('p1'), ok('ghost')] }, 404, 'CASES_NOT_FOUND']];
     for (const [o, status, code] of cases) { const r = await run(s, o); assert.deepStrictEqual([r.status, r.json.code, r.json.success], [status, code, false], JSON.stringify(o).slice(0, 60)); }
     assert.match((await run(s, { cases: [ok('ghost')] })).json.error, /ghost/);
