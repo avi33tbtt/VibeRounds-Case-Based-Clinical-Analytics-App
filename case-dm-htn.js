@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.3: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment` and `dm2-screening`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.4: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening` and `dm2-safety`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -25,7 +25,12 @@ const THRESHOLDS = {
   inertiaMinDays: 90,                             // after the second above-target result: no change before this is "too early to judge"
   inertiaMaxDays: 180,                            // a change up to this many days after it counts as a response
   screenDays: 365,                                // annual screening: a record this close to the as-of date is "done"
-  recentRxDays: 365                               // "recorded recently": a medication record this close to the as-of date
+  recentRxDays: 365,                              // "recorded recently": a medication record this close to the as-of date
+  metforminStopEgfr: 30,                          // metformin: latest eGFR below this is contraindicated
+  metforminReviewEgfr: 45,                        // metformin: latest eGFR below this (and at or above the line above) needs a dose review
+  hypoHba1c: 6.5,                                 // insulin / sulfonylurea with a latest HbA1c below this (%) in the risk groups below is flagged
+  hypoAge: 75,                                    // risk group: this age or older (or CKD)
+  ckdEgfr: 60                                     // CKD for the safety checks: coded, or latest eGFR below this
 };
 const NOT_ENOUGH = 'not enough coded data';
 const MAX_ROWS = 2000;
@@ -449,15 +454,143 @@ async function screenCoded(params, ctx, dated) {
 const screenV2 = (params, ctx) => screenCoded(params, ctx, false);
 const screenV4 = (params, ctx) => screenCoded(params, ctx, true);
 
+// ---- Analytic: dm2-safety ----
+const SAFETY_CLASSES = ['metformin', 'sulfonylurea', 'insulin'];
+const HYPO = { snomed: '302866003', icd10: /^(E16\.[012]|E11\.64)/, terms: ['hypoglycemia', 'hypoglycaemia', 'low blood sugar'] };
+const CKD = INDICATIONS.CKD;
+Object.assign(SQL, {
+  eg2: `SELECT patient_id, MIN(value)::float8 AS v FROM ob WHERE value IS NOT NULL AND code = '${EGFR.code}' AND unit = '${EGFR.unit}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
+  egd4: `SELECT DISTINCT ON (patient_id) patient_id, value::float8 AS v, to_char(effective_date::date, 'YYYY-MM-DD') AS d FROM ob WHERE value IS NOT NULL AND code = '${EGFR.code}' AND unit = '${EGFR.unit}' AND effective_date IS NOT NULL AND ($2::date IS NULL OR effective_date::date <= $2::date) ORDER BY patient_id, effective_date DESC, value`
+});
+const SAFETY_TITLE = 'Type 2 diabetes: medication safety';
+const yn = v => (v ? 'yes' : 'no');
+const countWhere = (rows, test) => records(rows.filter(test));
+const isFlag = s => /^(contraindicated|possible|review|risk|flag)/.test(s);
+const safetyNote = on => (on
+  ? `DEMO thresholds are ON, clinician review needed: metformin is contraindicated below eGFR ${THRESHOLDS.metforminStopEgfr} and needs a dose review below ${THRESHOLDS.metforminReviewEgfr}; hypoglycaemia risk = insulin or sulfonylurea with HbA1c below ${THRESHOLDS.hypoHba1c}% at age ${THRESHOLDS.hypoAge}+ or with CKD (CKD coded, or latest eGFR below ${THRESHOLDS.ckdEgfr}); a sulfonylurea with CKD is flagged.`
+  : 'Demo thresholds are OFF (CD-8): no safety check is judged. Send params.demoThresholds = true to show them.');
+const SAFETY_ITEMS = 'Checks: metformin with low eGFR, hypoglycaemia risk (insulin or sulfonylurea with a low HbA1c in older age or CKD), sulfonylurea with CKD. A flag is a prompt to review, never an instruction to change treatment.';
+
+function metforminCheck(on, e, advancedCoded) {
+  if (!on) return null;
+  if (e === undefined) return advancedCoded ? 'possible contraindication (advanced CKD coded, no eGFR): review' : 'cannot judge (no eGFR)';
+  if (e < THRESHOLDS.metforminStopEgfr) return `contraindicated (eGFR below ${THRESHOLDS.metforminStopEgfr}): review now`;
+  if (e < THRESHOLDS.metforminReviewEgfr) return `review dose (eGFR ${THRESHOLDS.metforminStopEgfr} to ${THRESHOLDS.metforminReviewEgfr - 1})`;
+  return 'no flag';
+}
+
+async function safetyV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
+  const overview = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], dxRows = dx.get(id) || [], obRows = ob.get(id) || [];
+    const named = cls => countWhere(meds, r => DRUG_CLASSES[cls].some(d => mention(r.label, d.terms) !== null));
+    const values = [];
+    for (const r of obRows) { const after = mention(r.label, EGFR.terms); const w = after === null ? null : writtenValue(after); if (w && !w.unit) values.push(w.value); }
+    const text = meds.length || dxRows.length || obRows.length;
+    overview.push([id, records(meds), ...SAFETY_CLASSES.map(c => (meds.length ? named(c) : null)),
+      countWhere(dxRows, r => mention(r.label, CKD.terms) !== null), countWhere(dxRows, r => mention(r.label, HYPO.terms) !== null),
+      values.length ? Math.min(...values) : null, text ? 'text read' : 'not enough data in text']);
+  }
+  notes.unshift(`V1 reads text only: drugs, CKD and hypoglycaemia are found by demo dictionary words; an eGFR counts only when a number is written straight after the word. ${SAFETY_ITEMS} No codes and no dates, so nothing is judged (V4 reads dates). A mention is not proof of current use.`, safetyNote(false));
+  return { sections: [section('overview', SAFETY_TITLE, ['Case', 'Medication records', 'Metformin records naming it', 'Sulfonylurea records naming it', 'Insulin records naming it', 'Records naming CKD', 'Records naming hypoglycaemia', 'Lowest eGFR written', 'Data status'], overview)],
+    notes: on ? [...notes, 'V1 judges no safety check: demoThresholds has no effect in text mode.'] : notes };
+}
+
+async function safetyV2(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
+  const egfr = new Map((await ctx.query(SQL.eg2)).map(r => [r.patient_id, Number(r.v)]));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0, found = new Map();
+    for (const r of coded) { const cls = drugClass({ code: r.code }); if (SAFETY_CLASSES.includes(cls)) found.set(cls, (found.get(cls) || 0) + r.n); }
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id);
+    const advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim()));
+    for (const cls of SAFETY_CLASSES) if (found.has(cls)) detail.push([id, CLASS_NAMES[cls], found.get(cls)]);
+    const undated = t => (t ? t.replace(/^contraindicated \(/, 'possible contraindication, undated (').replace(/^review dose/, 'possible dose review, undated') : t);
+    const status = ok && found.has('metformin') ? (on && advanced ? 'possible contraindication, undated (advanced CKD coded): review' : undated(metforminCheck(on, e, advanced))) : on ? (ok ? 'metformin not recorded' : NOT_ENOUGH) : null;
+    overview.push([id, records(coded), records(meds) - records(coded), ...SAFETY_CLASSES.map(c => (ok ? yn(found.has(c)) : null)),
+      has ? yn(dxRows.some(r => hasCondition(r, CKD))) : null, has ? yn(advanced) : null, has ? countWhere(dxRows, r => hasCondition(r, HYPO)) : null,
+      e === undefined ? null : e, ...(on ? [status] : []),
+      ok ? 'coded medications found' : NOT_ENOUGH]);
+  }
+  notes.unshift(`V2 uses codes only (demo RxNorm list). No dates, so the eGFR is the LOWEST value ever recorded, not the current one: a metformin check is only a prompt to look (V4 reads dates and uses the latest eGFR). Hypoglycaemia risk and sulfonylurea with CKD need dates and are not judged here. ${SAFETY_ITEMS} A record without a code is not read.`);
+  if (!on) notes.push(safetyNote(false));
+  else notes.push(`DEMO thresholds are ON for the metformin check only: below eGFR ${THRESHOLDS.metforminStopEgfr} or advanced CKD coded (ICD-10 N18.4-N18.6) = possible contraindication; below ${THRESHOLDS.metforminReviewEgfr} = possible dose review.`);
+  return { sections: [
+    section('overview', SAFETY_TITLE, ['Case', 'Coded medication records', 'Medication records without a code', 'Metformin recorded', 'Sulfonylurea recorded', 'Insulin recorded', 'CKD coded', 'Advanced CKD coded', 'Hypoglycaemia coded records', 'Lowest eGFR recorded (undated)', ...(on ? ['Metformin and eGFR (demo, undated)'] : []), 'Data status'], overview),
+    section('detail', 'Metformin, sulfonylurea and insulin records (no time order)', ['Case', 'Class', 'Records'], detail)
+  ], notes };
+}
+
+async function safetyV4(params, ctx) {
+  const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
+  const egfr = new Map((await ctx.query(SQL.egd4, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d) }]));
+  let ob = new Map(), complete = new Set(), cut = false, birth = new Map();
+  if (on) {
+    const labRows = await ctx.query(SQL.ob4); cut = labRows.length > MAX_ROWS; ob = group(capRows(labRows, notes, 'lab'));
+    complete = new Set([...ob.keys()].slice(0, -1));                       // when the lab rows are cut off, only cases before the last patient are complete
+    birth = new Map((await ctx.query(SQL.pt4)).map(r => [r.patient_id, r.birth]));
+  }
+  const overview = [], detail = [], checks = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0;
+    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last), n: r.n })).filter(d => SAFETY_CLASSES.includes(d.cls));
+    const recent = new Set(drugs.filter(d => !asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays)).map(d => d.cls));
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id);
+    const advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim())), ckdCoded = dxRows.some(r => hasCondition(r, CKD));
+    for (const d of drugs) detail.push([id, CLASS_NAMES[d.cls], d.code, d.first, d.last, d.n]);
+    const row = [id, records(coded), records(meds) - records(coded), ...SAFETY_CLASSES.map(c => (ok ? yn(recent.has(c)) : null)),
+      e ? e.v : null, e ? e.d : null, has ? yn(ckdCoded) : null, has ? countWhere(dxRows, r => hasCondition(r, HYPO)) : null];
+    if (on) {
+      const points = cut && !complete.has(id) ? [] : seriesOf(ob.get(id) || [], LAB.hba1c, asOf).points, a1c = points.length ? points[points.length - 1].v : null;
+      const age = ageAt(birth.get(id), asOf), ckdLike = ckdCoded || (e !== undefined && e.v < THRESHOLDS.ckdEgfr);
+      const old = e && asOf && e.d && daysBetween(e.d, asOf) > THRESHOLDS.screenDays ? ' (eGFR older than a year)' : '';
+      let met = NOT_ENOUGH, hypo = NOT_ENOUGH, su = NOT_ENOUGH;
+      if (ok) {
+        met = recent.has('metformin') ? metforminCheck(true, e ? e.v : undefined, advanced) + (e ? old : '') : 'metformin not recorded recently';
+        if (!recent.has('sulfonylurea') && !recent.has('insulin')) hypo = 'no insulin or sulfonylurea recorded recently';
+        else if (a1c === null) hypo = 'cannot judge (no HbA1c)';
+        else if (a1c >= THRESHOLDS.hypoHba1c) hypo = 'no flag';
+        else if (!ckdLike && age === null) hypo = 'cannot judge (age unknown)';
+        else if (!ckdLike && age < THRESHOLDS.hypoAge) hypo = `no flag (not age ${THRESHOLDS.hypoAge}+ or CKD)`;
+        else hypo = `risk: HbA1c ${a1c}% on ${[recent.has('insulin') ? 'insulin' : null, recent.has('sulfonylurea') ? 'sulfonylurea' : null].filter(Boolean).join(' and ')}, review treatment`;
+        if (!recent.has('sulfonylurea')) su = 'sulfonylurea not recorded recently';
+        else if (ckdLike) su = 'flag: sulfonylurea with CKD';
+        else su = !has && e === undefined ? 'cannot judge (no CKD code or eGFR)' : 'no flag';
+        const inputs = { met: `metformin ${yn(recent.has('metformin'))}; eGFR ${e ? e.v + ' on ' + e.d : 'none'}`, hypo: `HbA1c ${a1c ?? 'none'}; age ${age ?? 'unknown'}; CKD ${yn(ckdLike)}`, su: `sulfonylurea ${yn(recent.has('sulfonylurea'))}; CKD ${yn(ckdLike)}` };
+        checks.push([id, 'Metformin and eGFR', inputs.met, met], [id, 'Hypoglycaemia risk', inputs.hypo, hypo], [id, 'Sulfonylurea with CKD', inputs.su, su]);
+      }
+      row.push(a1c, met, hypo, su, ok ? [met, hypo, su].filter(isFlag).length : null);
+    }
+    row.push(ok ? 'coded medications found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}. "Recent" means a medication record in the last ${THRESHOLDS.recentRxDays} days; the eGFR is the latest one on or before that date (its date is shown).`
+    : 'V4 uses codes and record dates. No as-of date was given, so a drug counts as recent when it has any record.')
+    + ` ${SAFETY_ITEMS} Medication records have no stop date, so "recent" is not proof of current use. Demo RxNorm and LOINC codes only. A case with no coded medication is "${NOT_ENOUGH}".`, safetyNote(on));
+  const sections = [
+    section('overview', SAFETY_TITLE, ['Case', 'Coded medication records', 'Medication records without a code', 'Metformin (recent)', 'Sulfonylurea (recent)', 'Insulin (recent)', 'Latest eGFR', 'eGFR date', 'CKD coded', 'Hypoglycaemia coded records',
+      ...(on ? ['Latest HbA1c (%)', 'Metformin and eGFR (demo)', 'Hypoglycaemia risk (demo)', 'Sulfonylurea with CKD (demo)', 'Safety flags (demo)'] : []), 'Data status'], overview),
+    section('detail', 'Metformin, sulfonylurea and insulin records', ['Case', 'Class', 'RxNorm code', 'First record', 'Last record', 'Records'], detail)
+  ];
+  if (on) sections.push(section('checks', 'Safety checks and their inputs (demo)', ['Case', 'Check', 'Inputs', 'Result'], checks));
+  return { sections, notes };
+}
+
 const ANALYTICS = [
   { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
   { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 },
-  { id: 'dm2-screening', title: SCREEN_TITLE, version: '1', text: ['v1'], v1: screenV1, v3: screenV2, v4: screenV4 }
+  { id: 'dm2-screening', title: SCREEN_TITLE, version: '1', text: ['v1'], v1: screenV1, v3: screenV2, v4: screenV4 },
+  { id: 'dm2-safety', title: SAFETY_TITLE, version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
   mention, writtenValue, sameUnit, isLab, hasCondition, drugClass, realDate, daysBetween, ageAt, seriesOf, trendOf, bandOf, thresholdsOn,
-  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor, SCREENS };
+  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor, SCREENS, HYPO, metforminCheck };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
@@ -474,6 +607,9 @@ module.exports.selftest = async () => {
   const pts = [{ d: '2024-01-01', v: 8 }, { d: '2024-04-01', v: 8.5 }];
   assert.strictEqual(inertiaPairs(pts, [], 7, '2024-12-31')[0].status, 'inertia');
   assert.strictEqual(inertiaPairs(pts, changesOf([{ code: '1545653', cls: 'sglt2i', first: '2024-05-01' }]), 7, '2024-12-31')[0].status, 'change recorded');
+  assert.strictEqual(metforminCheck(true, 28), 'contraindicated (eGFR below 30): review now'); assert.strictEqual(metforminCheck(true, 40), 'review dose (eGFR 30 to 44)');
+  assert.strictEqual(metforminCheck(true, 60), 'no flag'); assert.strictEqual(metforminCheck(true, undefined, false), 'cannot judge (no eGFR)'); assert.strictEqual(metforminCheck(false, 20), null);
+  assert.ok(hasCondition({ code: 'E16.2', code_system: ICD10 }, HYPO) && hasCondition({ code: '302866003' }, HYPO) && !hasCondition({ code: 'E11.9', code_system: ICD10 }, HYPO));
   console.log('case-dm-htn selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });
