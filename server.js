@@ -141,6 +141,11 @@ CREATE TABLE IF NOT EXISTS case_templates (
   reviewed_at TIMESTAMP,
   CHECK (status IS DISTINCT FROM 'reviewed' OR (reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL))
 );
+-- Row E4b3 (decision E4b1, option a): user templates are private to their owner, so a key is unique per owner, not for everyone.
+-- COALESCE makes owner-less rows (AUTH_DISABLED, dev only) share one owner slot, since NULLs are never equal in a unique index.
+ALTER TABLE case_templates ADD COLUMN IF NOT EXISTS owner_id INTEGER;
+ALTER TABLE case_templates DROP CONSTRAINT IF EXISTS case_templates_key_key;
+CREATE UNIQUE INDEX IF NOT EXISTS case_templates_owner_key ON case_templates (COALESCE(owner_id, 0), key);
 -- Who accepted which version of the LLM disclaimer (written from row F2 on)
 CREATE TABLE IF NOT EXISTS llm_consent (
   id SERIAL PRIMARY KEY,
@@ -553,6 +558,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Templates (rows E4a2a, E4a2b): list and suggest routes, on the same case engine; audit rules in security.js
   require('./template-routes').register(app, { engine: app.locals.caseAnalytics });
+
+  // User-saved templates (row E4b3): owner-private, main pool; app:access like the other case routes; audited by the template.* rules in security.js
+  require('./user-templates').register(app, { pool });
 
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {

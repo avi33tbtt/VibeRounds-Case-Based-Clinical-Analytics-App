@@ -13,7 +13,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
-| E Templates | 18 | 13 | E4b3 |
+| E Templates | 18 | 14 | E4b4 |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-E4b2-2026-12-03.zip`. Repo HEAD when cloned: `b3f42c0` (E4b1 pushed). Cohort pin: `1589e5c`.
+Last delivered zip: `case-E4b3-2026-12-03.zip`. Repo HEAD when cloned: `d1b12ab` (E4b2 pushed). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | E4b3 | case-E4b3-2026-12-03.zip | `server.js` (schema: `owner_id`, global key constraint dropped, unique per owner and key; mounts `user-templates.js`), `test/user-templates.test.js` (2 new tests), `test/permissions.test.js` (3 POLICY entries). `security.js` and `vendor-pin.json` unchanged: the `template.save` and `template.update` audit rules already existed from B2b | Not run yet (zip first), only `node --check` on the 3 files. E4a4 UI tests and E4b2 tests also not run | |
 | 2026-12-03 | E4b2 | case-E4b2-2026-12-03.zip | `user-templates.js` (new, `--selftest`: `parseBody`, `register` with GET, POST, PUT `/api/templates/user`), `test/user-templates.test.js` (7 tests). Not mounted; needs `owner_id` from E4b3 | Not run yet (zip first). Only `node --check` and `node user-templates.js --selftest` (passed). Test file never run | |
 | 2026-12-03 | E4b1 | E4a4 | How a user-saved template is stored in `case_templates`. **(YOU chose option (a))** | DONE | 2026-12-03 | §7.1, §6 | Owner-private: `owner_id` added, key unique per owner, column status `draft`, `origin` `user`, body status `user`; runs with a not-reviewed banner. No code. |
 | 2026-12-03 | (split) | case-E4b-split-2026-12-03.zip | E4b split into E4b1 (YOU choose how user templates are stored), E4b2 (store handlers), E4b3 (mount, permission, audit, pin), E4b4 (run and suggest include user templates), E4b5 (UI). Found: no `/api/templates/user` exists; `case_templates` has no owner column, `key` is unique for everyone, and its `status` column cannot hold `user` | n/a | |
@@ -313,7 +314,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | E4b | E4a4 | (split 2026-12-03: needs a user-template store and routes with permission and audit, the run and suggest routes reading it, and a UI section; the table `case_templates` has no owner and its status column allows only draft, reviewed, retired) | SPLIT | 2026-12-03 | §7.1, §7.3, §10 | Replaced by E4b1 to E4b5. |
 | E4b1 | E4a4 | **(YOU choose)** How a user-saved template is stored in `case_templates`. (a) Owner-private: add `owner_id` (schema change by `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`), key unique per owner, column status `draft`, `origin` `user`, body status `user`; it runs because the body status is `user`, and the banner says not reviewed. (b) Shared as it is: no owner, key unique for everyone, same status mapping as (a); any signed-in user may edit any user template. (c) Reviewed only: a saved template is `draft` and cannot run until a person marks it `reviewed` with name and time. Recommended: (a). Docs and tracker only. | TODO |  | §7.1, §6 | Wait for your letter. |
 | E4b2 | E4b1 | `user-templates.js` (new): handlers `GET/POST /api/templates/user`, `PUT /api/templates/user/:id`, owner-only (404 else, as `cases.js`), on the main pool; body checked by `validateTemplate`; body status forced to `user`, column status `draft`, origin `user`; size cap; test with a stub pool. Not mounted. | DONE | 2026-12-03 | §7.1, §10 | Owner-only, status forced to `user` (column `draft`, origin `user`), key fixed on update, 100 per user, 20000 chars. Not mounted. Tests not run yet. |
-| E4b3 | E4b2 | Mount in `server.js`; schema change there: `ALTER TABLE case_templates ADD COLUMN IF NOT EXISTS owner_id`, drop the global key constraint, unique index on (owner_id, key); permission and audit rules in `security.js`, update `vendor-pin.json`; permission matrix entries. Test. Split if over the guard. | TODO |  | §10 |  |
+| E4b3 | E4b2 | Mount in `server.js`; schema change there: `ALTER TABLE case_templates ADD COLUMN IF NOT EXISTS owner_id`, drop the global key constraint, unique index on (owner_id, key); permission and audit rules in `security.js`, update `vendor-pin.json`; permission matrix entries. Test. Split if over the guard. | DONE | 2026-12-03 | §10 | Schema `ALTER` plus unique (COALESCE(owner_id,0), key); mounted on the main pool; default app:access; audit rules were already in `security.js`, so no pin change. Tests not run yet. |
 | E4b4 | E4b3 | `template-routes.js`: list, suggest and run also read the user's saved templates (id kept apart from starter keys). Test. | TODO |  | §7.1 |  |
 | E4b5 | E4b4 | Templates panel UI part 2: edit step params (JSON-safe fields only), save as user template, disabled Marketplace placeholder text. vm test. | TODO |  | §7.3, §8 |  |
 | E5a | E2b | `report.js`: assemble case report from template layout and skipped-step notes; JSON and HTML export; test. | TODO |  | §10 |  |

@@ -77,3 +77,29 @@ test('without a user id the owner is null, so rows are matched with IS NOT DISTI
   const s = await setup(t, { userId: undefined, rows: [] }); await s.call('GET', '/api/templates/user');
   assert.deepStrictEqual(s.q[0].params, [null]);
 });
+
+// ---- E4b3: schema and mounting ----
+const S = require('../server');
+const quiet = { log() {}, warn() {}, error() {} };
+
+test('schema: owner_id column, no global key constraint, key unique per owner', () => {
+  assert.match(S.SCHEMA_SQL, /ALTER TABLE case_templates ADD COLUMN IF NOT EXISTS owner_id INTEGER;/);
+  assert.match(S.SCHEMA_SQL, /ALTER TABLE case_templates DROP CONSTRAINT IF EXISTS case_templates_key_key;/);
+  assert.match(S.SCHEMA_SQL, /CREATE UNIQUE INDEX IF NOT EXISTS case_templates_owner_key ON case_templates \(COALESCE\(owner_id, 0\), key\);/);
+});
+
+test('mounted in the real server: save and list reach the pool, and the save is audited without the template body', async t => {
+  const audit = [], q = [];
+  const pool = { query: async (sql, params) => { q.push({ sql, params }); return { rows: /INSERT/.test(sql) ? [{ id: 5, key: 'my-review', title: 'secrettitle', body: {} }] : [] }; }, connect: async () => { throw new Error('no db'); } };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp' }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  t.after(() => new Promise(r => srv.close(r)));
+  const base = `http://127.0.0.1:${srv.address().port}/api/templates/user`, hdr = { 'content-type': 'application/json' };
+  const res = await fetch(base, { method: 'POST', headers: hdr, body: JSON.stringify(mine('my-review', { title: 'secrettitle' })) });
+  assert.strictEqual(res.status, 201, JSON.stringify(await res.json()));
+  assert.strictEqual((await fetch(base)).status, 200);
+  await new Promise(r => setTimeout(r, 100));
+  assert.ok(q.some(c => /INSERT INTO case_templates/.test(c.sql)));
+  assert.ok(audit.some(a => a.action === 'template.save'), JSON.stringify(audit.map(a => a.action)));
+  assert.doesNotMatch(JSON.stringify(audit), /secrettitle/);
+});
