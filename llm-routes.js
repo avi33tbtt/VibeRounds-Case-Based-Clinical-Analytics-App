@@ -15,6 +15,9 @@
 //                           view and column names leave the server (llm-query.js); no patient data is read and nothing is run. At most two model calls (one repair).
 //                           Reply { success, title, explanation, sql, mode, model, repaired }; a query still refused after the repair is 422 LLM_QUERY_REFUSED
 //                           with the reason only. `client` is the llm.js client (tests give one that can only reach the stub).
+//   POST /api/llm/query/run      (row F3b4) body { cases: ["batch:x/p1", ...], mode, sql } behind requireCaseData (fails closed). The SQL (usually edited by the
+//                           person) is re-checked and run by query-runner.js on the read-only pool; nothing is sent to a model. Cases: the same basket rules as
+//                           /api/case-analytics/run, and every patient must exist (404). Reply { success, result, rowCount, truncated }; audited as llm.query_run.
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
@@ -22,6 +25,8 @@ const { caseDataEnabled, getConfig, buildPayload, createClient } = require('./ll
 const { planQuery } = require('./llm-query');
 const { createPreviewStore } = require('./llm-preview');
 const { parseCaseKey } = require('./case-scope');
+const { runQuery } = require('./query-runner');
+const { EngineError } = require('./case-analytics');
 const DISCLAIMER_VERSION = 'DISC-1';
 const COOKIE = 'vr_session';   // the session cookie name used by security.js
 
@@ -89,6 +94,22 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
       if (err && err.name === 'LlmError') return no(err.status, err.code, err.message);
       logErr('LLM query plan failed:', err || {});
       no(500, 'PLAN_FAILED', 'The query could not be planned.');
+    }
+  });
+  app.post('/api/llm/query/run', requireCaseData({ pool, env }), async (req, res) => {
+    const b = req.body, no = (code, c, error) => res.status(code).json({ success: false, code: c, error });
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return no(400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+    if (!Array.isArray(b.cases)) return no(400, 'BAD_REQUEST', 'cases must be a list of case keys.');
+    const basket = require('./cases').parseBasketInput({ keys: b.cases });
+    if (basket.error) return no(400, 'BAD_REQUEST', basket.error);
+    try {
+      const out = await runQuery({ getPool: () => (app.locals.readonly && app.locals.readonly.pool) || pool, scope: basket.scope, patientIds: basket.patientIds, mode: b.mode, sql: b.sql });
+      res.set('Cache-Control', 'no-store');
+      res.json({ success: true, result: out.result, rowCount: out.rowCount, truncated: out.truncated });
+    } catch (err) {
+      if (err instanceof EngineError) return no(err.status, err.code, err.message);
+      logErr('LLM query run failed:', err || {});
+      no(500, 'INTERNAL', 'The query failed.');
     }
   });
   if (typeof loadCase === 'function') {
