@@ -10,6 +10,11 @@
 //   createClient({ fetchImpl, url, timeoutMs }) -> { chat(cfg, messages, { maxTokens, timeoutMs }), test(cfg) }
 //       fetchImpl defaults to the global fetch (looked up at call time); every LLM test passes `stub.fetch` from llm-stub.js, so no test reaches a real model.
 //       chat() -> { text, model, usage }; failures throw LlmError (safe message, no key, no reply text). test() never throws and never returns model text.
+//   buildPayload({ feature, mode, caseRecord | result, alias?, narratives? })   (row F1b)
+//       -> { feature, mode, alias, payload, categories, counts, notes }. Pure; builds what WOULD be sent, sends nothing. Features: case-summary, case-ask
+//       (from the Explorer record shape), insights, next-steps, explorer (from a Result). Whitelist only: ids, case keys, names, dates of birth never get in.
+//       V1 = text only (no codes, no dates), V2 = codes without dates, V4 = codes with dates (CD-7). V3/V5 refused. Narratives only in V1 and only when `narratives` is true.
+//       De-identification options (date shift) are F1c; caps and the hash are F1d.
 // Self-test (no database, no network):  node llm.js --selftest
 
 const OR_URL = 'https://openrouter.ai/api/v1/chat/completions';
@@ -114,7 +119,55 @@ function createClient({ fetchImpl, url = OR_URL, timeoutMs = CHAT_TIMEOUT_MS } =
   return { chat, test };
 }
 
-module.exports = { getConfig, publicView, cleanSave, saveSettings, caseDataEnabled, createClient, LlmError, OR_URL, HTTP_MSG };
+// ---- Row F1b: payload builder (what would leave the server, reduced by mode). Pure: no network, no database. ----
+const FEATURES = { 'case-summary': 'case', 'case-ask': 'case', insights: 'result', 'next-steps': 'result', explorer: 'result' };
+const PAYLOAD_MODES = ['v1', 'v2', 'v4'];
+const ALIAS_RE = /^CASE-[1-9][0-9]{0,2}$/;
+// Fields allowed per mode and domain (names as in the Explorer record). `note` (narrative) is added to V1 only when asked for.
+const FIELDS = {
+  v1: { conditions: ['display', 'status'], medications: ['display', 'status', 'dosage'], labs: ['display'], procedures: ['display'], encounters: ['type', 'reason'], allergies: ['substance', 'reaction', 'severity'], immunizations: ['display'] },
+  v2: { conditions: ['code', 'system'], medications: ['code'], labs: ['code', 'system', 'unit', 'value', 'flag'], procedures: ['code'], encounters: ['class'], allergies: ['severity'], immunizations: ['code'] },
+  v4: { conditions: ['code', 'system', 'status', 'date'], medications: ['code', 'status', 'date'], labs: ['code', 'system', 'unit', 'value', 'flag', 'date'], procedures: ['code', 'date'], encounters: ['class', 'status', 'start', 'end'], allergies: ['severity'], immunizations: ['code', 'date'] },
+};
+const NOTE_DOMAINS = ['conditions', 'medications', 'procedures'];
+const bp = msg => new LlmError(msg, 'LLM_BAD_PAYLOAD', 400);
+const clip = v => (typeof v === 'string' ? v.slice(0, 400) : v);
+
+function caseRecordPayload(rec, mode, alias, narratives) {
+  if (!rec || typeof rec !== 'object') throw bp('caseRecord is required');
+  const out = { alias, mode, records: {} }, counts = {}, notes = [], categories = [];
+  const age = rec.patient && Number.isFinite(Number(rec.patient.ageYears)) && rec.patient.ageYears !== null ? Math.floor(Number(rec.patient.ageYears)) : null, sex = rec.patient && typeof rec.patient.gender === 'string' ? rec.patient.gender.slice(0, 20) : null;
+  if (age !== null) { out.age = age; categories.push('age'); } if (sex) { out.sex = sex; categories.push('sex'); }
+  for (const [dom, fields] of Object.entries(FIELDS[mode])) {
+    const src = Array.isArray(rec[dom]) ? rec[dom] : [], use = mode === 'v1' && narratives && NOTE_DOMAINS.includes(dom) ? [...fields, 'note'] : fields;
+    let rows = src.map(r => { const o = {}; for (const f of use) { const v = r && r[f]; if (v !== null && v !== undefined && v !== '') o[f] = clip(v); } return o; }).filter(o => Object.keys(o).length);
+    if (rows.length < src.length) notes.push(`${src.length - rows.length} ${dom} record${src.length - rows.length === 1 ? '' : 's'} had nothing to send in ${mode.toUpperCase()} and ${src.length - rows.length === 1 ? 'was' : 'were'} left out.`);
+    if (mode !== 'v4') rows = rows.map(o => [JSON.stringify(o), o]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(x => x[1]);   // source order is date order: sorted so V1 and V2 do not leak sequence
+    if (rows.length) { out.records[dom] = rows; counts[dom] = rows.length; categories.push(dom); }
+  }
+  return { payload: out, counts, categories, notes };
+}
+
+function resultPayload(result, mode, alias) {
+  const v = require('./case-analytics').validateResult(result); if (!v.ok) throw bp('result is not a valid Result: ' + v.errors[0]);
+  if (result.mode !== mode) throw bp(`The result was run in ${String(result.mode).toUpperCase()}, so it cannot be sent as ${mode.toUpperCase()}`);
+  const keys = result.scope.cases.flatMap((k, i) => [[k, `CASE-${i + 1}`], ...(String(k).includes('/') ? [[String(k).split('/').pop(), `CASE-${i + 1}`]] : [])]).sort((a, b) => b[0].length - a[0].length);
+  const al = x => { if (typeof x !== 'string') return x; let t = x; for (const [k, a] of keys) t = t.split(k).join(a); return t; };
+  const tables = result.sections.filter(s => s.kind === 'table');
+  const payload = { alias, mode, analytic: al(String(result.provider)), cases: result.scope.cases.length, sections: tables.map(s => ({ title: al(s.title), cols: s.cols.map(al), rows: s.rows.map(r => r.map(al)) })), notes: result.notes.map(al) };
+  const skipped = result.sections.length - tables.length;
+  return { payload, counts: { tables: tables.length }, categories: tables.length ? ['result tables'] : [], notes: skipped ? [`${skipped} section${skipped === 1 ? '' : 's'} that are not tables (text, charts) were left out.`] : [] };
+}
+
+function buildPayload({ feature, mode, caseRecord, result, alias = 'CASE-1', narratives = false } = {}) {
+  if (!Object.prototype.hasOwnProperty.call(FEATURES, feature)) throw bp('feature must be one of ' + Object.keys(FEATURES).join(', '));
+  if (!PAYLOAD_MODES.includes(mode)) throw bp('mode must be v1, v2 or v4 (V3 and V5 are not offered for case data yet)');
+  if (typeof alias !== 'string' || !ALIAS_RE.test(alias)) throw bp('alias must look like CASE-1');
+  const b = FEATURES[feature] === 'case' ? caseRecordPayload(caseRecord, mode, alias, narratives === true) : resultPayload(result, mode, alias);
+  return { feature, mode, alias, ...b };
+}
+
+module.exports = { buildPayload, FEATURES, PAYLOAD_MODES, getConfig, publicView, cleanSave, saveSettings, caseDataEnabled, createClient, LlmError, OR_URL, HTTP_MSG };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), { createStub } = require('./llm-stub'), stub = await createStub();
@@ -124,6 +177,10 @@ module.exports.selftest = async () => {
     assert.strictEqual((await c.test(cfg)).ok, true); assert.strictEqual((await c.test({ ...cfg, apiKey: '' })).ok, false);
     assert.strictEqual(caseDataEnabled({ LLM_CASE_DATA_ENABLED: 'true' }), true); assert.strictEqual(caseDataEnabled({ LLM_CASE_DATA_ENABLED: '1' }), false); assert.strictEqual(caseDataEnabled({}), false);
     assert.throws(() => cleanSave({}), /Send a model slug/);
+    const rec = { patient: { id: 'p1', caseKey: 'batch:x/p1', ageYears: 61, gender: 'female' }, conditions: [{ code: '44054006', system: 'snomed', display: 'Type 2 diabetes', date: '2019-03-02', status: 'active' }] };
+    const p2 = buildPayload({ feature: 'case-summary', mode: 'v2', caseRecord: rec }), p4 = buildPayload({ feature: 'case-summary', mode: 'v4', caseRecord: rec });
+    assert.ok(!/p1|2019|Type 2/.test(JSON.stringify(p2.payload)) && /2019/.test(JSON.stringify(p4.payload)));
+    assert.throws(() => buildPayload({ feature: 'case-ask', mode: 'v3', caseRecord: rec }), /not offered/);
   } finally { await stub.close(); }
   console.log('llm selftest ok');
 };
