@@ -1204,6 +1204,63 @@ async function controlV4(params, ctx) {
   ], notes };
 }
 
+// ---- G3b8: Chronic disease control V3 and V5 = V2 and V4 plus measures reached through APPROVED ENRICHMENT (domains dx and ob) ----
+// Source tables are those of V2 and V4. The `enriched` section covers a measure when a condition (SNOMED CT decision) or a result (LOINC decision) with no source
+// code matches it. For an enriched result only the CODE comes from the decision; value, unit and date are the record's own and the value is read only in the
+// dictionary unit. No goal is ever applied in this section, even with params.demoThresholds (CD-8).
+const OBE_SEL = 'patient_id, enrich_code AS code, enrich_system AS code_system, unit';
+const OBE_GRP = 'patient_id, enrich_code, enrich_system, unit';
+const SQL_CTLE3 = `SELECT ${OBE_SEL}, value::float8 AS v, COUNT(*)::int AS n FROM ob_e WHERE value IS NOT NULL AND enrich_code IS NOT NULL GROUP BY ${OBE_GRP}, value ORDER BY ${OBE_GRP}, value LIMIT ${MAX_ROWS + 1}`;
+const SQL_CTLE5 = `SELECT ${OBE_SEL}, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob_e WHERE value IS NOT NULL AND enrich_code IS NOT NULL GROUP BY ${OBE_GRP}, effective_date::date, value ORDER BY ${OBE_GRP}, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
+const strictCond = (r, m) => r.code_system === T.SYSTEMS.snomed && condOf(r, m);
+const strictLab = (r, m) => r.code_system === T.SYSTEMS.loinc && labOf(r, m);
+
+async function controlEnriched(params, ctx, dated) {
+  const out = await (dated ? controlV4 : controlV2)(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), cmpCase = caseOrder(ids), dx = new Map(), res = new Map();
+  for (const r of capRows((await ctx.query(dated ? SQL_DXE4 : SQL_DXE3, dated ? [asOf] : undefined)).slice().sort(cmpCase), notes, 'enriched problem')) {
+    for (const m of MEASURES) if (strictCond(r, m)) {
+      const e = dx.get(ck(r.patient_id, m.key)) || { n: 0, undated: 0, first: null }; dx.set(ck(r.patient_id, m.key), e);
+      if (!dated) e.n += r.n; else { e.n += r.n_asof; e.undated += r.n_undated; if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; }
+    }
+  }
+  for (const r of capRows((await ctx.query(dated ? SQL_CTLE5 : SQL_CTLE3)).slice().sort(cmpCase), notes, 'enriched lab and vital')) {
+    for (const m of MEASURES) if (strictLab(r, m)) {
+      const e = res.get(ck(r.patient_id, m.key)) || { n: 0, lo: null, hi: null, days: new Map(), after: 0, undated: 0, other: 0 }; res.set(ck(r.patient_id, m.key), e);
+      const v = Number(r.v), d = dated ? realDate(r.d) : null;
+      if (!unitIs(r.unit, m)) e.other += r.n;
+      else if (!dated) { e.n += r.n; e.lo = e.lo === null || v < e.lo ? v : e.lo; e.hi = e.hi === null || v > e.hi ? v : e.hi; }
+      else if (d === null) e.undated += r.n;
+      else if (asOf !== null && d > asOf) e.after += r.n;
+      else { const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += v * r.n; x.n += r.n; e.days.set(d, x); }
+    }
+  }
+  const rows = [], per = new Map(ids.map(id => [id, 0]));
+  for (const id of ids) for (const m of MEASURES) {
+    const c = dx.get(ck(id, m.key)), e = res.get(ck(id, m.key)); if (!c && !e) continue;
+    const src = out.sections[1].rows.find(x => x[0] === id && x[1] === m.label);
+    const srcCond = !!src && (dated ? src[2] + src[4] > 0 : src[2] > 0), srcRes = !!src && (dated ? src[5] > 0 : src[3] > 0);
+    const eCond = !!c && c.n + c.undated > 0, eRes = !!e && (dated ? e.days.size > 0 : e.n > 0);
+    const state = stateOf(srcCond || eCond, srcRes || eRes), differs = state !== stateOf(srcCond, srcRes);
+    if (differs) per.set(id, per.get(id) + 1);
+    const shown = state === null ? null : differs ? `${state} (depends on enrichment)` : state;
+    const x = c || { n: 0, undated: 0, first: null }, y = e || { n: 0, lo: null, hi: null, days: new Map(), after: 0, undated: 0, other: 0 };
+    if (!dated) { rows.push([id, m.label, x.n, y.n, y.lo, y.hi, y.other, shown, 'enriched']); continue; }
+    const ds = [...y.days.keys()].sort(), last = ds[ds.length - 1] || null, value = last ? round4(y.days.get(last).sum / y.days.get(last).n) : null;
+    rows.push([id, m.label, x.n, x.first, x.undated, ds.length, ds[0] || null, last, value, last && asOf !== null ? Math.round(days(last, asOf) / 30.4375 * 10) / 10 : null, y.after, y.undated, y.other, shown, 'enriched']);
+  }
+  for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: the state of ${per.get(id)} measure(s) differs once approved enrichment is included; the source-coded tables are unchanged.`);
+  const mode = dated ? 'V5' : 'V3', base = dated ? 'V4' : 'V2';
+  notes.unshift(`${mode} is ${base} (source codes, unchanged) plus a separate table of measures reached through enrichment. ENRICHED: a code from an approved, confirmed decision of the Code review box (SNOMED CT for a condition, LOINC for a result), given to a record that has no code in the source. It is not source data. A result's value, unit${dated ? ' and date' : ''} are the record's own; enrichment adds only the code. ${dated ? '' : 'No record dates are read. '}No goal is applied to the enriched table: demo thresholds stay off there (CD-8).`);
+  const ov = out.sections[0], cols = dated
+    ? ['Case', 'Measure', 'Enriched condition records (on or before as-of)', 'Enriched condition first recorded', 'Enriched condition records without a date', 'Enriched result days', 'First enriched result day', 'Last enriched result day', 'Last enriched value', 'Months from last enriched result to as-of', 'Enriched results after as-of (left out)', 'Enriched results without a usable date', 'Enriched results in another unit or none (not read)', 'State (source and enriched)', 'Source of the code']
+    : ['Case', 'Measure', 'Condition records (enriched)', 'Result records (enriched, dictionary unit)', 'Lowest (enriched)', 'Highest (enriched)', 'Enriched results in another unit or none (not read)', 'State (source and enriched)', 'Source of the code'];
+  return { sections: [{ ...ov, cols: [...ov.cols, 'Measures whose state differs with enrichment'], rows: ov.rows.map(r => [...r, per.get(r[0]) || 0]) }, ...out.sections.slice(1),
+    { id: 'enriched', title: 'Control measures reached through enrichment (not in the source)', kind: 'table', cols, rows }], notes };
+}
+const controlV3 = (p, ctx) => controlEnriched(p, ctx, false), controlV5 = (p, ctx) => controlEnriched(p, ctx, true);
+const controlMid = (p, ctx) => (ctx.mode === 'v3' ? controlV3 : controlV2)(p, ctx);
+const controlDated = (p, ctx) => (ctx.mode === 'v5' ? controlV5 : controlV4)(p, ctx);
+
 async function controlV1(params, ctx) {
   const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), cd = new Map(), lb = new Map(); await patients(ctx, notes);
   for (const r of capRows((await ctx.query(SQL1.dx)).slice().sort(cmpCase), notes, 'problem')) {
@@ -1794,7 +1851,7 @@ const ANALYTICS = [
   { id: 'medication-safety', title: 'Medication safety', version: '3', text: ['v1', 'v2', 'v4'], enrich: ['rx', 'al'], v1: safetyV1, v3: safetyMid, v4: safetyDated },
   { id: 'allergy-profile', title: 'Allergy profile', version: '4', text: ['v2', 'v4'], enrich: ['al'], v1: allergyV1, v3: allergyMid, v4: allergyDated },
   { id: 'lab-trends', title: 'Lab and vital trends', version: '5', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
-  { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
+  { id: 'chronic-control', title: 'Chronic disease control', version: '2', text: ['v1'], enrich: ['dx', 'ob'], v1: controlV1, v3: controlMid, v4: controlDated },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
   { id: 'care-gaps', title: 'Care gaps and screening', version: '4', text: ['v1'], enrich: ['pr'], v1: careGapsV1, v3: careGapsMid, v4: careGapsDated },
   { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
@@ -1807,12 +1864,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV3, snapshotV4, snapshotV5, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV3, careGapsV4, careGapsV5, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV3, snapshotV4, snapshotV5, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV3, controlV4, controlV5, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV3, careGapsV4, careGapsV5, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['case-snapshot', 'problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends', 'care-gaps'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['case-snapshot', 'problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends', 'chronic-control', 'care-gaps'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
