@@ -757,6 +757,16 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <p id="llmRvSMsg" class="muted" role="status">Stored decisions are shared by everyone who uses this database.</p>
     <div id="llmRvSOut" aria-live="polite"></div>
   </div>
+  <div id="llmEnr" hidden>
+    <h3 class="bkh">Enrichment view: what V3 and V5 added</h3>
+    <p class="muted">Runs the problem list in V3 (no dates) or V5 (record dates) on the basket on the server (no model, nothing sent) and shows only the problems that were coded by approved enrichment. They are not source data; the source-coded problems stay in the normal views.</p>
+    <div class="exrow">
+      <label>Mode <select id="llmEnMode" aria-label="Enrichment mode"><option value="v3">V3 (codes, no dates)</option><option value="v5">V5 (codes with record dates)</option></select></label>
+      <button id="llmEnRun" type="button" disabled>Show what enrichment added</button>
+    </div>
+    <p id="llmEnMsg" class="muted" role="status">Add a case to the basket, then show what enrichment added.</p>
+    <div id="llmEnOut" aria-live="polite"></div>
+  </div>
 </div>
 </section>
 <style>
@@ -1189,6 +1199,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const qb = $('llmQuery'); if (qb) qb.hidden = !on;   // the query box (row F3b5)
     const xb = $('llmExp'); if (xb) xb.hidden = !on;   // the explorer box (row F6b1)
     const rb = $('llmRev'); if (rb) rb.hidden = !on;   // the code review list (row G2b4a)
+    const eb = $('llmEnr'); if (eb) eb.hidden = !on;   // the enrichment view (row G3a5)
     const tb = $('tpAi'); if (tb) tb.hidden = !on;   // the AI template suggestions in the Templates panel (row F7a3)
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
@@ -1585,6 +1596,46 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     gates();
   });
 })();
+</script>
+<script>
+  // Enrichment view (row G3a5): next to the Code review box. Runs problem-list in V3 or V5 on the basket (POST /api/case-analytics/run, read only, no model)
+  // and lists ONLY the `enriched` section: problems coded by an approved decision, marked as enriched and kept apart from source-coded data. A V3 or V5
+  // Result that arrives by `result-ready` (the Output tab) is shown the same way. Page text is set with textContent; nothing is stored.
+  (function () {
+    const v = { token: 0, busy: false }, basket = () => (Array.isArray(S.basket) ? S.basket : []);
+    const say = (t, bad) => { const m = $('llmEnMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+    const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+    const gate = () => { $('llmEnRun').disabled = v.busy || !basket().length; };
+    function draw(res) {
+      const out = $('llmEnOut'); wipe(out);
+      const sec = (res.sections || []).find(x => x.id === 'enriched');
+      if (!['v3', 'v5'].includes(res.mode) || !sec) { say('This result has no enrichment section: run it in V3 or V5.', true); return; }
+      out.appendChild(el('p', `Mode ${res.mode.toUpperCase()}, ${((res.scope && res.scope.cases) || []).length} case(s). ENRICHED: not source data.`, 'chip'));
+      if (!sec.rows.length) out.appendChild(el('p', 'No problem was coded by an approved decision in these cases.', 'muted'));
+      const ul = el('ul'); out.appendChild(ul);
+      for (const row of sec.rows) ul.appendChild(el('li', sec.cols.map((c, i) => `${c}: ${row[i] === null || row[i] === undefined ? '-' : row[i]}`).join('; ')));
+      for (const n of res.notes || []) out.appendChild(el('p', String(n), 'muted'));
+      say(`${sec.rows.length} enriched problem code(s) shown.`);
+    }
+    async function run() {
+      if (!basket().length || v.busy) return;
+      const t = ++v.token, mode = $('llmEnMode').value === 'v5' ? 'v5' : 'v3'; v.busy = true; gate(); wipe($('llmEnOut')); say('Running...');
+      try {
+        const body = { id: 'problem-list', cases: basket().slice(), mode }; if (S.context) body.context = S.context;
+        const d = await api('/api/case-analytics/run', { method: 'POST', body }); if (t !== v.token) return;
+        draw(d.result);
+      } catch (e) { if (t !== v.token) return; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); } }
+    }
+    const drop = m => { v.token++; v.busy = false; wipe($('llmEnOut')); say(m || 'Add a case to the basket, then show what enrichment added.'); gate(); };
+    document.addEventListener('DOMContentLoaded', () => {
+      $('llmEnRun').addEventListener('click', run);
+      $('llmEnMode').addEventListener('change', () => drop('Mode changed: show it again.'));
+      document.addEventListener('basket-changed', () => drop(basket().length ? 'The basket changed: show it again.' : null));
+      document.addEventListener('result-ready', ev => { const r = ev && ev.detail; if (r && ['v3', 'v5'].includes(r.mode) && (r.sections || []).some(x => x.id === 'enriched')) { v.token++; v.busy = false; draw(r); gate(); } });
+      gate();
+    });
+  })();
 </script>
 <script>
   // LLM panel part 4 (row F4b2): ask about this case. Sends the held `case-ask` preview id and the question (POST /api/llm/case/ask); the server sends
