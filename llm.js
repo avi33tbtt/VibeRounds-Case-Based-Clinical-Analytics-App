@@ -16,7 +16,10 @@
 //       V1 = text only (no codes, no dates), V2 = codes without dates, V4 = codes with dates (CD-7). V3/V5 refused. Narratives only in V1 and only when `narratives` is true.
 //       De-identification (row F1c): `identifiers` (strings to remove from text), V1 text is scrubbed of e-mails, phone and long id numbers, dates and the given identifiers;
 //       `dateShift: true` moves every date in V4 by ONE random offset per call (30 to 3650 days, either way; intervals kept); the offset stays server side (non-enumerable `shiftDays`).
-//       `offsetDays` is for tests only. Names in free text cannot be found by the app: the notes say so. Caps and the hash are F1d.
+//       `offsetDays` is for tests only. Names in free text cannot be found by the app: the notes say so. Caps and the hash: see F1d below.
+//   Row F1d: `caps: { maxRecords (per domain or table, 1 to 1000, default 200), maxBytes (1000 to 500000, default 60000) }`; larger input is cut with a visible `truncated` list inside the payload and
+//       a note ("sent 200 of 1,350 labs"); V4 keeps the NEWEST records, V1/V2 the first in their fixed order, tables keep the first rows. The result also has `bytes` and `payloadHash`:
+//       SHA-256 (hex) of exactly `serialize(payload)` (= JSON.stringify), so F2c can show, hash and send the same text. Never audit the payload itself, only this hash.
 // Self-test (no database, no network):  node llm.js --selftest
 
 const OR_URL = 'https://openrouter.ai/api/v1/chat/completions';
@@ -193,20 +196,56 @@ function resultPayload(result, mode, alias, d) {
   return { payload, counts: { tables: tables.length }, categories: tables.length ? ['result tables'] : [], notes: [...(skipped ? [`${skipped} section${skipped === 1 ? '' : 's'} that are not tables (text, charts) were left out.`] : []), ...deidNotes(d, mode)] };
 }
 
-function buildPayload({ feature, mode, caseRecord, result, alias = 'CASE-1', narratives = false, identifiers, dateShift = false, offsetDays } = {}) {
+const CAP_LIMITS = { maxRecords: [1, 1000, 200], maxBytes: [1000, 500000, 60000] };
+const serialize = payload => JSON.stringify(payload);
+const sha256 = text => require('crypto').createHash('sha256').update(text, 'utf8').digest('hex');
+const LABEL = { labs: 'labs', conditions: 'conditions', medications: 'medications', procedures: 'procedures', encounters: 'encounters', allergies: 'allergies', immunizations: 'immunizations' };
+function cleanCaps(caps) {
+  if (caps === undefined) caps = {}; if (!caps || typeof caps !== 'object' || Array.isArray(caps)) throw bp('caps must be an object');
+  const out = {};
+  for (const [k, [lo, hi, def]] of Object.entries(CAP_LIMITS)) { const v = caps[k] === undefined ? def : caps[k]; if (!Number.isInteger(v) || v < lo || v > hi) throw bp(`caps.${k} must be a whole number from ${lo} to ${hi}`); out[k] = v; }
+  const extra = Object.keys(caps).filter(k => !(k in CAP_LIMITS)); if (extra.length) throw bp('unknown caps: ' + extra.join(', '));
+  return out;
+}
+// items: [{ name, full, write(rows) }]. Cuts each list to maxRecords, then halves the longest list until the payload fits maxBytes. Returns the final JSON text.
+function applyCaps(payload, items, newest, caps) {
+  const cur = items.map(it => Math.min(it.full.length, caps.maxRecords));
+  const render = () => {
+    items.forEach((it, i) => it.write(newest ? it.full.slice(it.full.length - cur[i]) : it.full.slice(0, cur[i])));
+    const cut = items.map((it, i) => ({ name: it.name, sent: cur[i], of: it.full.length })).filter(x => x.sent < x.of);
+    if (cut.length) payload.truncated = cut; else delete payload.truncated;
+    return serialize(payload);
+  };
+  let json = render();
+  while (Buffer.byteLength(json, 'utf8') > caps.maxBytes) {
+    let k = -1; cur.forEach((n, i) => { if (n > 0 && (k < 0 || n > cur[k])) k = i; });
+    if (k < 0) throw bp(`Even with every list emptied the payload is over ${caps.maxBytes} bytes: raise caps.maxBytes`);
+    cur[k] = Math.floor(cur[k] / 2); json = render();
+  }
+  return { json, sent: cur, notes: items.map((it, i) => (cur[i] < it.full.length ? `Sent ${cur[i].toLocaleString('en-US')} of ${it.full.length.toLocaleString('en-US')} ${it.name}${newest ? ' (the newest)' : ''}.` : null)).filter(Boolean) };
+}
+
+function buildPayload({ feature, mode, caseRecord, result, alias = 'CASE-1', narratives = false, identifiers, dateShift = false, offsetDays, caps } = {}) {
   if (!Object.prototype.hasOwnProperty.call(FEATURES, feature)) throw bp('feature must be one of ' + Object.keys(FEATURES).join(', '));
   if (!PAYLOAD_MODES.includes(mode)) throw bp('mode must be v1, v2 or v4 (V3 and V5 are not offered for case data yet)');
   if (typeof alias !== 'string' || !ALIAS_RE.test(alias)) throw bp('alias must look like CASE-1');
+  const cp = cleanCaps(caps);
   const ids = [...(identifiers === undefined ? [] : Array.isArray(identifiers) ? identifiers : (() => { throw bp('identifiers must be a list of text'); })()), ...(caseRecord && caseRecord.patient ? [caseRecord.patient.id, caseRecord.patient.caseKey, caseRecord.patient.name, caseRecord.patient.mrn].filter(x => typeof x === 'string') : [])];
   const d = makeDeid({ identifiers: ids, dateShift: dateShift === true && mode === 'v4' ? true : false, offsetDays });
   if (dateShift === true && mode !== 'v4') d.shifted = true;
   const b = FEATURES[feature] === 'case' ? caseRecordPayload(caseRecord, mode, alias, narratives === true, d) : resultPayload(result, mode, alias, d);
-  const out = { feature, mode, alias, ...b };
+  const isCase = FEATURES[feature] === 'case', p = b.payload;
+  const items = isCase ? Object.keys(p.records).map(k => ({ name: LABEL[k] || k, key: k, full: p.records[k], write: rows => { if (rows.length) p.records[k] = rows; else delete p.records[k]; } }))
+    : p.sections.map((sec, i) => ({ name: sec.title, full: sec.rows, write: rows => { sec.rows = rows; } }));
+  const cap = applyCaps(p, items, isCase && mode === 'v4', cp);
+  const counts = isCase ? Object.fromEntries(items.map((it, i) => [it.key, cap.sent[i]]).filter(x => x[1] > 0)) : b.counts;
+  const categories = isCase ? b.categories.filter(c => !items.some(it => it.key === c) || counts[c] > 0) : b.categories;
+  const out = { feature, mode, alias, payload: p, counts, categories, notes: [...b.notes, ...cap.notes], bytes: Buffer.byteLength(cap.json, 'utf8'), payloadHash: sha256(cap.json) };
   Object.defineProperty(out, 'shiftDays', { value: d.days, enumerable: false });   // server side only: never in the payload, the audit or JSON
   return out;
 }
 
-module.exports = { buildPayload, FEATURES, PAYLOAD_MODES, getConfig, publicView, cleanSave, saveSettings, caseDataEnabled, createClient, LlmError, OR_URL, HTTP_MSG };
+module.exports = { serialize, sha256, buildPayload, FEATURES, PAYLOAD_MODES, getConfig, publicView, cleanSave, saveSettings, caseDataEnabled, createClient, LlmError, OR_URL, HTTP_MSG };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), { createStub } = require('./llm-stub'), stub = await createStub();
@@ -220,6 +259,9 @@ module.exports.selftest = async () => {
     const p2 = buildPayload({ feature: 'case-summary', mode: 'v2', caseRecord: rec }), p4 = buildPayload({ feature: 'case-summary', mode: 'v4', caseRecord: rec });
     assert.ok(!/p1|2019|Type 2/.test(JSON.stringify(p2.payload)) && /2019/.test(JSON.stringify(p4.payload)));
     assert.throws(() => buildPayload({ feature: 'case-ask', mode: 'v3', caseRecord: rec }), /not offered/);
+    const big = { patient: {}, labs: Array.from({ length: 50 }, (_, i) => ({ code: 'c' + i, date: '2020-01-' + String(i % 28 + 1).padStart(2, '0') })) };
+    const cp = buildPayload({ feature: 'case-ask', mode: 'v4', caseRecord: big, caps: { maxRecords: 10 } });
+    assert.strictEqual(cp.payload.records.labs.length, 10); assert.strictEqual(cp.payloadHash, sha256(serialize(cp.payload))); assert.ok(cp.notes.some(n => /Sent 10 of 50 labs/.test(n)));
     const sh = buildPayload({ feature: 'case-summary', mode: 'v4', caseRecord: rec, dateShift: true, offsetDays: 10 });
     assert.ok(/2019-03-12/.test(JSON.stringify(sh.payload)) && !/2019-03-02/.test(JSON.stringify(sh)) && !('shiftDays' in JSON.parse(JSON.stringify(sh))));
   } finally { await stub.close(); }
