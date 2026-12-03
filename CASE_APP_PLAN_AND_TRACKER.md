@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 21 | 7 | F2b |
+| F LLM | 21 | 8 | F2c |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F2a2-2026-12-03.zip`. Repo HEAD when cloned: `4981f95` (the tracker said `561c77a`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F2b-2026-12-03.zip`. Repo HEAD when cloned: `37cf47c` (the tracker said `4981f95`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F2b | case-F2b-2026-12-03.zip | `index.html` (workspace: AI (LLM) button replaces the disabled one; panel with DISC-1 disclaimer, attestation tick, Accept; header badge follows `GET /api/llm/status`), `test/llm-panel-ui.test.js` (7 tests). No case data is sent; the panel shows nothing else until F2c | Not run yet (zip first), only syntax checks of the page scripts and the test file. Cloned HEAD `37cf47c` differs from the tracker's `4981f95`; not checked further. Earlier unrun: see the F0 to F2a2 lines | |
 | 2026-12-03 | F2a2 | case-F2a2-2026-12-03.zip | `server.js` (mounts `llm-routes.js`), `security.js` (`llm/status` joins the `data.view` rule), `vendor-pin.json`, `test/llm-routes.test.js` (2 real-server tests), `test/permissions.test.js` (2 POLICY entries), `test/audit.test.js` (1 classify check). Found: the row asked for a matrix entry for a gated case-data path, but none exists until F2c; F2c must add its own | `llm-routes`, `permissions`, `audit`, `vendor`, `scaffold` tests: 36 tests, 35 pass, 0 fail, 1 skip (cohort checkout), Node 22. Full suite not run; no breakage checks | |
 | 2026-12-03 | F2a1 | case-F2a1-2026-12-03.zip | `llm-routes.js` (new, `--selftest`: `register`, `requireCaseData`, `hasConsent`, `sessionHash`), `test/llm-routes.test.js` (14 tests, bare app with a stub pool). Session is identified by the `vr_session` cookie (hashed with a prefix, token never stored); no `security.js` change. Gate order: switch, then consent | `test/llm-routes.test.js`: 14 tests, 14 pass, 0 fail, Node 22 (after `npm ci`); `node llm-routes.js --selftest` passes. Not mounted, so no real-server run. Full suite not run; no breakage checks | |
 | 2026-12-03 | (split) | case-F2a-split-2026-12-03.zip | F2a split into F2a1 (`llm-routes.js`: status, consent, 403 gate) and F2a2 (mount, audit rule, permission matrix, real-server test); F2b now needs F2a2 (tracker only). Found: `llm_consent` table and the `llm.consent` audit rule already exist; no rule for `GET /api/llm/status`. Still no row builds the LLM settings and test routes (see the F1a line): say if you want one | n/a | |
@@ -351,7 +352,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F2a | F1d | (split 2026-12-03: handlers with the consent store, plus mount, permission, audit rule, vendor pin and matrix entries touch 3 source files and a vendored file; same split as E4a2 and E5b1) | SPLIT | 2026-12-03 | §9.1, §10 | Replaced by F2a1 and F2a2. |
 | F2a1 | F1d | `llm-routes.js` (new, `--selftest`): `register(app, {pool, env})` with `GET /api/llm/status` (switch on/off, disclaimer version `DISC-1`, whether this user and session has consented, model set or not; never the key) and `POST /api/llm/consent` (body `attested:true` exactly and `version:"DISC-1"`, written to `llm_consent` with a hash of the session id); exported gate `requireCaseData` answering 403 `LLM_DISABLED` (switch off) or 403 `LLM_NO_CONSENT` before anything else runs. Bare-app test with a stub pool. Not mounted. | DONE | 2026-12-03 | §9.1, §9.2 | `llm-routes.js`: status, consent (attested exactly true, version DISC-1), gate `requireCaseData` fails closed. Per session, user and version; session hash only. Not mounted. Tests pass. |
 | F2a2 | F2a1 | Mount in `server.js`; audit rule for `GET /api/llm/status` in `security.js` (accept-local, pin update; the consent rule exists); permission matrix entries for status, consent and one gated case-data path; real-server test (needs `llm_consent`). | DONE | 2026-12-03 | §10 | Mounted in `server.js`; `GET /api/llm/status` audited as `data.view` (pin updated); matrix and audit tests, 2 real-server tests. No gated case-data route exists yet, so the gate is only tested on a bare app. |
-| F2b | F2a2, B4a | LLM panel UI: `DISC-1` disclaimer banner and attestation checkbox gate; header amber badge. | TODO |  | §9.1 | Disclaimer text from §9.1 verbatim |
+| F2b | F2a2, B4a | LLM panel UI: `DISC-1` disclaimer banner and attestation checkbox gate; header amber badge. | DONE | 2026-12-03 | §9.1 | Panel in the workspace: DISC-1 text as in §9.1, tick gate, Accept posts to consent; badge on only while the server says consented. Tests not run yet. |
 | F2c | F2b | Preview and Send: `/api/llm/case/preview` shows exact payload, size, categories; separate Send; audit `llm.case_data_sent`; egress badge on results. Test fail-closed without preview. | TODO |  | §9.2 |  |
 | F3a | F1a, D1c3 | Query tier part 1: question to one read-only SELECT over case-scoped views; prompt plus validator enforcing mode rules; no patient data sent. | TODO |  | §7.2 | Pattern: cohort `checkQuery` (grep) |
 | F3b | F3a, F2b | Query tier part 2: one automatic repair, review/edit box, run on read-only connection; UI. | TODO |  | §7.2 |  |

@@ -570,7 +570,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <h3 class="bkh">Intelligence panels</h3>
   <div class="exrow" role="group" aria-label="Intelligence panels">
     <button type="button" aria-pressed="true">Templates</button>
-    <button type="button" disabled title="The LLM panel arrives in phase F.">LLM (later)</button>
+    <button id="llmToggle" type="button" aria-pressed="false" aria-controls="llmPanel">AI (LLM)</button>
     <button type="button" disabled title="The Marketplace is locked until phase J.">Marketplace (later)</button>
   </div>
   <p class="muted">Templates are fixed sequences of the built-in analytics. They run on the cases in the basket, in the mode chosen in the header, with the context above. Nothing leaves this server.</p>
@@ -587,6 +587,20 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   </div>
   <p class="muted">Marketplace templates are not available yet. A template you save here is private to you, is marked "not reviewed" when it runs, and cannot contain code: only the JSON settings of its steps can be changed.</p>
   <div id="tpEditor" aria-live="polite"></div>
+<div id="llmPanel" class="llmpanel" hidden>
+  <h3 class="bkh">AI (LLM) panel</h3>
+  <p id="llmState" class="muted" role="status">Checking the AI settings...</p>
+  <div id="llmDisc" class="llmdisc" hidden>
+    <p><strong>Data leaves this app when you use the AI features in this section.</strong></p>
+    <p>The Query-tier features send only your question and the names of tables and columns. The <strong>case-data features</strong> (case summary, ask about this case, result insights, AI case explorer) send <strong>clinical data of the selected case</strong> to an external large-language-model service, through OpenRouter and the model provider you chose in settings. What is sent depends on the mode you picked (V1 text only, V2 codes without dates, V4 codes with dates) and on the de-identification options below. You can see the exact payload before it is sent.</p>
+    <p><strong>Use only de-identified data that is ethically approved and legally permitted for this use.</strong> Do not enter identifiable patient data. The app's own de-identification options reduce what is sent but do not make identifiable data safe to send; you are responsible for the data you load.</p>
+    <p>AI output can be wrong, incomplete or invented. It is not medical advice, not a diagnosis and not a treatment recommendation. A qualified clinician must check every statement against the source record. This is a prototype for synthetic data and has not been clinically reviewed.</p>
+    <p class="muted">Disclaimer version <span id="llmVer"></span>.</p>
+    <label class="llmtick"><input id="llmAttest" type="checkbox"> I confirm the loaded data is de-identified and its use here is ethically approved and legally permitted, I understand that case data will be sent to an external AI service, and I accept this for this session.</label>
+    <div class="exrow"><button id="llmAccept" type="button" disabled>Accept for this session</button></div>
+  </div>
+  <p id="llmNext" class="muted" hidden>The AI features open here in the next steps. Nothing is sent yet.</p>
+</div>
 </section>
 <style>
 .bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
@@ -997,6 +1011,50 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run);
     document.addEventListener('basket-changed', () => { clearList(); tp.busy = false; enable(); say(S.basket.length ? 'The basket changed. Suggest again if you want suggestions for it.' : 'Add cases to the basket to suggest or run a template.'); });
     enable(); loadList();
+  });
+})();
+</script>
+<style>.llmpanel{border:1px solid var(--warn);border-radius:6px;padding:4px 12px 10px;margin:10px 0;background:var(--panel)} .llmdisc{border-left:4px solid var(--warn);padding-left:10px} .llmtick{display:flex;gap:8px;align-items:flex-start;margin:8px 0}</style>
+<script>
+  // LLM panel (row F2b). Shows the DISC-1 disclaimer and the attestation gate; the server (GET /api/llm/status, POST /api/llm/consent) decides whether
+  // this session has accepted. The header badge is on only while the server says the session consented. No case data is sent here and nothing is stored in the browser.
+(function () {
+  const lm = { token: 0, st: null };
+  const DISC = 'DISC-1';
+  const say = (t, bad) => { const m = $('llmState'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  function render() {
+    const st = lm.st, disc = $('llmDisc'), accept = $('llmAccept'), tick = $('llmAttest');
+    const on = !!(st && st.caseDataEnabled && st.consented);
+    setLlmBadge(on);
+    $('llmNext').hidden = !on;
+    if (!st) { disc.hidden = true; return; }
+    if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
+    if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' for this session.' + (st.configured ? '' : ' No AI model is set up yet.')); return; }
+    disc.hidden = false; $('llmVer').textContent = st.disclaimerVersion || DISC;
+    accept.disabled = !tick.checked;
+    say('Read the disclaimer and tick the box to use the AI features in this session.');
+  }
+  async function load() {
+    const t = ++lm.token;
+    try { const j = await api('/api/llm/status'); if (t !== lm.token) return; lm.st = j; }
+    catch (e) { if (t !== lm.token) return; lm.st = null; setLlmBadge(false); $('llmDisc').hidden = true; say(e.message, true); return; }
+    render();
+  }
+  async function accept() {
+    if (!$('llmAttest').checked) { say('Tick the confirmation box first.', true); return; }
+    const t = ++lm.token; $('llmAccept').disabled = true;
+    try { const j = await api('/api/llm/consent', { method: 'POST', body: { attested: true, version: lm.st && lm.st.disclaimerVersion || DISC } }); if (t !== lm.token) return; lm.st = j; $('llmAttest').checked = false; render(); }
+    catch (e) { if (t !== lm.token) return; render(); say(e.message, true); }
+  }
+  function toggle() {
+    const b = $('llmToggle'), p = $('llmPanel'), open = p.hidden;
+    p.hidden = !open; b.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (open) load();
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('llmToggle').addEventListener('click', toggle); $('llmAccept').addEventListener('click', accept);
+    $('llmAttest').addEventListener('change', () => { $('llmAccept').disabled = !($('llmAttest').checked && lm.st && lm.st.caseDataEnabled && !lm.st.consented); });
+    load();
   });
 })();
 </script>
