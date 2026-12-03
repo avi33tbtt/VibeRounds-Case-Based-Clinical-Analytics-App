@@ -45,6 +45,7 @@ test('profiles lists default plus the five case profiles', async () => {
     assert.strictEqual(r.status, 200);
     assert.deepStrictEqual(r.json.profiles, ['default', 'rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates']);
     assert.strictEqual(r.json.limits.count.max, 200);
+    assert.deepStrictEqual(r.json.codings, ['full', 'partial', 'none', 'dx_only']);
   } finally { await s.close(); }
 });
 
@@ -74,6 +75,24 @@ test('generate refuses bad input with 400 (count over 200, years, profile, seed 
       assert.strictEqual(r.status, 400, JSON.stringify(body)); assert.strictEqual(r.json.success, false);
     }
     assert.strictEqual((await s.call('POST', '/api/synthetic/generate', 'admin', { count: 200, years: 1, profile: 'sparse' })).status, 200, 'count 200 is allowed');
+  } finally { await s.close(); }
+});
+
+test('generate: coding option is applied, echoed in the summary, and bad values get 400', async () => {
+  const s = await setup();
+  try {
+    const gen = body => s.call('POST', '/api/synthetic/generate', 'admin', { count: 8, years: 3, seed: 'cod', ...body });
+    const full = await gen({ coding: 'full' }), none = await gen({ coding: 'none' }), dx = await gen({ coding: 'dx_only' }), part = await gen({ coding: 'partial' });
+    for (const r of [full, none, dx, part]) assert.strictEqual(r.status, 200);
+    assert.strictEqual(none.json.summary.coding, 'none');
+    assert.strictEqual(full.json.summary.uncoded, undefined, 'full: nothing uncoded');
+    assert.strictEqual(none.json.summary.uncoded.share_pct, 100, 'none: every coded record loses its code');
+    assert.strictEqual(dx.json.summary.uncoded.uncoded.dx, 0, 'dx_only keeps diagnoses coded');
+    assert.ok(dx.json.summary.uncoded.uncoded.rx > 0, 'dx_only strips drugs');
+    assert.ok(part.json.summary.uncoded.share_pct > 0 && part.json.summary.uncoded.share_pct < 100, 'partial: some');
+    assert.strictEqual((await gen({})).json.summary.coding, undefined, 'no coding unless asked');
+    assert.strictEqual((await gen({ coding: '' })).status, 200, 'empty means not asked');
+    for (const bad of ['banana', 'FULL ', 5, {}, '__proto__']) assert.strictEqual((await gen({ coding: bad })).status, 400, JSON.stringify(bad));
   } finally { await s.close(); }
 });
 
