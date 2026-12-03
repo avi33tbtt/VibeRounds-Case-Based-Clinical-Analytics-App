@@ -23,7 +23,7 @@
 
 const { LlmError } = require('./llm');
 const T = require('./terminology');
-const { checkCriteria } = require('./security');
+const { checkCriteria } = require('./security').sqlGuard;
 
 const MODES = ['v1', 'v2', 'v4'], MAX_Q = 600, MAX_SQL = 8000;
 const QUERY_ALIASES = ['p', 'dx', 'ob', 'rx', 'pr', 'en', 'al', 'im'];
@@ -95,7 +95,7 @@ function checkQuery(sql, mode) {
   const m = typeof mode === 'string' ? mode.toLowerCase() : '';
   if (!MODES.includes(m)) return { ok: false, error: 'Mode must be V1, V2 or V4 (V3 and V5 are not offered yet).' };
   if (typeof sql !== 'string' || !sql.trim()) return { ok: false, error: 'The query is empty.' };
-  const s = sql.trim().replace(/;+\s*$/, '');
+  const s = sql.trim().replace(/[\s;]+$/, '');
   if (s.length > MAX_SQL) return { ok: false, error: `The query is too long (limit ${MAX_SQL} characters).` };
   const g = checkCriteria(s);
   if (!g.ok) return { ok: false, error: String(g.error).replace('Cohort criteria', 'The query') };
