@@ -28,10 +28,15 @@
 //   POST /api/llm/insights  body { previewId } behind requireCaseData: an `insights` preview only, fixed instructions, same reply as ask.
 //   Next steps (row F5b). Preview as for insights with feature "next-steps". Send: POST /api/llm/next-steps body { previewId, tried?: { analytics, questions } }
 //   behind requireCaseData. Reply { success, suggestions, notes, egress, preview } (llm-nextsteps.js).
+//   AI settings (row F8a; admin only, permission settings:llm in security.js):
+//   GET  /api/llm/settings   { success, hasKey, keyLast4, model, keySource, modelSource }   never the key
+//   POST /api/llm/settings   body { apiKey?, model? } saved in app_settings (a saved value wins over .env) -> the same view. Audited as settings.llm_update.
+//   POST /api/llm/test       no body used: one tiny call ("Reply OK") with the saved or .env settings -> { success, ok, ms, model, error? }. No case data.
+//   The case-data master switch stays a server setting (LLM_CASE_DATA_ENABLED): it cannot be changed from here.
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
-const { caseDataEnabled, getConfig, buildPayload, createClient } = require('./llm');
+const { caseDataEnabled, getConfig, publicView, cleanSave, saveSettings, buildPayload, createClient } = require('./llm');
 const { planQuery } = require('./llm-query');
 const { EVIDENCE_FORMAT, verifyFindings } = require('./llm-evidence');
 const { createPreviewStore } = require('./llm-preview');
@@ -84,6 +89,22 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
   }
   app.get('/api/llm/status', async (req, res) => {
     try { res.set('Cache-Control', 'no-store'); res.json(await status(req)); } catch (err) { logErr('LLM status failed:', err); res.status(500).json({ success: false, error: 'The AI status could not be read.' }); }
+  });
+  const view = async () => ({ success: true, ...publicView(await getConfig(pool, env)) });
+  app.get('/api/llm/settings', async (req, res) => {
+    try { res.set('Cache-Control', 'no-store'); res.json(await view()); } catch (err) { logErr('LLM settings read failed:', err); res.status(500).json({ success: false, error: 'The AI settings could not be read.' }); }
+  });
+  app.post('/api/llm/settings', async (req, res) => {
+    try { await saveSettings(pool, cleanSave(req.body)); res.set('Cache-Control', 'no-store'); res.json(await view()); }
+    catch (err) {
+      if (err.status === 400) return res.status(400).json({ success: false, code: 'BAD_REQUEST', error: err.message });
+      logErr('LLM settings save failed:', err);
+      res.status(500).json({ success: false, error: /app_settings table is missing/.test(err.message) ? err.message : 'The AI settings could not be saved.' });
+    }
+  });
+  app.post('/api/llm/test', async (req, res) => {
+    try { const r = await client.test(await getConfig(pool, env)); res.set('Cache-Control', 'no-store'); res.json({ success: true, ...r }); }
+    catch (err) { logErr('LLM test failed:', err); res.status(500).json({ success: false, error: 'The test could not be run.' }); }
   });
   app.post('/api/llm/consent', async (req, res) => {
     const b = req.body;

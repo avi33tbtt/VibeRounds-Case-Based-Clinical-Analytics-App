@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 40 | 28 | F6a3 |
+| F LLM | 42 | 30 | F6a3 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F6a2-2026-12-03.zip`. Repo HEAD when cloned: `a6d0d0e` (it holds F6a1). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F8-ai-settings-2026-12-03.zip`. Repo HEAD when cloned: `d92df0c` (it holds F6a2). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F8a, F8b | case-F8-ai-settings-2026-12-03.zip | `llm-routes.js` (settings and test routes), `security.js` (permission rule; `vendor-pin.json`), `index.html` (Connect: AI settings), `test/permissions.test.js` (3 POLICY entries), `test/llm-settings-route.test.js` (3), `test/llm-settings-ui.test.js` (3) | Only syntax checks; tests not run (zip first) | |
 | 2026-12-03 | F6a2 | case-F6a2-2026-12-03.zip | `llm-explore.js` (`buildRoundInstructions`, `parseRound`), `test/llm-explore.test.js` (3 more tests) | Only `node --check`; tests and selftest not run (zip first) | |
 | 2026-12-03 | F6a1 | case-F6a1-2026-12-03.zip | `llm-explore.js` (new, pure, `--selftest`: `createExploreStore`), `test/llm-explore.test.js` (5 tests) | Only `node --check`; tests and selftest not run (zip first) | |
 | 2026-12-03 | (split) | case-F6a-split-2026-12-03.zip | F6a split into F6a1 (session state), F6a2 (round prompt and parser), F6a3 (start, stop, preview), F6a4 (continue), F6a5 (SQL review and run); F6b now needs F6a5 (tracker only) | n/a | |
@@ -410,6 +411,8 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F6b | F6a5 | AI case explorer UI. | TODO |  | §7.2 |  |
 | F7a | F1a, E3b | AI template recommender (concept list only, query tier), marked as AI suggestion. | TODO |  | §7.2 |  |
 | F7b | F7a | AI-drafted template saved as `draft`; cannot run until a person marks `reviewed`. Test. | TODO |  | §7.1 |  |
+| F8a | F1a, F2a2 | **(added on your request)** AI settings routes: `GET/POST /api/llm/settings`, `POST /api/llm/test`, admin only; `.env` keeps working. Test. | DONE | 2026-12-03 | §7.2, §10 | Routes in `llm-routes.js`; permission `settings:llm` in `security.js` (pin updated); key never returned. Tests not run yet. |
+| F8b | F8a | AI settings form on the Connect tab. vm test. | DONE | 2026-12-03 | §8 | Key (password field, cleared on send) and model slug, Save and Test buttons. Case-data switch stays server only. Tests not run yet. |
 
 ## PHASE G: V3 / V5 enrichment
 
