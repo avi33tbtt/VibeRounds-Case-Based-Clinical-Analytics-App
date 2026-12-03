@@ -41,7 +41,7 @@ test('facts per case: names are merged without repeats, counts come per kind, ev
   assert.deepStrictEqual(a.facts.data, { problems: 3, drugs: 2, allergies: 0, labs: 4, encounters: 0, procedures: 0, dates: 9 });
   assert.deepStrictEqual(b.facts.conditions, ['Asthma', 'Chronic kidney disease']);
   assert.ok(r.cases.every(c => checkFacts(c.facts).ok));
-  assert.deepStrictEqual(suggestTemplates(loadTemplates().templates, a.facts).suggestions.map(s => s.key).slice(0, 2), ['diabetes', 'medication-safety']);
+  assert.deepStrictEqual(suggestTemplates(loadTemplates().templates, a.facts).suggestions.map(s => s.key).slice(0, 4), ['diabetes', 'dm2-comprehensive', 'dm2-htn-cardiometabolic', 'medication-safety']);
 });
 
 test('with an as-of date: V4 problem list, later records are not counted, and the text limit is stated', async () => {
