@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan tasks 2.1-2.4: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening` and `dm2-safety`. Stub pool only.
+// Checks for plan tasks 2.1-2.5: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` and `dm2-complications`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -153,4 +153,46 @@ test('dm2-safety V2: undated eGFR is a prompt only; advanced CKD coded outweighs
 test('dm2-safety V1: drug, CKD and eGFR are read from text, a negated mention is not', async () => {
   const r = await stub({ rx1: [{ patient_id: 'p1', label: 'metformin daily', n: 2 }, { patient_id: 'p2', label: 'not on insulin', n: 1 }], dx1: [{ patient_id: 'p1', label: 'CKD stage 4', n: 1 }], ob1: [{ patient_id: 'p1', label: 'eGFR 28', n: 1 }] }).run(safety({ mode: 'v1' }));
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 2, 2, 0, 0, 1, 0, 28, 'text read'], ['p2', 1, 0, 0, 0, 0, 0, null, 'text read']]);
+});
+
+const compl = (o = {}) => req({ analyticId: 'dm2-complications', ...o });
+const lat = (v, d, o = {}) => ({ patient_id: 'p1', v, d, ...o });
+
+test('dm2-complications is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'dm2-complications');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('dm2-complications V4: stages, categories and gaps are judged only with demo thresholds; a case without data says not enough coded data', async () => {
+  const rows = { dx4: [dxRow('I25.10'), dxRow('I10'), dxRow('E11.3'), dxRow('N18.3')], rx4: [rx('617310', { first: '2023-01-01', last: '2022-01-01' })],
+    egd4: [lat(50, '2024-05-01')], uc4: [lat(120, '2024-05-01')], ld4: [lat(85, '2024-05-01')], bm4: [lat(32, '2024-05-01')], pt4: [{ patient_id: 'p1', birth: '1960-01-01' }] };
+  const run = (params = { demoThresholds: true }) => stub(rows).run(compl({ mode: 'v4', asOf: '2024-07-01', params }));
+  const a = await run(); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
+  assert.strictEqual(col4(a, 'Complications coded'), 'CKD, retinopathy, CAD'); assert.strictEqual(col4(a, 'CKD stage by eGFR (demo)'), 'G3a'); assert.strictEqual(col4(a, 'Albuminuria category (demo)'), 'A2');
+  assert.strictEqual(col4(a, 'Statin (demo)'), 'not recorded (gap to review: ASCVD coded)'); assert.strictEqual(col4(a, 'ACEi / ARB (demo)'), 'not recorded (gap to review: hypertension or albuminuria)');
+  assert.strictEqual(col4(a, 'SGLT2i or GLP1-RA (demo)'), 'not recorded (gap to review)'); assert.strictEqual(col4(a, 'LDL goal (demo)'), 'above goal (goal below 70)');
+  assert.strictEqual(col4(a, 'Aspirin (demo)'), 'not recorded (gap to review: ASCVD coded)'); assert.strictEqual(col4(a, 'Gaps to review (demo)'), 5); assert.strictEqual(col4(a, 'Obesity (demo)'), 'yes');
+  assert.strictEqual(a.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const off = await run({}); assert.ok(!off.sections[0].cols.some(c => /demo/.test(c))); assert.strictEqual(col4(off, 'Latest eGFR'), 50); assert.strictEqual(col4(off, 'Latest UACR (mg/g)'), 120);
+});
+
+test('dm2-complications V4: a younger case without ASCVD, treated, at goal has no gaps', async () => {
+  const rows = { dx4: [dxRow('E11.9')], rx4: ['617310', '314077', '1545653'].map(c => rx(c, { first: '2023-01-01', last: '2024-06-01' })), egd4: [lat(95, '2024-05-01')], uc4: [lat(10, '2024-05-01')], ld4: [lat(90, '2024-05-01')], pt4: [{ patient_id: 'p1', birth: '1985-01-01' }] };
+  const r = await stub(rows).run(compl({ mode: 'v4', asOf: '2024-07-01', params: { demoThresholds: true } }));
+  assert.deepStrictEqual([col4(r, 'CKD stage by eGFR (demo)'), col4(r, 'Albuminuria category (demo)'), col4(r, 'Statin (demo)'), col4(r, 'ACEi / ARB (demo)'), col4(r, 'LDL goal (demo)'), col4(r, 'Aspirin (demo)'), col4(r, 'Gaps to review (demo)')],
+    ['G1', 'A1', 'recorded', 'recorded', 'at goal (below 100)', 'no flag', 0]);
+});
+
+test('dm2-complications V2: worst undated values; age-based statin rule and LDL need dates; no coded data says not enough coded data', async () => {
+  const rows = { dx2: [dxRow('N18.4'), dxRow('I63.9')], rx2: [rx('243670'), rx(null)], eg2: [{ patient_id: 'p1', v: 22 }], uc2: [{ patient_id: 'p1', v: 400 }] };
+  const r = await stub(rows).run(compl({ params: { demoThresholds: true } })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.strictEqual(col4(r, 'CKD stage by eGFR (demo, undated)'), 'G4'); assert.strictEqual(col4(r, 'Albuminuria category (demo, undated)'), 'A3');
+  assert.strictEqual(col4(r, 'LDL goal (demo)'), 'needs dates: V4'); assert.strictEqual(col4(r, 'Aspirin (demo)'), 'recorded (secondary prevention)');
+  assert.strictEqual(col4(r, 'Statin (demo)'), 'not recorded (gap to review: ASCVD coded)'); assert.strictEqual(r.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const off = await stub(rows).run(compl()); assert.ok(!off.sections[0].cols.some(c => /demo/.test(c)));
+});
+
+test('dm2-complications V1: complications and drugs are read from text, a negated mention is not', async () => {
+  const r = await stub({ dx1: [{ patient_id: 'p1', label: 'diabetic retinopathy', n: 1 }, { patient_id: 'p2', label: 'no CKD', n: 1 }], rx1: [{ patient_id: 'p1', label: 'atorvastatin 20', n: 1 }], ob1: [{ patient_id: 'p1', label: 'eGFR 55', n: 1 }] }).run(compl({ mode: 'v1' }));
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 'retinopathy', 'statin', 55, 'text read'], ['p2', 'none named', null, null, 'text read']]);
 });
