@@ -581,6 +581,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   </div>
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
   <div id="tpList" aria-live="polite"></div>
+  <div class="exrow">
+    <button id="tpEdit" type="button" disabled>Edit step settings of the selected template</button>
+    <button id="tpMkt" type="button" disabled title="The Marketplace is locked until phase J.">Marketplace templates (later)</button>
+  </div>
+  <p class="muted">Marketplace templates are not available yet. A template you save here is private to you, is marked "not reviewed" when it runs, and cannot contain code: only the JSON settings of its steps can be changed.</p>
+  <div id="tpEditor" aria-live="polite"></div>
 </section>
 <style>
 .bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
@@ -868,7 +874,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const titleOf = key => { const t = tp.list.find(x => x.key === key); return t ? t.title : key; };
   function enable() {
     const some = S.basket.length > 0;
-    $('tpSuggest').disabled = !some || tp.busy; $('tpRun').disabled = !some || tp.busy || !tp.list.length; $('tpSelect').disabled = !tp.list.length;
+    $('tpSuggest').disabled = !some || tp.busy; $('tpRun').disabled = !some || tp.busy || !tp.list.length; $('tpSelect').disabled = !tp.list.length; $('tpEdit').disabled = tp.busy || !tp.list.length;
   }
   const clearList = () => { tp.token++; wipe($('tpList')); };
   function check() {   // -> true when a request may go out
@@ -876,12 +882,14 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (!S.context) { say('Fix the case context form first; it has an error.', true); return false; }
     return true;
   }
-  async function loadList() {
+  async function loadList(keep) {
     try {
       const d = await api('/api/templates'); tp.list = Array.isArray(d.templates) ? d.templates : [];
       const sel = $('tpSelect'); wipe(sel);
       for (const t of tp.list) { const o = el('option', `${t.title} (${t.status})`); o.value = t.key; sel.appendChild(o); }
-      if (tp.list.length) sel.value = tp.list[0].key;
+      const mine = Array.isArray(d.userTemplates) ? d.userTemplates : [];
+      for (const t of mine) { const o = el('option', `${t.title} (saved by you)`); o.value = t.key; sel.appendChild(o); tp.list.push({ key: t.key, title: t.title, status: 'user' }); }
+      if (tp.list.length) sel.value = keep && tp.list.some(x => x.key === keep) ? keep : tp.list[0].key;
       if (d.errors && d.errors.length) say(`${d.errors.length} template file(s) could not be loaded and are left out.`, true);
     } catch (e) { tp.list = []; say(e.message, true); }
     enable();
@@ -928,7 +936,64 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     } catch (e) { if (t === tp.token) say(e.message, true); }
     finally { if (t === tp.token) { tp.busy = false; enable(); } }
   }
+  // Part 2 (row E4b5): edit the JSON settings (params, optional) of each step of the selected template and save the result as the user's own
+  // template (POST /api/templates/user, or PUT when the key is the selected saved template's). Nothing else can be edited; the server checks the body.
+  const KEYRE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+  const ed = { body: null, id: null };
+  async function openEditor() {
+    if (tp.busy) return;
+    const key = $('tpSelect').value, box = $('tpEditor'); if (!key) return;
+    const t = ++tp.token; tp.busy = true; enable(); say('Opening...');
+    try {
+      let body, id = null;
+      if (key.startsWith('user:')) {
+        const d = await api('/api/templates/user'); const hit = (d.templates || []).find(x => 'user:' + x.key === key);
+        if (!hit) throw new Error('That saved template was not found.'); body = hit.template; id = hit.id;
+      } else body = tp.list.find(x => x.key === key);
+      if (t !== tp.token) return;
+      if (!body || !Array.isArray(body.steps)) throw new Error('That template cannot be edited.');
+      ed.body = body; ed.id = id; wipe(box);
+      box.appendChild(el('strong', 'Edit settings of "' + body.title + '"'));
+      body.steps.forEach((s, i) => {
+        const row = el('div'); row.appendChild(el('p', `Step ${i + 1}: ${s.analytic} (modes ${s.modes.join(', ')})`));
+        const ta = el('textarea'); ta.value = JSON.stringify(s.params); ta.setAttribute('data-params', String(i)); ta.setAttribute('aria-label', `Settings of step ${i + 1} as JSON`); ta.setAttribute('rows', '2'); row.appendChild(ta);
+        const lab = el('label', ' optional step '); const cb = el('input'); cb.setAttribute('type', 'checkbox'); cb.checked = s.optional === true; cb.setAttribute('data-optional', String(i)); lab.appendChild(cb); row.appendChild(lab);
+        box.appendChild(row);
+      });
+      const k = el('input'); k.setAttribute('aria-label', 'Key of the saved template'); k.value = id ? body.key : ''; k.setAttribute('data-field', 'key'); k.setAttribute('placeholder', 'my-template-key');
+      const ti = el('input'); ti.setAttribute('aria-label', 'Title of the saved template'); ti.value = body.title; ti.setAttribute('data-field', 'title');
+      const sv = el('button', id ? 'Save changes' : 'Save as my template'); sv.setAttribute('type', 'button'); sv.addEventListener('click', save);
+      const cx = el('button', 'Close'); cx.setAttribute('type', 'button'); cx.addEventListener('click', () => { wipe(box); say('Editor closed.'); });
+      const kl = el('label', 'Key '), tl = el('label', ' Title '); kl.appendChild(k); tl.appendChild(ti);
+      for (const n of [kl, tl, sv, cx]) box.appendChild(n);
+      say('Change the JSON settings, give the template a key and a title, then save.');
+    } catch (e) { if (t === tp.token) say(e.message, true); }
+    finally { if (t === tp.token) { tp.busy = false; enable(); } }
+  }
+  const find = (n, attr, v) => { if (n.attrs && n.attrs[attr] === v) return n; for (const c of n.children || []) { const r = find(c, attr, v); if (r) return r; } return null; };
+  async function save() {
+    if (tp.busy || !ed.body) return;
+    const box = $('tpEditor'), key = find(box, 'data-field', 'key').value.trim(), title = find(box, 'data-field', 'title').value.trim();
+    if (!KEYRE.test(key)) return say('The key must be 1 to 40 characters: lower-case letters, digits and "-", not starting with "-".', true);
+    if (!title) return say('Give the template a title.', true);
+    const steps = [];
+    for (let i = 0; i < ed.body.steps.length; i++) {
+      let p; try { p = JSON.parse(find(box, 'data-params', String(i)).value); } catch { return say(`Step ${i + 1}: the settings are not valid JSON.`, true); }
+      if (p === null || typeof p !== 'object' || Array.isArray(p)) return say(`Step ${i + 1}: the settings must be a JSON object, such as {} .`, true);
+      steps.push({ ...ed.body.steps[i], params: p, optional: find(box, 'data-optional', String(i)).checked === true });
+    }
+    const template = { ...ed.body, key, title, steps }; delete template.status;
+    const put = ed.id !== null && key === ed.body.key, t = ++tp.token; tp.busy = true; enable(); say('Saving...');
+    try {
+      await api(put ? '/api/templates/user/' + ed.id : '/api/templates/user', { method: put ? 'PUT' : 'POST', body: { template } });
+      if (t !== tp.token) return;
+      wipe(box); ed.body = null; ed.id = null; tp.busy = false;
+      await loadList('user:' + key); say(`Saved "${title}" as your own template (not reviewed). It is in the list as "saved by you".`);
+    } catch (e) { if (t === tp.token) say(e.message, true); }
+    finally { if (t === tp.token) { tp.busy = false; enable(); } }
+  }
   document.addEventListener('DOMContentLoaded', () => {
+    $('tpEdit').addEventListener('click', openEditor);
     $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run);
     document.addEventListener('basket-changed', () => { clearList(); tp.busy = false; enable(); say(S.basket.length ? 'The basket changed. Suggest again if you want suggestions for it.' : 'Add cases to the basket to suggest or run a template.'); });
     enable(); loadList();
