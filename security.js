@@ -724,6 +724,7 @@ const RULES = [
   ['POST',   /^\/api\/llm\/query\/run$/, 'llm.query_run', 'analytics', { capture: 'caseq' }],   // the SQL run, mode, number of cases; never the result or patient ids
   ['POST',   /^\/api\/llm\/explore\/start$/, 'llm.explore_start', 'llm'],          // F6a3: starts or stops an exploration; nothing is sent
   ['POST',   /^\/api\/llm\/explore\/stop$/, 'llm.explore_stop', 'llm'],
+  ['POST',   /^\/api\/llm\/explore\/review$/, 'llm.explore_review', 'analytics', { capture: 'explorev' }],   // F6a5: decision, number of cases and the SQL run (if edited or approved); never the result or patient ids
   ['POST',   /^\/api\/llm\/case\/preview$/, 'llm.preview', 'llm'],                // builds a payload, sends nothing
   ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary)|insights|next-steps|explore\/.*)$/, null, null],   // llm.js records llm.case_data_sent
   // reads of aggregate data (counts, code lists): recorded, at most once per person and path every 30 s
@@ -751,6 +752,7 @@ const CAPTURE = {
   research: b => ({ params: scalars(b.spec) }),
   caserun: b => ({ analytic: clean(b.id, 60), mode: clean(b.mode, 10), params: scalars(b.args), cases: Array.isArray(b.cases) ? b.cases.length : undefined, enrich: Array.isArray(b.enrich) ? b.enrich.slice(0, 8).map(x => clean(x, 10)).join(',') : undefined }),
   sql: b => ({ mode: clean(b.mode, 10), ...sqlInfo(b.sql, 'sql'), question: clean(b.question, 200) }),
+  explorev: b => ({ decision: clean(b.decision, 10), cases: Array.isArray(b.cases) ? b.cases.length : undefined, ...sqlInfo(b.sql, 'sql') }),
   caseq: b => ({ mode: clean(b.mode, 10), cases: Array.isArray(b.cases) ? b.cases.length : undefined, ...sqlInfo(b.sql, 'sql') }),
   cohort: b => ({ ...sqlInfo(b.criteria_sql, 'criteria'), population: clean(b.population_scope, 80) })
 };

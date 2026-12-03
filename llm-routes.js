@@ -40,6 +40,10 @@
 //   POST /api/llm/explore/continue  (row F6a4) body { exploreId, previewId } behind requireCaseData. Sends the preview made for THIS exploration's next round
 //   (any other preview is 409 and nothing is sent), checks the reply (llm-explore.js parseRound) and logs the round. Reply { success, round, findings, counts,
 //   notes, step, next, session, egress, preview }. It never runs the proposed step. A round whose request left this server counts, also when it failed.
+//   POST /api/llm/explore/review  (row F6a5) body { exploreId, decision: "approve"|"reject", cases: [...], sql? } behind requireCaseData. Only while the exploration awaits
+//   review. approve runs the proposed SQL, or the edited sql, in the exploration's mode through runQuery (read-only, re-checked); reply { success, result, rowCount,
+//   truncated, edited, session }: post the Result to the preview route (feature explorer) for the next round. A refused or failed run keeps the review open.
+//   reject runs nothing -> { success, session }. Nothing is sent to the model by this route.
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
@@ -242,6 +246,36 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
         if (llm || (err && err.name === 'ExploreError')) return res.status(err.status).json({ success: false, code: err.code, error: err.message, ...extra });
         logErr('LLM explore round failed:', err || {});
         res.status(500).json({ success: false, code: 'EXPLORE_FAILED', error: 'The round could not be completed.', ...extra });
+      }
+    });
+    // Review of the SQL a round proposed (row F6a5). approve runs it (as proposed or edited) through the read-only runner, which re-checks it; the Result is
+    // returned for the next round's preview. A refused or failed run leaves the review open so the SQL can be edited. reject runs nothing.
+    app.post('/api/llm/explore/review', requireCaseData({ pool, env }), async (req, res) => {
+      const b = req.body;
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return refuse(res, 400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+      if (b.decision !== 'approve' && b.decision !== 'reject') return refuse(res, 400, 'BAD_REQUEST', 'decision must be approve or reject.');
+      if (b.sql !== undefined && (typeof b.sql !== 'string' || b.sql.length > 20000)) return refuse(res, 400, 'BAD_REQUEST', 'sql must be text of at most 20000 characters.');
+      const owner = ownerOf(req); let held = null, id = null;
+      try {
+        const s = explores.get(b.exploreId, owner); id = s.id;
+        const mem = memory.get(id) || { analytics: [], queries: [] };
+        if (s.state !== 'awaiting-review' || !mem.pending || mem.pending.sql === undefined) return refuse(res, 409, 'EXPLORE_NO_REVIEW', 'There is nothing to review.');
+        res.set('Cache-Control', 'no-store');
+        if (b.decision === 'reject') { memory.set(id, { ...mem, pending: null }); return res.json({ success: true, session: explores.review(id, owner, 'rejected') }); }
+        if (!Array.isArray(b.cases)) return refuse(res, 400, 'BAD_REQUEST', 'cases must be a list of case keys.');
+        const basket = require('./cases').parseBasketInput({ keys: b.cases });
+        if (basket.error) return refuse(res, 400, 'BAD_REQUEST', basket.error);
+        const sql = b.sql === undefined ? mem.pending.sql : b.sql, edited = sql !== mem.pending.sql;
+        held = mem; memory.set(id, { ...mem, pending: null });   // taken before the run: a second approve finds nothing to review
+        const out = await runQuery({ getPool: () => (app.locals.readonly && app.locals.readonly.pool) || pool, scope: basket.scope, patientIds: basket.patientIds, mode: s.mode, sql });
+        const session = explores.review(id, owner, 'approved'); held = null;
+        memory.set(id, { ...mem, pending: null, queries: edited ? [...mem.queries, sql] : mem.queries });
+        res.json({ success: true, result: out.result, rowCount: out.rowCount, truncated: out.truncated, edited, session });
+      } catch (err) {
+        if (held) memory.set(id, held);   // the review stays open
+        if (err instanceof EngineError) return refuse(res, err.status, err.code, err.message);
+        if (err && err.name === 'ExploreError') return refuse(res, err.status, err.code, err.message);
+        logErr('LLM explore review failed:', err || {}); refuse(res, 500, 'EXPLORE_FAILED', 'The review could not be completed.');
       }
     });
     // A round can be previewed only while the exploration is ready for one (row F6a3). Claims nothing: continue claims the round when it sends.
