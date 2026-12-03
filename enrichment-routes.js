@@ -6,14 +6,22 @@
 //        -> { success, row }                                   (`reviewOne` in enrichment-review.js)
 //   POST /api/enrichment/bulk-approve   body { domain, minConfidence (0.5 to 1), texts?: [...] }
 //        -> { success, domain, minConfidence, approved }       (`bulkApprove`: only proposed, confirmed rows that have a code at or above the confidence)
-// Both need a signed-in user (the e-mail is stored as `reviewed_by` with the time; without one: 401, fail closed). Permission app:access (as the other case routes);
+//   GET  /api/enrichment/proposals?domain=&status=&limit=&offset=   (row G2b3a) stored proposals and decisions, newest change first (limit 1 to 200, default 50)
+//        -> { success, rows: [{ domain, text, status, assertion, system, code, display, confidence, model, promptVersion, reviewedBy, reviewedAt, bulkApproved }],
+//             counts: { proposed, approved, edited, rejected } (for the domain filter), total (for both filters), limit, offset }. Main pool, strings and codes only; audited as data.view.
+// The two review routes need a signed-in user (the e-mail is stored as `reviewed_by` with the time; without one: 401, fail closed). Permission app:access (as the other case routes);
 // audited by the rules `enrichment.review` and `enrichment.bulk_approve` in security.js, which keep the route and the domain, never the string or the code.
 // Errors: 400 BAD_REQUEST, 401 AUTH_REQUIRED, 404 NOT_FOUND, 409 NO_CODE, 500 INTERNAL (database text never leaves).
 // Row G2b3 adds the list routes the page reads. Self-test:  node enrichment-routes.js --selftest
 
 const express = require('express');
 const { EngineError } = require('./case-analytics');
-const { reviewOne, bulkApprove } = require('./enrichment-review');
+const { reviewOne, bulkApprove, DOMAINS } = require('./enrichment-review');
+
+const STATUSES = ['proposed', 'approved', 'edited', 'rejected'];
+const COLS = 'domain, text_key, status, assertion, system, code, display, confidence::float8 AS confidence, model, prompt_version, reviewed_by, reviewed_at, bulk_approved';
+const one = v => (Array.isArray(v) ? v[v.length - 1] : v);
+const intIn = (v, lo, hi, d) => { v = one(v); if (v === undefined || v === '') return d; if (typeof v !== 'string' || !/^\d{1,6}$/.test(v) || Number(v) < lo || Number(v) > hi) return null; return Number(v); };
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const emailOf = req => (req.user && typeof req.user.email === 'string' ? req.user.email.trim().slice(0, 60) : '');
@@ -32,6 +40,22 @@ function register(app, { pool } = {}) {
     if (!isObj(req.body)) { res.status(400).json({ success: false, code: 'BAD_REQUEST', error: 'Request body must be a JSON object.' }); return null; }
     return emailOf(req);
   };
+  app.get('/api/enrichment/proposals', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const no = (c, m) => res.status(400).json({ success: false, code: 'BAD_REQUEST', error: m });
+    const domain = one(req.query.domain) === undefined || one(req.query.domain) === '' ? null : one(req.query.domain), status = one(req.query.status) === undefined || one(req.query.status) === '' ? null : one(req.query.status);
+    if (domain !== null && !DOMAINS.includes(domain)) return no(400, `domain must be one of ${DOMAINS.join(', ')}.`);
+    if (status !== null && !STATUSES.includes(status)) return no(400, `status must be one of ${STATUSES.join(', ')}.`);
+    const limit = intIn(req.query.limit, 1, 200, 50), offset = intIn(req.query.offset, 0, 1000000, 0);
+    if (limit === null || offset === null) return no(400, 'limit must be 1 to 200 and offset 0 or more.');
+    try {
+      const rows = (await pool.query(`SELECT ${COLS} FROM code_enrichment WHERE ($1::text IS NULL OR domain = $1) AND ($2::text IS NULL OR status = $2) ORDER BY updated_at DESC, id DESC LIMIT $3 OFFSET $4`, [domain, status, limit, offset])).rows;
+      const by = (await pool.query('SELECT status, count(*)::int AS n FROM code_enrichment WHERE ($1::text IS NULL OR domain = $1) GROUP BY status', [domain])).rows;
+      const counts = Object.fromEntries(STATUSES.map(k => [k, 0])); for (const r of by) if (STATUSES.includes(r.status)) counts[r.status] = Number(r.n);
+      res.json({ success: true, rows: rows.map(r => ({ domain: r.domain, text: r.text_key, status: r.status, assertion: r.assertion, system: r.system, code: r.code, display: r.display, confidence: r.confidence === null || r.confidence === undefined ? null : Number(r.confidence), model: r.model, promptVersion: r.prompt_version, reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at, bulkApproved: !!r.bulk_approved })),
+        counts, total: status ? counts[status] : STATUSES.reduce((a, k) => a + counts[k], 0), limit, offset });
+    } catch (err) { fail(res, err); }
+  });
   app.put('/api/enrichment/:domain/decision', parse, async (req, res) => {
     const who = gate(req, res); if (!who) return;
     const b = req.body;
