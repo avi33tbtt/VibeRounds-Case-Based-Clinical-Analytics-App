@@ -32,7 +32,7 @@ const noteOf = key => T.RISKY_PAIRS.find(x => x.a === key || x.b === key);
 
 test('the analytic is registered with V1, V2 and V4 and asks for the extra view columns in V1, V2 and V4', () => {
   const a = C.ANALYTICS.find(x => x.id === 'medication-safety');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1', 'v2', 'v4']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.enrich, ['rx', 'al']);
 });
 
 const r4 = (id, code, o = {}) => ({ patient_id: id, code, n_asof: 1, n_undated: 0, n_after: 0, n_active: 0, n_ended: 0, first_date: null, last_date: null, ...o });
