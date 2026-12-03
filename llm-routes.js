@@ -7,10 +7,16 @@
 //                           a database error answers 500, never "allowed". The model is never called here.
 // Consent is per session and per disclaimer version (plan section 9.2): a new sign-in, or a new version, asks again. The row holds the user id, the
 // version, the time and a hash of the session (never the session token). Nothing from the person's data is read or written.
+//   POST /api/llm/case/preview   (row F2c2; only when `loadCase` is given) body { case, feature: "case-summary"|"case-ask", mode: "v1"|"v2"|"v4", narratives?, dateShift? }
+//                           behind requireCaseData. Builds the de-identified payload and keeps it in the preview store (app.locals.llmPreviewStore); sends NOTHING.
+//                           Reply { success, previewId, feature, mode, alias, payload, bytes, payloadHash, categories, counts, notes, cases: 1 }.
+//                           loadCase(req, caseKey) -> case record (Explorer shape) or null (404). Not mounted yet (row F2c3).
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
-const { caseDataEnabled, getConfig } = require('./llm');
+const { caseDataEnabled, getConfig, buildPayload } = require('./llm');
+const { createPreviewStore } = require('./llm-preview');
+const { parseCaseKey } = require('./case-scope');
 const DISCLAIMER_VERSION = 'DISC-1';
 const COOKIE = 'vr_session';   // the session cookie name used by security.js
 
@@ -40,7 +46,9 @@ function requireCaseData({ pool, env = process.env } = {}) {
   };
 }
 
-function register(app, { pool, env = process.env } = {}) {
+const PREVIEW_FEATURES = ['case-summary', 'case-ask'], PREVIEW_MODES = ['v1', 'v2', 'v4'];
+
+function register(app, { pool, env = process.env, loadCase, store } = {}) {
   const logErr = (m, err) => { const l = app.locals && app.locals.logger || console; if (l.error) l.error(m, err.message); };
   async function status(req) {
     const cfg = await getConfig(pool, env).catch(() => ({ apiKey: '', model: '' }));
@@ -63,6 +71,31 @@ function register(app, { pool, env = process.env } = {}) {
       res.status(500).json({ success: false, error: err.code === '42P01' ? 'llm_consent table is missing: run Initialize Schema first' : 'The consent could not be saved.' });
     }
   });
+  if (typeof loadCase === 'function') {
+    const previews = store || createPreviewStore(); app.locals.llmPreviewStore = previews;
+    const refuse = (res, status, code, error) => res.status(status).json({ success: false, code, error });
+    app.post('/api/llm/case/preview', requireCaseData({ pool, env }), async (req, res) => {
+      const b = req.body;
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return refuse(res, 400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+      const c = parseCaseKey(b.case);
+      if (!c) return refuse(res, 400, 'BAD_REQUEST', 'case must be a case key such as batch:name/patient-id.');
+      if (!PREVIEW_FEATURES.includes(b.feature)) return refuse(res, 400, 'BAD_REQUEST', 'feature must be one of ' + PREVIEW_FEATURES.join(', ') + '.');
+      if (!PREVIEW_MODES.includes(b.mode)) return refuse(res, 400, 'BAD_REQUEST', 'mode must be v1, v2 or v4.');
+      for (const k of ['narratives', 'dateShift']) if (b[k] !== undefined && typeof b[k] !== 'boolean') return refuse(res, 400, 'BAD_REQUEST', k + ' must be true or false.');
+      try {
+        const rec = await loadCase(req, c.key);
+        if (!rec) return refuse(res, 404, 'CASE_NOT_FOUND', 'That case was not found.');
+        const built = buildPayload({ feature: b.feature, mode: b.mode, caseRecord: rec, narratives: b.narratives === true, dateShift: b.dateShift === true });
+        const previewId = previews.put({ userId: userIdOf(req), sessionHash: sessionHash(req), cases: 1, built });
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, previewId, feature: built.feature, mode: built.mode, alias: built.alias, payload: built.payload, bytes: built.bytes, payloadHash: built.payloadHash, categories: built.categories, counts: built.counts, notes: built.notes, cases: 1 });
+      } catch (err) {
+        if (err && err.name === 'LlmError' && err.status === 400) return refuse(res, 400, err.code || 'LLM_BAD_PAYLOAD', err.message);
+        logErr('LLM preview failed:', err || {});
+        refuse(res, 500, 'PREVIEW_FAILED', 'The preview could not be built, so nothing was prepared.');
+      }
+    });
+  }
 }
 
 module.exports = { register, requireCaseData, hasConsent, sessionHash, DISCLAIMER_VERSION };
