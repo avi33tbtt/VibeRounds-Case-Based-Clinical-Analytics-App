@@ -79,6 +79,15 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <table id="connTable"><thead><tr><th align="left">Resource</th><th align="right">Records</th></tr></thead><tbody></tbody></table>
   <h3>Session</h3>
   <button id="connSignout" type="button">Sign out</button>
+  <h3 class="bkh">AI settings (OpenRouter)</h3>
+  <p class="muted">Admin only. Saved on the server; a value saved here is used instead of the one in .env. Leave a field empty to keep its current value. Whether case data may be sent at all is set on the server (LLM_CASE_DATA_ENABLED), not here.</p>
+  <p id="aiSetNow" class="muted">Loading...</p>
+  <div class="exrow">
+    <label>API key <input id="aiSetKey" type="password" autocomplete="new-password" maxlength="500" spellcheck="false"></label>
+    <label>Model slug <input id="aiSetModel" type="text" maxlength="100" placeholder="provider/model-name" spellcheck="false"></label>
+  </div>
+  <div class="exrow"><button id="aiSetSave" type="button">Save AI settings</button><button id="aiSetTest" type="button">Test saved settings</button></div>
+  <p id="aiSetMsg" class="muted" role="status"></p>
 </section>
 <script>
 (() => {
@@ -114,6 +123,45 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('connSignout').addEventListener('click', signOut);
     document.querySelector('#tabBar [data-tab="connect"]').addEventListener('click', loadConnect);
     return loadConnect();
+  });
+})();
+</script>
+<script>
+  // AI settings (row F8b): GET/POST /api/llm/settings and POST /api/llm/test, admin only. The key is write-only: the server returns at most its last 4
+  // characters, and the field is cleared as soon as it is sent. Text only. Nothing is stored in the browser.
+(function () {
+  let busy = false;
+  const say = (t, bad) => { const m = $('aiSetMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const from = s => (s === 'saved' ? 'saved here' : s === 'env' ? 'from .env' : 'not set');
+  function show(j) {
+    $('aiSetNow').textContent = `API key: ${j.hasKey ? (j.keyLast4 ? 'ends in ' + j.keyLast4 : 'set') : 'none'} (${from(j.keySource)}). Model: ${j.model || 'none'} (${from(j.modelSource)}).`;
+  }
+  async function load() {
+    try { show(await api('/api/llm/settings')); }
+    catch (e) { $('aiSetNow').textContent = e.status === 403 ? 'Only an admin can see or change the AI settings.' : e.message; }
+  }
+  async function guard(fn) {
+    if (busy) return; busy = true; $('aiSetSave').disabled = $('aiSetTest').disabled = true;
+    try { await fn(); } catch (e) { say(e.message, true); }
+    finally { busy = false; $('aiSetSave').disabled = $('aiSetTest').disabled = false; }
+  }
+  const save = () => guard(async () => {
+    const apiKey = $('aiSetKey').value.trim(), model = $('aiSetModel').value.trim(), body = {};
+    if (apiKey) body.apiKey = apiKey;
+    if (model) body.model = model;
+    if (!apiKey && !model) { say('Enter a model slug, an API key, or both.', true); return; }
+    $('aiSetKey').value = ''; say('Saving...');
+    show(await api('/api/llm/settings', { method: 'POST', body })); $('aiSetModel').value = ''; say('Saved.');
+  });
+  const check = () => guard(async () => {
+    say('Testing...');
+    const j = await api('/api/llm/test', { method: 'POST', body: {} });
+    say(j.ok ? `The model ${j.model} answered in ${j.ms} ms.` : `Test failed: ${j.error}`, !j.ok);
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    $('aiSetSave').addEventListener('click', save); $('aiSetTest').addEventListener('click', check);
+    document.querySelector('#tabBar [data-tab="connect"]').addEventListener('click', load);
+    return load();
   });
 })();
 </script>
