@@ -102,7 +102,7 @@ function assembleResult(t, steps, { mode, ctx = {}, cases, runId } = {}, known =
   const order = [...t.layout.map(l => l.step), ...steps.map(s => s.index)].filter((x, i, a) => a.indexOf(x) === i), heading = new Map(t.layout.filter(l => l.title).map(l => [l.step, l.title]));
   for (const i of order) {
     const s = steps[i]; if (s.status !== 'done') continue;
-    for (const sec of s.result.sections) sections.push({ ...sec, id: `s${i + 1}-${String(sec.id).slice(0, 55)}`, title: (heading.has(i) ? `${heading.get(i)}: ${sec.title}` : sec.title).slice(0, 200) });
+    for (const sec of s.result.sections) sections.push({ ...sec, id: `s${i + 1}-${String(sec.id).slice(0, 55)}`, ...(typeof sec.pairedWith === 'string' ? { pairedWith: `s${i + 1}-${sec.pairedWith.slice(0, 55)}` } : {}), title: (heading.has(i) ? `${heading.get(i)}: ${sec.title}` : sec.title).slice(0, 200) });
   }
   const notes = [BANNERS[t.status], `Template "${t.title}" (${t.key}) ran in ${UP(mode)}: ${done.length} of ${steps.length} step(s) ran.`].filter(Boolean);
   if (off.length) {

@@ -93,6 +93,15 @@ function validateResult(r) {
         else if (!Array.isArray(s.rows) || s.rows.some(row => !Array.isArray(row) || row.length !== s.cols.length)) bad(`sections[${i}].rows must be lists as long as cols`);
       }
       if (s.kind === 'text' && typeof s.text !== 'string') bad(`sections[${i}].text must be text`);
+      if (s.kind === 'series') {   // row IR3a (docs/REPORT-V2.md section 2); every field is optional, but a given one must have the right shape
+        if (s.chart !== undefined && s.chart !== 'line' && s.chart !== 'bar') bad(`sections[${i}].chart must be line or bar`);
+        if (s.unit !== undefined && !isText(s.unit, 20)) bad(`sections[${i}].unit must be short text`);
+        if (s.series !== undefined) {
+          const okPt = p => isObj(p) && Number.isFinite(p.y) && (typeof p.x === 'string' || Number.isFinite(p.x));
+          if (!Array.isArray(s.series) || s.series.some(x => !isObj(x) || !isText(String(x.name ?? ''), 100) || !Array.isArray(x.points) || !x.points.every(okPt))) bad(`sections[${i}].series must be lists of named points { x, y } with a number y`);
+        }
+        if (s.pairedWith !== undefined && !(isText(s.pairedWith, 64) && r.sections.some(t => isObj(t) && t.kind === 'table' && t.id === s.pairedWith))) bad(`sections[${i}].pairedWith must be the id of a table section of this result`);
+      }
     });
   }
   if (!Array.isArray(r.notes) || r.notes.some(n => typeof n !== 'string')) bad('notes must be a list of text');
