@@ -37,6 +37,9 @@
 //   POST /api/llm/explore/start  body { mode, rounds (1 to 20) }  ->  { success, session, reminder }     POST /api/llm/explore/stop  body { exploreId } -> { success, session }
 //   Preview of a round: POST /api/llm/case/preview with { feature: "explorer", exploreId, result, mode }: the exploration must be ready for a round and in the
 //   same mode; the reply also has round and reminder (consent is repeated for every round). Sessions: llm-explore.js, in app.locals.llmExploreStore.
+//   POST /api/llm/explore/continue  (row F6a4) body { exploreId, previewId } behind requireCaseData. Sends the preview made for THIS exploration's next round
+//   (any other preview is 409 and nothing is sent), checks the reply (llm-explore.js parseRound) and logs the round. Reply { success, round, findings, counts,
+//   notes, step, next, session, egress, preview }. It never runs the proposed step. A round whose request left this server counts, also when it failed.
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
@@ -44,7 +47,7 @@ const { caseDataEnabled, getConfig, publicView, cleanSave, saveSettings, buildPa
 const { planQuery } = require('./llm-query');
 const { EVIDENCE_FORMAT, verifyFindings } = require('./llm-evidence');
 const { createPreviewStore } = require('./llm-preview');
-const { createExploreStore } = require('./llm-explore');
+const { createExploreStore, buildRoundInstructions, parseRound } = require('./llm-explore');
 const { cleanTried, buildInstructions, parseSuggestions } = require('./llm-nextsteps');
 const { parseCaseKey } = require('./case-scope');
 const { runQuery } = require('./query-runner');
@@ -207,7 +210,41 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
     });
     exploreRoute('/api/llm/explore/start', (req, b) => { const s = explores.start({ ...ownerOf(req), mode: b.mode, maxRounds: b.rounds }); return { session: s, reminder: reminder(1, s.maxRounds) }; });
     exploreRoute('/api/llm/explore/stop', (req, b) => ({ session: explores.stop(b.exploreId, ownerOf(req)) }));
-    // A round can be previewed only while the exploration is ready for one (row F6a3). Claims nothing: row F6a4 claims the round when it sends.
+    // Held per exploration (row F6a4): the preview made for each round, the steps already proposed, and the step waiting for review (row F6a5).
+    const bounded = () => { const m = new Map(); return { get: k => m.get(k), delete: k => m.delete(k), set(k, v) { m.delete(k); m.set(k, v); while (m.size > 200) m.delete(m.keys().next().value); } }; };
+    const roundPreviews = bounded(), memory = bounded(); app.locals.llmExploreMemory = memory;
+    app.post('/api/llm/explore/continue', requireCaseData({ pool, env }), async (req, res) => {
+      const b = req.body;
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return refuse(res, 400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+      if (typeof b.previewId !== 'string' || !/^[0-9a-f]{32}$/.test(b.previewId)) return refuse(res, 400, 'BAD_REQUEST', 'previewId is required: preview the round first.');
+      let claim = null, sent = null;
+      const owner = ownerOf(req);
+      try {
+        const cfg = await getConfig(pool, env), s = explores.get(b.exploreId, owner), bound = roundPreviews.get(b.previewId);
+        if (!bound || bound.exploreId !== s.id || bound.round !== s.rounds + 1) return refuse(res, 409, 'PREVIEW_NOT_FOUND', 'Preview this round of this exploration first.');
+        claim = explores.begin(s.id, owner);
+        const engine = req.app.locals.caseAnalytics, catalog = engine ? engine.list() : [], tried = memory.get(s.id) || { analytics: [], queries: [] };
+        const instructions = buildRoundInstructions({ catalog, mode: s.mode, round: claim.round, maxRounds: s.maxRounds, tried });
+        const { sendPreview } = require('./llm-send');
+        sent = await sendPreview({ client, cfg, store: previews, audit: req.app.locals.audit, req, previewId: b.previewId, feature: 'explorer', instructions, env, maxTokens: 2000 });
+        const r = parseRound(sent.text, sent.sentJson, { catalog, mode: s.mode, tried });
+        const session = explores.finish(s.id, owner, claim.round, { ok: true, findings: r.counts.total, unverified: r.counts.unverified, step: r.step });
+        memory.set(s.id, { analytics: r.step === 'analytic' ? [...tried.analytics, r.next.id] : tried.analytics, queries: r.step === 'sql' ? [...tried.queries, r.next.sql] : tried.queries, pending: session.state === 'awaiting-review' ? r.next : null });
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, round: claim.round, ...r, session, egress: sent.egress, preview: sent.preview });
+      } catch (err) {
+        const llm = err && err.name === 'LlmError';
+        if (claim) {   // llm.js answers 502 only once the request has been made
+          try { if (sent || (llm && err.status === 502)) explores.finish(claim.id, owner, claim.round, { ok: false }); else explores.abort(claim.id, owner, claim.round); }
+          catch (e) { logErr('LLM explore round could not be closed:', e); }
+        }
+        const extra = sent ? { sent: true, egress: sent.egress } : {};
+        if (llm || (err && err.name === 'ExploreError')) return res.status(err.status).json({ success: false, code: err.code, error: err.message, ...extra });
+        logErr('LLM explore round failed:', err || {});
+        res.status(500).json({ success: false, code: 'EXPLORE_FAILED', error: 'The round could not be completed.', ...extra });
+      }
+    });
+    // A round can be previewed only while the exploration is ready for one (row F6a3). Claims nothing: continue claims the round when it sends.
     const roundFor = (req, b) => {
       const s = explores.get(b.exploreId, ownerOf(req));
       if (s.state !== 'ready' || s.busy) return { status: 409, code: 'EXPLORE_NOT_READY', error: 'This exploration is not ready for a new round.' };
@@ -234,6 +271,7 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
         if (onResult && !built.categories.length) return refuse(res, 400, 'NOTHING_TO_SEND', 'The result has no tables, so there is nothing to send.');
         const cases = onResult ? b.result.scope.cases.length : 1;
         const previewId = previews.put({ userId: userIdOf(req), sessionHash: sessionHash(req), cases, built });
+        if (round) roundPreviews.set(previewId, { exploreId: b.exploreId, round: round.round });
         res.set('Cache-Control', 'no-store');
         res.json({ success: true, previewId, feature: built.feature, mode: built.mode, alias: built.alias, payload: built.payload, bytes: built.bytes, payloadHash: built.payloadHash, categories: built.categories, counts: built.counts, notes: built.notes, cases, ...(round || {}) });
       } catch (err) {
