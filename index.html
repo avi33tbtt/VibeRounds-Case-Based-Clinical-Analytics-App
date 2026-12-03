@@ -722,6 +722,16 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       </div>
     </div>
   </div>
+  <div id="llmRev" hidden>
+    <h3 class="bkh">Code review: uncoded strings of the basket</h3>
+    <p class="muted">Reads the basket on the server (no model, nothing sent): the record names that have no source code, with candidate codes from the reference data. Candidates are suggestions, not decisions.</p>
+    <div class="exrow">
+      <label>Domain <select id="llmRvDom" aria-label="Domain"><option value="dx">Conditions</option><option value="rx">Medications</option><option value="ob">Observations</option><option value="pr">Procedures</option><option value="al">Allergies</option></select></label>
+      <button id="llmRvLoad" type="button" disabled>Load strings for the basket</button>
+    </div>
+    <p id="llmRvMsg" class="muted" role="status">Add a case to the basket to load its uncoded strings.</p>
+    <div id="llmRvOut" aria-live="polite"></div>
+  </div>
 </div>
 </section>
 <style>
@@ -1153,6 +1163,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const sb = $('llmSum'); if (sb) sb.hidden = !on;   // the summary box (row F4c2)
     const qb = $('llmQuery'); if (qb) qb.hidden = !on;   // the query box (row F3b5)
     const xb = $('llmExp'); if (xb) xb.hidden = !on;   // the explorer box (row F6b1)
+    const rb = $('llmRev'); if (rb) rb.hidden = !on;   // the code review list (row G2b4a)
     const tb = $('tpAi'); if (tb) tb.hidden = !on;   // the AI template suggestions in the Templates panel (row F7a3)
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
@@ -1437,6 +1448,56 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('llmXStart').addEventListener('click', start); $('llmXStop').addEventListener('click', stop);
     $('llmXPreview').addEventListener('click', preview); $('llmXSend').addEventListener('click', send);
     document.addEventListener('result-ready', () => { const had = !!x.previewId; if (had) { drop(); say('The result changed: preview this round again.'); } gates(); });
+    gates();
+  });
+})();
+</script>
+<script>
+  // LLM panel part 5 (row G2b4a): code review list, READ ONLY. Loads the uncoded record names of the basket with candidate codes (GET /api/enrichment/coverage on the
+  // basket; no model, nothing sent). Strings and counts are set with textContent only. A reply that arrives after the basket or domain changed is dropped. Nothing is
+  // stored in the browser. Proposing and deciding come in rows G2b4b and G2b4c.
+(function () {
+  const r = { token: 0, busy: false };
+  const basket = () => (Array.isArray(S.basket) ? S.basket : []);
+  const say = (t, bad) => { const m = $('llmRvMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const gates = () => { $('llmRvLoad').disabled = r.busy || !basket().length; };
+  function drop(msg) { r.token++; wipe($('llmRvOut')); if (msg) say(msg); gates(); }
+  function draw(d) {
+    const out = $('llmRvOut'), c = d.coverage, t = c.totals, cand = new Map(((d.candidates && d.candidates.strings) || []).map(x => [x.text, x]));
+    wipe(out);
+    out.appendChild(el('p', `${t.cases} case(s), ${t.records} record(s): ${t.codedBySource} coded by the source, ${t.codedByEnrichment} by an approved decision, ${t.stillUncoded} still uncoded, ${t.uncodedWithoutText} without text.`));
+    if (!c.strings.length) out.appendChild(el('p', 'No uncoded text strings in these cases.', 'muted'));
+    const ul = el('ul'); out.appendChild(ul);
+    for (const s of c.strings) {
+      const li = el('li'), e = s.enrichment, x = cand.get(s.text);
+      li.appendChild(el('strong', s.text)); li.appendChild(el('span', ` (${s.records} record(s), ${s.cases} case(s)) `, 'muted'));
+      if (e) li.appendChild(el('span', ` Stored: ${e.status}${e.code ? ', ' + (e.system || '') + ' ' + e.code : ''}${e.status === 'proposed' ? ' (AI proposal, not reviewed)' : ''}. `, 'chip'));
+      else li.appendChild(el('span', ' No stored decision. ', 'chip'));
+      if (x && x.candidates.length) {
+        const cl = el('ul'); li.appendChild(cl);
+        for (const k of x.candidates) cl.appendChild(el('li', `${k.system || ''} ${k.code}: ${k.display}`));
+      } else if (!e || e.status === 'proposed') li.appendChild(el('div', 'Unverified: no candidate code found.', 'muted'));
+      ul.appendChild(li);
+    }
+    const n = (c.notes || []).slice(); if (c.truncated) n.push(`Only ${c.strings.length} of ${c.stringsTotal} strings are listed.`);
+    const cn = d.candidates && d.candidates.counts; if (cn && cn.notListed) n.push(`${cn.notListed} string(s) are listed without candidates (limit reached).`);
+    for (const m of n) out.appendChild(el('p', m, 'muted'));
+  }
+  async function load() {
+    if (r.busy || !basket().length) return;
+    const my = ++r.token; r.busy = true; gates(); wipe($('llmRvOut')); say('Loading...');
+    try {
+      const d = await api('/api/enrichment/coverage?cases=' + encodeURIComponent(basket().join(',')) + '&domain=' + encodeURIComponent($('llmRvDom').value));
+      if (my !== r.token) return; draw(d); say(`Loaded ${d.coverage.strings.length} string(s).`);
+    } catch (err) { if (my !== r.token) return; say(err.message || 'The strings could not be loaded.', true); }
+    finally { if (my === r.token) { r.busy = false; gates(); } }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('llmRvLoad').addEventListener('click', load);
+    $('llmRvDom').addEventListener('change', () => { r.busy = false; drop('Domain changed: load the strings again.'); });
+    document.addEventListener('basket-changed', () => { const had = $('llmRvOut').firstChild; r.busy = false; drop(had ? 'The basket changed: load the strings again.' : null); });
     gates();
   });
 })();
