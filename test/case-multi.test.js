@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const express = require('express');
-const { splitByCase, register } = require('../case-multi');
+const { splitByCase, timelinesFor, register } = require('../case-multi');
 const E = require('../case-analytics');
 
 const KEYS = ['batch:demo/p1', 'batch:demo/p10'];
@@ -147,4 +147,65 @@ test('on the real server compare-cases is mounted and audited as case.run_multi 
     for (let i = 0; i < 40 && !audit.some(a => a.action === 'case.run_multi'); i++) await new Promise(r => setTimeout(r, 25));
     const rec = audit.find(a => a.action === 'case.run_multi'); assert.ok(rec); assert.ok(!/SECRET/.test(JSON.stringify(rec)));
   } finally { srv.close(); }
+});
+
+// ---- H2b3b: timelines for the two cases ----
+const DATED = (id, title, cols, rows) => ({ id, title, kind: 'table', cols, rows });
+function datedSplit(sections, extraNotes = []) {
+  return splitByCase({ mode: 'v4', notes: extraNotes, sections }, KEYS);
+}
+const PROB = ['Case', 'Code', 'Name (demo dictionary)', 'First recorded'];
+
+test('timelinesFor makes one lane per dated table with the same lanes for both cases, events by date', () => {
+  const split = datedSplit([
+    DATED('problems', 'Coded problems', PROB, [['p1', 'c2', 'Hypertension', '2021-03-01'], ['p1', 'c1', 'Diabetes', '2019-01-15'], ['p10', 'c1', 'Diabetes', '2019-02-01']]),
+    DATED('drugs', 'Coded drugs', ['Case', 'Code', 'Name (demo dictionary)', 'First prescribed'], [['p1', 'd1', 'Metformin', '2019-02-01']]),
+    DATED('plain', 'Counts', ['Case', 'N'], [['p1', 1], ['p10', 2]]),
+  ]);
+  const t = timelinesFor(split, 'CASE-1', 'CASE-2');
+  assert.deepStrictEqual(t.timelines.map(x => x.alias), ['CASE-1', 'CASE-2']);
+  for (const x of t.timelines) { assert.strictEqual(x.section.kind, 'timeline'); assert.deepStrictEqual(x.section.lanes.map(l => l.name), ['Coded problems', 'Coded drugs']); }
+  assert.deepStrictEqual(t.timelines[0].section.lanes[0].events, [{ date: '2019-01-15', label: 'Diabetes' }, { date: '2021-03-01', label: 'Hypertension' }]);
+  assert.deepStrictEqual(t.timelines[1].section.lanes.map(l => l.events.length), [1, 0]);   // an empty lane stays so the cases line up
+  assert.deepStrictEqual(t.notes, []);
+});
+
+test('rows with no or an unreal date are counted, not drawn; the label falls back to the code', () => {
+  const split = datedSplit([DATED('problems', 'Coded problems', ['Case', 'Code', 'First recorded'], [['p1', 'c1', '2020-02-30'], ['p1', 'c2', null], ['p1', 'c3', '2020-02-29'], ['p10', 'c4', '2020-13-01']])]);
+  const t = timelinesFor(split, 'CASE-1', 'CASE-2');
+  assert.deepStrictEqual(t.timelines[0].section.lanes[0].events, [{ date: '2020-02-29', label: 'c3' }]);
+  assert.deepStrictEqual(t.timelines[1].section.lanes[0].events, []);
+  assert.deepStrictEqual(t.notes, ['CASE-1: 2 row(s) of "Coded problems" have no real first recorded date and are not drawn.', 'CASE-2: 1 row(s) of "Coded problems" have no real first recorded date and are not drawn.']);
+});
+
+test('no dated table gives no timelines and a note; lanes and events are capped', () => {
+  const none = timelinesFor(datedSplit([DATED('t', 'T', ['Case', 'N'], [['p1', 1]])]), 'CASE-1', 'CASE-2');
+  assert.strictEqual(none.timelines, null); assert.match(none.notes[0], /nothing is drawn/);
+  const many = Array.from({ length: 9 }, (_, i) => DATED('t' + i, 'Table ' + i, PROB, [['p1', 'c', 'N', '2020-01-01']]));
+  const t = timelinesFor(datedSplit(many), 'CASE-1', 'CASE-2');
+  assert.strictEqual(t.timelines[0].section.lanes.length, 8); assert.match(t.notes[0], /first 8 of 9/);
+  const rows = Array.from({ length: 501 }, (_, i) => ['p1', 'c' + i, 'N' + i, '2020-01-01']);
+  const big = timelinesFor(datedSplit([DATED('t', 'T', PROB, rows)]), 'CASE-1', 'CASE-2');
+  assert.strictEqual(big.timelines[0].section.lanes[0].events.length, 500); assert.match(big.notes.join(' '), /cut at 500 of 501/);
+  assert.throws(() => timelinesFor(datedSplit([]), 'CASE-1', 'CASE-9'), /both cases/);
+});
+
+test('timelinesFor does not change its input', () => {
+  const split = datedSplit([DATED('problems', 'Coded problems', PROB, [['p1', 'c1', 'D', '2020-01-01']])]), before = JSON.stringify(split);
+  timelinesFor(split, 'CASE-1', 'CASE-2'); assert.strictEqual(JSON.stringify(split), before);
+});
+
+test('compare-cases also returns views, with aliases only and no patient ids', async () => {
+  const pool = { async query(sql) { if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] }; return { rows: [{ patient_id: 'p1', batch: 'demo', coded: 1, coded_dated: 1 }, { patient_id: 'p10', batch: 'demo', coded: 1 }] }; } };
+  const engine = { async run(o) { return { provider: 'case-analytics', mode: 'v4', scope: { cases: o.patientIds }, sections: [DATED('problems', 'Coded problems', PROB, [['p1', 'c1', 'Diabetes', '2019-01-15'], ['p10', 'c1', 'Diabetes', '2019-02-01'], ['p10', 'c2', 'Asthma', '2020-05-05']])], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } }; } };
+  const app = express(); app.use(express.json()); app.locals.logger = { error() {} }; register(app, { pool, engine });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/case-analytics/compare-cases`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'a', cases: KEYS, mode: 'v4' }) });
+    const j = await res.json(); assert.strictEqual(res.status, 200, JSON.stringify(j));
+    const v = j.result.views; assert.deepStrictEqual(v.timelines.map(x => x.alias), ['CASE-1', 'CASE-2']);
+    assert.deepStrictEqual(v.timelines.map(x => x.section.lanes[0].events.length), [1, 2]);
+    assert.ok(Array.isArray(j.result.tables) && Array.isArray(j.result.differences));
+    assert.doesNotMatch(JSON.stringify(v), /\bp1\b|\bp10\b|batch:demo/);
+  } finally { await new Promise(r => srv.close(r)); }
 });
