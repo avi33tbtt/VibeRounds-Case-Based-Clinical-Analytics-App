@@ -2017,6 +2017,13 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     b.appendChild(el('p', `This ${sec.kind} section is drawn by row ${KINDS_LATER[sec.kind] || 'D8b'}; not drawn yet.`, 'muted'));
     return b;
   }
+  // H2b3c: the Compare box draws with the same two drawers. Only series and timeline sections are drawn; anything else returns false and draws nothing.
+  window.drawSection = function (section, host) {
+    if (!section || typeof section !== 'object' || !host || typeof host.appendChild !== 'function') return false;
+    if (section.kind === 'series') { chart(host, section); return true; }
+    if (section.kind === 'timeline') { lanes(host, section); return true; }
+    return false;
+  };
   function setShown(sec, node, shown) { node.classList.toggle('hidden', !shown); sec.btn.textContent = shown ? 'Hide' : 'Show'; sec.btn.setAttribute('aria-expanded', String(shown)); }
 
   let current = [];
