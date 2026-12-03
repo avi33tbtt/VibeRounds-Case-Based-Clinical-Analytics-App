@@ -629,6 +629,14 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   </div>
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
   <div id="tpList" aria-live="polite"></div>
+  <div id="tpAi" hidden>
+    <h4 class="bkh">AI template suggestions</h4>
+    <p class="muted">Only the words you type below, and the titles, conditions and analytic names of the templates, go to the AI model; no case data is sent. Do not type names, ids or other identifying details. A suggestion is a lead, not reviewed, and selects nothing until you click Use.</p>
+    <label>Concepts (separate with commas, up to 10) <input id="tpAiConcepts" type="text" maxlength="400" aria-label="Concepts for the AI suggestion"></label>
+    <div class="exrow"><button id="tpAiBtn" type="button" disabled>Recommend with AI</button></div>
+    <p id="tpAiMsg" class="muted" role="status">Type a few concepts, for example: type 2 diabetes, hypertension.</p>
+    <div id="tpAiOut" aria-live="polite"></div>
+  </div>
   <div class="exrow">
     <button id="tpEdit" type="button" disabled>Edit step settings of the selected template</button>
     <button id="tpMkt" type="button" disabled title="The Marketplace is locked until phase J.">Marketplace templates (later)</button>
@@ -1145,6 +1153,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const sb = $('llmSum'); if (sb) sb.hidden = !on;   // the summary box (row F4c2)
     const qb = $('llmQuery'); if (qb) qb.hidden = !on;   // the query box (row F3b5)
     const xb = $('llmExp'); if (xb) xb.hidden = !on;   // the explorer box (row F6b1)
+    const tb = $('tpAi'); if (tb) tb.hidden = !on;   // the AI template suggestions in the Templates panel (row F7a3)
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
     if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' for this session.' + (st.configured ? '' : ' No AI model is set up yet.')); return; }
@@ -1272,6 +1281,50 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('llmQMode').addEventListener('change', () => drop('The mode changed: plan again.'));
     $('llmQSql').addEventListener('input', () => { q.run++; q.running = false; gates(); });
     document.addEventListener('basket-changed', () => { q.run++; q.running = false; gates(); if (q.mode) say(basket().length ? 'The basket changed. Run again for these cases.' : 'Add a case to the basket to run the query.'); });
+    gates();
+  });
+})();
+</script>
+<script>
+  // Templates panel, AI suggestions (row F7a3). The typed concepts and the header mode go to POST /api/llm/templates/recommend (query tier: no case data).
+  // Each answer is shown as "AI suggestion, not reviewed"; Use only selects the template in the list above, as the deterministic suggestions do.
+  // Model text is set with textContent only. Nothing is stored in the browser.
+(function () {
+  const a = { token: 0, busy: false };
+  const say = (t, bad) => { const m = $('tpAiMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const concepts = () => $('tpAiConcepts').value.split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+  const gates = () => { $('tpAiBtn').disabled = a.busy || !concepts().length; };
+  function show(j) {
+    const out = $('tpAiOut'); wipe(out);
+    out.appendChild(el('p', `The words you typed and the template names were sent to ${j.model}. No case data.`, 'chip llm'));
+    const ul = el('ul');
+    for (const r of j.recommendations) {
+      const li = el('li'); li.appendChild(el('span', 'AI suggestion, not reviewed', 'chip bad')); li.appendChild(el('span', ` ${r.title}: ${r.reason} `));
+      const b = el('button', 'Use'); b.setAttribute('type', 'button'); b.setAttribute('aria-label', 'Select the template ' + r.title);
+      b.addEventListener('click', () => { const sel = $('tpSelect'); sel.value = r.key; say(sel.value === r.key ? `Selected "${r.title}" (an AI suggestion).` : 'That template is not in the list above: reload the page.', sel.value !== r.key); });
+      li.appendChild(b); ul.appendChild(li);
+    }
+    if (!ul.children.length) ul.appendChild(el('li', 'The AI model did not recommend a template.'));
+    out.appendChild(ul);
+    for (const n of j.notes || []) out.appendChild(el('p', n, 'muted'));
+  }
+  async function recommend() {
+    const list = concepts(), mode = String(S.mode || '').toLowerCase();
+    if (a.busy || !list.length) return;
+    if (!['v1', 'v2', 'v4'].includes(mode)) { say('Choose mode V1, V2 or V4 in the header first.', true); return; }
+    const t = ++a.token; a.busy = true; gates(); wipe($('tpAiOut')); say('Asking the AI model...');
+    try {
+      const j = await api('/api/llm/templates/recommend', { method: 'POST', body: { concepts: list, mode } });
+      if (t !== a.token) return;
+      show(j); say(`${j.recommendations.length} AI suggestion(s). Check them yourself before you run anything.`);
+    } catch (e) { if (t === a.token) say(e.message, true); }
+    finally { if (t === a.token) { a.busy = false; gates(); } }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('tpAiBtn').addEventListener('click', recommend);
+    $('tpAiConcepts').addEventListener('input', () => { a.token++; a.busy = false; wipe($('tpAiOut')); gates(); });   // an answer on screen or still coming belongs to the old words
     gates();
   });
 })();
