@@ -17,7 +17,7 @@ test('default output is byte-identical to the pre-profile generator', () => {
 });
 
 test('profiles are known, deterministic, and recorded in the summary', () => {
-  assert.deepStrictEqual(PROFILE_NAMES, ['rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates']);
+  assert.deepStrictEqual(PROFILE_NAMES, ['rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates', 'dm2-htn']);
   for (const p of PROFILE_NAMES) {
     const a = generateBundle({ ...base, profile: p }), b = generateBundle({ ...base, profile: p });
     assert.strictEqual(sha(a), sha(b), p + ' is deterministic');
@@ -74,4 +74,74 @@ test('no-dates: codes and narrative kept, no clinical date, birthDate kept, narr
   }
   assert.ok(clinical(r).some(x => CODE_SYS.test(JSON.stringify(x))), 'codes kept');
   assert.ok(r.bundle.entry.filter(e => e.resource.resourceType === 'Patient').every(e => e.resource.birthDate));
+});
+
+// ---------- Task 1.7: dm2-htn profile x coding levels ----------
+const DM_CODE = '44054006', HTN_CODE = '38341003';
+const dmBase = { ...base, profile: 'dm2-htn' };
+const DOMAIN_TYPES = ['Condition', 'MedicationStatement', 'Observation', 'Procedure', 'Immunization', 'AllergyIntolerance'];
+const codeField = x => x.code || x.medicationCodeableConcept || x.vaccineCode;
+const isCoded = x => { const c = codeField(x); return !!(c && c.coding && c.coding.length); };
+const patientIds = r => r.bundle.entry.filter(e => e.resource.resourceType === 'Patient').map(e => e.resource.id);
+const patientsWithCode = (r, code) => new Set(r.bundle.entry.map(e => e.resource)
+  .filter(x => x.resourceType === 'Condition' && isCoded(x) && x.code.coding[0].code === code)
+  .map(x => x.subject.reference.replace('Patient/', '')));
+const codedShare = (r, types) => { const xs = clinical(r).filter(x => types.includes(x.resourceType)); return xs.filter(isCoded).length / xs.length; };
+
+test('dm2-htn + full: every patient has T2DM and HTN coded, nothing uncoded', () => {
+  const r = generateBundle({ ...dmBase, coding: 'full' }), ids = patientIds(r);
+  assert.strictEqual(r.summary.profile, 'dm2-htn');
+  assert.strictEqual(r.summary.coding, 'full');
+  const dm = patientsWithCode(r, DM_CODE), htn = patientsWithCode(r, HTN_CODE);
+  for (const id of ids) { assert.ok(dm.has(id), id + ' lacks coded T2DM'); assert.ok(htn.has(id), id + ' lacks coded HTN'); }
+  assert.strictEqual(codedShare(r, DOMAIN_TYPES), 1, 'all domain records coded');
+});
+
+test('dm2-htn without coding behaves like full (nothing uncoded)', () => {
+  const r = generateBundle(dmBase);
+  assert.strictEqual(codedShare(r, DOMAIN_TYPES), 1);
+  assert.strictEqual(patientsWithCode(r, DM_CODE).size, patientIds(r).length);
+});
+
+test('dm2-htn + partial: some records lose their codes, some keep them', () => {
+  const r = generateBundle({ ...dmBase, coding: 'partial' }), share = codedShare(r, DOMAIN_TYPES);
+  assert.strictEqual(r.summary.coding, 'partial');
+  assert.ok(share > 0 && share < 1, 'partly coded, share=' + share);
+  assert.ok(r.summary.uncoded && r.summary.uncoded.total_uncoded > 0, 'summary reports uncoded records');
+  assert.strictEqual(count(r, 'Patient'), 40);
+});
+
+test('dm2-htn + none: zero codes in any clinical record, narrative kept', () => {
+  const r = generateBundle({ ...dmBase, coding: 'none' });
+  assert.strictEqual(r.summary.coding, 'none');
+  assert.strictEqual(patientsWithCode(r, DM_CODE).size, 0);
+  assert.strictEqual(patientsWithCode(r, HTN_CODE).size, 0);
+  for (const x of clinical(r).filter(x => DOMAIN_TYPES.includes(x.resourceType))) {
+    assert.ok(!isCoded(x), x.resourceType + ' ' + x.id + ' still coded');
+    assert.ok(!CODE_SYS.test(JSON.stringify(codeField(x))), x.resourceType + ' ' + x.id + ' still has a code system');
+    assert.ok(x.text && x.text.div, x.resourceType + ' ' + x.id + ' lost its narrative');
+  }
+});
+
+test('dm2-htn + dx_only: diagnoses coded, every other domain uncoded', () => {
+  const r = generateBundle({ ...dmBase, coding: 'dx_only' });
+  assert.strictEqual(r.summary.coding, 'dx_only');
+  assert.strictEqual(patientsWithCode(r, DM_CODE).size, patientIds(r).length);
+  assert.strictEqual(patientsWithCode(r, HTN_CODE).size, patientIds(r).length);
+  assert.strictEqual(codedShare(r, ['Condition']), 1, 'all diagnoses coded');
+  assert.strictEqual(codedShare(r, DOMAIN_TYPES.filter(t => t !== 'Condition')), 0, 'no other domain coded');
+});
+
+test('dm2-htn is deterministic per seed+coding, and differs between seeds and codings', () => {
+  for (const coding of ['full', 'partial', 'none', 'dx_only']) {
+    assert.strictEqual(sha(generateBundle({ ...dmBase, coding })), sha(generateBundle({ ...dmBase, coding })), coding + ' deterministic');
+  }
+  assert.notStrictEqual(sha(generateBundle({ ...dmBase, coding: 'full' })), sha(generateBundle({ ...dmBase, coding: 'full', seed: 8 })));
+  assert.notStrictEqual(sha(generateBundle({ ...dmBase, coding: 'full' })), sha(generateBundle({ ...dmBase, coding: 'none' })));
+});
+
+test('coding: unknown value throws; absent keeps the default output byte-identical', () => {
+  assert.throws(() => generateBundle({ ...base, coding: 'nope' }), /Unknown coding/);
+  assert.throws(() => generateBundle({ ...dmBase, coding: '__proto__' }), /Unknown coding/);
+  assert.strictEqual(sha(generateBundle(base)), DEFAULT_HASH);
 });

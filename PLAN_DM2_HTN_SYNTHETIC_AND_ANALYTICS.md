@@ -64,7 +64,7 @@ Prototype. Synthetic data only. Not for clinical use.
   1.6b: add the missing data elements found in 1.5 (examples: UACR, potassium, creatinine, BMI, smoking status, SGLT2i / GLP1 / sulfonylurea / thiazide / beta-blocker / statin, retinal and foot exam procedures, hypoglycemia episodes, complications such as CKD, neuropathy, retinopathy, CAD, HF, stroke) with realistic correlation: poorer adherence -> higher HbA1c and SBP, treatment intensification lagging by months (therapeutic inertia), CKD risk rising with long duration and high HbA1c. Only inside the `dm2-htn` profile so other profiles stay unchanged.
   Prompt: "Task 1.6a / 1.6b. Work only in `synthetic.js` around lines 354-365 and 512-600. ..."
 
-- [ ] **1.7 Tests for Part 1** (small, run only if you say yes)
+- [x] **1.7 Tests for Part 1** (small, run only if you say yes)
   `test/synthetic-profiles.test.js`: `dm2-htn` + `full` -> 100% patients with both diagnoses coded, ~0% uncoded; `partial` -> some uncoded; `none` -> zero codes anywhere; `dx_only` -> dx coded, everything else uncoded; same seed -> identical output.
   Prompt: "Task 1.7. Add the tests only. Zip, then ask whether to run."
 
@@ -141,8 +141,10 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-03 | 1.5 audit (read-only) | - | n/a | - |
 | 2026-12-03 | 1.6a `dm2-htn` profile | case-DMHTN-task1.6a.zip | selftest only | |
 | 2026-12-03 | 1.6b dm2-htn extra data elements | case-DMHTN-task1.6b.zip | selftest + identity check (other profiles byte-identical with fixed endDate) | |
+| 2026-12-03 | 1.7 Part 1 tests (`test/synthetic-profiles.test.js`) | case-DMHTN-task1.7.zip | not yet (waiting for your yes) | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
 - 1.6b: HF, stroke and AF are still sparse in `dm2-htn` (CAD x1.8 and CKD risk raised only). Revisit if Part 2 analytics need more.
 - 1.6b: hypoglycaemia is a Condition (not a lab/ED visit). Smoking is a categorical Observation (LOINC 72166-2, SNOMED value).
+- 1.7: also fixed the stale `PROFILE_NAMES` assertion (now includes `dm2-htn`). Expected values were probed with a throwaway script, not by running the test file.
