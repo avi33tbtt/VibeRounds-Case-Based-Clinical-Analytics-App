@@ -108,7 +108,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - [x] **2.4 DM2 safety analytic** `dm2-safety` (metformin vs eGFR, hypoglycaemia risk, SU with CKD)
 - [x] **2.5 DM2 complications and CV protection analytic** `dm2-complications` (CKD/albuminuria stage, statin/ACEi/ARB/SGLT2i gaps)
 - [x] **2.6 HTN BP control analytic** `htn-bp-control`
-- [ ] **2.7 HTN treatment analytic** `htn-treatment` (classes, resistant HTN, inertia, dual RAAS)
+- [x] **2.7 HTN treatment analytic** `htn-treatment` (classes, resistant HTN, inertia, dual RAAS)
 - [ ] **2.8 HTN monitoring and safety analytic** `htn-safety` (K and creatinine after ACEi/ARB, eGFR drop, electrolytes)
 - [ ] **2.9 HTN target-organ and follow-up analytic** `htn-risk-followup`
 - [ ] **2.10 Combined analytic** `dm2-htn-bundle` (ABCS goals, priority gap list)
@@ -149,6 +149,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-03 | 2.4 `dm2-safety` | case-DMHTN-task2.4.zip | selftest only (`node case-dm-htn.js --selftest`); test files not run | |
 | 2026-12-04 | 2.5 `dm2-complications` | case-DMHTN-task2.5.zip | selftest + `node --test test/case-dm-htn.test.js` (21 pass, run once to check probed values); other test files not run | |
 | 2026-12-04 | 2.6 `htn-bp-control` | case-DMHTN-task2.6.zip | selftest + `node --test test/case-dm-htn.test.js` (25 pass, run to check probed values); other test files not run | |
+| 2026-12-04 | 2.7 `htn-treatment` | case-DMHTN-task2.7.zip | selftest + `node --test test/case-dm-htn.test.js` (29 pass, run to check probed values); other test files not run | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
@@ -179,3 +180,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - 2.6: V4 pairs systolic and diastolic by day (daily mean); days with only one are counted, not used. Mean = last 3 paired days. Time to control = days from the first above-goal reading to the first later at-goal reading ("not controlled yet" / "never above goal" otherwise). Share at goal is over all paired days up to the as-of date.
 - 2.6: V2 has no dates: counts, lowest, highest, and (with thresholds) systolic and diastolic shares below goal counted separately, not paired. V1 reads "bp 150/92" pairs and a number after "systolic" / "diastolic"; it judges only the written pair (goal yes / no).
 - 2.6: unlike 2.2, the V4 BP query is cut off at 2000 rows like the others, but cases after the cut are shown as "not read (row limit reached)" instead of guessing. Home vs clinic BP, measurement setting and "BP measured at last 3 encounters" are not distinguished (2.9 follow-up). Catalog lists updated in the two tests; `npm run smoke` part lists still do not include the new analytics.
+- 2.7: two classes added to `DRUG_CLASSES`: `mra` (spironolactone / eplerenone, demo RxNorm 313096, NOT in the generator or `terminology.js`, verify before real use) and `loop` (furosemide, from `terminology.js`). The `dm2-htn` generator makes ACEi, ARB, CCB, thiazide and beta blocker only, so MRA and loop show only in real or hand-made data. "Other" antihypertensives (alpha blockers, centrally acting, etc.) are not read; the note says so.
+- 2.7: judgements show only with `params.demoThresholds = true` (CD-8); `params.bpGoal` as in 2.6. Dual RAAS blockade = ACEi and ARB both recent (V4) or both recorded at any time (V2, may be a switch). Resistant = latest paired BP not below goal on 3+ recent classes (`THRESHOLDS.resistantClasses`) including a diuretic (thiazide, loop or MRA); adherence, measurement technique and secondary causes are NOT checked, so it is a prompt to review.
+- 2.7: inertia reuses `inertiaPairs` / `changesOf` from 2.2 (consecutive readings not at goal, no new class or drug / dose change within 90-180 days). Same limits: a dose change under an unchanged RxNorm code is not seen; a case with no coded medication says "not enough coded data". V4 reads the BP query only when thresholds are on, with the same 2000-row handling as 2.6.
+- 2.7: catalog lists updated in the two tests; 4 new tests in `test/case-dm-htn.test.js`. `npm run smoke` part lists still do not include the new analytics.
