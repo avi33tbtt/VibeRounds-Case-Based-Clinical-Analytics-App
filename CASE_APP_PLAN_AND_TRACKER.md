@@ -16,17 +16,18 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | E Templates | 20 | 20 | (phase done) |
 | F LLM | 47 | 39 | (phase done) |
 | G V3 / V5 enrichment | 28 | 28 | (phase done) |
-| H Multi-case | 6 | 3 | H2a |
+| H Multi-case | 6 | 4 | H2b |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-H1c-2026-12-03.zip` (earlier zips: `case-H1b-2026-12-03.zip`; `case-H1a-2026-12-03.zip`; `case-H1-split-2026-12-03.zip`; `case-G4-2026-12-03.zip`; `case-G3b10-2026-12-03.zip`; `case-G3b9-2026-12-03.zip`; `case-G3b8-2026-12-03.zip`; `case-G3b7-2026-12-03.zip`; `case-G3b6-2026-12-03.zip`; `case-G3b5-2026-12-03.zip`; `case-G3b4-2026-12-03.zip`; `case-G3b3-2026-12-03.zip`; `case-G3b2-2026-12-03.zip`; `case-G3b1-2026-12-03.zip`; `case-G3b-split-2026-12-03.zip`; `case-G3a5-2026-12-03.zip`; `case-G3a4-2026-12-03.zip`; `case-G3a3-2026-12-03.zip`; `case-G3a2-2026-12-03.zip`; `case-G3a1-2026-12-03.zip`; `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned: `021e505`. WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are still NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
+Last delivered zip: `case-H2a-2026-12-03.zip` (earlier zips: `case-H1c-2026-12-03.zip`; `case-H1b-2026-12-03.zip`; `case-H1a-2026-12-03.zip`; `case-H1-split-2026-12-03.zip`; `case-G4-2026-12-03.zip`; `case-G3b10-2026-12-03.zip`; `case-G3b9-2026-12-03.zip`; `case-G3b8-2026-12-03.zip`; `case-G3b7-2026-12-03.zip`; `case-G3b6-2026-12-03.zip`; `case-G3b5-2026-12-03.zip`; `case-G3b4-2026-12-03.zip`; `case-G3b3-2026-12-03.zip`; `case-G3b2-2026-12-03.zip`; `case-G3b1-2026-12-03.zip`; `case-G3b-split-2026-12-03.zip`; `case-G3a5-2026-12-03.zip`; `case-G3a4-2026-12-03.zip`; `case-G3a3-2026-12-03.zip`; `case-G3a2-2026-12-03.zip`; `case-G3a1-2026-12-03.zip`; `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned: `021e505`. WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are still NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | H2a | case-H2a-2026-12-03.zip | `case-diff.js` (new, pure, `--selftest`: `diffCases`, `diffTable`), `test/case-diff.test.js` (4 tests). Written from the idea only; the cohort repo was not read | `node --check` and `node case-diff.js --selftest` (passed). Tests not run (zip first); G3b9 to H1c tests also not run | |
 | 2026-12-03 | H1c | case-H1c-2026-12-03.zip | `server.js` (mount), `security.js` (`case.run_multi`, capture `caserun`; `vendor-pin.json` updated, earlier notes kept), `test/permissions.test.js` (1 POLICY entry), `test/case-multi.test.js` (1 real-server test). H1 is complete | `node --check`, `sync-from-cohort --check` (passed). Tests not run (zip first); G3b9 to H1b tests also not run | |
 | 2026-12-03 | H1b | case-H1b-2026-12-03.zip | `cases.js` (`dataFit`, `scopeSuffixesNow`; readiness route uses `dataFit`), `case-multi.js` (`register`: `POST /api/case-analytics/multi`), `test/case-multi.test.js` (2 route tests added). Not mounted (H1c) | `node --check`, `node case-multi.js --selftest` and `node cases.js --selftest` (passed). Tests not run (zip first); G3b9 to H1a tests also not run | |
 | 2026-12-03 | H1a | case-H1a-2026-12-03.zip | `case-multi.js` (new, pure, `--selftest`: `splitByCase`), `test/case-multi.test.js` (4 tests). Not mounted; an alias is a label, not de-identification | `node --check` and `node case-multi.js --selftest` (passed). Tests not run (zip first); G3b9, G3b10, G4 tests also not run | |
@@ -517,7 +518,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | H1a | D9b, C4c | `case-multi.js` (new, pure, `--selftest`): `splitByCase(result, keys, readiness)`: from one basket Result, per case under alias `CASE-n` (basket order) its rows of every table that has a `Case` column, the `Case` value replaced by the alias; tables without it listed as shared; per-case readiness and the cases whose readiness differs. Test. | DONE | 2026-12-03 | §5.1 row 14 | `splitByCase`: per case rows and notes under `CASE-n`, shared sections, readiness differences per mode. Tests not run yet. |
 | H1b | H1a | `cases.js` exports the data-fit lookup of the readiness route (same behaviour); `case-multi.js` `register`: `POST /api/case-analytics/multi` `{id, cases, mode?, args?, context?}` runs through the engine (basket rules as `run`) and returns `splitByCase`. Not mounted. Test with a stub pool. | DONE | 2026-12-03 | §5.1 row 14 | `dataFit` taken out of the readiness route; multi route handler returns `splitByCase`. Not mounted. Tests not run yet. |
 | H1c | H1b | Mount in `server.js`; audit rule in `security.js` (capture `caserun`, pin update); matrix entry; real-server test. | DONE | 2026-12-03 | §10 | Mounted; audited as `case.run_multi` (pin updated); matrix entry; real-server test. Tests not run yet. |
-| H2a | H1c | Compare diff engine (pure): row-by-row differences; reuse cohort `compare.diffRuns` idea; test. | TODO |  |  |  |
+| H2a | H1c | Compare diff engine (pure): row-by-row differences; reuse cohort `compare.diffRuns` idea; test. | DONE | 2026-12-03 |  | `diffCases`: per table only-A, only-B, changed cells, same count; no guessed pairing on repeated keys. Not wired to a route. Tests not run yet. |
 | H2b | H2a, D8b | Compare view UI: side-by-side timelines and measures, mode switch. | TODO |  | §8 |  |
 | H3 | H2b, E5b2 | Case-set report: one section per case plus comparison section. | TODO |  |  |  |
 
