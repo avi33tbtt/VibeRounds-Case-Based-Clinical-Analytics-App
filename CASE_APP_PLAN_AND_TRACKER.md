@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 47 | 38 | F7b |
+| F LLM | 47 | 39 | (phase done) |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F7a3-2026-12-03.zip`. Repo HEAD when cloned: `c7d2589` (it holds F6a4). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F7b-2026-12-03.zip`. Repo HEAD when cloned: `373195a` (it holds F7a3). WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F7b | case-F7b-2026-12-03.zip | `user-templates.js` (`source:'ai'` on POST, `review:true` on PUT, `statusOf`), `template-routes.js` (saved AI rows read with their real status; run route 409 `DRAFT_TEMPLATE`), `test/user-templates.test.js` (4 tests, 2 expectations updated), `test/template-routes.test.js` (2 tests, 1 expectation updated). No new route, so no permission or audit change. No row builds an AI-draft UI | Only `node --check` and the selftests of `user-templates.js` and `template-routes.js` (passed); tests not run (zip first). F7a1 files missing from repo (see snapshot) | |
 | 2026-12-03 | F7a3 | case-F7a3-2026-12-03.zip | `index.html` (workspace: AI suggestions box in the Templates panel, one line in the F2b `render`, own script), `test/templates-ai-ui.test.js` (5 vm tests) | Only syntax checks of the page scripts and the test file; tests not run (zip first) | |
 | 2026-12-03 | F7a2 | case-F7a2-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/templates/recommend`), `security.js` (audit rule `llm.template_recommend`, `recommend` capture; `vendor-pin.json`), `test/permissions.test.js` (1 POLICY entry), `test/llm-recommend-route.test.js` (4 real-server tests, F0 stub, stub pool) | Only `node --check`; `llm-routes.js --selftest` passed; `sync-from-cohort --check` ok; tests not run (zip first) | |
 | 2026-12-03 | F7a1 | case-F7a1-2026-12-03.zip | `llm-recommend.js` (new, pure, `--selftest`: `cleanConcepts`, `buildMessages`, `parseReply`, `recommend`), `test/llm-recommend.test.js` (6 tests, F0 stub). Prompt holds the typed concepts, the mode and per template key, title, conditions, analytic ids; no case data, no narratives | `node llm-recommend.js --selftest` passed (real run). Test file only syntax-checked, not run (zip first) | |
@@ -425,7 +426,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F7a1 | F1a, E3b | `llm-recommend.js` (new, pure, `--selftest`): `buildMessages` from a typed concept list (at most 10 short words, cleaned) and the mode, plus the template catalog (key, title, `appliesWhen`, step analytic ids; no case data, starters and the person's saved templates by key only); `parseReply` keeps only known keys, at most 3, each with a reason (300 chars), marked `source: "ai"`; unknown keys dropped and noted. `recommend({client, cfg, concepts, catalog, mode})`. Test with the F0 stub. | DONE | 2026-12-03 | §7.1, §7.2 | `llm-recommend.js`: `cleanConcepts`, `buildMessages` (key, title, conditions, analytic ids only), `parseReply` (listed keys, max 3, `source:'ai'`), `recommend`. Tests not run yet. |
 | F7a2 | F7a1, F2a2 | `llm-routes.js`: `POST /api/llm/templates/recommend` body `{concepts, mode}` behind the consent gate (query tier, no case data); catalog from the template files and the caller's saved templates; audit rule in `security.js` (concepts count and hash only; pin update); matrix entry; real-server test (F0 stub). | DONE | 2026-12-03 | §7.2, §10 | `POST /api/llm/templates/recommend`: consent gate, concepts plus catalog (starters and saved `user:<key>`), AI-marked keys only; audit `llm.template_recommend` (pin updated). Tests not run yet. |
 | F7a3 | F7a2, E4a4 | UI in the Templates panel (`index.html`): concepts box, Recommend, results marked "AI suggestion, not reviewed" next to the deterministic suggestions, a click selects the template as today. vm test. | DONE | 2026-12-03 | §7.1, §8 | AI box in the Templates panel (shown with the LLM panel): concepts, Recommend, answers marked "AI suggestion, not reviewed", Use only selects. F7a complete. Tests not run yet. |
-| F7b | F7a2 | AI-drafted template saved as `draft`; cannot run until a person marks `reviewed`. Test. | TODO |  | §7.1 |  |
+| F7b | F7a2 | AI-drafted template saved as `draft`; cannot run until a person marks `reviewed`. Test. | DONE | 2026-12-03 | §7.1 | POST `{template, source:'ai'}` saves draft (origin ai); PUT `{template, review:true}` stores reviewed + e-mail + time; run route 409 on draft. No UI row. Tests not run yet. |
 | F8a | F1a, F2a2 | **(added on your request)** AI settings routes: `GET/POST /api/llm/settings`, `POST /api/llm/test`, admin only; `.env` keeps working. Test. | DONE | 2026-12-03 | §7.2, §10 | Routes in `llm-routes.js`; permission `settings:llm` in `security.js` (pin updated); key never returned. Tests not run yet. |
 | F8b | F8a | AI settings form on the Connect tab. vm test. | DONE | 2026-12-03 | §8 | Key (password field, cleared on send) and model slug, Save and Test buttons. Case-data switch stays server only. Tests not run yet. |
 
