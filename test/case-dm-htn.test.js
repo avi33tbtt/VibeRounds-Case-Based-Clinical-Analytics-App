@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan tasks 2.1-2.3: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment` and `dm2-screening`. Stub pool only.
+// Checks for plan tasks 2.1-2.4: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening` and `dm2-safety`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -114,4 +114,43 @@ test('dm2-screening V2: recorded or not; uncoded procedures only are not assessa
 test('dm2-screening V1: items named in text, a negated mention is not', async () => {
   const r = await stub({ pr1: [{ patient_id: 'p1', label: 'foot exam performed', n: 1 }, { patient_id: 'p1', label: 'no retinal exam', n: 1 }] }).run(screen({ mode: 'v1' }));
   assert.deepStrictEqual(r.sections[0].rows[0].slice(3, 5), ['not named', 'named']);
+});
+
+const safety = (o = {}) => req({ analyticId: 'dm2-safety', ...o });
+const col4 = (r, name, row = 0) => r.sections[0].rows[row][r.sections[0].cols.indexOf(name)];
+
+test('dm2-safety is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'dm2-safety');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('dm2-safety V4: metformin with low eGFR, hypoglycaemia risk and sulfonylurea with CKD are flagged; no flag in a younger case with good eGFR', async () => {
+  const base = { rx4: [rx('861007', { first: '2022-01-01', last: '2024-06-01' }), rx('310488', { first: '2023-01-01', last: '2024-06-01' })], pt4: [{ patient_id: 'p1', birth: '1940-01-01' }],
+    ob4: [ob(6.2, { d: '2024-03-01' })], egd4: [{ patient_id: 'p1', v: 28, d: '2024-05-01' }], dx4: [dxRow('E16.2')] };
+  const run = (rows, params = { demoThresholds: true }) => stub(rows).run(safety({ mode: 'v4', asOf: '2024-07-01', params }));
+  const a = await run(base); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
+  assert.strictEqual(col4(a, 'Metformin and eGFR (demo)'), 'contraindicated (eGFR below 30): review now');
+  assert.strictEqual(col4(a, 'Hypoglycaemia risk (demo)'), 'risk: HbA1c 6.2% on sulfonylurea, review treatment');
+  assert.strictEqual(col4(a, 'Sulfonylurea with CKD (demo)'), 'flag: sulfonylurea with CKD'); assert.strictEqual(col4(a, 'Safety flags (demo)'), 3);
+  assert.strictEqual(col4(a, 'Hypoglycaemia coded records'), 1); assert.strictEqual(a.sections[2].rows.length, 3);
+  assert.deepStrictEqual(a.sections[0].rows[1].slice(-5), [D.NOT_ENOUGH, D.NOT_ENOUGH, D.NOT_ENOUGH, null, D.NOT_ENOUGH]);
+  const fine = await run({ ...base, egd4: [{ patient_id: 'p1', v: 70, d: '2024-05-01' }], pt4: [{ patient_id: 'p1', birth: '1970-01-01' }] });
+  assert.deepStrictEqual([col4(fine, 'Metformin and eGFR (demo)'), col4(fine, 'Hypoglycaemia risk (demo)'), col4(fine, 'Sulfonylurea with CKD (demo)'), col4(fine, 'Safety flags (demo)')], ['no flag', 'no flag (not age 75+ or CKD)', 'no flag', 0]);
+  const off = await run(base, {}); assert.ok(!off.sections[0].cols.includes('Metformin and eGFR (demo)')); assert.strictEqual(off.sections.length, 2);
+  assert.strictEqual(col4(off, 'Latest eGFR'), 28);
+});
+
+test('dm2-safety V2: undated eGFR is a prompt only; advanced CKD coded outweighs a higher eGFR; no thresholds, no judgement', async () => {
+  const rows = { rx2: [rx('861007'), rx('310488'), rx(null)], dx2: [dxRow('N18.4')], eg2: [{ patient_id: 'p1', v: 41 }] };
+  const on = await stub(rows).run(safety({ params: { demoThresholds: true } })); assert.ok(E.validateResult(on).ok, E.validateResult(on).errors.join('; '));
+  assert.strictEqual(col4(on, 'Metformin and eGFR (demo, undated)'), 'possible contraindication, undated (advanced CKD coded): review');
+  const mid = await stub({ ...rows, dx2: [dxRow('E11.9')] }).run(safety({ params: { demoThresholds: true } }));
+  assert.strictEqual(col4(mid, 'Metformin and eGFR (demo, undated)'), 'possible dose review, undated (eGFR 30 to 44)');
+  const off = await stub(rows).run(safety()); assert.ok(!off.sections[0].cols.some(c => /demo/.test(c))); assert.strictEqual(col4(off, 'Lowest eGFR recorded (undated)'), 41);
+  assert.deepStrictEqual(off.sections[0].rows[1].slice(-1), [D.NOT_ENOUGH]);
+});
+
+test('dm2-safety V1: drug, CKD and eGFR are read from text, a negated mention is not', async () => {
+  const r = await stub({ rx1: [{ patient_id: 'p1', label: 'metformin daily', n: 2 }, { patient_id: 'p2', label: 'not on insulin', n: 1 }], dx1: [{ patient_id: 'p1', label: 'CKD stage 4', n: 1 }], ob1: [{ patient_id: 'p1', label: 'eGFR 28', n: 1 }] }).run(safety({ mode: 'v1' }));
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 2, 2, 0, 0, 1, 0, 28, 'text read'], ['p2', 1, 0, 0, 0, 0, 0, null, 'text read']]);
 });
