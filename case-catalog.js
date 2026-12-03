@@ -1699,8 +1699,40 @@ async function qualityV1(params, ctx) {
   ], notes };
 }
 
+// ---- G3b6: Case snapshot V3 and V5 = V2 and V4 plus APPROVED ENRICHMENT (domains dx, rx, al), counted beside the source counts, never merged ----
+// Source tables are those of V2 and V4. Records with no source code and an approved, confirmed decision are listed in one `enriched` section. V3 reads no date;
+// V5 shows the record's own dates for problems and drugs. As in the V4 snapshot, allergies are listed without dates. Enrichment never adds a date.
+async function snapshotEnriched(params, ctx, dated) {
+  const out = await (dated ? snapshotV4 : snapshotV2)(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), cmpCase = caseOrder(ids);
+  const per = new Map(ids.map(id => [id, [0, 0, 0]])), gone = new Map(ids.map(id => [id, 0])), rows = [];
+  const kinds = [['Problem', dated ? SQL_DXE4 : SQL_DXE3, dated, 'enriched problem'], ['Drug', dated ? SQL_RXE5 : SQL_RXE3, dated, 'enriched drug'], ['Allergy', SQL_ALE3, false, 'enriched allergy']];
+  for (let k = 0; k < kinds.length; k++) {
+    const [kind, sql, hasDates, label] = kinds[k];
+    for (const r of capRows((await ctx.query(sql, hasDates ? [asOf] : undefined)).slice().sort(cmpCase), notes, label)) {
+      const c = per.get(r.patient_id); if (!c || !hasCode(r.code)) continue;
+      if (hasDates && r.n_asof + r.n_undated === 0) { gone.set(r.patient_id, gone.get(r.patient_id) + 1); continue; }
+      c[k] += k === 2 ? r.n : 1;                                   // problems and drugs count codes, allergies count records (as the source columns do)
+      const base = [r.patient_id, kind, String(r.code), text(r.code_system), text(r.display)];
+      rows.push(dated ? [...base, hasDates ? r.first_date || null : null, hasDates ? r.last_date || null : null, hasDates ? r.n_asof : r.n, hasDates ? r.n_undated : null, 'enriched'] : [...base, r.n, 'enriched']);
+    }
+  }
+  rows.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }));   // stable: kind, then code order, is kept within a case
+  for (const id of ids) {
+    if (per.get(id).some(n => n > 0)) notes.push(`${id}: approved enrichment adds ${per.get(id)[0]} problem code(s), ${per.get(id)[1]} drug code(s) and ${per.get(id)[2]} allergy record(s); they are counted apart from the source codes.`);
+    if (gone.get(id) > 0) notes.push(`${id}: ${gone.get(id)} enriched problem or drug code(s) have records only after ${asOf}, so they are left out.`);
+  }
+  const m = dated ? 'V5' : 'V3', base = dated ? 'V4' : 'V2';
+  notes.unshift(`${m} is ${base} (source codes, unchanged) plus enriched counts beside the source counts (not merged) and one table of enriched codes. ENRICHED: a code from an approved, confirmed decision of the Code review box, given to a record that has no code in the source. It is not source data. ${dated ? 'Problem and drug dates are the records\' own (cut at the as-of date); allergies are listed without dates, as in V4; enrichment never adds a date.' : 'No record dates are read.'}`);
+  const ov = out.sections[0], cols = dated ? ['Case', 'Kind', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'First recorded', 'Last recorded', 'Records', 'Undated records', 'Source of the code'] : ['Case', 'Kind', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'];
+  return { sections: [{ ...ov, cols: [...ov.cols, 'Enriched problem codes', 'Enriched drug codes', 'Enriched allergy records'], rows: ov.rows.map(r => [...r, ...(per.get(r[0]) || [0, 0, 0])]) }, ...out.sections.slice(1),
+    { id: 'enriched', title: 'Records coded by enrichment (not in the source)', kind: 'table', cols, rows }], notes };
+}
+const snapshotV3 = (p, ctx) => snapshotEnriched(p, ctx, false), snapshotV5 = (p, ctx) => snapshotEnriched(p, ctx, true);
+const snapshotMid = (p, ctx) => (ctx.mode === 'v3' ? snapshotV3 : snapshotV2)(p, ctx);
+const snapshotDated = (p, ctx) => (ctx.mode === 'v5' ? snapshotV5 : snapshotV4)(p, ctx);
+
 const ANALYTICS = [
-  { id: 'case-snapshot', title: 'Case snapshot', version: '4', text: ['v1', 'v2', 'v4'], v1: snapshotV1, v3: snapshotV2, v4: snapshotV4 },
+  { id: 'case-snapshot', title: 'Case snapshot', version: '5', text: ['v1', 'v2', 'v4'], enrich: ['dx', 'rx', 'al'], v1: snapshotV1, v3: snapshotMid, v4: snapshotDated },
   { id: 'problem-list', title: 'Problem list and chronology', version: '2', text: ['v1', 'v4'], enrich: ['dx'], v1: problemsV1, v3: problemsMid, v4: problemsDated },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '2', text: ['v1', 'v4'], enrich: ['dx'], v1: comorbidV1, v3: comorbMid, v4: comorbDated },
   { id: 'medication-history', title: 'Medication history', version: '2', text: ['v1', 'v4'], enrich: ['rx'], v1: medsV1, v3: medsMid, v4: medsDated },
@@ -1720,12 +1752,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV3, snapshotV4, snapshotV5, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['case-snapshot', 'problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });

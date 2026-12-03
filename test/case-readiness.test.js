@@ -58,8 +58,8 @@ test('per mode and analytic: offered, how many cases fit, and why not; orphans a
     assert.deepStrictEqual(j.cases.map(c => [c.key, c.found, c.v1, c.v2, c.v4]), [['batch:demo/p1', true, true, true, true], ['batch:demo/p2', true, true, false, false], ['batch:demo/p3', true, false, true, false], ['batch:demo/ghost', false, false, false, false]]);
     assert.deepStrictEqual(Object.keys(j.modes), ['v1', 'v2', 'v3', 'v4', 'v5']);
     assert.deepStrictEqual(j.cases.map(c => [c.v3, c.v5]), [[true, true], [true, false], [true, false], [false, false]], 'V3 fits text or codes; V5 needs coded dated records');
-    assert.deepStrictEqual([snap('v3').offered, snap('v5').offered, all('v3').offered], [false, false, false]);
-    assert.match(snap('v3').reasons[0], /not offered in V3/);
+    assert.deepStrictEqual([snap('v3').offered, snap('v5').offered, all('v3').offered], [true, true, false]);
+    assert.match(all('v3').reasons[0], /not offered in V3/);
     assert.deepStrictEqual(snap('v2'), { id: 'case-snapshot', title: 'Case snapshot', offered: true, ok: false, ready: 2, total: 3, missing: ['batch:demo/p2'], reasons: ['1 of 3 case(s) have no coded records, so V2 cannot run for them.'] });
     assert.deepStrictEqual([snap('v1').offered, snap('v1').ok, snap('v1').ready, snap('v1').total, snap('v4').offered], [true, false, 2, 3, true]);
     assert.deepStrictEqual(snap('v1').reasons, ['1 of 3 case(s) have no narrative text, so V1 cannot run for them.']);
