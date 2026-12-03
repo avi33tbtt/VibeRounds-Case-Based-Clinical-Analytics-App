@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan tasks 2.1-2.5: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` and `dm2-complications`. Stub pool only.
+// Checks for plan tasks 2.1-2.6: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications` and `htn-bp-control`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -195,4 +195,38 @@ test('dm2-complications V2: worst undated values; age-based statin rule and LDL 
 test('dm2-complications V1: complications and drugs are read from text, a negated mention is not', async () => {
   const r = await stub({ dx1: [{ patient_id: 'p1', label: 'diabetic retinopathy', n: 1 }, { patient_id: 'p2', label: 'no CKD', n: 1 }], rx1: [{ patient_id: 'p1', label: 'atorvastatin 20', n: 1 }], ob1: [{ patient_id: 'p1', label: 'eGFR 55', n: 1 }] }).run(compl({ mode: 'v1' }));
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 'retinopathy', 'statin', 55, 'text read'], ['p2', 'none named', null, null, 'text read']]);
+});
+
+const bpReq = (o = {}) => req({ analyticId: 'htn-bp-control', ...o });
+const bp = (code, v, d, o = {}) => ({ patient_id: 'p1', code, code_system: T.SYSTEMS.loinc, unit: 'mm[Hg]', v, n: 1, ...(d ? { d } : {}), ...o });
+const sbp = (v, d, o) => bp(T.LABS.sbp.code, v, d, o), dbp = (v, d, o) => bp(T.LABS.dbp.code, v, d, o);
+
+test('htn-bp-control is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'htn-bp-control');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('htn-bp-control V4: latest, mean of last 3, trend, stage, goal, share at goal and time to control; no judgement unless asked', async () => {
+  const rows = { dx4: [dxRow('I10')], bp4: [sbp(150, '2024-01-01'), dbp(95, '2024-01-01'), sbp(138, '2024-03-01'), dbp(84, '2024-03-01'), sbp(126, '2024-05-01'), dbp(76, '2024-05-01'), sbp(170, '2024-06-01'), sbp(99, '2025-01-01'), dbp(60, '2025-01-01')] };
+  const run = (params = { demoThresholds: true }) => stub(rows).run(bpReq({ mode: 'v4', asOf: '2024-07-01', params }));
+  const a = await run(); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
+  assert.deepStrictEqual(a.sections[0].rows[0], ['p1', 1, 3, '2024-05-01', 126, 76, 138, 85, 'falling', 61, 1, 2, 0, 0, '130/80', 'elevated', 'yes', 'no', 33, 121, 'dated pairs found']);
+  assert.strictEqual(col4(a, 'Goal used (mmHg)'), '130/80');
+  assert.strictEqual(a.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const wide = await run({ demoThresholds: true, bpGoal: '140/90' }); assert.strictEqual(col4(wide, 'Readings at goal (%, demo)'), 67);
+  const off = await run({}); assert.ok(!off.sections[0].cols.some(c => /demo/.test(c))); assert.strictEqual(col4(off, 'Latest systolic'), 126);
+  await assert.rejects(run({ bpGoal: '120/70' }), e => e.status === 400);
+});
+
+test('htn-bp-control V2: counts, lowest and highest, shares counted separately; units other than mm[Hg] are not read', async () => {
+  const rows = { dx2: [dxRow('I10')], bp2: [sbp(150), sbp(120), dbp(70), sbp(1, null, { unit: 'kPa' })] };
+  const r = await stub(rows).run(bpReq({ params: { demoThresholds: true } })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 1, 2, 1, 120, 150, 70, 70, 1, 50, 100, 'coded results found']);
+  assert.strictEqual(r.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+});
+
+test('htn-bp-control V1: pairs and systolic / diastolic words are read from text, a negated mention is not', async () => {
+  const r = await stub({ dx1: [{ patient_id: 'p1', label: 'hypertension', n: 1 }], ob1: [{ patient_id: 'p1', label: 'BP 150/92', n: 2 }, { patient_id: 'p1', label: 'systolic 128', n: 1 }, { patient_id: 'p2', label: 'no bp 160/100', n: 1 }] }).run(bpReq({ mode: 'v1', params: { demoThresholds: true } }));
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 1, 3, 128, 150, 92, 92, 'values written in text'], ['p2', 0, 0, null, null, null, null, 'not enough data in text']]);
+  assert.deepStrictEqual(r.sections[1].rows, [['p1', 150, 92, 'no', 2]]);
 });
