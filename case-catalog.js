@@ -1856,7 +1856,8 @@ const ANALYTICS = [
   { id: 'care-gaps', title: 'Care gaps and screening', version: '4', text: ['v1'], enrich: ['pr'], v1: careGapsV1, v3: careGapsMid, v4: careGapsDated },
   { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
   { id: 'what-changed', title: 'What changed since', version: '1', v4: changedV4 },
-  { id: 'data-quality', title: 'Data quality of the case', version: '3', text: ['v1', 'v2', 'v4'], v1: qualityV1, v3: qualityV2, v4: qualityV4 }
+  { id: 'data-quality', title: 'Data quality of the case', version: '3', text: ['v1', 'v2', 'v4'], v1: qualityV1, v3: qualityV2, v4: qualityV4 },
+  ...require('./case-dm-htn').ANALYTICS             // DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2)
 ];
 
 function registerAll(engine) {
