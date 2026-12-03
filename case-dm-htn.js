@@ -1187,6 +1187,12 @@ function readByCase(rows, notes, what) {
 }
 const stale = (x, asOf) => !x || (asOf && daysBetween(x.d, asOf) > THRESHOLDS.screenDays);
 
+// Dated values for the bundle charts (docs/REPORT-V2.md section 2): one chart per measure, so each has one unit and units are never mixed. No threshold is read or drawn.
+const BU_SERIES = [{ key: 'egfr', name: 'eGFR', lab: EGFR }, { key: 'uacr', name: 'UACR', lab: UACR }, { key: 'potassium', name: 'Potassium', lab: K_LAB }, { key: 'bmi', name: 'BMI', lab: T.LABS.bmi }, { key: 'weight', name: 'Body weight', lab: T.LABS.weight }];
+Object.assign(SQL, {
+  bu4: `SELECT patient_id, code, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND effective_date IS NOT NULL AND code IN (${BU_SERIES.map(s => `'${s.lab.code}'`).join(', ')}) GROUP BY patient_id, code, unit, effective_date::date, value ORDER BY patient_id, code, effective_date::date, value ${LIMIT}`   // dictionary constants only
+});
+
 async function buV1(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication'));
@@ -1232,8 +1238,13 @@ async function buV4(params, ctx) {
   const latest = async sql => new Map((await ctx.query(sql, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d) }]));
   const egfr = await latest(SQL.egd4), uacr = await latest(SQL.uc4), ldl = await latest(SQL.ld4);
   const smoke = new Map((await ctx.query(SQL.sm4, [asOf])).map(r => [r.patient_id, r.n])), birth = new Map((await ctx.query(SQL.pt4)).map(r => [r.patient_id, r.birth]));
-  const overview = [], gapRows = [];
+  const overview = [], gapRows = [], trend = [], lines = new Map(BU_SERIES.map(s => [s.key, []])), dated = readByCase(await ctx.query(SQL.bu4), notes, 'dated lab'); let left = 0;
   for (const id of ctx.cases) {
+    const lr = dated(id);
+    if (lr) for (const s of BU_SERIES) {
+      const q = seriesOf(lr, s.lab, asOf); left += q.after + q.undated + q.otherUnit;
+      if (q.points.length) { lines.get(s.key).push({ name: id, points: q.points.map(p => ({ x: p.d, y: p.v })) }); for (const p of q.points) trend.push([id, s.name, p.d, p.v, s.lab.unit]); }
+    }
     const ar = a1cOf(id), br = bpOf(id), skipped = ar === null || br === null;
     const a1c = skipped ? null : seriesOf(ar, LAB.hba1c, asOf).latest, P = pairDays(skipped ? [] : br, asOf), l = P.pairs[P.pairs.length - 1] || null;
     const coded = codedRows(rx.get(id) || []), ok = coded.length > 0;
@@ -1268,6 +1279,11 @@ async function buV4(params, ctx) {
   const sections = [section('overview', BU_TITLE, ['Case', 'Latest HbA1c (%)', 'HbA1c day', 'Latest BP', 'BP day', 'Latest LDL (mg/dL)', 'Latest UACR (mg/g)', 'Latest eGFR', 'Smoking-status records',
     ...(on ? ['HbA1c target (%, demo)', 'A: HbA1c (demo)', 'B: blood pressure (demo)', 'C: statin (demo)', 'S: smoking', 'All goals met (demo)', 'ACEi / ARB with albuminuria (demo)', 'SGLT2i with CKD or HF (demo)', 'Gaps to review (demo)', 'Top priority gap (demo)'] : []), 'Data status'], overview)];
   if (on) sections.push(section('gaps', 'Care gaps in priority order (demo)', ['Case', 'Priority', 'Gap', 'Basis'], gapRows));
+  if (trend.length) {
+    sections.push(section('trend', 'Dated values: eGFR, UACR, potassium, BMI and body weight (a day with several values is shown as their mean)', ['Case', 'Measure', 'Day', 'Value', 'Unit'], trend));
+    for (const s of BU_SERIES) if (lines.get(s.key).length) sections.push({ id: `trend-chart-${s.key}`, title: `${s.name} by day (chart)`, kind: 'series', chart: 'line', unit: s.lab.unit, xLabel: 'Day', yLabel: `${s.name} (${s.lab.unit})`, pairedWith: 'trend', series: lines.get(s.key) });
+    notes.push('Each chart shows one measure in its own unit; units are never mixed or converted.' + (left ? ` ${left} result(s) after the as-of date, without a usable date or in another unit are not drawn.` : ''));
+  }
   return { sections, notes };
 }
 
