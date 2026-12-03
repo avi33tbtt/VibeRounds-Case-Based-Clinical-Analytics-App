@@ -8,24 +8,44 @@ Takes FHIR data, lets you choose one case (or a few) in the Patient Data Explore
 
 ## Status
 
-Under construction, one row at a time. The plan, decisions and progress tracker are in:
+Phases A to H are built; phase I (hardening and docs) is in progress. The plan, decisions and progress tracker are in:
 
-- [`CASE_APP_PLAN_AND_TRACKER.md`](CASE_APP_PLAN_AND_TRACKER.md): plan, protocol, task rows, progress log
+- [`CASE_APP_PLAN_AND_TRACKER.md`](CASE_APP_PLAN_AND_TRACKER.md): protocol, task rows, progress log
 - [`DECISIONS.md`](DECISIONS.md): accepted decisions CD-1 to CD-11
+- [`docs/PLAN_REFERENCE.md`](docs/PLAN_REFERENCE.md): architecture, API and LLM policy
+- [`docs/SECURITY-REVIEW.md`](docs/SECURITY-REVIEW.md): what can leave the server, threats, non-guarantees
 
 Reference app (cohort analytics, source of copied modules): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App
 
-## Run the tests
+## Run
 
-Needs Node 18 or newer. No database and no network.
+Needs Node 18 or newer and PostgreSQL.
 
 ```
-npm test
+npm ci
+cp .env.example .env     # then edit it
+npm start                # http://localhost:3056 unless PORT says otherwise
 ```
 
-## Configure
+In `.env` set `DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 12 characters) and `IMPORT_PASSWORD` (adding data stays locked without it). The schema is created on start.
 
-Copy `.env.example` to `.env` and edit. The server itself arrives with row B1.
+Read-only role: edit the three values at the top of `db-readonly.sql`, run it once with `psql` as the database owner, then set `DATABASE_READONLY_URL`. Keep `REQUIRE_READONLY=true`. If you have no such role on a local machine with synthetic data, set `REQUIRE_READONLY=false` and leave `DATABASE_READONLY_URL` empty.
+
+AI features stay off unless `LLM_CASE_DATA_ENABLED=true`; they also need an OpenRouter key and model and each person's acceptance of the disclaimer.
+
+## Test
+
+| Command | Needs | What it does |
+|---------|-------|--------------|
+| `npm test` | nothing else (no database, no real model) | unit, route and page tests |
+| `npm run smoke` | `SMOKE_DATABASE_URL` | imports the demo pack and checks analytic values |
+| `node e2e-case.js` | `SMOKE_DATABASE_URL` | import, choose case, template, stubbed AI question, compare |
+
+`SMOKE_DATABASE_URL` must point at a database you can write to. Use a throwaway one.
+
+## Deploy
+
+Run `npm ci`, then `npm start`, with the variables from `.env.example` set on the host. Set `NODE_ENV=production` (this makes `AUTH_DISABLED` ignored), serve over HTTPS, and use the read-only role. Full deploy notes are tracker row I5 and are not written yet.
 
 ## License
 
