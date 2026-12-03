@@ -13,7 +13,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
-| E Templates | 14 | 10 | E4a4 |
+| E Templates | 14 | 11 | E4b |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-fix-test-run-2026-12-03.zip`. Repo HEAD when cloned: `90e5ffd` (E4a3 is present; earlier snapshot said `4ac1e6e`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-E4a4-2026-12-03.zip`. Repo HEAD when cloned: `dfd68ca` (the fix commit on top of `90e5ffd`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | E4a4 | case-E4a4-2026-12-03.zip | `index.html` (workspace: Templates panel with suggest, template select, run; Result goes to Output via `result-ready`), `test/templates-ui.test.js` (9 tests). LLM and Marketplace shown as disabled buttons | Not run yet (zip first), only syntax checks of the page scripts and the test file. Found: context form has no `window.sinceDate`, so the what-changed step is listed as not run | |
 | 2026-12-03 | (fix) | case-fix-test-run-2026-12-03.zip | `case-catalog.js` (V4 of chronic-control, case-pathway, what-changed, data-quality failed on PostgreSQL), `template-routes.js` (suggest with as-of date failed), `smoke.js` (3 wrong rules), 2 test stubs | Full suite, PostgreSQL 16, Node 22: first run 463, 459 pass, 3 fail, 1 skip (cohort checkout); after fixes 462 pass, 0 fail, 1 skip, twice. `npm run smoke` and selftests run after. This covers D9b and E3a to E4a3. `synthetic-routes` same-seed test failed once on a 1 s time difference (not fixed) | |
 | 2026-12-03 | E4a3 | case-E4a3-2026-12-03.zip | `template-routes.js` (`basketReadiness`, run route), `security.js` (capture on `case.template_run`), `vendor-pin.json`, `test/template-routes.test.js` (3 new tests), `test/permissions.test.js` (1 POLICY entry). Data-fit lookup is repeated from `cases.js` | Not run yet (zip first), only `node --check`; E3a to E4a2b tests and D9b also not run | |
 | 2026-12-03 | E4a2b | case-E4a2b-2026-12-03.zip | `server.js` (mount), `security.js` (`case.template_suggest`, list as `data.view`), `vendor-pin.json`, `test/template-routes.test.js` (1 new test), `test/permissions.test.js` (2 POLICY entries, needed so the matrix covers the routes) | Not run yet (zip first), only `node --check`; E3a, E3b, E4a1, E4a2a tests and D9b also not run | |
@@ -305,7 +306,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | E4a2a | E4a1 | `template-routes.js`: `register(app, {engine})` with `GET /api/templates` and `POST /api/templates/suggest`; test on a bare express app with a stub engine. Not mounted yet. | DONE | 2026-12-03 | §10 | `template-routes.js` `register`: `GET /api/templates`, `POST /api/templates/suggest` (per case); `test/template-routes.test.js`. Tests not run yet. Not mounted. |
 | E4a2b | E4a2a | Mount in `server.js`; permission and audit rules in `security.js`, update `vendor-pin.json`; test through the real server. | DONE | 2026-12-03 | §10 | Mounted in `server.js`; audit rules in `security.js` (pin updated); permission matrix and real-server test. Tests not run yet. |
 | E4a3 | E4a2b | `POST /api/templates/run`: readiness, case context, `runTemplateResult`; permission and audit; test. | DONE | 2026-12-03 | §7.1, §10 | `POST /api/templates/run` (basket readiness, context, `runTemplateResult`); audit captures template key and case count. Tests not run yet. |
-| E4a4 | E4a3, D8a | Templates panel UI part 1: Case workspace tab, suggestions, run, show in Output. | TODO |  | §8.2 | The context form sets no `window` (so no `sinceDate` for "what changed"). |
+| E4a4 | E4a3, D8a | Templates panel UI part 1: Case workspace tab, suggestions, run, show in Output. | DONE | 2026-12-03 | §8.2 | Panel runs on the basket, header mode and live context; Result opens in Output. No `window.sinceDate` in the form, so what-changed shows as not run. Tests not run yet. |
 | E4b | E4a4 | Templates panel UI part 2: edit params, save as user template (`case_templates` API), disabled Marketplace tab placeholder text. | TODO |  | §7.3, §8 |  |
 | E5a | E2b | `report.js`: assemble case report from template layout and skipped-step notes; JSON and HTML export; test. | TODO |  | §10 |  |
 | E5b | E5a, D8a | Report tab UI: view, print-friendly, download. | TODO |  | §8 |  |

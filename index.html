@@ -567,7 +567,20 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <p id="rdMsg" class="muted" role="status">Load or save a case set to see which analyses can run.</p>
   <div id="rdStrip" class="rdstrip" aria-label="Readiness by analysis mode"></div>
   <div id="rdDetail" class="rddetail" aria-live="polite"></div>
-  <p class="note">The intelligence panels arrive with row E4a.</p>
+  <h3 class="bkh">Intelligence panels</h3>
+  <div class="exrow" role="group" aria-label="Intelligence panels">
+    <button type="button" aria-pressed="true">Templates</button>
+    <button type="button" disabled title="The LLM panel arrives in phase F.">LLM (later)</button>
+    <button type="button" disabled title="The Marketplace is locked until phase J.">Marketplace (later)</button>
+  </div>
+  <p class="muted">Templates are fixed sequences of the built-in analytics. They run on the cases in the basket, in the mode chosen in the header, with the context above. Nothing leaves this server.</p>
+  <div class="exrow">
+    <button id="tpSuggest" type="button" disabled>Suggest templates</button>
+    <label>Template <select id="tpSelect" aria-label="Template to run" disabled></select></label>
+    <button id="tpRun" type="button" disabled>Run template</button>
+  </div>
+  <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
+  <div id="tpList" aria-live="polite"></div>
 </section>
 <style>
 .bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
@@ -839,6 +852,86 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   document.addEventListener('DOMContentLoaded', () => {
     $('rdRefresh').addEventListener('click', load);
     document.addEventListener('case-set-changed', load); load();
+  });
+})();
+</script>
+<script>
+  // Templates panel, part 1 (row E4a4). Lists the templates (GET /api/templates), suggests some for the basket (POST /api/templates/suggest) and
+  // runs one on the basket (POST /api/templates/run). The Result goes to the Output tab through the `result-ready` event. The cases are the
+  // basket (S.basket), the context is the live form (S.context) and the mode is the header's (S.mode). Nothing is stored; text is set with textContent.
+(function () {
+  const tp = { token: 0, busy: false, list: [] };
+  const say = (t, bad) => { const m = $('tpMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const idOf = k => String(k).split('/').pop();
+  const titleOf = key => { const t = tp.list.find(x => x.key === key); return t ? t.title : key; };
+  function enable() {
+    const some = S.basket.length > 0;
+    $('tpSuggest').disabled = !some || tp.busy; $('tpRun').disabled = !some || tp.busy || !tp.list.length; $('tpSelect').disabled = !tp.list.length;
+  }
+  const clearList = () => { tp.token++; wipe($('tpList')); };
+  function check() {   // -> true when a request may go out
+    if (!S.basket.length) { say('Add cases to the basket first.', true); return false; }
+    if (!S.context) { say('Fix the case context form first; it has an error.', true); return false; }
+    return true;
+  }
+  async function loadList() {
+    try {
+      const d = await api('/api/templates'); tp.list = Array.isArray(d.templates) ? d.templates : [];
+      const sel = $('tpSelect'); wipe(sel);
+      for (const t of tp.list) { const o = el('option', `${t.title} (${t.status})`); o.value = t.key; sel.appendChild(o); }
+      if (tp.list.length) sel.value = tp.list[0].key;
+      if (d.errors && d.errors.length) say(`${d.errors.length} template file(s) could not be loaded and are left out.`, true);
+    } catch (e) { tp.list = []; say(e.message, true); }
+    enable();
+  }
+  function render(d) {
+    const box = $('tpList'); wipe(box);
+    for (const c of d.cases || []) {
+      const h = el('strong', 'Case ' + idOf(c.case)); box.appendChild(h);
+      const ul = el('ul');
+      for (const s of c.suggestions || []) {
+        const li = el('li', `${s.title} (${s.status}): ${(s.reasons || []).join(' ')} `);
+        const b = el('button', 'Use'); b.setAttribute('type', 'button'); b.setAttribute('aria-label', 'Select the template ' + s.title);
+        b.addEventListener('click', () => { $('tpSelect').value = s.key; say(`Selected "${s.title}".`); });
+        li.appendChild(b); ul.appendChild(li);
+      }
+      if (!ul.children.length) ul.appendChild(el('li', 'No template matched this case.'));
+      box.appendChild(ul);
+      const no = (c.notSuggested || []).slice(0, 20).map(n => `${titleOf(n.key)} (${(n.reasons || []).join(' ')})`);
+      if (no.length) box.appendChild(el('p', 'Not suggested: ' + no.join('; ')));
+      for (const n of c.notes || []) box.appendChild(el('p', n));
+    }
+    for (const e of d.errors || []) box.appendChild(el('p', `Template file ${e.file} was left out: ${e.error}`));
+  }
+  async function suggest() {
+    if (tp.busy || !check()) return;
+    const t = ++tp.token; tp.busy = true; enable(); say('Suggesting...');
+    try {
+      const d = await api('/api/templates/suggest', { method: 'POST', body: { cases: S.basket.slice(), context: S.context } });
+      if (t !== tp.token) return;
+      render(d); say(d.asOf ? `Suggestions for the cases in the basket, cut at ${d.asOf}.` : 'Suggestions for the cases in the basket.');
+    } catch (e) { if (t === tp.token) say(e.message, true); }
+    finally { if (t === tp.token) { tp.busy = false; enable(); } }
+  }
+  async function run() {
+    const id = $('tpSelect').value;
+    if (tp.busy || !id || !check()) return;
+    const t = ++tp.token, mode = S.mode, n = S.basket.length; tp.busy = true; enable(); say('Running...');
+    try {
+      const d = await api('/api/templates/run', { method: 'POST', body: { id, cases: S.basket.slice(), mode, context: S.context } });
+      if (t !== tp.token) return;
+      say(`Ran "${titleOf(id)}" on ${n} case(s) in ${mode.toUpperCase()}. The result is in the Output tab.`);
+      document.dispatchEvent(new CustomEvent('result-ready', { detail: d.result }));
+      if (typeof showTab === 'function') showTab('output');
+    } catch (e) { if (t === tp.token) say(e.message, true); }
+    finally { if (t === tp.token) { tp.busy = false; enable(); } }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run);
+    document.addEventListener('basket-changed', () => { clearList(); tp.busy = false; enable(); say(S.basket.length ? 'The basket changed. Suggest again if you want suggestions for it.' : 'Add cases to the basket to suggest or run a template.'); });
+    enable(); loadList();
   });
 })();
 </script>
