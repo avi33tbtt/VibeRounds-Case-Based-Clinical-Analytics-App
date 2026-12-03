@@ -60,7 +60,7 @@ test('validator: only the views and the CTEs of the query may be read', () => {
 
 test('validator: single read-only statement, no comments, no star, no quoted names, no ids or raw JSON', () => {
   for (const s of ['SELECT 1; SELECT 2', 'DELETE FROM dx', 'UPDATE dx SET code = 1', "SELECT 1 -- x", 'SELECT 1 /* x */', 'SELECT * FROM dx', 'SELECT dx.* FROM dx', 'SELECT a.n, * FROM dx', 'SELECT 1 FROM "dx"',
-    'SELECT fhir_resource_id FROM dx', 'SELECT ingestion_batch_id FROM dx', 'SELECT json_content FROM dx', 'SELECT pg_sleep(5)', 'EXPLAIN SELECT 1', '', '   ', null, 'SELECT ' + '1,'.repeat(5000) + '1']) refuse(s, 'v4');
+    'SELECT fhir_resource_id FROM dx', 'SELECT ingestion_batch_id FROM dx', 'SELECT json_content FROM dx', 'SELECT $2 FROM dx', 'SELECT 1 FROM dx WHERE patient_id = ANY($1)', 'SELECT pg_sleep(5)', 'EXPLAIN SELECT 1', '', '   ', null, 'SELECT ' + '1,'.repeat(5000) + '1']) refuse(s, 'v4');
   pass('SELECT count(*)::int AS n FROM dx', 'v4');
 });
 

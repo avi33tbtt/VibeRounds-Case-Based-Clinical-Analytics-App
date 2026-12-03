@@ -12,7 +12,7 @@
 //   QUERY_ALIASES, VIEW_OPTIONS                        what F3b must give `buildScopedViews`: `{ aliases: QUERY_ALIASES, text: true }`. The query may start with
 //                                                         SELECT or WITH; F3b has to merge its own CTEs with the scoped-view WITH clause (F3a does not run anything).
 // Rules in the validator (all on the query text with string literals blanked out):
-//   - one statement, no comments, no write or session words (the vendored `checkCriteria` of security.js), no quoted names, no `*` (except count(*)),
+//   - one statement, no comments, no write or session words (the vendored `checkCriteria` of security.js), no quoted names, no `$`, no `*` (except count(*)),
 //     no RECURSIVE, at most 8000 characters;
 //   - every FROM or JOIN names one of the views p dx ob rx pr en al im or a CTE defined in the query: no schema names, no functions, no comma lists;
 //   - never `fhir_resource_id`, `ingestion_batch_id`, `json_content`, app tables, `pg_*`, `information_schema`;
@@ -102,6 +102,7 @@ function checkQuery(sql, mode) {
   if (!/^\s*(?:select|with)\b/i.test(s)) return { ok: false, error: 'The query must start with SELECT (or WITH).' };
   const body = stripLiterals(s);
   if (body.includes('"')) return { ok: false, error: 'Do not put names in double quotes.' };
+  if (body.includes('$')) return { ok: false, error: 'Do not use "$" in the query (no parameters).' };
   if (/(?<![A-Za-z0-9_])recursive(?![A-Za-z0-9_])/i.test(body)) return { ok: false, error: 'RECURSIVE queries are not allowed.' };
   if (/(?:^|[^A-Za-z0-9_])(?:select|distinct)\s+\*|,\s*\*|\.\s*\*/i.test(body.replace(/count\s*\(\s*\*\s*\)/gi, 'count(1)'))) return { ok: false, error: 'Name the columns you need: "*" is not allowed (except in count(*)).' };
   const hit = body.match(wordRe(ALWAYS_NO)) || body.match(NOT_ALLOWED);
