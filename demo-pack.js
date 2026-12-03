@@ -13,11 +13,16 @@ const DEMO_CASES = [
   { alias: 'Demo Case 5 (inpatient)',    profile: 'inpatient',    n: 1,  note: 'admission with stay detail' },
   { alias: 'Demo Case 6 (no dates)',     profile: 'no-dates',     n: 2,  note: 'codes but no clinical dates (V2 only, no V4)' },
 ];
-for (const c of DEMO_CASES) c.seed = `demo-${c.profile}-${c.n}`;
+// Optional 7th case (plan task 2.15), NOT part of the default pack so the six pinned cases and every count that relies on them stay as they were.
+// Seed picked once by a search over 'demo-dm2-htn-N' for a patient with both diseases coded, 15 HbA1c and 27 systolic BP readings,
+// and seven drug classes (metformin, sulfonylurea, insulin, ACEi, thiazide, beta blocker, statin). Fully coded (the default coding level).
+const DM2_HTN_CASE = { alias: 'Demo Case 7 (DM2 + HTN)', profile: 'dm2-htn', n: 8, note: 'type 2 diabetes and hypertension, fully coded, many labs and BP readings, 7 drug classes (opt-in)' };
+for (const c of [...DEMO_CASES, DM2_HTN_CASE]) c.seed = `demo-${c.profile}-${c.n}`;
 
-function buildDemoPack() {
+// buildDemoPack() is the six-case pack. buildDemoPack({ includeDm2Htn: true }) appends Demo Case 7 after them; the six are unchanged.
+function buildDemoPack(opts = {}) {
   const entry = [], cases = [];
-  for (const c of DEMO_CASES) {
+  for (const c of opts && opts.includeDm2Htn === true ? [...DEMO_CASES, DM2_HTN_CASE] : DEMO_CASES) {
     const r = generateBundle({ count: 1, seed: c.seed, endDate: END_DATE, profile: c.profile === 'default' ? undefined : c.profile });
     const pat = r.bundle.entry[0].resource;
     pat.name = [{ family: 'Demo', given: [c.alias] }];
@@ -30,7 +35,7 @@ function buildDemoPack() {
   };
 }
 
-module.exports = { buildDemoPack, DEMO_CASES, END_DATE };
+module.exports = { buildDemoPack, DEMO_CASES, DM2_HTN_CASE, END_DATE };
 
 if (require.main === module && process.argv.includes('--selftest')) {
   const assert = require('assert');
@@ -40,5 +45,10 @@ if (require.main === module && process.argv.includes('--selftest')) {
   assert.strictEqual(new Set(a.cases.map(c => c.patientId)).size, 6, 'six distinct patients');
   const ids = a.bundle.entry.map(e => e.resource.id);
   assert.strictEqual(new Set(ids).size, ids.length, 'resource ids unique across the pack');
+  const c = buildDemoPack({ includeDm2Htn: true });
+  assert.strictEqual(c.cases.length, 7); assert.strictEqual(c.cases[6].profile, 'dm2-htn');
+  assert.strictEqual(JSON.stringify(c.bundle.entry.slice(0, a.bundle.entry.length)), JSON.stringify(a.bundle.entry), 'the six pinned cases are unchanged when the 7th is added');
+  assert.strictEqual(JSON.stringify(buildDemoPack({ includeDm2Htn: 'yes' })), JSON.stringify(a), 'only true switches it on');
+  const ids2 = c.bundle.entry.map(e => e.resource.id); assert.strictEqual(new Set(ids2).size, ids2.length, 'resource ids unique with 7 cases');
   console.log('demo-pack.js self-test: all checks passed');
 }

@@ -107,6 +107,17 @@ test('demo-pack returns buildDemoPack() unchanged', async () => {
   } finally { await s.close(); }
 });
 
+test('demo-pack: includeDm2Htn true adds the 7th case; any other value leaves the six', async () => {
+  const s = await setup();
+  try {
+    const on = await s.call('POST', '/api/synthetic/demo-pack', 'admin', { includeDm2Htn: true });
+    assert.strictEqual(on.status, 200); assert.strictEqual(on.json.cases.length, 7);
+    assert.deepStrictEqual(on.json.bundle, buildDemoPack({ includeDm2Htn: true }).bundle);
+    assert.deepStrictEqual(on.json.cases, buildDemoPack({ includeDm2Htn: true }).cases);
+    for (const v of ['true', 1, 'yes', false]) assert.strictEqual((await s.call('POST', '/api/synthetic/demo-pack', 'admin', { includeDm2Htn: v })).json.cases.length, 6, String(v));
+  } finally { await s.close(); }
+});
+
 test('permission and audit: reviewer and anonymous are refused; admin calls are audited', async () => {
   const s = await setup();
   try {
