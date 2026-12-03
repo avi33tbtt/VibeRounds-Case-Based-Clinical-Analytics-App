@@ -713,6 +713,7 @@ const RULES = [
   ['GET',    /^\/api\/cases\/([^/]+)\/readiness$/, 'case.readiness', 'access', { throttle: 30000 }],
   ['POST',   /^\/api\/case-analytics\/run$/, 'case.run', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/case-analytics\/compare$/, 'case.compare', 'analytics', { capture: 'caserun' }],
+  ['POST',   /^\/api\/case-analytics\/multi$/, 'case.run_multi', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/templates\/suggest$/, 'case.template_suggest', 'analytics', { capture: 'caserun' }],   // reads case data; records the number of cases only
   ['POST',   /^\/api\/templates\/run$/, 'case.template_run', 'analytics', { capture: 'caserun' }],   // template key, mode, number of cases
   ['POST',   /^\/api\/templates\/user$/, 'template.save', 'data'],

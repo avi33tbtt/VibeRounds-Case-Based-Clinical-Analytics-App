@@ -7,7 +7,7 @@
 //   shared     tables without a `Case` column and other section kinds, as they are, and the notes that do not start with "<patient id>: ".
 //   differences  per mode, only where cases disagree: { mode, ready: [aliases], notReady: [aliases] }. Unknown cases are in neither list.
 // An alias is a label for lining cases up. It is NOT de-identification: `key` and other cells or shared text may still identify a case.
-// register(app, { pool, engine }) (row H1b; mounted in H1c):
+// register(app, { pool, engine }) (row H1b; mounted in server.js and audited as case.run_multi, row H1c):
 //   POST /api/case-analytics/multi  { id, cases: ["batch:x/p1", ...], mode?, args?, context? }  ->  { success, result }   result = splitByCase(...)
 //   Basket rules as `run`. One engine run over the whole basket (read only, no model), then the data fit of each case from the read-only pool.
 // Self-test:  node case-multi.js --selftest
