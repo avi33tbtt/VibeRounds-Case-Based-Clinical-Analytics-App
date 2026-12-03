@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.7: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications`, `htn-bp-control` and `htn-treatment`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.8: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications`, `htn-bp-control`, `htn-treatment` and `htn-safety`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -936,6 +936,118 @@ async function htnTreatV4(params, ctx) {
   return { sections, notes };
 }
 
+// ---- Analytic: htn-safety ----
+// Monitoring and safety around ACEi / ARB, thiazide and beta blocker. Judgements show only with params.demoThresholds = true (CD-8).
+Object.assign(THRESHOLDS, {
+  raasMonitorMinDays: 14, raasMonitorMaxDays: 90, // potassium and creatinine (or eGFR) expected from the first to the last of these days after the first ACEi / ARB record
+  hyperK: 5.5,                                    // potassium (mmol/L) above this after the start is flagged
+  egfrDropPct: 30, egfrDropDays: 90,              // eGFR fall (%) from the last result on or before the start to the lowest within these days after it
+  hypoNa: 135                                     // sodium (mmol/L) below this on a thiazide is flagged
+});
+const K_LAB = { code: '2823-3', unit: 'mmol/L' }, NA_LAB = { code: '2951-2', unit: 'mmol/L' }, CREAT = T.LABS.creatinine;
+const HS_CLASSES = ['acei', 'arb', 'thiazide', 'betablocker'];
+const RESP = [snomed('asthma', /^J45(\.|$)/), snomed('copd', /^J4[34](\.|$)/)];
+const HS_IN = [K_LAB.code, NA_LAB.code, CREAT.code, EGFR.code].map(c => `'${c}'`).join(', ');   // dictionary constants only
+Object.assign(SQL, {
+  hl2: `SELECT patient_id, code, MIN(value)::float8 AS lo, MAX(value)::float8 AS hi FROM ob WHERE value IS NOT NULL AND ((code = '${K_LAB.code}' AND unit = '${K_LAB.unit}') OR (code = '${NA_LAB.code}' AND unit = '${NA_LAB.unit}')) GROUP BY patient_id, code ORDER BY patient_id, code ${LIMIT}`,
+  hl4: `SELECT patient_id, code, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND effective_date IS NOT NULL AND code IN (${HS_IN}) GROUP BY patient_id, code, unit, effective_date::date, value ORDER BY patient_id, code, effective_date::date, value ${LIMIT}`,
+  obc4: "SELECT patient_id, COUNT(*) FILTER (WHERE NULLIF(btrim(code), '') IS NOT NULL)::int AS n FROM ob GROUP BY patient_id ORDER BY patient_id"
+});
+const HS_TITLE = 'Hypertension: monitoring and medication safety';
+const HS_ITEMS = 'Checks: potassium and creatinine (or eGFR) after an ACEi / ARB start, hyperkalaemia and eGFR fall after the start, thiazide with low sodium, beta blocker with asthma / COPD. A flag is a prompt to review, never an instruction to change treatment.';
+const hsNote = on => (on
+  ? `DEMO thresholds are ON, clinician review needed: after the first ACEi / ARB record, potassium and creatinine (or eGFR) expected ${THRESHOLDS.raasMonitorMinDays} to ${THRESHOLDS.raasMonitorMaxDays} days later; potassium above ${THRESHOLDS.hyperK} mmol/L after the start is flagged; an eGFR fall of more than ${THRESHOLDS.egfrDropPct}% within ${THRESHOLDS.egfrDropDays} days of the start (from the last result on or before it) is flagged; a thiazide with latest sodium below ${THRESHOLDS.hypoNa} mmol/L is flagged; a beta blocker with asthma or COPD coded is flagged.`
+  : 'Demo thresholds are OFF (CD-8): no safety check is judged. Send params.demoThresholds = true to show them.');
+const hasResp = rows => rows.some(r => RESP.some(c => hasCondition(r, c)));
+
+async function hsV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
+  const overview = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], dxRows = dx.get(id) || [], obRows = ob.get(id) || [];
+    const named = c => countWhere(meds, r => DRUG_CLASSES[c].some(d => mention(r.label, d.terms) !== null));
+    const low = terms => { const v = []; for (const r of obRows) { const a = mention(r.label, terms), w = a === null ? null : writtenValue(a); if (w && !w.unit) v.push(w.value); } return v.length ? Math.min(...v) : null; };
+    const hi = terms => { const v = []; for (const r of obRows) { const a = mention(r.label, terms), w = a === null ? null : writtenValue(a); if (w && !w.unit) v.push(w.value); } return v.length ? Math.max(...v) : null; };
+    const text = meds.length || dxRows.length || obRows.length;
+    overview.push([id, ...HS_CLASSES.map(c => (meds.length ? named(c) : null)), countWhere(dxRows, r => RESP.some(c => mention(r.label, c.terms) !== null)), hi(['potassium', 'k+']), low(['sodium']), low(EGFR.terms), text ? 'text read' : 'not enough data in text']);
+  }
+  notes.unshift(`V1 reads text only: drugs and asthma / COPD are found by demo dictionary words; a lab counts only when a number is written straight after its word. ${HS_ITEMS} No codes and no dates, so nothing is judged (V4 reads dates).`, hsNote(false));
+  return { sections: [section('overview', HS_TITLE, ['Case', 'ACEi records naming it', 'ARB records naming it', 'Thiazide records naming it', 'Beta blocker records naming it', 'Records naming asthma / COPD', 'Highest potassium written', 'Lowest sodium written', 'Lowest eGFR written', 'Data status'], overview)],
+    notes: on ? [...notes, 'V1 judges nothing: demoThresholds has no effect in text mode.'] : notes };
+}
+
+async function hsV2(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication')), lab = group(capRows(await ctx.query(SQL.hl2), notes, 'lab'));
+  const eg = new Map((await ctx.query(SQL.eg2)).map(r => [r.patient_id, Number(r.v)]));
+  const overview = [];
+  for (const id of ctx.cases) {
+    const coded = codedRows(rx.get(id) || []), ok = coded.length > 0, found = new Set();
+    for (const r of coded) { const c = drugClass({ code: r.code }); if (HS_CLASSES.includes(c)) found.add(c); }
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, L = lab.get(id) || [];
+    const k = L.find(r => r.code === K_LAB.code), na = L.find(r => r.code === NA_LAB.code), resp = hasResp(dxRows), raas = found.has('acei') || found.has('arb');
+    const row = [id, ...['acei', 'arb', 'thiazide', 'betablocker'].map(c => (ok ? yn(found.has(c)) : null)), has ? yn(resp) : null, k ? Number(k.hi) : null, na ? Number(na.lo) : null, eg.has(id) ? eg.get(id) : null];
+    if (on) row.push(!ok ? NOT_ENOUGH : !raas ? 'ACEi / ARB not recorded' : !k ? 'cannot judge (no potassium)' : Number(k.hi) > THRESHOLDS.hyperK ? `possible hyperkalaemia, undated (highest ${Number(k.hi)})` : 'no flag',
+      !ok ? NOT_ENOUGH : !found.has('thiazide') ? 'thiazide not recorded' : !na ? 'cannot judge (no sodium)' : Number(na.lo) < THRESHOLDS.hypoNa ? `possible low sodium on thiazide, undated (lowest ${Number(na.lo)})` : 'no flag',
+      !ok ? NOT_ENOUGH : !found.has('betablocker') ? 'beta blocker not recorded' : !has ? 'cannot judge (no diagnosis codes)' : resp ? 'flag: beta blocker with asthma / COPD, review' : 'no flag');
+    row.push(ok ? 'coded medications found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift(`V2 uses codes only (demo lists). No dates, so potassium is the HIGHEST and sodium and eGFR the LOWEST value ever recorded, and a drug may be past use: every check is only a prompt to look (V4 reads dates). Monitoring after an ACEi / ARB start and the eGFR fall need dates and are not judged here. ${HS_ITEMS} A record without a code is not read.`, hsNote(false));
+  if (on) notes.push('DEMO thresholds are ON for potassium, sodium and the beta blocker check only, worded as "possible" because they are undated.');
+  return { sections: [section('overview', HS_TITLE, ['Case', 'ACEi recorded', 'ARB recorded', 'Thiazide recorded', 'Beta blocker recorded', 'Asthma / COPD coded', 'Highest potassium (undated)', 'Lowest sodium (undated)', 'Lowest eGFR (undated)',
+    ...(on ? ['Hyperkalaemia on ACEi / ARB (demo, undated)', 'Thiazide with low sodium (demo, undated)', 'Beta blocker with asthma / COPD (demo)'] : []), 'Data status'], overview)], notes };
+}
+
+async function hsV4(params, ctx) {
+  const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
+  const labRows = await ctx.query(SQL.hl4), cut = labRows.length > MAX_ROWS, lab = group(capRows(labRows, notes, 'lab')), done = new Set([...lab.keys()].slice(0, -1));
+  const coded = new Map((await ctx.query(SQL.obc4)).map(r => [r.patient_id, r.n]));
+  const pts = (rows, l) => rows.filter(r => r.code === l.code && r.unit === l.unit && realDate(r.d) && (!asOf || r.d <= asOf)).map(r => ({ d: r.d, v: Number(r.v) })).sort((a, b) => cmp(a.d, b.d));
+  const overview = [], detail = [], checks = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], cm = codedRows(meds), ok = cm.length > 0, skipped = cut && !done.has(id) && lab.has(id), L = skipped ? [] : lab.get(id) || [];
+    const drugs = cm.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last), n: r.n })).filter(d => HS_CLASSES.includes(d.cls));
+    const recent = new Set(drugs.filter(d => !asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays)).map(d => d.cls));
+    const raasDrugs = drugs.filter(d => d.cls === 'acei' || d.cls === 'arb'), starts = raasDrugs.map(d => d.first).filter(Boolean).sort(), start = starts[0] || null;
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, resp = hasResp(dxRows);
+    const K = pts(L, K_LAB), NA = pts(L, NA_LAB), CR = pts(L, CREAT), EG = pts(L, EGFR), last = a => a[a.length - 1] || null;
+    for (const d of drugs) detail.push([id, CLASS_NAMES[d.cls], d.code, d.first, d.last, d.n]);
+    const row = [id, start, ok ? HS_CLASSES.filter(c => recent.has(c)).map(c => CLASS_NAMES[c]).join(', ') || 'none recently' : null, last(K) ? last(K).v : null, last(NA) ? last(NA).v : null, last(EG) ? last(EG).v : null];
+    if (on) {
+      const labs = (coded.get(id) || 0) > 0, win = a => a.filter(p => daysBetween(start, p.d) >= THRESHOLDS.raasMonitorMinDays && daysBetween(start, p.d) <= THRESHOLDS.raasMonitorMaxDays);
+      const gate = () => (!ok ? NOT_ENOUGH : !raasDrugs.length ? 'ACEi / ARB not recorded' : !start ? 'cannot judge (first record undated)' : null);
+      const monitor = a => gate() || (!labs ? NOT_ENOUGH : win(a).length ? `done (${win(a)[0].d})` : asOf && daysBetween(start, asOf) < THRESHOLDS.raasMonitorMaxDays ? 'window still open' : 'not done in window: gap to review');
+      const hk = gate() || (K.filter(p => p.d >= start).length ? (() => { const m = K.filter(p => p.d >= start).reduce((a, p) => (p.v > a.v ? p : a)); return m.v > THRESHOLDS.hyperK ? `flag: potassium ${m.v} on ${m.d} after the start, review` : 'no flag'; })() : labs ? 'no potassium after the start' : NOT_ENOUGH);
+      const drop = gate() || (() => {
+        const base = last(EG.filter(p => p.d <= start)), after = EG.filter(p => p.d > start && daysBetween(start, p.d) <= THRESHOLDS.egfrDropDays);
+        if (!base) return labs ? 'cannot judge (no eGFR on or before the start)' : NOT_ENOUGH;
+        if (!after.length) return `cannot judge (no eGFR within ${THRESHOLDS.egfrDropDays} days after the start)`;
+        const low = Math.min(...after.map(p => p.v)), pct = Math.round((base.v - low) / base.v * 1000) / 10;
+        return pct > THRESHOLDS.egfrDropPct ? `flag: eGFR fell ${pct}% (${base.v} to ${low}), review` : `no flag (fall ${pct}%)`;
+      })();
+      const thz = !ok ? NOT_ENOUGH : !recent.has('thiazide') ? 'thiazide not recorded recently' : !last(NA) ? (labs ? 'cannot judge (no sodium)' : NOT_ENOUGH) : last(NA).v < THRESHOLDS.hypoNa ? `flag: sodium ${last(NA).v} on a thiazide, review` : 'no flag';
+      const bb = !ok ? NOT_ENOUGH : !recent.has('betablocker') ? 'beta blocker not recorded recently' : !has ? 'cannot judge (no diagnosis codes)' : resp ? 'flag: beta blocker with asthma / COPD, review' : 'no flag';
+      const mk = a => (ok ? monitor(a) : NOT_ENOUGH);
+      const res = [mk(K), mk(CR.length ? CR : EG), hk, drop, thz, bb];
+      if (ok) checks.push([id, 'Potassium after ACEi / ARB start', `start ${start ?? 'none'}; potassium results ${K.length}`, res[0]], [id, 'Creatinine or eGFR after start', `start ${start ?? 'none'}; creatinine ${CR.length}, eGFR ${EG.length} results`, res[1]], [id, 'Hyperkalaemia after start', `highest potassium after start ${K.filter(p => start && p.d >= start).length ? Math.max(...K.filter(p => p.d >= start).map(p => p.v)) : 'none'}`, res[2]],
+        [id, 'eGFR fall after start', `eGFR results ${EG.length}`, res[3]], [id, 'Thiazide with low sodium', `thiazide ${yn(recent.has('thiazide'))}; latest sodium ${last(NA) ? last(NA).v : 'none'}`, res[4]], [id, 'Beta blocker with asthma / COPD', `beta blocker ${yn(recent.has('betablocker'))}; asthma / COPD coded ${yn(resp)}`, res[5]]);
+      row.push(...res, ok ? res.filter(isFlag).length : null);
+    }
+    row.push(skipped ? 'not read (row limit reached)' : ok ? 'coded medications found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}. "Recent" means a medication record in the last ${THRESHOLDS.recentRxDays} days; the start is the first record of an ACEi or ARB in the data (it may have started earlier).` : 'V4 uses codes and record dates. No as-of date was given: any medication record counts as recent and a monitoring window is never "still open".')
+    + ` ${HS_ITEMS} Medication records have no stop date, so "recent" is not proof of current use. Undated lab results are not read. A case with no coded lab record at all is "${NOT_ENOUGH}" for monitoring, not "gap". Demo codes only.`, hsNote(on));
+  const sections = [section('overview', HS_TITLE, ['Case', 'First ACEi / ARB record', `ACEi, ARB, thiazide, beta blocker (last ${THRESHOLDS.recentRxDays} days)`, 'Latest potassium', 'Latest sodium', 'Latest eGFR',
+    ...(on ? ['Potassium after start (demo)', 'Creatinine or eGFR after start (demo)', 'Hyperkalaemia after start (demo)', 'eGFR fall after start (demo)', 'Thiazide with low sodium (demo)', 'Beta blocker with asthma / COPD (demo)', 'Safety flags (demo)'] : []), 'Data status'], overview),
+  section('detail', 'ACEi, ARB, thiazide and beta blocker records', ['Case', 'Class', 'RxNorm code', 'First record', 'Last record', 'Records'], detail)];
+  if (on) sections.push(section('checks', 'Safety checks and their inputs (demo)', ['Case', 'Check', 'Inputs', 'Result'], checks));
+  return { sections, notes };
+}
+
 const ANALYTICS = [
   { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
   { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 },
@@ -943,7 +1055,8 @@ const ANALYTICS = [
   { id: 'dm2-safety', title: SAFETY_TITLE, version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'dm2-complications', title: COMPL_TITLE, version: '1', text: ['v1'], v1: complV1, v3: complV2, v4: complV4 },
   { id: 'htn-bp-control', title: BP_TITLE, version: '1', text: ['v1'], v1: bpV1, v3: bpV2, v4: bpV4 },
-  { id: 'htn-treatment', title: HTN_TITLE, version: '1', text: ['v1'], v1: htnTreatV1, v3: htnTreatV2, v4: htnTreatV4 }
+  { id: 'htn-treatment', title: HTN_TITLE, version: '1', text: ['v1'], v1: htnTreatV1, v3: htnTreatV2, v4: htnTreatV4 },
+  { id: 'htn-safety', title: HS_TITLE, version: '1', text: ['v1'], v1: hsV1, v3: hsV2, v4: hsV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,

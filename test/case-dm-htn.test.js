@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan tasks 2.1-2.7: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications`, `htn-bp-control` and `htn-treatment`. Stub pool only.
+// Checks for plan tasks 2.1-2.8: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications`, `htn-bp-control`, `htn-treatment` and `htn-safety`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -265,4 +265,42 @@ test('htn-treatment V1: drug names are read from text, a negated mention is not'
   const r = await stub({ rx1: [{ patient_id: 'p1', label: 'lisinopril 10 and hydrochlorothiazide', n: 2 }, { patient_id: 'p2', label: 'not on amlodipine', n: 1 }] }).run(htnT({ mode: 'v1' }));
   assert.deepStrictEqual(r.sections[1].rows, [['p1', 'ACE inhibitor', 2], ['p1', 'thiazide', 2]]);
   assert.strictEqual(r.sections[0].rows[1].at(-1), 'no antihypertensive named');
+});
+
+const hsReq = (o = {}) => req({ analyticId: 'htn-safety', ...o });
+const lab4 = (code, unit, v, d) => ({ patient_id: 'p1', code, unit, v, d, n: 1 });
+const K4 = (v, d) => lab4('2823-3', 'mmol/L', v, d), NA4 = (v, d) => lab4('2951-2', 'mmol/L', v, d), EG4 = (v, d) => lab4(T.LABS.egfr.code, T.LABS.egfr.unit, v, d), CR4 = (v, d) => lab4(T.LABS.creatinine.code, T.LABS.creatinine.unit, v, d);
+
+test('htn-safety is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'htn-safety');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('htn-safety V4: monitoring, hyperkalaemia, eGFR fall, thiazide with low sodium and beta blocker with asthma are flagged; nothing without thresholds', async () => {
+  const drug = (c, first, last = '2024-06-01') => rx(c, { first, last });
+  const rows = { rx4: [drug('314077', '2024-01-01'), drug('310798', '2023-01-01'), drug('866427', '2023-01-01')], dx4: [dxRow('J45.909')], obc4: [{ patient_id: 'p1', n: 5 }],
+    hl4: [EG4(80, '2023-12-01'), K4(4.4, '2023-12-01'), K4(5.9, '2024-02-10'), EG4(50, '2024-02-10'), NA4(131, '2024-05-01')] };
+  const run = (r, params = { demoThresholds: true }) => stub(r).run(hsReq({ mode: 'v4', asOf: '2024-07-01', params }));
+  const a = await run(rows); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
+  const c = n => col4(a, n);
+  assert.strictEqual(c('First ACEi / ARB record'), '2024-01-01'); assert.strictEqual(c('Potassium after start (demo)'), 'done (2024-02-10)'); assert.strictEqual(c('Creatinine or eGFR after start (demo)'), 'done (2024-02-10)');
+  assert.strictEqual(c('Hyperkalaemia after start (demo)'), 'flag: potassium 5.9 on 2024-02-10 after the start, review'); assert.strictEqual(c('eGFR fall after start (demo)'), 'flag: eGFR fell 37.5% (80 to 50), review');
+  assert.strictEqual(c('Thiazide with low sodium (demo)'), 'flag: sodium 131 on a thiazide, review'); assert.strictEqual(c('Beta blocker with asthma / COPD (demo)'), 'flag: beta blocker with asthma / COPD, review'); assert.strictEqual(c('Safety flags (demo)'), 4);
+  assert.strictEqual(a.sections[2].rows.length, 6); assert.strictEqual(a.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const gap = await run({ ...rows, hl4: [EG4(80, '2023-12-01')] }); assert.strictEqual(col4(gap, 'Potassium after start (demo)'), 'not done in window: gap to review');
+  const none = await run({ ...rows, hl4: [], obc4: [] }); assert.strictEqual(col4(none, 'Potassium after start (demo)'), D.NOT_ENOUGH);
+  const off = await run(rows, {}); assert.ok(!off.sections[0].cols.some(x => /demo/.test(x))); assert.strictEqual(col4(off, 'Latest potassium'), 5.9); assert.strictEqual(off.sections.length, 2);
+});
+
+test('htn-safety V2: undated potassium and sodium are prompts only; no coded medication says not enough coded data', async () => {
+  const rows = { rx2: [rx('314077'), rx('310798')], hl2: [{ patient_id: 'p1', code: '2823-3', lo: 4, hi: 6 }, { patient_id: 'p1', code: '2951-2', lo: 130, hi: 140 }], dx2: [dxRow('I10')] };
+  const r = await stub(rows).run(hsReq({ params: { demoThresholds: true } })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.strictEqual(col4(r, 'Hyperkalaemia on ACEi / ARB (demo, undated)'), 'possible hyperkalaemia, undated (highest 6)'); assert.strictEqual(col4(r, 'Thiazide with low sodium (demo, undated)'), 'possible low sodium on thiazide, undated (lowest 130)');
+  assert.strictEqual(col4(r, 'Beta blocker with asthma / COPD (demo)'), 'beta blocker not recorded'); assert.strictEqual(r.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  assert.ok(!(await stub(rows).run(hsReq())).sections[0].cols.some(x => /demo/.test(x)));
+});
+
+test('htn-safety V1: drugs, asthma / COPD and written labs are read from text, a negated mention is not', async () => {
+  const r = await stub({ rx1: [{ patient_id: 'p1', label: 'lisinopril 10', n: 1 }, { patient_id: 'p2', label: 'not on metoprolol', n: 1 }], dx1: [{ patient_id: 'p1', label: 'asthma', n: 1 }], ob1: [{ patient_id: 'p1', label: 'potassium 5.8', n: 1 }, { patient_id: 'p1', label: 'sodium 133', n: 1 }] }).run(hsReq({ mode: 'v1' }));
+  assert.deepStrictEqual(r.sections[0].rows, [['p1', 1, 0, 0, 0, 1, 5.8, 133, null, 'text read'], ['p2', 0, 0, 0, 0, 0, null, null, null, 'text read']]);
 });

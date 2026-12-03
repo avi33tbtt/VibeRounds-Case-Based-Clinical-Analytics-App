@@ -109,7 +109,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - [x] **2.5 DM2 complications and CV protection analytic** `dm2-complications` (CKD/albuminuria stage, statin/ACEi/ARB/SGLT2i gaps)
 - [x] **2.6 HTN BP control analytic** `htn-bp-control`
 - [x] **2.7 HTN treatment analytic** `htn-treatment` (classes, resistant HTN, inertia, dual RAAS)
-- [ ] **2.8 HTN monitoring and safety analytic** `htn-safety` (K and creatinine after ACEi/ARB, eGFR drop, electrolytes)
+- [x] **2.8 HTN monitoring and safety analytic** `htn-safety` (K and creatinine after ACEi/ARB, eGFR drop, electrolytes)
 - [ ] **2.9 HTN target-organ and follow-up analytic** `htn-risk-followup`
 - [ ] **2.10 Combined analytic** `dm2-htn-bundle` (ABCS goals, priority gap list)
   Each of 2.2 to 2.10: one analytic = one chat. Prompt pattern: "Task 2.N. Add analytic `<id>` to `case-dm-htn.js` (V1, V2, V4) using the helpers already there and the clinical rules in section 'Clinical content' of the plan; register it; zip first, then ask about tests." Every analytic must: return `{overview, detail}` tables like the others, state thresholds used, say "not enough coded data" when inputs are missing, never invent values.
@@ -150,6 +150,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-04 | 2.5 `dm2-complications` | case-DMHTN-task2.5.zip | selftest + `node --test test/case-dm-htn.test.js` (21 pass, run once to check probed values); other test files not run | |
 | 2026-12-04 | 2.6 `htn-bp-control` | case-DMHTN-task2.6.zip | selftest + `node --test test/case-dm-htn.test.js` (25 pass, run to check probed values); other test files not run | |
 | 2026-12-04 | 2.7 `htn-treatment` | case-DMHTN-task2.7.zip | selftest + `node --test test/case-dm-htn.test.js` (29 pass, run to check probed values); other test files not run | |
+| 2026-12-04 | 2.8 `htn-safety` | case-DMHTN-task2.8.zip | selftest + `node --test test/case-dm-htn.test.js` (33 pass, run to check probed values); other test files not run | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
@@ -184,3 +185,8 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - 2.7: judgements show only with `params.demoThresholds = true` (CD-8); `params.bpGoal` as in 2.6. Dual RAAS blockade = ACEi and ARB both recent (V4) or both recorded at any time (V2, may be a switch). Resistant = latest paired BP not below goal on 3+ recent classes (`THRESHOLDS.resistantClasses`) including a diuretic (thiazide, loop or MRA); adherence, measurement technique and secondary causes are NOT checked, so it is a prompt to review.
 - 2.7: inertia reuses `inertiaPairs` / `changesOf` from 2.2 (consecutive readings not at goal, no new class or drug / dose change within 90-180 days). Same limits: a dose change under an unchanged RxNorm code is not seen; a case with no coded medication says "not enough coded data". V4 reads the BP query only when thresholds are on, with the same 2000-row handling as 2.6.
 - 2.7: catalog lists updated in the two tests; 4 new tests in `test/case-dm-htn.test.js`. `npm run smoke` part lists still do not include the new analytics.
+- 2.8: judgements show only with `params.demoThresholds = true` (CD-8). New `THRESHOLDS`: `raasMonitorMinDays/MaxDays` 14/90, `hyperK` 5.5 mmol/L, `egfrDropPct` 30 within `egfrDropDays` 90, `hypoNa` 135; demo values, clinician review needed.
+- 2.8: "start" = first record of any ACEi or ARB in the data (may predate it). Monitoring = potassium, and creatinine OR eGFR, in the window 14-90 days after the start; "window still open" when the as-of date is inside it. eGFR fall = last eGFR on or before the start vs the lowest within 90 days after it; no baseline or no later result = "cannot judge".
+- 2.8: a case with no coded lab record at all (new query `obc4`) is "not enough coded data" for monitoring, not "gap". Undated labs are not read in V4. Potassium and sodium are read only in mmol/L, creatinine in mg/dL, eGFR in the dictionary unit (demo codes 2823-3 and 2951-2 are the `DMX` ones).
+- 2.8: V2 has no dates: highest potassium and lowest sodium ever, worded "possible ... undated"; monitoring and eGFR fall are not judged. Beta blocker with asthma / COPD (SNOMED or ICD-10 J45, J43-J44) is judged on recent records in V4, on any record in V2. V1 judges nothing.
+- 2.8: hyperkalaemia, hyponatraemia and eGFR fall are not tied to a cause (diet, other drugs, acute illness); they are prompts to review. The lab query is capped at 2000 rows; cases after the cut show "not read (row limit reached)". Catalog lists updated in the two tests; 4 new tests in `test/case-dm-htn.test.js`.
