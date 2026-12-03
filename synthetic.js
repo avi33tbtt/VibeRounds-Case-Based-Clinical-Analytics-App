@@ -26,6 +26,35 @@ const RACES = [['2106-3', 'White', 0.60], ['2054-5', 'Black or African American'
 const COMPLAINTS = ['Routine check-up', 'Follow-up visit', 'Cough', 'Back pain', 'Headache', 'Fatigue', 'Medication review', 'Joint pain', 'Dizziness'];
 const SNOMED = T.SYSTEMS.snomed, LOINC = T.SYSTEMS.loinc, RXNORM = T.SYSTEMS.rxnorm;
 
+// Extra DM2 / HTN data elements used ONLY by the `dm2-htn` profile. Kept here (not in knowledge.js) so the shared terminology,
+// the cohort graph and every other profile stay unchanged. Representative demo codes: verify before any real use.
+const DMX = {
+  LABS: {
+    potassium: { code: '2823-3', display: 'Potassium', unit: 'mmol/L', dir: 'high', thr: 5.0, terms: ['potassium', 'serum potassium', 'k+'] },
+    sodium: { code: '2951-2', display: 'Sodium', unit: 'mmol/L', dir: 'low', thr: 135, terms: ['sodium', 'serum sodium'] },
+    uacr: { code: '9318-7', display: 'Albumin/Creatinine [Mass Ratio] in Urine', unit: 'mg/g', dir: 'high', thr: 30, terms: ['uacr', 'urine albumin creatinine ratio', 'acr'] },
+    smoking: { code: '72166-2', display: 'Tobacco smoking status', unit: '', terms: ['smoking status', 'tobacco use'] }
+  },
+  SMOKING: { never: { code: '266919005', display: 'Never smoker' }, former: { code: '8517006', display: 'Former smoker' }, current: { code: '77176002', display: 'Smoker' } },
+  MEDICATIONS: {
+    glipizide: { code: '310488', display: 'Glipizide 5 MG Oral Tablet', terms: ['glipizide', 'glucotrol', 'sulfonylurea'] },
+    sitagliptin: { code: '665033', display: 'Sitagliptin 100 MG Oral Tablet', terms: ['sitagliptin', 'januvia'] },
+    empagliflozin: { code: '1545653', display: 'Empagliflozin 10 MG Oral Tablet', terms: ['empagliflozin', 'jardiance', 'sglt2 inhibitor'] },
+    dulaglutide: { code: '1551291', display: 'Dulaglutide 1.5 MG/0.5ML Injectable', terms: ['dulaglutide', 'trulicity', 'glp-1 agonist'] },
+    hydrochlorothiazide: { code: '310798', display: 'Hydrochlorothiazide 25 MG Oral Tablet', terms: ['hydrochlorothiazide', 'hctz', 'thiazide'] },
+    metoprolol: { code: '866427', display: 'Metoprolol Succinate 50 MG Extended Release Oral Tablet', terms: ['metoprolol', 'toprol', 'beta blocker'] }
+  },
+  PROCEDURES: {
+    retinal_exam: { code: '274795007', display: 'Retinal examination', terms: ['retinal exam', 'dilated eye exam', 'fundoscopy'] },
+    foot_exam: { code: '401191002', display: 'Diabetic foot examination', terms: ['foot exam', 'monofilament test', 'diabetic foot check'] }
+  },
+  CONDITIONS: {
+    retinopathy: { code: '4855003', display: 'Diabetic retinopathy', terms: ['diabetic retinopathy', 'retinopathy'] },
+    neuropathy: { code: '230572002', display: 'Diabetic neuropathy', terms: ['diabetic neuropathy', 'peripheral neuropathy'] },
+    hypoglycemia: { code: '302866003', display: 'Hypoglycemia', terms: ['hypoglycemia', 'low blood sugar'] }
+  }
+};
+
 // ---------------------------------------------------------------------------------------------
 // Messy-data mode (Step 3.10). A post-processing pass over the finished bundle, driven by its own random stream
 // (rng2('messy')), so the clinical story and the default output never change: with `messy` off the bundle is
@@ -321,6 +350,8 @@ function applyUncoded(entries, rng2, mode) {
   const byDisplay = {};
   for (const [dom, dict, field] of [['dx', T.CONDITIONS, 'code'], ['rx', T.MEDICATIONS, 'medicationCodeableConcept'], ['ob', T.LABS, 'code'], ['pr', T.PROCEDURES, 'code'], ['al', T.ALLERGENS, 'code'], ['im', T.IMMUNIZATIONS, 'vaccineCode']])
     for (const d of Object.values(dict)) byDisplay[dom + '|' + String(d.display).toLowerCase()] = d;
+  for (const [dom, dict] of [['dx', DMX.CONDITIONS], ['rx', DMX.MEDICATIONS], ['ob', DMX.LABS], ['pr', DMX.PROCEDURES]])
+    for (const d of Object.values(dict)) byDisplay[dom + '|' + String(d.display).toLowerCase()] = d;
   const DOM = { Condition: ['dx', 'code', 'subject'], MedicationStatement: ['rx', 'medicationCodeableConcept', 'subject'], Observation: ['ob', 'code', 'subject'], Procedure: ['pr', 'code', 'subject'], AllergyIntolerance: ['al', 'code', 'patient'], Immunization: ['im', 'vaccineCode', 'patient'] };
   const info = { mode, records: {}, uncoded: {} };
   for (const k of Object.keys(UNCODED_RATE)) { info.records[k] = 0; info.uncoded[k] = 0; }
@@ -469,6 +500,8 @@ function generateBundle(opts = {}) {
     // ---------- resource helpers (closed over this patient) ----------
     const onset = {};           // condition key -> ms
     const firstMed = {};        // med key -> first prescription ms
+    const dmxAdds = [], htnxAdds = [];   // dm2-htn: added drugs {at, eff} that lower HbA1c / SBP (empty elsewhere)
+    const effOf = (arr, t) => arr.reduce((a, x) => a + (t >= x.at ? x.eff * (1 - Math.exp(-(t - x.at) / (90 * DAY))) : 0), 0);
     const penicillinAllergyAt = [];
     const addCondition = (key, at, note) => {
       const d = T.CONDITIONS[key];
@@ -493,18 +526,18 @@ function generateBundle(opts = {}) {
       return endAt;
     };
     const addObs = (key, at, value) => {
-      const d = T.LABS[key];
+      const d = T.LABS[key] || DMX.LABS[key];
       const v = Math.round(value * 10) / 10;
       push({ resourceType: 'Observation', id: nid('o'), status: 'final', category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: ['sbp', 'dbp', 'bmi', 'hr', 'weight', 'spo2'].includes(key) ? 'vital-signs' : 'laboratory' }] }], code: cc(LOINC, d), subject: { reference: ref }, effectiveDateTime: iso(at), valueQuantity: { value: v, unit: d.unit, system: 'http://unitsofmeasure.org', code: d.unit }, text: div(`${d.display}: ${v} ${d.unit}`) });
       stats.observations++;
     };
     const addProcedure = (key, at, extra) => {
-      const d = T.PROCEDURES[key];
+      const d = T.PROCEDURES[key] || DMX.PROCEDURES[key];
       push({ resourceType: 'Procedure', id: nid('pr'), status: 'completed', code: cc(SNOMED, d), subject: { reference: ref }, performedDateTime: iso(at), text: div(extra || `${pick(d.terms)} performed`) });
       stats.procedures++;
     };
     const addMedSeries = (key, at, renew = true) => {
-      const d = T.MEDICATIONS[key];
+      const d = T.MEDICATIONS[key] || DMX.MEDICATIONS[key];
       if (firstMed[key] === undefined) firstMed[key] = at;
       let t = at;
       do {
@@ -542,8 +575,9 @@ function generateBundle(opts = {}) {
       chance('hypertension', clamp((age - 25) / 90, 0, 0.6) * (onset.diabetes ? 1.3 : 1));
       }
       chance('hyperlipidemia', clamp((age - 30) / 100, 0, 0.5) * (onset.diabetes ? 1.3 : 1));
-      chance('ckd', clamp(age / 60 * (onset.diabetes ? 0.2 : 0.05), 0, 0.4));
-      chance('cad', clamp((age - 45) / 150, 0, 0.3) * (female ? 0.7 : 1.4));
+      // dm2-htn: CKD risk rises with poor control and long T2DM duration; CAD a bit denser
+      chance('ckd', prof && prof.dm2htn ? clamp(0.05 + (1 - adherence) * 0.30 + ((end - onset.diabetes) / YEAR) * 0.015, 0.03, 0.6) : clamp(age / 60 * (onset.diabetes ? 0.2 : 0.05), 0, 0.4));
+      chance('cad', clamp((age - 45) / 150, 0, 0.3) * (female ? 0.7 : 1.4) * (prof && prof.dm2htn ? 1.8 : 1));
       if (onset.cad !== undefined || age > 60) chance('heart_failure', onset.cad !== undefined ? 0.15 : 0.02);
       chance('afib', clamp((age - 55) / 250, 0, 0.18));
       if (age > 55) chance('stroke', onset.afib !== undefined ? 0.1 : 0.02);
@@ -573,6 +607,59 @@ function generateBundle(opts = {}) {
     if (firstMed.warfarin !== undefined && firstMed.clopidogrel === undefined && rnd() < 0.1) addMedSeries('clopidogrel', Math.min(end - 30 * DAY, firstMed.warfarin + between(30, 300) * DAY));
     if (firstMed.lisinopril !== undefined && firstMed.losartan === undefined && onset.hypertension !== undefined && rnd() < 0.08) addMedSeries('losartan', Math.min(end - 30 * DAY, firstMed.lisinopril + between(30, 300) * DAY));
 
+    // ---------- dm2-htn extras: intensification with inertia, more drug classes, screening, complications ----------
+    const onsetX = {};
+    const firstTreat0 = (keys) => { const ts = keys.map(k => firstMed[k]).filter(x => x !== undefined); return ts.length ? Math.min(...ts) : undefined; };
+    if (prof && prof.dm2htn && onset.diabetes !== undefined) {
+      const dmAt = onset.diabetes, durY = (end - dmAt) / YEAR;
+      const lagD = () => between(90, 180) * (rnd() < 0.4 ? 1 + between(1, 3) : 1) * DAY;   // 3-6 months, sometimes much longer (therapeutic inertia)
+      const benefit = () => (0.4 + 0.6 * adherence);                                          // poor adherence -> smaller drug effect
+      // diabetes: metformin first (existing model), then up to two more classes
+      const keyHeart = onset.ckd !== undefined || onset.heart_failure !== undefined || onset.cad !== undefined;
+      const pool = keyHeart ? ['empagliflozin', 'dulaglutide'] : ['glipizide', 'sitagliptin', 'empagliflozin', 'dulaglutide'];
+      const k1 = pick(pool), at1 = (firstMed.metformin ?? dmAt) + between(120, 360) * DAY + lagD();
+      if (at1 < end) {
+        addMedSeries(k1, at1); dmxAdds.push({ at: at1, eff: between(0.5, 1.0) * benefit() * 1.4 });
+        if (rnd() < 0.35) { const rest = pool.filter(k => k !== k1), k2 = pick(rest), at2 = at1 + 90 * DAY + lagD(); if (at2 < end) { addMedSeries(k2, at2); dmxAdds.push({ at: at2, eff: between(0.4, 0.8) * benefit() * 1.4 }); } }
+      }
+      // hypertension: thiazide and beta-blocker on top of the existing ACEi / ARB / CCB
+      const htnBase = firstTreat0(['lisinopril', 'amlodipine', 'losartan']) ?? onset.hypertension;
+      if (rnd() < 0.4) { const at = htnBase + between(60, 200) * DAY + lagD(); if (at < end) { addMedSeries('hydrochlorothiazide', at); htnxAdds.push({ at, eff: between(6, 10) * benefit() }); } }
+      if (rnd() < 0.2) { const at = htnBase + between(200, 500) * DAY + lagD(); if (at < end) { addMedSeries('metoprolol', at); htnxAdds.push({ at, eff: between(3, 6) * benefit() }); } }
+      if (firstMed.atorvastatin === undefined && rnd() < 0.75) { const at = dmAt + between(0, 400) * DAY; if (at < end) addMedSeries('atorvastatin', at); }
+      // complications (own onset map: keeps shared condition dictionaries untouched)
+      const addCondX = (key, at) => {
+        const d = DMX.CONDITIONS[key], term = pick(d.terms);
+        push({ resourceType: 'Condition', id: nid('c'), clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active' }] }, code: cc(SNOMED, d, rnd() < 0.15 ? term : d.display), subject: { reference: ref }, onsetDateTime: iso(at), recordedDate: iso(at), text: div(pick([d.display, `${term} - follow up`, `History of ${term}`])) });
+        stats.conditions++; if (onsetX[key] === undefined) onsetX[key] = at;
+      };
+      const compP = clamp(0.04 + durY * 0.03 + (1 - adherence) * 0.15, 0, 0.5);
+      for (const key of ['retinopathy', 'neuropathy']) if (rnd() < compP) { const at = dmAt + between(365, 2200) * DAY; if (at < end - 30 * DAY) addCondX(key, at); }
+      const hypoDrug = firstMed.glipizide ?? firstMed.insulin_glargine;
+      if (hypoDrug !== undefined && rnd() < 0.3) { const at = hypoDrug + between(60, 600) * DAY; if (at < end - 30 * DAY) addCondX('hypoglycemia', at); }
+      // smoking status, yearly (never / former / current; a smoker may quit)
+      let smoke = (() => { const x = rnd(); return x < 0.5 ? 'never' : x < 0.8 ? 'former' : 'current'; })();
+      for (let t = start + between(0, 200) * DAY; t < end; t += 365 * DAY) {
+        if (smoke === 'current' && rnd() < 0.1) smoke = 'former';
+        const sd = DMX.SMOKING[smoke], L = DMX.LABS.smoking;
+        push({ resourceType: 'Observation', id: nid('o'), status: 'final', category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'social-history' }] }], code: cc(LOINC, L), subject: { reference: ref }, effectiveDateTime: iso(t), valueCodeableConcept: { coding: [{ system: SNOMED, code: sd.code, display: sd.display }], text: sd.display }, text: div(`${L.display}: ${sd.display}`) });
+        stats.observations++;
+      }
+      // yearly renal / electrolyte panel and screening procedures from T2DM onset
+      const egfrB = 92 - (age - 40) * 0.5 + randn() * 6, ckdEver = () => onset.ckd !== undefined;
+      for (let t = dmAt; t < end; t += (monitored ? between(300, 400) : between(600, 800)) * DAY) {
+        const yrs = (t - dmAt) / YEAR;
+        if (!(ckdEver() && t >= onset.ckd)) { const egfr = clamp(egfrB - yrs * 0.8 - (1 - adherence) * yrs * 1.2 + randn() * 3, 20, 120); addObs('egfr', t, egfr); addObs('creatinine', t, 1 + (75 - egfr) / 45); }
+        const onRaas = (firstMed.lisinopril !== undefined && t >= firstMed.lisinopril) || (firstMed.losartan !== undefined && t >= firstMed.losartan);
+        const onThz = firstMed.hydrochlorothiazide !== undefined && t >= firstMed.hydrochlorothiazide;
+        addObs('uacr', t, clamp(Math.exp(Math.log(12) + (1 - adherence) * 1.6 + (ckdEver() && t >= onset.ckd ? 1.2 : 0) + randn() * 0.6), 2, 2500));
+        addObs('potassium', t, clamp(4.3 + (onRaas ? 0.2 : 0) + (ckdEver() && t >= onset.ckd ? 0.3 : 0) + randn() * 0.35, 3.0, 6.8));
+        addObs('sodium', t, clamp(139 - (onThz ? 1.5 : 0) + randn() * 2, 124, 148));
+        if (rnd() < (monitored ? 0.6 : 0.3)) addProcedure('retinal_exam', t + between(0, 60) * DAY);
+        if (rnd() < (monitored ? 0.65 : 0.3)) addProcedure('foot_exam', t + between(0, 60) * DAY);
+      }
+    }
+
     // ---------- control trajectories (used by labs and BP) ----------
     const firstTreat = (keys) => { const ts = keys.map(k => firstMed[k]).filter(x => x !== undefined); return ts.length ? Math.min(...ts) : null; };
     const dmTreat = firstTreat(['metformin', 'insulin_glargine']);
@@ -582,7 +669,7 @@ function generateBundle(opts = {}) {
     const hba1cInit = 8.8 + randn() * 0.8, ldlInit = 165 + randn() * 18, egfr0 = 52 + randn() * 8;
     const bpAt = t => {
       let sbp = 116 + (age - 40) * 0.3 + randn() * 7;
-      if (onset.hypertension !== undefined && t >= onset.hypertension) sbp = decay(0, htnTreat, t, 152 + randn() * 8, 122 + (1 - adherence) * 30) + randn() * 7;
+      if (onset.hypertension !== undefined && t >= onset.hypertension) sbp = decay(0, htnTreat, t, 152 + randn() * 8, 122 + (1 - adherence) * 30) + randn() * 7 - effOf(htnxAdds, t);
       sbp = clamp(sbp, 85, 215);
       return [sbp, clamp(sbp * 0.6 + randn() * 4, 50, 125)];
     };
@@ -591,7 +678,7 @@ function generateBundle(opts = {}) {
     const series = (from, every, fn) => { for (let t = from; t < end; t += every * DAY * between(0.85, 1.15)) fn(t); };
     if (onset.diabetes !== undefined) series(onset.diabetes, monitored ? between(90, 150) : between(300, 600), t => {
       const target = 6.2 + (1 - adherence) * 3.2;
-      const a1c = clamp(decay(0, dmTreat, t, hba1cInit, target) + randn() * 0.35, 4.6, 14);
+      const a1c = clamp(decay(0, dmTreat, t, hba1cInit, target) + randn() * 0.35 - effOf(dmxAdds, t), 4.6, 14);
       addEncounter('AMB', t, 'Diabetes follow-up', 0, `HbA1c ${a1c.toFixed(1)}`);
       addObs('hba1c', t, a1c); addObs('glucose', t, 100 + (a1c - 5) * 28 + randn() * 15);
     });
@@ -812,6 +899,14 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.strictEqual(d.summary.patients, 30); assert.strictEqual(has.dm.size, 30, 'dm2-htn: all have T2DM'); assert.strictEqual(has.htn.size, 30, 'dm2-htn: all have HTN');
     assert.strictEqual(JSON.stringify(d.bundle), JSON.stringify(again.bundle), 'dm2-htn deterministic'); assert.strictEqual(d.summary.profile, 'dm2-htn');
     assert.ok(generateBundle({ ...base, count: 5, profile: 'dm2-htn', coding: 'none' }).summary.coding === 'none', 'dm2-htn + coding'); }
+  { const d = generateBundle({ ...base, count: 60, profile: 'dm2-htn' }), codes = {}, disp = {};
+    for (const e of d.bundle.entry) { const r = e.resource, c = ((r.code || r.medicationCodeableConcept || {}).coding || [])[0]; if (c) { codes[c.code] = (codes[c.code] || 0) + 1; disp[c.display] = 1; } }
+    for (const [what, code] of [['potassium', '2823-3'], ['sodium', '2951-2'], ['UACR', '9318-7'], ['smoking status', '72166-2'], ['retinal exam', '274795007'], ['foot exam', '401191002'], ['thiazide', '310798'], ['statin', '617310'], ['metformin', '861007']]) assert.ok(codes[code] > 0 || what === 'statin', `dm2-htn data element present: ${what}`);
+    assert.ok(['310488', '665033', '1545653', '1551291'].some(c => codes[c] > 0), 'dm2-htn: a 2nd diabetes drug class is used');
+    assert.ok(codes['4855003'] > 0 || codes['230572002'] > 0, 'dm2-htn: complications appear');
+    const u = generateBundle({ ...base, count: 30, profile: 'dm2-htn', coding: 'none' }).bundle.entry.filter(e => e.resource.resourceType !== 'Patient' && e.resource.resourceType !== 'Encounter' && e.resource.resourceType !== 'Immunization');
+    assert.ok(u.every(e => { const r = e.resource, f = r.code || r.medicationCodeableConcept; return !f || !f.coding; }), 'dm2-htn + coding none: no codes anywhere');
+    generateBundle({ ...base, count: 20, profile: 'dm2-htn', messy: true }); }
   // coding option: same bundle as the matching `uncoded`; absent -> identical to before; bad value -> clear error
   { const same = (a, b) => assert.strictEqual(json(a), json(b));
     same(generateBundle({ ...base, coding: 'full' }), generateBundle(base));

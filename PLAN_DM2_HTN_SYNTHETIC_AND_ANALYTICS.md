@@ -10,7 +10,7 @@ Prototype. Synthetic data only. Not for clinical use.
 ## How we work (saves your free limit)
 
 1. **One task per chat.** Paste the task's "Prompt" line. Claude must not read whole big files (`case-catalog.js` 1,895 lines, `knowledge.js` 1,787, `index.html` 2,264): use `grep -n` + `sed -n 'A,Bp'` only.
-2. **Order of delivery for every task:** (a) make the change, (b) give you the **zip**, (c) ask "Run tests?", (d) run tests **only if you say yes**.
+2. **Order of delivery for every task:** (a) make the change, (b) update this tracker (tick the box, add a Progress log row, add leftovers), (c) give you the **zip of every changed file, always including this updated tracker file**, (d) ask "Run tests?", (e) run tests **only if you say yes**.
 3. After a task: unzip over your clone, commit, tick the box below, note the zip name in the log.
 4. If a task still feels big, stop at a natural point, commit, and write what is left under "Notes / leftovers".
 5. Tests when you say yes: run only the relevant file first (`node --test test/<file>.test.js`, `node synthetic.js --selftest`), full `npm test` only in the last task of each part.
@@ -39,27 +39,27 @@ Prototype. Synthetic data only. Not for clinical use.
 
 ## PART 1: Coding-level options and DM2+HTN data (generator)
 
-- [ ] **1.1 Add `dx_only` to `applyUncoded`** (small)
+- [x] **1.1 Add `dx_only` to `applyUncoded`** (small)
   Port the `dx_only` branch from the cohort app (`synthetic.js` lines ~337-338 and its selftest lines ~733-735): diagnoses stay coded, every other domain loses its code.
   Prompt: "Task 1.1 of PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md. Clone the Case app. In `synthetic.js` only, add `dx_only` support to `applyUncoded` and the `uncoded` option parsing, copying the approach from the cohort app's `synthetic.js`. Add selftest lines. Zip first, then ask me whether to run tests."
 
-- [ ] **1.2 New `coding` option in the generator** (small)
+- [x] **1.2 New `coding` option in the generator** (small)
   `generateBundle({coding})` maps to `uncoded` as above; unknown value throws a clear error; summary shows `coding`. Do not change output when `coding` is absent (existing seeds must stay identical).
   Prompt: "Task 1.2. In `synthetic.js` add the `coding` option (full/partial/none/dx_only) mapped to `uncoded`. Existing output with no `coding` must stay byte-identical. Add selftest lines. Zip first, then ask about tests."
 
-- [ ] **1.3 Route + validation for `coding`** (small)
+- [x] **1.3 Route + validation for `coding`** (small)
   `server.js` `/api/synthetic/generate`: accept `coding`, 400 on unknown value, return it in summary. `/api/synthetic/profiles` also returns `codings: [...]`. Extend `test/synthetic-routes.test.js`.
   Prompt: "Task 1.3. Edit only the two synthetic routes in `server.js` and `test/synthetic-routes.test.js` (add tests, do not run them until I say). Zip first, then ask."
 
-- [ ] **1.4 UI dropdown "Coding level"** (small)
+- [x] **1.4 UI dropdown "Coding level"** (small)
   `index.html` synthetic block (~lines 182-190, 258-285): add a select with 4 options labelled "Fully coded", "Partially coded", "Non coded (text only)", "Diagnosis coded only"; send `coding`; show it in the info line. Extend `test/synthetic-ui.test.js`.
   Prompt: "Task 1.4. Use `sed -n` on `index.html` lines 175-195 and 255-290 only. Add the Coding select and wire it. Extend `test/synthetic-ui.test.js`. Zip first, then ask."
 
-- [ ] **1.5 Audit what DM2/HTN data the generator already makes** (read-only, report only)
+- [x] **1.5 Audit what DM2/HTN data the generator already makes** (read-only, report only)
   Generate 200 patients with seed `audit`, and print (counts only): share with diabetes / HTN / both; which codes exist for HbA1c, glucose, SBP/DBP, LDL, eGFR, creatinine, potassium, UACR, BMI, smoking; which drug classes (metformin, SU, DPP4, SGLT2i, GLP1, insulin, ACEi, ARB, CCB, thiazide, beta-blocker, statin, aspirin); which procedures/screenings (retinal exam, foot exam, UACR test, flu vaccine). Output a short table "present / missing". No code changes.
   Prompt: "Task 1.5. Do not change any file. Write a throwaway script that generates 200 patients and prints the present/missing table for DM2+HTN data elements. Give me only the table and the list of what 1.6 must add."
 
-- [ ] **1.6 `dm2-htn` profile: both diseases in every patient** (medium; split 1.6a/1.6b if needed)
+- [x] **1.6 `dm2-htn` profile: both diseases in every patient** (medium; split 1.6a/1.6b if needed)
   1.6a: profile forces `diabetes` and `hypertension` onset for every patient (T2DM onset age 35-70, HTN onset around or before DM), keeps deterministic seeding, adds the profile to `PROFILE_NAMES` (route and UI pick it up automatically).
   1.6b: add the missing data elements found in 1.5 (examples: UACR, potassium, creatinine, BMI, smoking status, SGLT2i / GLP1 / sulfonylurea / thiazide / beta-blocker / statin, retinal and foot exam procedures, hypoglycemia episodes, complications such as CKD, neuropathy, retinopathy, CAD, HF, stroke) with realistic correlation: poorer adherence -> higher HbA1c and SBP, treatment intensification lagging by months (therapeutic inertia), CKD risk rising with long duration and high HbA1c. Only inside the `dm2-htn` profile so other profiles stay unchanged.
   Prompt: "Task 1.6a / 1.6b. Work only in `synthetic.js` around lines 354-365 and 512-600. ..."
@@ -137,7 +137,12 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 
 | Date | Task | Zip | Tests run? | Commit |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-03 | 1.1-1.4 (found already in repo) | - | not by Claude | 5th commit |
+| 2026-12-03 | 1.5 audit (read-only) | - | n/a | - |
+| 2026-12-03 | 1.6a `dm2-htn` profile | case-DMHTN-task1.6a.zip | selftest only | |
+| 2026-12-03 | 1.6b dm2-htn extra data elements | case-DMHTN-task1.6b.zip | selftest + identity check (other profiles byte-identical with fixed endDate) | |
 
 ## Notes / leftovers
--
+- 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
+- 1.6b: HF, stroke and AF are still sparse in `dm2-htn` (CAD x1.8 and CKD risk raised only). Revisit if Part 2 analytics need more.
+- 1.6b: hypoglycaemia is a Condition (not a lab/ED visit). Smoking is a categorical Observation (LOINC 72166-2, SNOMED value).
