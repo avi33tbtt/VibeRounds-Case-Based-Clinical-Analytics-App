@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan tasks 2.1-2.6: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications` and `htn-bp-control`. Stub pool only.
+// Checks for plan tasks 2.1-2.7: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications`, `htn-bp-control` and `htn-treatment`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -229,4 +229,40 @@ test('htn-bp-control V1: pairs and systolic / diastolic words are read from text
   const r = await stub({ dx1: [{ patient_id: 'p1', label: 'hypertension', n: 1 }], ob1: [{ patient_id: 'p1', label: 'BP 150/92', n: 2 }, { patient_id: 'p1', label: 'systolic 128', n: 1 }, { patient_id: 'p2', label: 'no bp 160/100', n: 1 }] }).run(bpReq({ mode: 'v1', params: { demoThresholds: true } }));
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 1, 3, 128, 150, 92, 92, 'values written in text'], ['p2', 0, 0, null, null, null, null, 'not enough data in text']]);
   assert.deepStrictEqual(r.sections[1].rows, [['p1', 150, 92, 'no', 2]]);
+});
+
+const htnT = (o = {}) => req({ analyticId: 'htn-treatment', ...o });
+
+test('htn-treatment is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'htn-treatment');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('htn-treatment V2: classes, count, dual blockade only when asked; no coded medication says not enough coded data', async () => {
+  const rows = { dx2: [dxRow('I10')], rx2: [rx('314077'), rx('979492'), rx('197361'), rx(null)] };
+  const r = await stub(rows).run(htnT()); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 1, 3, 1, 'ACE inhibitor, ARB, calcium channel blocker', 3, 'coded medications found']);
+  assert.deepStrictEqual(r.sections[0].rows[1], ['p2', 0, 0, 0, null, null, D.NOT_ENOUGH]);
+  const on = await stub(rows).run(htnT({ params: { demoThresholds: true } })); assert.strictEqual(on.sections[0].rows[0][6], 'yes'); assert.strictEqual(on.sections[0].rows[1][6], D.NOT_ENOUGH);
+});
+
+test('htn-treatment V4: resistant hypertension and inertia; a drug change within the window is a response; no judgement unless asked', async () => {
+  const drug = (c, first, last = '2024-06-01') => rx(c, { first, last });
+  const bpRows = [['2024-01-01', 150, 92], ['2024-03-01', 148, 90]].flatMap(([d, s, dd]) => [sbp(s, d), dbp(dd, d)]);
+  const base = { rx4: [drug('314077', '2022-01-01'), drug('197361', '2022-01-01'), drug('310798', '2022-01-01')], bp4: bpRows, dx4: [dxRow('I10')] };
+  const run = (rows, params = { demoThresholds: true }) => stub(rows).run(htnT({ mode: 'v4', asOf: '2024-12-31', params }));
+  const a = await run(base); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
+  assert.strictEqual(col4(a, 'Number of classes'), 3); assert.strictEqual(col4(a, 'Resistant hypertension (demo)'), 'resistant: 3 classes incl. a diuretic, latest 148/90, review');
+  assert.strictEqual(col4(a, 'Inertia now (demo)'), 'inertia'); assert.strictEqual(col4(a, 'Past inertia pairs (demo)'), 1); assert.strictEqual(col4(a, 'Dual RAAS blockade (demo)'), 'no flag');
+  assert.strictEqual(a.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const changed = await run({ ...base, rx4: [...base.rx4, drug('866427', '2024-04-15')] }); assert.strictEqual(col4(changed, 'Inertia now (demo)'), 'change recorded');
+  const two = await run({ ...base, rx4: base.rx4.slice(0, 2) }); assert.strictEqual(col4(two, 'Resistant hypertension (demo)'), 'no (fewer than 3 classes)');
+  const dual = await run({ ...base, rx4: [...base.rx4, drug('979492', '2022-01-01')] }); assert.strictEqual(col4(dual, 'Dual RAAS blockade (demo)'), 'flag: ACEi and ARB together, review');
+  const off = await run(base, {}); assert.ok(!off.sections[0].cols.some(c => /demo/.test(c))); assert.strictEqual(off.sections.length, 2);
+});
+
+test('htn-treatment V1: drug names are read from text, a negated mention is not', async () => {
+  const r = await stub({ rx1: [{ patient_id: 'p1', label: 'lisinopril 10 and hydrochlorothiazide', n: 2 }, { patient_id: 'p2', label: 'not on amlodipine', n: 1 }] }).run(htnT({ mode: 'v1' }));
+  assert.deepStrictEqual(r.sections[1].rows, [['p1', 'ACE inhibitor', 2], ['p1', 'thiazide', 2]]);
+  assert.strictEqual(r.sections[0].rows[1].at(-1), 'no antihypertensive named');
 });

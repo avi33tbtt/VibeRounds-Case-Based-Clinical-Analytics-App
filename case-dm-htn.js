@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.6: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications` and `htn-bp-control`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.7: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications`, `htn-bp-control` and `htn-treatment`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -54,7 +54,9 @@ const DRUG_CLASSES = {
   thiazide: [med('310798', ['hydrochlorothiazide', 'hctz', 'thiazide'])],
   betablocker: [med('866427', ['metoprolol', 'toprol', 'beta blocker'])],
   statin: [fromT('atorvastatin')],
-  aspirin: [fromT('aspirin')]
+  aspirin: [fromT('aspirin')],
+  mra: [med('313096', ['spironolactone', 'aldactone', 'eplerenone'])],      // demo code, verify before real use
+  loop: [fromT('furosemide')]
 };
 
 // ---- Helpers ----
@@ -730,6 +732,7 @@ Object.assign(THRESHOLDS, {
   bpGoalDefault: '130/80',
   bpMeanN: 3,                                     // mean of the last N blood pressure days
   bpTrendDelta: 5,                                // mmHg: a smaller change in systolic (last minus first of the last trendPoints days) is "stable"
+  resistantClasses: 3,                            // resistant hypertension: at least this many classes (incl. a diuretic) and not at goal
   bpSevere: { s: 180, d: 120 }                    // above either: severe
 });
 const SBP = T.LABS.sbp, DBP = T.LABS.dbp, BP_IN = `code IN ('${SBP.code}', '${DBP.code}')`;   // dictionary constants only
@@ -852,13 +855,95 @@ async function bpV4(params, ctx) {
   ], notes };
 }
 
+// ---- Analytic: htn-treatment ----
+// Antihypertensive classes in use, number of classes, dual RAAS blockade, resistant hypertension and therapeutic inertia (V4).
+// Judgements show only with params.demoThresholds = true (CD-8); params.bpGoal as in `htn-bp-control`.
+Object.assign(CLASS_NAMES, { ccb: 'calcium channel blocker', thiazide: 'thiazide', betablocker: 'beta blocker', mra: 'MRA', loop: 'loop diuretic' });
+const HTN_CLASSES = ['acei', 'arb', 'ccb', 'thiazide', 'betablocker', 'mra', 'loop'];
+const DIURETICS = ['thiazide', 'loop', 'mra'];
+const classesOf = set => HTN_CLASSES.filter(c => set.has(c)).map(c => CLASS_NAMES[c]).join(', ') || 'none recognised';
+const HTN_TITLE = 'Hypertension: treatment, resistance and inertia';
+const HTN_ITEMS = 'Classes read (demo list): ACE inhibitor, ARB, calcium channel blocker, thiazide, beta blocker, MRA, loop diuretic. Other antihypertensives are not read.';
+const htnTreatNote = (on, goal) => (on
+  ? `DEMO thresholds are ON, clinician review needed: dual blockade = ACE inhibitor and ARB together; resistant = latest blood pressure not below ${goal} on ${THRESHOLDS.resistantClasses}+ classes including a diuretic (adherence, measurement and secondary causes are NOT checked); inertia = two consecutive readings not below goal with no new class or drug / dose change up to ${THRESHOLDS.inertiaMaxDays} days after the second (${THRESHOLDS.inertiaMinDays} to ${THRESHOLDS.inertiaMaxDays - 1} days elapsed is "possible").`
+  : 'Demo thresholds are OFF (CD-8): dual blockade, resistance and inertia are not judged. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
+const dualRaas = set => set.has('acei') && set.has('arb');
+
+async function htnTreatV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication'));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], found = new Map();
+    for (const r of meds) for (const c of HTN_CLASSES) if (DRUG_CLASSES[c].some(d => mention(r.label, d.terms) !== null)) found.set(c, (found.get(c) || 0) + r.n);
+    for (const c of HTN_CLASSES) if (found.has(c)) detail.push([id, CLASS_NAMES[c], found.get(c)]);
+    overview.push([id, (dx.get(id) || []).filter(r => mention(r.label, HTN.terms) !== null).reduce((a, r) => a + r.n, 0), records(meds), classesOf(new Set(found.keys())), found.size, ...(on ? [found.size ? yn(dualRaas(found)) : null] : []), found.size ? 'drug names found in text' : meds.length ? 'no antihypertensive named' : 'not enough data in text']);
+  }
+  notes.unshift(`V1 reads text only: classes are found by demo dictionary words. ${HTN_ITEMS} A mention is not proof of current use. No codes and no dates, so resistance and inertia are not judged (V4 reads dates).`, htnTreatNote(false, goal));
+  return { sections: [section('overview', HTN_TITLE, ['Case', 'Records naming hypertension', 'Medication records', 'Antihypertensive classes named', 'Number of classes', ...(on ? ['ACEi and ARB both named (demo)'] : []), 'Data status'], overview),
+    section('detail', 'Antihypertensive classes named in text', ['Case', 'Class', 'Records'], detail)], notes };
+}
+
+async function htnTreatV2(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], coded = codedRows(meds), found = new Map(), ok = coded.length > 0;
+    for (const r of coded) { const c = drugClass({ code: r.code }); if (HTN_CLASSES.includes(c)) found.set(c, (found.get(c) || 0) + r.n); }
+    for (const c of HTN_CLASSES) if (found.has(c)) detail.push([id, CLASS_NAMES[c], found.get(c)]);
+    overview.push([id, countHtn(codedRows(dx.get(id) || [])), records(coded), records(meds) - records(coded), ok ? classesOf(new Set(found.keys())) : null, ok ? found.size : null,
+      ...(on ? [ok ? yn(dualRaas(found)) : NOT_ENOUGH] : []), ok ? 'coded medications found' : NOT_ENOUGH]);
+  }
+  notes.unshift(`V2 uses codes only (demo RxNorm list). ${HTN_ITEMS} A recorded class may be past use. A record without a code is not read, so "none" is not proof of absence. No dates, so resistance and inertia are not judged (V4 reads dates).`, htnTreatNote(false, goal));
+  if (on) notes.push('DEMO thresholds are ON for dual blockade only (ACE inhibitor and ARB both recorded at any time, which may be a switch rather than overlap).');
+  return { sections: [section('overview', HTN_TITLE, ['Case', 'Coded hypertension records', 'Coded medication records', 'Medication records without a code', 'Antihypertensive classes recorded', 'Number of classes', ...(on ? ['ACEi and ARB both recorded (demo)'] : []), 'Data status'], overview),
+    section('detail', 'Antihypertensive classes (no time order)', ['Case', 'Class', 'Records'], detail)], notes };
+}
+
+async function htnTreatV4(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
+  let ob = new Map(), complete = new Set(), cut = false;
+  if (on) { const rows = await ctx.query(SQL.bp4); cut = rows.length > MAX_ROWS; ob = group(capRows(rows, notes, 'lab')); complete = new Set([...ob.keys()].slice(0, -1)); }
+  const overview = [], detail = [], episodes = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0;
+    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last) })).filter(d => HTN_CLASSES.includes(d.cls));
+    const changes = changesOf(drugs), recent = new Set(drugs.filter(d => !asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays)).map(d => d.cls));
+    for (const c of changes) detail.push([id, c.first, CLASS_NAMES[c.cls], c.code, c.kind, c.last]);
+    const row = [id, countHtn(codedRows(dx.get(id) || [])), records(coded), records(meds) - records(coded), ok ? classesOf(recent) : null, ok ? recent.size : null];
+    if (on) {
+      const P = cut && !complete.has(id) && ob.has(id) ? pairDays([], asOf) : pairDays(ob.get(id) || [], asOf), pr = P.pairs, l = pr[pr.length - 1] || null, n = pr.length;
+      const control = pr.map(p => ({ d: p.d, v: atBpGoal(p.s, p.dd, goal) ? 0 : 1 })), pairs = inertiaPairs(control, changes, 0.5, asOf);
+      const current = n >= 2 && control[n - 1].v === 1 && control[n - 2].v === 1 ? pairs[pairs.length - 1] : null;
+      const diuretic = DIURETICS.some(c => recent.has(c));
+      const resistant = !ok || !l ? NOT_ENOUGH : atBpGoal(l.s, l.dd, goal) ? 'no (latest at goal)' : recent.size < THRESHOLDS.resistantClasses ? `no (fewer than ${THRESHOLDS.resistantClasses} classes)` : !diuretic ? 'no (no diuretic among the classes)' : `resistant: ${recent.size} classes incl. a diuretic, latest ${l.s}/${l.dd}, review`;
+      const status = !ok || n < 2 ? NOT_ENOUGH : current ? current.status : 'last two readings not both above goal';
+      for (const p of ok ? pairs : []) episodes.push([id, p.first.d, p.second.d, goal, p.change ? p.change.first : null, p.change ? CLASS_NAMES[p.change.cls] : null, p.status]);
+      row.push(goal, l ? yn(atBpGoal(l.s, l.dd, goal)) : null, ok ? (dualRaas(recent) ? 'flag: ACEi and ARB together, review' : 'no flag') : NOT_ENOUGH, resistant, status, ok ? pairs.filter(p => p.status === 'inertia').length : null);
+    }
+    row.push(ok ? 'coded medications found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}. "Recent" means a medication record in the last ${THRESHOLDS.recentRxDays} days; classes, dual blockade and resistance are judged on recent records.`
+    : 'V4 uses codes and record dates. No as-of date was given, so any medication record counts as recent.')
+    + ` ${HTN_ITEMS} Medication records have no stop date, so "recent" is not proof of current use. A "new class" is the first record of a class in the data; a different code in the same class is a drug or dose change; a dose change under an unchanged code is not seen. A reading is a day with both systolic and diastolic results (see htn-bp-control).`, htnTreatNote(on, goal));
+  const sections = [section('overview', HTN_TITLE, ['Case', 'Coded hypertension records', 'Coded medication records', 'Medication records without a code', `Antihypertensive classes (last ${THRESHOLDS.recentRxDays} days)`, 'Number of classes',
+    ...(on ? ['Goal used (mmHg)', 'Latest BP at goal (demo)', 'Dual RAAS blockade (demo)', 'Resistant hypertension (demo)', 'Inertia now (demo)', 'Past inertia pairs (demo)'] : []), 'Data status'], overview),
+  section('detail', 'Antihypertensive drug starts and changes', ['Case', 'First record', 'Class', 'RxNorm code', 'Kind', 'Last record'], detail)];
+  if (on) sections.push(section('inertia', 'Consecutive readings not below goal (demo)', ['Case', 'First day', 'Second day', 'Goal (mmHg)', 'Change on', 'Changed class', 'Status'], episodes));
+  return { sections, notes };
+}
+
 const ANALYTICS = [
   { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
   { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 },
   { id: 'dm2-screening', title: SCREEN_TITLE, version: '1', text: ['v1'], v1: screenV1, v3: screenV2, v4: screenV4 },
   { id: 'dm2-safety', title: SAFETY_TITLE, version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
   { id: 'dm2-complications', title: COMPL_TITLE, version: '1', text: ['v1'], v1: complV1, v3: complV2, v4: complV4 },
-  { id: 'htn-bp-control', title: BP_TITLE, version: '1', text: ['v1'], v1: bpV1, v3: bpV2, v4: bpV4 }
+  { id: 'htn-bp-control', title: BP_TITLE, version: '1', text: ['v1'], v1: bpV1, v3: bpV2, v4: bpV4 },
+  { id: 'htn-treatment', title: HTN_TITLE, version: '1', text: ['v1'], v1: htnTreatV1, v3: htnTreatV2, v4: htnTreatV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
@@ -890,6 +975,7 @@ module.exports.selftest = async () => {
   assert.ok(atBpGoal(129, 79, '130/80') && !atBpGoal(130, 70, '130/80') && atBpGoal(135, 85, '140/90'));
   const bp = [[150, 90], [135, 85], [125, 75]].map((x, i) => ({ d: `2024-0${i + 1}-01`, s: x[0], dd: x[1] }));
   assert.strictEqual(timeToControl(bp, '130/80'), 60); assert.strictEqual(timeToControl(bp.slice(0, 2), '130/80'), 'not controlled yet'); assert.strictEqual(timeToControl(bp.slice(2), '130/80'), 'never above goal');
+  assert.strictEqual(drugClass({ code: '313096' }), 'mra'); assert.strictEqual(drugClass({ code: '310429' }), 'loop'); assert.strictEqual(drugClass({ code: '314077' }), 'acei');
   console.log('case-dm-htn selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });
