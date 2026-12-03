@@ -26,6 +26,8 @@
 //   Insights on a result (row F5a). Preview: POST /api/llm/case/preview with { feature: "insights", result, mode, dateShift? } and no `case`: `result` is the Result
 //   on screen (same mode); only its tables are kept, case ids become CASE-n, rows are capped (llm.js). Table cells must be plain values. Send:
 //   POST /api/llm/insights  body { previewId } behind requireCaseData: an `insights` preview only, fixed instructions, same reply as ask.
+//   Next steps (row F5b). Preview as for insights with feature "next-steps". Send: POST /api/llm/next-steps body { previewId, tried?: { analytics, questions } }
+//   behind requireCaseData. Reply { success, suggestions, notes, egress, preview } (llm-nextsteps.js).
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
@@ -33,6 +35,7 @@ const { caseDataEnabled, getConfig, buildPayload, createClient } = require('./ll
 const { planQuery } = require('./llm-query');
 const { EVIDENCE_FORMAT, verifyFindings } = require('./llm-evidence');
 const { createPreviewStore } = require('./llm-preview');
+const { cleanTried, buildInstructions, parseSuggestions } = require('./llm-nextsteps');
 const { parseCaseKey } = require('./case-scope');
 const { runQuery } = require('./query-runner');
 const { EngineError } = require('./case-analytics');
@@ -65,7 +68,7 @@ function requireCaseData({ pool, env = process.env } = {}) {
   };
 }
 
-const PREVIEW_FEATURES = ['case-summary', 'case-ask'], PREVIEW_MODES = ['v1', 'v2', 'v4'];
+const PREVIEW_FEATURES = ['case-summary', 'case-ask'], RESULT_FEATURES = ['insights', 'next-steps'], PREVIEW_MODES = ['v1', 'v2', 'v4'];
 const MAX_ASK = 600;
 const INSIGHT_INSTRUCTIONS = 'You explain the result tables of one analytics run on de-identified case data to a clinical analyst. Give short findings about what the tables show, using only those tables. Say what cannot be read from them. Rows may have been cut off. Do not diagnose or recommend treatment. ' + EVIDENCE_FORMAT;
 // A table cell that is an object or list would skip the id aliasing in llm.js, so such a result is not prepared.
@@ -131,7 +134,7 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
     const previews = store || createPreviewStore(); app.locals.llmPreviewStore = previews;
     const refuse = (res, status, code, error) => res.status(status).json({ success: false, code, error });
     // One handler for the features that send a held preview (rows F4b1, F4c1, F5a). `ask` is true when the person's question goes with it.
-    const sendRoute = ({ path, feature, instructions, ask, failCode, failText }) => app.post(path, requireCaseData({ pool, env }), async (req, res) => {
+    const sendRoute = ({ path, feature, instructions, ask, plan, failCode, failText }) => app.post(path, requireCaseData({ pool, env }), async (req, res) => {
       const b = req.body;
       if (!b || typeof b !== 'object' || Array.isArray(b)) return refuse(res, 400, 'BAD_REQUEST', 'Request body must be a JSON object.');
       if (typeof b.previewId !== 'string' || !/^[0-9a-f]{32}$/.test(b.previewId)) return refuse(res, 400, 'BAD_REQUEST', 'previewId is required: preview what will be sent first.');
@@ -142,12 +145,14 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
       }
       let sent = null;
       try {
+        // `plan` (row F5b) builds this request's instructions and reads the reply; without it the reply is evidence-linked findings.
+        const own = plan ? plan(req, b) : { instructions, read: s => { const c = verifyFindings(s.text, s.sentJson); return { findings: c.findings, counts: c.counts, notes: c.notes }; } };
         const { sendPreview } = require('./llm-send');   // here, not at the top: llm-send.js requires this file
         const cfg = await getConfig(pool, env);
-        sent = await sendPreview({ client, cfg, store: previews, audit: req.app.locals.audit, req, previewId: b.previewId, feature, instructions, question, env, maxTokens: 2000 });
-        const checked = verifyFindings(sent.text, sent.sentJson);
+        sent = await sendPreview({ client, cfg, store: previews, audit: req.app.locals.audit, req, previewId: b.previewId, feature, instructions: own.instructions, question, env, maxTokens: 2000 });
+        const checked = own.read(sent);
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, findings: checked.findings, counts: checked.counts, notes: checked.notes, egress: sent.egress, preview: sent.preview });
+        res.json({ success: true, ...checked, egress: sent.egress, preview: sent.preview });
       } catch (err) {
         const extra = sent ? { sent: true, egress: sent.egress } : {};
         if (err && err.name === 'LlmError') return res.status(err.status).json({ success: false, code: err.code, error: err.message, ...extra });
@@ -158,12 +163,17 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
     sendRoute({ path: '/api/llm/case/ask', feature: 'case-ask', instructions: ASK_INSTRUCTIONS, ask: true, failCode: 'ASK_FAILED', failText: 'The question could not be answered.' });
     sendRoute({ path: '/api/llm/case/summary', feature: 'case-summary', instructions: SUMMARY_INSTRUCTIONS, ask: false, failCode: 'SUMMARY_FAILED', failText: 'The summary could not be made.' });
     sendRoute({ path: '/api/llm/insights', feature: 'insights', instructions: INSIGHT_INSTRUCTIONS, ask: false, failCode: 'INSIGHTS_FAILED', failText: 'The insights could not be made.' });
+    const nextPlan = (req, b) => {
+      const tried = cleanTried(b.tried), engine = req.app.locals.caseAnalytics, catalog = engine ? engine.list() : [];
+      return { instructions: buildInstructions(catalog, tried), read: s => parseSuggestions(s.text, { catalog, mode: s.preview.mode, tried }) };
+    };
+    sendRoute({ path: '/api/llm/next-steps', feature: 'next-steps', plan: nextPlan, ask: false, failCode: 'NEXT_STEPS_FAILED', failText: 'The next steps could not be made.' });
     app.post('/api/llm/case/preview', requireCaseData({ pool, env }), async (req, res) => {
       const b = req.body;
       if (!b || typeof b !== 'object' || Array.isArray(b)) return refuse(res, 400, 'BAD_REQUEST', 'Request body must be a JSON object.');
-      const onResult = b.feature === 'insights', c = onResult ? null : parseCaseKey(b.case);
+      const onResult = RESULT_FEATURES.includes(b.feature), c = onResult ? null : parseCaseKey(b.case);
       if (!onResult && !c) return refuse(res, 400, 'BAD_REQUEST', 'case must be a case key such as batch:name/patient-id.');
-      if (!onResult && !PREVIEW_FEATURES.includes(b.feature)) return refuse(res, 400, 'BAD_REQUEST', 'feature must be one of ' + [...PREVIEW_FEATURES, 'insights'].join(', ') + '.');
+      if (!onResult && !PREVIEW_FEATURES.includes(b.feature)) return refuse(res, 400, 'BAD_REQUEST', 'feature must be one of ' + [...PREVIEW_FEATURES, ...RESULT_FEATURES].join(', ') + '.');
       if (onResult && (!b.result || typeof b.result !== 'object' || Array.isArray(b.result))) return refuse(res, 400, 'BAD_REQUEST', 'result is required: run something first.');
       if (onResult && !plainCells(b.result)) return refuse(res, 400, 'BAD_REQUEST', 'Every table cell in the result must be text, a number, true, false or empty.');
       if (!PREVIEW_MODES.includes(b.mode)) return refuse(res, 400, 'BAD_REQUEST', 'mode must be v1, v2 or v4.');
