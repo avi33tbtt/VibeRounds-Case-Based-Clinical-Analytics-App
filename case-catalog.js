@@ -813,6 +813,48 @@ async function allergyV4(params, ctx) {
   ], notes };
 }
 
+// ---- G3b4: Allergy profile V3 and V5 = V2 and V4 plus allergens coded by APPROVED ENRICHMENT (separate layer, as problem-list) ----
+// The source-coded tables are those of V2 and V4 (they read `al`, never `al_e`). An allergy record with NO source code and an approved, confirmed decision is
+// listed in the `enriched` section. V3 reads no date. V5 shows the record's own recorded dates; as in V4 the date is text, never cast in SQL, and cut here.
+const SQL_ALE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n FROM al_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
+const SQL_ALE5 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, recorded_date, COUNT(*)::int AS n FROM al_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display, recorded_date ORDER BY patient_id, enrich_code, enrich_system, recorded_date LIMIT ${MAX_ROWS + 1}`;
+const ENR_AL_WORDS = 'ENRICHED: a code from an approved, confirmed decision of the Code review box, given to an allergy record that has no code in the source. It is not source data and is kept apart from the source-coded table. An empty list is not a statement that there is no allergy.';
+
+async function allergyV3(params, ctx) {
+  const out = await allergyV2(params, ctx), ids = ctx.cases, notes = out.notes.slice(), cmpCase = caseOrder(ids), per = new Map(ids.map(id => [id, 0])), list = [];
+  for (const r of capRows((await ctx.query(SQL_ALE3)).slice().sort(cmpCase), notes, 'enriched allergy')) { if (!per.has(r.patient_id) || !hasCode(r.code)) continue; per.set(r.patient_id, per.get(r.patient_id) + r.n); list.push(r); }
+  list.sort((a, b) => cmpCase(a, b) || b.n - a.n || cmp(String(a.code), String(b.code)));
+  for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} allergy record(s) without a source code were coded by approved enrichment; they are listed apart and are not in the source-coded counts.`);
+  notes.unshift(`V3 is V2 (source codes, unchanged) plus a separate table of allergens coded by enrichment. ${ENR_AL_WORDS} No record dates are read. The name is the one on the decision.`);
+  return { sections: [withExtra(out.sections[0], 'Allergy records coded by enrichment', per), ...out.sections.slice(1),
+    { id: 'enriched', title: 'Allergens coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => [x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched']) }], notes };
+}
+
+async function allergyV5(params, ctx) {
+  const out = await allergyV4(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), cmpCase = caseOrder(ids), by = new Map(ids.map(id => [id, new Map()]));
+  for (const r of capRows((await ctx.query(SQL_ALE5)).slice().sort(cmpCase), notes, 'enriched allergy')) {
+    const m = by.get(r.patient_id); if (!m || !hasCode(r.code)) continue;
+    const key = JSON.stringify([String(r.code), text(r.code_system), text(r.display)]), d = realDate(r.recorded_date);
+    const e = m.get(key) || { code: String(r.code), sys: text(r.code_system), display: text(r.display), n: 0, und: 0, first: null, last: null };
+    m.set(key, e);
+    if (d === null) e.und += r.n;
+    else if (asOf === null || d <= asOf) { e.n += r.n; if (e.first === null || d < e.first) e.first = d; if (e.last === null || d > e.last) e.last = d; }
+  }
+  const per = new Map(), rows = [];
+  for (const id of ids) {
+    const all = [...by.get(id).values()], list = all.filter(e => e.n + e.und > 0).sort((a, b) => (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code));
+    per.set(id, list.length);
+    for (const e of list) rows.push([id, e.code, e.sys, e.display, e.first, e.last, e.n, e.und, 'enriched']);
+    if (list.length > 0) notes.push(`${id}: ${list.length} allergen code(s) came from approved enrichment (records without a source code); they are listed apart.`);
+    if (all.length > list.length) notes.push(`${id}: ${all.length - list.length} enriched allergen code(s) have records only after ${asOf}, so they are left out.`);
+  }
+  notes.unshift(`V5 is V4 (source codes, unchanged) plus a separate table of allergens coded by enrichment. ${ENR_AL_WORDS} The dates are the records' own recorded dates (cut at the as-of date as in V4); enrichment never adds a date, and a record without a usable date stays undated.`);
+  return { sections: [withExtra(out.sections[0], 'Enriched allergen codes', per), ...out.sections.slice(1),
+    { id: 'enriched', title: 'Allergens coded by enrichment (not in the source), by first recorded date', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'First recorded', 'Last recorded', 'Records (dated, on or before as-of)', 'Undated records', 'Source of the code'], rows }], notes };
+}
+const allergyMid = (p, ctx) => (ctx.mode === 'v3' ? allergyV3 : allergyV2)(p, ctx);
+const allergyDated = (p, ctx) => (ctx.mode === 'v5' ? allergyV5 : allergyV4)(p, ctx);
+
 // D4a1: analytic 4 "Lab and vital trends", V2 only so far. Per test code, code system and unit: record counts and the lowest and highest stored number. Units are
 // never converted or merged. No dates (so no "last" value: that is V4, row D4a2) and no abnormal flag (row D4a5). A demo name only for a LOINC code or one with no system.
 const LAB_NAMES = nameMap('LABS');
@@ -1600,7 +1642,7 @@ const ANALYTICS = [
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '2', text: ['v1', 'v4'], enrich: ['dx'], v1: comorbidV1, v3: comorbMid, v4: comorbDated },
   { id: 'medication-history', title: 'Medication history', version: '2', text: ['v1', 'v4'], enrich: ['rx'], v1: medsV1, v3: medsMid, v4: medsDated },
   { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
-  { id: 'allergy-profile', title: 'Allergy profile', version: '3', text: ['v2', 'v4'], v1: allergyV1, v3: allergyV2, v4: allergyV4 },
+  { id: 'allergy-profile', title: 'Allergy profile', version: '4', text: ['v2', 'v4'], enrich: ['al'], v1: allergyV1, v3: allergyMid, v4: allergyDated },
   { id: 'lab-trends', title: 'Lab and vital trends', version: '5', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
@@ -1615,12 +1657,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV4, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['problem-list', 'comorbidity-burden', 'medication-history', 'lab-trends'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['problem-list', 'comorbidity-burden', 'medication-history', 'allergy-profile', 'lab-trends'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });

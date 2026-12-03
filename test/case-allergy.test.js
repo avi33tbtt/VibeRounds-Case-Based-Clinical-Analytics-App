@@ -26,7 +26,7 @@ const req = (o = {}) => ({ analyticId: 'allergy-profile', scope: 'batch:demo', p
 
 test('the analytic is registered with V1, V2 and V4 and asks for the extra columns in V2 and V4 only', async () => {
   const a = C.ANALYTICS.find(x => x.id === 'allergy-profile');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v2', 'v4']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v2', 'v4']); assert.deepStrictEqual(a.enrich, ['al']);
 });
 
 test('V1 names allergens by whole word, merges spellings, keeps reaction and severity, leaves out negated mentions and lists other text', async () => {
