@@ -178,42 +178,57 @@ async function hba1cV1(params, ctx) {
   ], notes };
 }
 
+// Bars for the V2 value chart (docs/REPORT-V2.md section 2): records per whole percentage point, labelled plainly; no band, no judgement. More than 40 bars: no chart.
+function distributionBars(hist) {
+  if (!hist.size) return null;
+  const lo = Math.min(...hist.keys()), hi = Math.max(...hist.keys()); if (hi - lo > 40) return null;
+  const out = []; for (let b = lo; b <= hi; b++) out.push({ x: `${b} to under ${b + 1}`, y: hist.get(b) || 0 });
+  return out;
+}
+
 async function hba1cV2(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob2), notes, 'lab'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], hist = new Map();
   for (const id of ctx.cases) {
     let n = 0, other = 0; const values = [];
     for (const r of ob.get(id) || []) {
       if (!isLab(r, LAB.hba1c)) continue;
       if (!sameUnit(r.unit, LAB.hba1c)) { other += r.n; continue; }
       const v = Number(r.v); n += r.n; values.push(v); detail.push([id, v, ...(on ? [bandOf(v)] : []), r.n]);
+      if (Number.isFinite(v)) hist.set(Math.floor(v), (hist.get(Math.floor(v)) || 0) + r.n);
     }
     overview.push([id, countDx(dx.get(id) || []), n, values.length ? Math.min(...values) : null, values.length ? Math.max(...values) : null, other, n ? 'coded results found' : NOT_ENOUGH]);
   }
   notes.unshift('V2 uses codes only: no record dates are read, so there is no latest value, trend or days since the last test (V4 reads dates). Only LOINC 4548-4 results in % are read.', thresholdNote(on));
-  return { sections: [
+  const sections = [
     section('overview', TITLE, ['Case', 'Coded type 2 diabetes records', 'HbA1c results', 'Lowest', 'Highest', 'Results in another unit or none (not read)', 'Data status'], overview),
     section('detail', 'HbA1c values (no time order)', ['Case', 'Value (%)', ...(on ? ['Band (demo)'] : []), 'Records'], detail)
-  ], notes };
+  ];
+  const bars = distributionBars(hist);
+  if (bars) { sections.push({ id: 'detail-chart', title: 'HbA1c values, all cases together (chart)', kind: 'series', chart: 'bar', unit: '%', xLabel: 'HbA1c (%)', yLabel: 'Records', pairedWith: 'detail', series: [{ name: 'Records', points: bars }] }); notes.push('The bar chart counts records in steps of 1 percentage point, all cases together. It has no time order and implies no trend; it judges nothing.'); }
+  return { sections, notes };
 }
 
 async function hba1cV4(params, ctx) {
   const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob4), notes, 'lab'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], lines = [];
   for (const id of ctx.cases) {
     const s = seriesOf(ob.get(id) || [], LAB.hba1c, asOf), l = s.latest;
     for (const p of s.points) detail.push([id, p.d, p.v, ...(on ? [bandOf(p.v)] : [])]);
+    if (s.points.length) lines.push({ name: id, points: s.points.map(p => ({ x: p.d, y: p.v })) });
     overview.push([id, countDx(dx.get(id) || []), s.points.length, l ? l.d : null, l ? l.v : null, ...(on ? [l ? bandOf(l.v) : null] : []),
       trendOf(s.points), l && asOf ? daysBetween(l.d, asOf) : null, s.after, s.undated, s.otherUnit, l ? 'dated results found' : NOT_ENOUGH]);
   }
   notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so days since the last test cannot be given.')
     + ` A day with several values is shown as their mean. Trend compares the last and first of up to ${THRESHOLDS.trendPoints} latest result days; a change under ${THRESHOLDS.trendDelta} points is "stable" (demo value, clinician review needed). A trend needs at least two days.`, thresholdNote(on));
-  return { sections: [
+  const sections = [
     section('overview', TITLE, ['Case', 'Coded type 2 diabetes records', 'Result days', 'Latest result day', 'Latest HbA1c (%)', ...(on ? ['Latest band (demo)'] : []), 'Trend', 'Days since latest test', 'Results after as-of (left out)', 'Results without a usable date', 'Results in another unit or none (not read)', 'Data status'], overview),
     section('detail', 'HbA1c by day', ['Case', 'Day', 'HbA1c (%)', ...(on ? ['Band (demo)'] : [])], detail)
-  ], notes };
+  ];
+  if (lines.length) sections.push({ id: 'detail-chart', title: 'HbA1c by day (chart)', kind: 'series', chart: 'line', unit: '%', xLabel: 'Day', yLabel: 'HbA1c (%)', pairedWith: 'detail', series: lines });
+  return { sections, notes };
 }
 
 // ---- Analytic: dm2-treatment ----
