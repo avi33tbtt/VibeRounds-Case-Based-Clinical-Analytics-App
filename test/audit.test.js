@@ -53,6 +53,7 @@ test('case, phi and llm routes classify to the planned audit actions', () => {
   assert.strictEqual(c('POST', '/api/case-analytics/run').action, 'case.run');
   assert.strictEqual(c('POST', '/api/templates/run').action, 'case.template_run');
   assert.strictEqual(c('POST', '/api/report').action, 'case.report_build');
+  assert.strictEqual(c('POST', '/api/report/case-set').action, 'case.report_build');
   assert.strictEqual(c('POST', '/api/llm/consent').action, 'llm.consent');
   assert.strictEqual(c('GET', '/api/llm/status').action, 'data.view');   // F2a2
   assert.strictEqual(c('GET', '/api/enrichment/proposals').action, 'data.view');   // G2b3a

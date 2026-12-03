@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "40f622f578ffbba627a391c736789efc1d77e8a394b066a08b961f81ff0290d9",
-      "localEdit": "H2b1: case.run_multi audit rule also covers POST /api/case-analytics/compare-cases"
+      "local": "5380a8b8777b22658248dfc5cd46389fd04f7681ad2341a8267818389e3e2816",
+      "localEdit": "H2b1: case.run_multi audit rule also covers POST /api/case-analytics/compare-cases; H3b: case.report_build audit rule also covers POST /api/report/case-set"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",

@@ -4,7 +4,7 @@
 //   assembleReport(result, { template? })  -> { title, status, mode, asOf, cases, incomplete, summary, sections, skipped, notes, evidence, egress, prototypeNote }
 //   toJson(report)  -> text (pretty JSON of the whole report, every section in full)
 //   toHtml(report)  -> text (text and table sections drawn; series, timeline and graph sections are named and left to the JSON export)
-//   register(app)   -> POST /api/report (row E5b1a; mounted by row E5b1b)
+//   register(app)   -> POST /api/report (row E5b1a; mounted by row E5b1b) and POST /api/report/case-set (row H3b)
 //   assembleCaseSetReport({ multi, compare? }), caseSetToJson, caseSetToHtml (row H3a): a report for a basket of cases (see the block before `register`).
 // The Result already holds the template's layout order, so the order is kept. The `steps-not-run` table becomes `skipped`, so a report
 // never hides a step that did not run; a skipped REQUIRED step marks the report `incomplete` (shown at the top).
@@ -145,6 +145,21 @@ function register(app) {
     if (format === 'report') return res.json({ success: true, report });
     res.setHeader('Content-Disposition', `attachment; filename="case-report.${format}"`);
     res.type(format === 'html' ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8').send(format === 'html' ? toHtml(report) : toJson(report));
+  });
+  // H3b: POST /api/report/case-set { multi, compare?, format? }. Same rules: stateless, shape checked first, 5 MB cap for both bodies together, nothing stored.
+  app.post('/api/report/case-set', (req, res) => {
+    const b = req.body;
+    if (!isObj(b) || !isObj(b.multi)) return bad(res, 'Send { "multi": { ... }, "compare": { ... } (optional) }.');
+    const format = b.format === undefined ? 'report' : b.format;
+    if (!FORMATS.includes(format)) return bad(res, `format must be one of ${FORMATS.join(', ')}.`);
+    if (b.compare !== undefined && b.compare !== null && !isObj(b.compare)) return bad(res, 'compare must be an object when it is sent.');
+    let size; try { size = JSON.stringify(b.multi).length + JSON.stringify(b.compare === undefined ? null : b.compare).length; } catch { return bad(res, 'The bodies must be plain JSON.'); }
+    if (size > MAX_RESULT) return bad(res, 'The bodies are larger than 5 MB.');
+    let report;
+    try { report = assembleCaseSetReport({ multi: b.multi, compare: b.compare === null ? undefined : b.compare }); } catch (e) { return bad(res, e instanceof TypeError ? e.message : 'The report could not be made.'); }
+    if (format === 'report') return res.json({ success: true, report });
+    res.setHeader('Content-Disposition', `attachment; filename="case-set-report.${format}"`);
+    res.type(format === 'html' ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8').send(format === 'html' ? caseSetToHtml(report) : caseSetToJson(report));
   });
 }
 
