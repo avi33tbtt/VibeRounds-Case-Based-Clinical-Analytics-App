@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.2: constants, shared helpers, `dm2-hba1c-control` and `dm2-treatment`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.3: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment` and `dm2-screening`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -24,6 +24,7 @@ const THRESHOLDS = {
   advancedCkdEgfr: 30,                            // latest eGFR below this counts as advanced CKD
   inertiaMinDays: 90,                             // after the second above-target result: no change before this is "too early to judge"
   inertiaMaxDays: 180,                            // a change up to this many days after it counts as a response
+  screenDays: 365,                                // annual screening: a record this close to the as-of date is "done"
   recentRxDays: 365                               // "recorded recently": a medication record this close to the as-of date
 };
 const NOT_ENOUGH = 'not enough coded data';
@@ -352,14 +353,111 @@ async function treatV4(params, ctx) {
   return { sections, notes };
 }
 
+// ---- Analytic: dm2-screening ----
+const lab = k => ({ code: T.LABS[k].code, terms: T.LABS[k].terms });
+const SCREENS = [                                  // domain: where the record is looked for
+  { key: 'uacr', name: 'UACR', domain: 'ob', codes: ['9318-7'], terms: ['uacr', 'urine albumin creatinine ratio', 'albumin/creatinine'] },
+  { key: 'egfr', name: 'eGFR', domain: 'ob', codes: [lab('egfr').code], terms: lab('egfr').terms },
+  { key: 'retinal', name: 'Retinal exam', domain: 'pr', codes: ['274795007'], terms: ['retinal exam', 'retinal examination', 'dilated eye exam', 'fundoscopy'] },
+  { key: 'foot', name: 'Foot exam', domain: 'pr', codes: ['401191002'], terms: ['foot exam', 'foot examination', 'monofilament test', 'diabetic foot check'] },
+  { key: 'lipids', name: 'Lipid panel', domain: 'ob', codes: ['ldl', 'hdl', 'tchol', 'tg'].map(k => lab(k).code), terms: ['lipid panel', 'ldl', 'hdl', 'total cholesterol', 'triglyceride', 'triglycerides'] }
+];
+// One group per screening code; every other coded record falls into 'other' so that a coded domain can be told from an uncoded one.
+const screenCode = domain => `CASE WHEN NULLIF(btrim(code), '') IS NULL THEN NULL WHEN btrim(code) IN (${SCREENS.filter(s => s.domain === domain).flatMap(s => s.codes).map(c => `'${c}'`).join(', ')}) THEN btrim(code) ELSE 'other' END`;   // constants only
+const screen2 = d => `SELECT patient_id, ${screenCode(d)} AS code, COUNT(*)::int AS n FROM ${d} GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`;
+const screen4 = (d, c) => `SELECT patient_id, ${screenCode(d)} AS code, COUNT(*)::int AS n, to_char(MAX(${c}::date) FILTER (WHERE $2::date IS NULL OR ${c}::date <= $2::date), 'YYYY-MM-DD') AS last, COUNT(*) FILTER (WHERE ${c} IS NULL)::int AS n_undated FROM ${d} GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`;
+Object.assign(SQL, { pr1: labelSql('pr'), sob2: screen2('ob'), spr2: screen2('pr'), sob4: screen4('ob', 'effective_date'), spr4: screen4('pr', 'performed_date') });
+
+const SCREEN_TITLE = 'Type 2 diabetes: monitoring and screening';
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+// Rows of one query by case. When the row limit is hit, the last case returned and every case after it are incomplete.
+async function domainRows(ctx, sql, params, notes, what) {
+  const all = await ctx.query(sql, params), by = group(capRows(all, notes, what));
+  if (all.length <= MAX_ROWS) return id => ({ rows: by.get(id) || [], complete: true });
+  const done = new Set([...by.keys()].slice(0, -1));
+  return id => ({ rows: done.has(id) ? by.get(id) : [], complete: done.has(id) });
+}
+const screenNote = on => (on
+  ? `DEMO thresholds are ON, clinician review needed: each item is expected every ${THRESHOLDS.screenDays} days.`
+  : 'Demo thresholds are OFF (CD-8): nothing is called overdue. Send params.demoThresholds = true to apply the demo annual interval.');
+const ITEM_NOTE = 'Items: UACR, eGFR, retinal exam, foot exam, lipid panel (any one of LDL, HDL, total cholesterol or triglycerides counts).';
+
+async function screenV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dom = { ob: await domainRows(ctx, SQL.ob1, undefined, notes, 'lab'), pr: await domainRows(ctx, SQL.pr1, undefined, notes, 'procedure') };
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    let named = 0, unknown = 0;
+    const cells = SCREENS.map(s => {
+      const { rows } = dom[s.domain](id), n = records(rows.filter(r => mention(r.label, s.terms) !== null));
+      const status = n ? 'named' : rows.length ? 'not named' : 'not enough data in text';
+      if (n) named++; else if (!rows.length) unknown++;
+      detail.push([id, s.name, n, status]); return status;
+    });
+    overview.push([id, ...cells, named, unknown === SCREENS.length ? 'not enough data in text' : 'text read']);
+  }
+  notes.unshift(`V1 reads text only: an item counts when a demo dictionary word names it. ${ITEM_NOTE} A mention is not proof the test was done. No dates, so nothing is judged overdue (V4 reads dates).`, screenNote(false));
+  return { sections: [
+    section('overview', SCREEN_TITLE, ['Case', ...SCREENS.map(s => s.name), 'Items named', 'Data status'], overview),
+    section('detail', 'Screening items named in text', ['Case', 'Item', 'Records', 'Status'], detail)
+  ], notes: on ? [...notes, 'V1 judges no interval: demoThresholds has no effect in text mode.'] : notes };
+}
+
+// V2 and V4 share everything but the dates. An item is "never recorded" only when its domain was read in full and holds coded records.
+async function screenCoded(params, ctx, dated) {
+  const notes = [], on = thresholdsOn(params), asOf = (dated && ctx.asOf) || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(dated ? SQL.dx4 : SQL.dx2, dated ? [ctx.asOf || null] : undefined), notes, 'problem'));
+  const dom = {
+    ob: await domainRows(ctx, dated ? SQL.sob4 : SQL.sob2, dated ? [asOf] : undefined, notes, 'lab'),
+    pr: await domainRows(ctx, dated ? SQL.spr4 : SQL.spr2, dated ? [asOf] : undefined, notes, 'procedure')
+  };
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    let done = 0, gaps = 0, unknown = 0;
+    const cells = SCREENS.map(s => {
+      const { rows } = dom[s.domain](id), hits = rows.filter(r => s.codes.includes(r.code)), coded = rows.some(r => r.code !== null);
+      const n = records(hits), last = dated ? hits.map(r => realDate(r.last)).filter(Boolean).sort().pop() || null : null;
+      const undated = dated ? hits.reduce((a, r) => a + r.n_undated, 0) : 0, since = last && asOf ? daysBetween(last, asOf) : null;
+      let status;
+      if (!coded) status = NOT_ENOUGH;
+      else if (!dated) status = n ? 'recorded' : 'not recorded';
+      else if (!last) status = undated ? 'recorded without a date' : 'never recorded';
+      else if (!on) status = 'recorded';
+      else if (!asOf) status = 'cannot judge (no as-of date)';
+      else status = since <= THRESHOLDS.screenDays ? 'done within interval' : 'overdue';
+      if (status === NOT_ENOUGH) unknown++;
+      else if (['overdue', 'never recorded', 'not recorded'].includes(status)) gaps++;
+      else if (['recorded', 'done within interval'].includes(status)) done++;
+      detail.push(dated ? [id, s.name, last, since, on && last ? addDays(last, THRESHOLDS.screenDays) : null, status] : [id, s.name, coded ? n : null, status]);
+      return status;
+    });
+    const uncoded = d => records(dom[d](id).rows.filter(r => r.code === null));
+    overview.push([id, countDx(dx.get(id) || []), ...cells, done, gaps, unknown, uncoded('ob'), uncoded('pr'),
+      unknown === SCREENS.length ? NOT_ENOUGH : unknown ? 'partly assessed' : 'coded records found']);
+  }
+  notes.unshift((!dated ? 'V2 uses codes only: no record dates are read, so nothing is judged overdue (V4 reads dates).'
+    : asOf ? `V4 uses codes and record dates, cut at ${asOf}.` : 'V4 uses codes and record dates. No as-of date was given, so days since cannot be given.')
+    + ` ${ITEM_NOTE} Demo codes only. "Never recorded" / "not recorded" means not found among coded records in this data: it may have been done elsewhere or stored without a code. A case with no coded lab (or procedure) records at all is "${NOT_ENOUGH}" for those items.`, screenNote(dated && on));
+  if (!dated && on) notes.push('V2 judges no interval: demoThresholds has no effect without dates.');
+  return { sections: [
+    section('overview', SCREEN_TITLE, ['Case', 'Coded type 2 diabetes records', ...SCREENS.map(s => s.name),
+      !dated ? 'Items recorded' : on ? 'Items done within interval' : 'Items recorded', !dated ? 'Items not recorded' : on ? 'Items overdue or never' : 'Items never recorded',
+      'Items not assessable', 'Lab records without a code', 'Procedure records without a code', 'Data status'], overview),
+    section('detail', 'Screening by item', dated ? ['Case', 'Item', 'Last recorded', 'Days since', 'Next due (demo)', 'Status'] : ['Case', 'Item', 'Records', 'Status'], detail)
+  ], notes };
+}
+const screenV2 = (params, ctx) => screenCoded(params, ctx, false);
+const screenV4 = (params, ctx) => screenCoded(params, ctx, true);
+
 const ANALYTICS = [
   { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
-  { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 }
+  { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 },
+  { id: 'dm2-screening', title: SCREEN_TITLE, version: '1', text: ['v1'], v1: screenV1, v3: screenV2, v4: screenV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
   mention, writtenValue, sameUnit, isLab, hasCondition, drugClass, realDate, daysBetween, ageAt, seriesOf, trendOf, bandOf, thresholdsOn,
-  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor };
+  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor, SCREENS };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');

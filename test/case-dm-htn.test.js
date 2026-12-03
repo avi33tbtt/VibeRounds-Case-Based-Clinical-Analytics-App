@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan tasks 2.1-2.2: case-dm-htn.js, analytics `dm2-hba1c-control` and `dm2-treatment`. Stub pool only.
+// Checks for plan tasks 2.1-2.3: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment` and `dm2-screening`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -86,4 +86,32 @@ test('dm2-treatment V1: drug names are read from text, a negated mention is not'
   const r = await stub({ rx1: [{ patient_id: 'p1', label: 'metformin daily', n: 2 }, { patient_id: 'p2', label: 'not on insulin', n: 1 }] }).run(treat({ mode: 'v1' }));
   assert.deepStrictEqual(r.sections[1].rows, [['p1', 'metformin', 2]]);
   assert.strictEqual(r.sections[0].rows[1].at(-1), 'not enough data in text');
+});
+
+const screen = (o = {}) => req({ analyticId: 'dm2-screening', ...o });
+const hit = (code, o = {}) => ({ patient_id: 'p1', code, n: 1, n_undated: 0, ...o });
+
+test('dm2-screening is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'dm2-screening');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('dm2-screening V4: done, overdue, never; a case without coded records says not enough coded data', async () => {
+  const rows = { sob4: [hit('9318-7', { last: '2024-06-01' }), hit('33914-3', { last: '2022-01-01' })], spr4: [hit('274795007', { last: '2024-01-15' }), hit(null, { last: '2024-02-01' })] };
+  const r = await stub(rows).run(screen({ mode: 'v4', asOf: '2024-07-01', params: { demoThresholds: true } }));
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 0, 'done within interval', 'overdue', 'done within interval', 'never recorded', 'never recorded', 2, 3, 0, 0, 1, 'coded records found']);
+  assert.deepStrictEqual(r.sections[0].rows[1].slice(2, 7), Array(5).fill(D.NOT_ENOUGH));
+  const off = await stub(rows).run(screen({ mode: 'v4', asOf: '2024-07-01' }));
+  assert.strictEqual(off.sections[0].rows[0][3], 'recorded');
+});
+
+test('dm2-screening V2: recorded or not; uncoded procedures only are not assessable', async () => {
+  const r = await stub({ sob2: [hit('18262-6'), hit('other')], spr2: [hit(null)] }).run(screen());
+  assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 0, 'not recorded', 'not recorded', D.NOT_ENOUGH, D.NOT_ENOUGH, 'recorded', 1, 2, 2, 0, 1, 'partly assessed']);
+});
+
+test('dm2-screening V1: items named in text, a negated mention is not', async () => {
+  const r = await stub({ pr1: [{ patient_id: 'p1', label: 'foot exam performed', n: 1 }, { patient_id: 'p1', label: 'no retinal exam', n: 1 }] }).run(screen({ mode: 'v1' }));
+  assert.deepStrictEqual(r.sections[0].rows[0].slice(3, 5), ['not named', 'named']);
 });
