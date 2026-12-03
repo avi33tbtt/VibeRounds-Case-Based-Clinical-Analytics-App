@@ -565,6 +565,10 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Case report (rows E5b1a, E5b1b): stateless POST /api/report builds a report from a Result the page sends; app:access; audited as case.report_build (no body kept)
   require('./report').register(app);
 
+  // LLM consent API (rows F2a1, F2a2): status and consent; `requireCaseData` (llm-routes.js) is the gate for every case-data LLM route added later.
+  // The master switch LLM_CASE_DATA_ENABLED is read from the same env as the rest of the app; audited by the llm.consent rule and the data.view rule in security.js
+  require('./llm-routes').register(app, { pool, env });
+
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
     const f = path.join(__dirname, 'index.html');

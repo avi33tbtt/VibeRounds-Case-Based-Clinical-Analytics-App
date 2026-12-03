@@ -110,3 +110,31 @@ test('works with no signed-in user (auth switched off in development): consent i
 });
 
 test('selftest passes', () => { const { spawnSync } = require('child_process'); const r = spawnSync(process.execPath, [require('path').join(__dirname, '..', 'llm-routes.js'), '--selftest'], { encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); assert.match(r.stdout, /selftest ok/); });
+
+// ---- F2a2: mounted in the real server, audited ----
+async function realServer(t, env, pool) {
+  const S = require('../server'), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  t.after(() => new Promise(r => srv.close(r)));
+  const call = async (method, path, body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method, headers: { 'content-type': 'application/json', cookie: 'vr_session=real-tok' }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
+  return { call, audit };
+}
+
+test('real server: status and consent are mounted and audited (data.view, llm.consent); the key and the consent body are not recorded', async t => {
+  const pool = Object.assign(stubPool(), { connect: async () => { throw new Error('no db'); } });
+  const { call, audit } = await realServer(t, { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-secret-123456789', OPENROUTER_MODEL: 'vendor/model-x' }, pool);
+  const s1 = await call('GET', '/api/llm/status'); assert.strictEqual(s1.status, 200); assert.deepStrictEqual(s1.json, { success: true, caseDataEnabled: true, disclaimerVersion: 'DISC-1', consented: false, configured: true });
+  const c = await call('POST', '/api/llm/consent', { attested: true, version: 'DISC-1' }); assert.strictEqual(c.status, 200); assert.strictEqual(c.json.consented, true);
+  assert.strictEqual((await call('GET', '/api/llm/status')).json.consented, true); assert.strictEqual(pool.inserts, 1);
+  await new Promise(r => setTimeout(r, 100));
+  const acts = audit.map(a => a.action); assert.ok(acts.includes('llm.consent') && acts.includes('data.view'), acts.join());
+  assert.doesNotMatch(JSON.stringify(audit), /sk-secret|real-tok|model-x/);
+});
+
+test('real server: with the switch off the status says so and consent is refused with nothing written', async t => {
+  const pool = Object.assign(stubPool(), { connect: async () => { throw new Error('no db'); } });
+  const { call } = await realServer(t, {}, pool);
+  assert.strictEqual((await call('GET', '/api/llm/status')).json.caseDataEnabled, false);
+  const c = await call('POST', '/api/llm/consent', { attested: true, version: 'DISC-1' }); assert.strictEqual(c.status, 403); assert.strictEqual(c.json.code, 'LLM_DISABLED'); assert.strictEqual(pool.inserts, 0);
+});
