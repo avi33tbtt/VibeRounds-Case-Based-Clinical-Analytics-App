@@ -66,7 +66,7 @@ test('V1, V2 and V4 never touch the enrichment layer', async () => {
 test('without the table V3 and V5 still run with an empty enriched table and the same totals', async () => {
   for (const mode of ['v3', 'v5']) {
     const s = stub({ table: false }), r = await s.eng.run(req({ mode })); assert.deepStrictEqual(sec(r, 'enriched').rows, [], mode);
-    assert.ok(s.log.some(x => x.sql.includes('WHERE FALSE')) && !s.log.some(x => x.sql.includes('code_enrichment')), mode);
+    assert.ok(s.log.some(x => x.sql.includes('WHERE FALSE')) && !s.log.some(x => x.sql.includes('code_enrichment') && !/to_regclass/.test(x.sql)), mode);
   }
 });
 

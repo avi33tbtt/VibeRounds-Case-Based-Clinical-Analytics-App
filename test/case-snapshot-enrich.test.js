@@ -49,7 +49,7 @@ test('V5: record dates for problems and drugs, none for allergies, after-as-of l
 
 test('V1, V2 and V4 never touch the enrichment layer; without the table V3 and V5 add nothing', async () => {
   for (const mode of ['v1', 'v2', 'v4']) { const s = stub(); await s.eng.run(req({ mode })); assert.ok(!s.log.some(x => /dx_e|rx_e|al_e|code_enrichment|to_regclass/.test(x.sql)), mode); }
-  for (const mode of ['v3', 'v5']) { const s = stub({ table: false }), r = await s.eng.run(req({ mode })); assert.deepStrictEqual(sec(r, 'enriched').rows, [], mode); assert.ok(!s.log.some(x => x.sql.includes('code_enrichment')), mode); }
+  for (const mode of ['v3', 'v5']) { const s = stub({ table: false }), r = await s.eng.run(req({ mode })); assert.deepStrictEqual(sec(r, 'enriched').rows, [], mode); assert.ok(!s.log.some(x => x.sql.includes('code_enrichment') && !/to_regclass/.test(x.sql)), mode); }
 });
 
 const DB = process.env.TEST_DATABASE_URL;

@@ -58,7 +58,8 @@ test('case, phi and llm routes classify to the planned audit actions', () => {
   assert.strictEqual(c('GET', '/api/enrichment/proposals').action, 'data.view');   // G2b3a
   assert.strictEqual(c('POST', '/api/llm/query/plan').action, 'llm.query_request');
   assert.strictEqual(c('POST', '/api/llm/case/preview').action, 'llm.preview');
-  for (const p of ['/api/llm/case/ask', '/api/llm/case/summary', '/api/llm/insights', '/api/llm/next-steps', '/api/llm/explore/start']) assert.ok(c('POST', p).ignore, p + ' is recorded by llm.js, not by the request rule');
+  for (const p of ['/api/llm/case/ask', '/api/llm/case/summary', '/api/llm/insights', '/api/llm/next-steps', '/api/llm/explore/continue']) assert.ok(c('POST', p).ignore, p + ' is recorded by llm.js, not by the request rule');
+  assert.deepStrictEqual(['start', 'stop', 'review'].map(x => c('POST', '/api/llm/explore/' + x).action), ['llm.explore_start', 'llm.explore_stop', 'llm.explore_review']);   // F6a3, F6a5: own rules
 });
 
 test('rows are written for sign-in, refusals, schema init and deletes, and the chain verifies', async () => {

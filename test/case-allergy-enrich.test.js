@@ -18,7 +18,7 @@ function stub({ table = true, al = [], al4 = [], enr3 = [], enr5 = [] } = {}) {
     if (/count\(\*\)::int AS n, COALESCE\(max/.test(sql)) return { rows: [{ n: 1, t: 't' }] };
     if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: P.map(r => ({ patient_id: r.patient_id })) };
     if (/ FROM p ORDER BY patient_id$/.test(sql)) return { rows: P };
-    if (/ FROM al_e WHERE enrich_code IS NOT NULL GROUP BY/.test(sql)) return { rows: /n_asof/.test(sql) ? enr5 : enr3 };
+    if (/ FROM al_e WHERE enrich_code IS NOT NULL GROUP BY/.test(sql)) return { rows: /recorded_date/.test(sql.slice(sql.lastIndexOf(') SELECT '))) ? enr5 : enr3 };
     if (/ FROM al GROUP BY/.test(sql)) return { rows: /recorded_date, reaction/.test(sql) ? al4 : al };
     return { rows: [] };
   }, release() {} };
@@ -59,7 +59,7 @@ test('V1, V2 and V4 never touch the enrichment layer', async () => {
 test('without the table V3 and V5 still run with an empty enriched table', async () => {
   for (const mode of ['v3', 'v5']) {
     const s = stub({ table: false }), r = await s.eng.run(req({ mode })); assert.deepStrictEqual(sec(r, 'enriched').rows, [], mode);
-    assert.ok(s.log.some(x => x.sql.includes('WHERE FALSE')) && !s.log.some(x => x.sql.includes('code_enrichment')), mode);
+    assert.ok(s.log.some(x => x.sql.includes('WHERE FALSE')) && !s.log.some(x => x.sql.includes('code_enrichment') && !/to_regclass/.test(x.sql)), mode);
   }
 });
 

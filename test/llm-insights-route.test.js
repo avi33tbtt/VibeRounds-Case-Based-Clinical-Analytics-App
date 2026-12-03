@@ -9,7 +9,7 @@ const P = '/api/llm/insights', PRE = '/api/llm/case/preview';
 const DETAIL = { conditions: [], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
 const table = rows => ({ id: 't', title: 'Problems', kind: 'table', cols: ['patient_id', 'code'], rows });
 const RESULT = (sections = [table([['pat-77', '44054006']])]) => ({ provider: 'case-query', runId: 'run-1', mode: 'v2', scope: { cases: ['pat-77', 'pat-78'], asOf: null }, sections, notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } });
-const ANSWER = JSON.stringify({ findings: [{ text: 'Sent row.', evidence: [{ resource: 'section1', id: 1 }] }, { text: 'Invented row.', evidence: [{ resource: 'section1', id: 7 }] }] });
+const ANSWER = JSON.stringify({ findings: [{ text: 'Sent row.', evidence: [{ resource: 'section1', id: 1 }] }, { text: 'Invented row.', evidence: [{ resource: 'section1', id: 250 }] }] });
 
 function stubPool() {
   const consent = [];

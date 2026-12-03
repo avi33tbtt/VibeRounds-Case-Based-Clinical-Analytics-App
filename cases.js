@@ -73,11 +73,12 @@ const shapeFull = (r, orphans) => ({ ...shapeSummary(r), keys: (r.patient_ids ||
 const UP = m => m.toUpperCase();
 // V3 and V5 (G3a4): enrichment can only code records the data already holds, so V3 fits a case with coded records or narrative text, and V5 a case that already has dated coded records (enriched codes are not counted before they are approved).
 const WHY = { v1: () => 'no narrative text', v2: () => 'no coded records', v3: () => 'neither coded records nor narrative text', v4: c => (c.v2 ? 'codes but no dates' : 'no coded records'), v5: c => (c.v2 ? 'codes but no dates' : 'no coded records') };
+const KNOWN_MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];   // a mode outside these is never offered, whatever an analytic lists
 function buildReadiness(analytics, modes, cases) {
   const live = cases.filter(c => c.found), total = live.length, out = {};
   for (const m of modes) out[m] = analytics.map(a => {
-    const base = { id: a.id, title: a.title, offered: a.modes.includes(m) };
-    if (!base.offered) return { ...base, ok: false, ready: 0, total, missing: [], reasons: [`${a.title} is not offered in ${UP(m)}; it offers ${a.modes.map(UP).join(', ') || 'no mode yet'}.`] };
+    const base = { id: a.id, title: a.title, offered: KNOWN_MODES.includes(m) && a.modes.includes(m) };
+    if (!base.offered) return { ...base, ok: false, ready: 0, total, missing: [], reasons: [`${a.title} is not offered in ${UP(m)}; it offers ${a.modes.filter(x => KNOWN_MODES.includes(x)).map(UP).join(', ') || 'no mode yet'}.`] };
     if (total === 0) return { ...base, ok: false, ready: 0, total, missing: [], reasons: ['No case in this set exists in the data now.'] };
     const gone = live.filter(c => !c[m]), why = new Map();
     for (const c of gone) { const w = (WHY[m] || (() => 'not enough data'))(c); why.set(w, (why.get(w) || 0) + 1); }
