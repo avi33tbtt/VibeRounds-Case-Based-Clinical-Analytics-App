@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan tasks 2.1-2.9: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications`, `htn-bp-control`, `htn-treatment`, `htn-safety` and `htn-risk-followup`. Stub pool only.
+// Checks for plan tasks 2.1-2.10: case-dm-htn.js, analytics `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` `dm2-complications`, `htn-bp-control`, `htn-treatment`, `htn-safety`, `htn-risk-followup` and `dm2-htn-bundle`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -332,4 +332,36 @@ test('htn-risk-followup V2: undated worst values and counts; V1: findings read f
   assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 'HF', 25, 40, 3, 7, 'G4', 'A2', 'coded data found']); assert.strictEqual(r.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
   const t = await stub({ dx1: [{ patient_id: 'p1', label: 'left ventricular hypertrophy', n: 1 }, { patient_id: 'p2', label: 'no stroke', n: 1 }], ob1: [{ patient_id: 'p1', label: 'LDL 140', n: 1 }, { patient_id: 'p1', label: 'current smoker', n: 1 }] }).run(rfReq({ mode: 'v1' }));
   assert.deepStrictEqual(t.sections[0].rows, [['p1', 'LVH', null, null, 140, null, 1, 'text read'], ['p2', 'none named', null, null, null, null, 0, 'text read']]);
+});
+
+const buReq = (o = {}) => req({ analyticId: 'dm2-htn-bundle', ...o });
+
+test('dm2-htn-bundle is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'dm2-htn-bundle');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('dm2-htn-bundle V4: ABCS, renal-cardiac checks and ordered gaps; nothing judged unless asked', async () => {
+  const drug = (c, last = '2024-06-01') => rx(c, { first: '2022-01-01', last });
+  const rows = { dx4: [dxRow('E11.9'), dxRow('I10'), dxRow('N18.3')], rx4: [drug('861007')], pt4: [{ patient_id: 'p1', birth: '1960-01-01' }], ob4: [ob(8.4, { d: '2024-03-01' })],
+    bp4: [sbp(152, '2024-03-02'), dbp(92, '2024-03-02')], ld4: [{ patient_id: 'p1', v: 120, d: '2024-03-01' }], uc4: [{ patient_id: 'p1', v: 90, d: '2022-01-01' }], egd4: [{ patient_id: 'p1', v: 50, d: '2024-03-01' }], sm4: [{ patient_id: 'p1', n: 1, d: '2023-01-01' }] };
+  const run = (r, params = { demoThresholds: true }) => stub(r).run(buReq({ mode: 'v4', asOf: '2024-07-01', params }));
+  const a = await run(rows); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
+  const c = n => col4(a, n);
+  assert.strictEqual(c('A: HbA1c (demo)'), 'above goal (8.4% vs target 7%)'); assert.strictEqual(c('B: blood pressure (demo)'), 'above goal (152/92)'); assert.strictEqual(c('C: statin (demo)'), 'not recorded (gap to review: age 40 to 75)');
+  assert.strictEqual(c('S: smoking'), '1 record(s), category not readable'); assert.strictEqual(c('All goals met (demo)'), 'no');
+  assert.strictEqual(c('ACEi / ARB with albuminuria (demo)'), 'not recorded (gap to review)'); assert.strictEqual(c('SGLT2i with CKD or HF (demo)'), 'not recorded (gap to review)');
+  assert.deepStrictEqual(a.sections[1].rows.map(x => x.slice(1, 3)), [[1, 'uncontrolled both HbA1c and blood pressure'], [2, 'ACEi / ARB not recorded with albuminuria'], [3, 'SGLT2 inhibitor not recorded with CKD or HF'], [4, 'statin not recorded'], [5, 'no recent UACR']]);
+  assert.strictEqual(c('Gaps to review (demo)'), 5); assert.strictEqual(c('Top priority gap (demo)'), 'uncontrolled both HbA1c and blood pressure'); assert.strictEqual(a.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const met = await run({ ...rows, rx4: ['861007', '617310', '314077', '1545653'].map(x => drug(x)), ob4: [ob(6.8, { d: '2024-03-01' })], bp4: [sbp(120, '2024-03-02'), dbp(70, '2024-03-02')], uc4: [{ patient_id: 'p1', v: 90, d: '2024-02-01' }] });
+  assert.strictEqual(col4(met, 'All goals met (demo)'), 'yes (A, B, C; S not assessable)'); assert.strictEqual(col4(met, 'Top priority gap (demo)'), 'none found');
+  const off = await run(rows, {}); assert.ok(!off.sections[0].cols.some(x => /demo/.test(x))); assert.strictEqual(off.sections.length, 1); assert.strictEqual(col4(off, 'Latest BP'), '152/92');
+});
+
+test('dm2-htn-bundle V2 and V1: coded facts and two renal-cardiac prompts; text counts', async () => {
+  const r = await stub({ dx2: [dxRow('E11.9'), dxRow('I10'), dxRow('N18.3')], rx2: [rx('861007'), rx('314077')], uc2: [{ patient_id: 'p1', v: 80 }], eg2: [{ patient_id: 'p1', v: 40 }], sm2: [{ patient_id: 'p1', n: 2 }] }).run(buReq({ params: { demoThresholds: true } }));
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 1, 1, 'no', 'yes', 'no', 'CKD', 40, 80, 2, 'recorded', 'not recorded (gap to review)', 'coded data found']); assert.strictEqual(r.sections[0].rows[1].at(-1), D.NOT_ENOUGH);
+  const t = await stub({ dx1: [{ patient_id: 'p1', label: 'type 2 diabetes', n: 1 }, { patient_id: 'p1', label: 'hypertension', n: 2 }], rx1: [{ patient_id: 'p1', label: 'atorvastatin', n: 1 }] }).run(buReq({ mode: 'v1' }));
+  assert.deepStrictEqual(t.sections[0].rows[0], ['p1', 1, 2, 1, 0, 0, 'text read']); assert.strictEqual(t.sections[0].rows[1].at(-1), 'not enough data in text');
 });

@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.9: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications`, `htn-bp-control`, `htn-treatment`, `htn-safety` and `htn-risk-followup`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.10: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications`, `htn-bp-control`, `htn-treatment`, `htn-safety`, `htn-risk-followup` and `dm2-htn-bundle`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -1143,6 +1143,106 @@ async function rfV4(params, ctx) {
     ...(on ? ['CKD stage by eGFR (demo)', 'Albuminuria category (demo)', 'Obesity (demo)', 'Expected BP interval (days, demo)', 'Missed follow-up (demo)'] : []), 'Data status'], overview)], notes };
 }
 
+// ---- Analytic: dm2-htn-bundle ----
+// Cardiometabolic bundle for a person with type 2 diabetes and hypertension: ABCS goals (A1c, BP, cholesterol / statin, smoking),
+// renal-cardiac protection and an ordered list of care gaps. Judgements show only with params.demoThresholds = true (CD-8); params.bpGoal as in 2.6.
+// Smoking: the case view cannot give the category (see 2.9), so "S" is never judged and "all goals met" covers A, B and C only.
+const BU_TITLE = 'Type 2 diabetes with hypertension: cardiometabolic bundle';
+const BU_ITEMS = 'ABCS: A = HbA1c at or below the individual target, B = blood pressure below goal, C = statin recorded when expected (LDL shown), S = smoking (only whether a status record exists: the category is not readable). Renal-cardiac: ACEi / ARB with albuminuria, SGLT2 inhibitor with CKD or HF. A gap is a prompt to review, never an instruction to change treatment.';
+const buNote = (on, goal) => (on
+  ? `DEMO thresholds are ON, clinician review needed: HbA1c target ${THRESHOLDS.target}% (${THRESHOLDS.targetRelaxed}% at age ${THRESHOLDS.relaxedAge}+ or advanced CKD); BP goal below ${goal} mmHg; statin expected with ASCVD or at age ${THRESHOLDS.statinAgeMin}-${THRESHOLDS.statinAgeMax}; albuminuria = UACR ${THRESHOLDS.albuminuriaA2}+ mg/g; CKD = coded or eGFR below ${THRESHOLDS.ckdEgfr}. "All goals met" needs A, B and C all met. Gap order: uncontrolled both, no recent HbA1c or BP, HbA1c above target, BP above goal, ACEi / ARB with albuminuria, SGLT2i with CKD or HF, statin, no recent UACR. "Recent" = within ${THRESHOLDS.screenDays} days.`
+  : 'Demo thresholds are OFF (CD-8): no goal, flag or gap is judged. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
+// Rows of one query by case; null for a case after a row-limit cut (not read).
+function readByCase(rows, notes, what) {
+  const cut = rows.length > MAX_ROWS, by = group(capRows(rows, notes, what)), done = new Set([...by.keys()].slice(0, -1));
+  return id => (cut && !done.has(id) && by.has(id) ? null : by.get(id) || []);
+}
+const stale = (x, asOf) => !x || (asOf && daysBetween(x.d, asOf) > THRESHOLDS.screenDays);
+
+async function buV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication'));
+  const overview = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], dxRows = dx.get(id) || [], n = c => countWhere(meds, r => DRUG_CLASSES[c].some(d => mention(r.label, d.terms) !== null));
+    overview.push([id, countWhere(dxRows, r => mention(r.label, CONDITION.dm2.terms) !== null), countWhere(dxRows, r => mention(r.label, HTN.terms) !== null), meds.length ? n('statin') : null, meds.length ? n('acei') + n('arb') : null, meds.length ? n('sglt2i') : null,
+      dxRows.length || meds.length ? 'text read' : 'not enough data in text']);
+  }
+  notes.unshift(`V1 reads text only (demo dictionary words). ${BU_ITEMS} No codes, numbers or dates are read for goals, so the bundle is not judged (V4 reads dates).`, buNote(false, bpGoalOf(params)));
+  return { sections: [section('overview', BU_TITLE, ['Case', 'Records naming diabetes', 'Records naming hypertension', 'Statin records naming it', 'ACEi / ARB records naming it', 'SGLT2i records naming it', 'Data status'], overview)],
+    notes: on ? [...notes, 'V1 judges nothing: demoThresholds has no effect in text mode.'] : notes };
+}
+
+async function buV2(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
+  const val = async sql => new Map((await ctx.query(sql)).map(r => [r.patient_id, Number(r.v ?? r.n)]));
+  const egfr = await val(SQL.eg2), uacr = await val(SQL.uc2), smoke = await val(SQL.sm2);
+  const overview = [];
+  for (const id of ctx.cases) {
+    const coded = codedRows(rx.get(id) || []), ok = coded.length > 0, has = new Set(); for (const r of coded) { const c = drugClass({ code: r.code }); if (CV_CLASSES.includes(c)) has.add(c); }
+    const dxRows = codedRows(dx.get(id) || []), d = dxRows.length > 0, ind = indicationsOf(dxRows, hasCondition), e = egfr.get(id), u = uacr.get(id);
+    const row = [id, d ? countDx(dxRows) : null, d ? countHtn(dxRows) : null, ok ? yn(has.has('statin')) : null, ok ? yn(has.has('acei') || has.has('arb')) : null, ok ? yn(has.has('sglt2i')) : null, d ? ind.join(', ') || 'none coded' : null, e === undefined ? null : e, u === undefined ? null : u, smoke.get(id) || 0];
+    if (on) {
+      const albu = u !== undefined && u >= THRESHOLDS.albuminuriaA2, ckd = ind.includes('CKD') || (e !== undefined && e < THRESHOLDS.ckdEgfr);
+      row.push(!ok ? NOT_ENOUGH : u === undefined ? 'no UACR' : !albu ? 'no albuminuria' : has.has('acei') || has.has('arb') ? 'recorded' : 'not recorded (gap to review)',
+        !ok ? NOT_ENOUGH : !(ckd || ind.includes('HF')) ? (d || e !== undefined ? 'no CKD or HF found' : NOT_ENOUGH) : has.has('sglt2i') ? 'recorded' : 'not recorded (gap to review)');
+    }
+    row.push(d || ok || e !== undefined || u !== undefined ? 'coded data found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift(`V2 uses codes only. No dates, so HbA1c and BP goals, the statin age rule and the gap list are not assessed (V4 reads dates); eGFR is the LOWEST and UACR the HIGHEST value ever recorded. ${BU_ITEMS}`, buNote(false, bpGoalOf(params)));
+  if (on) notes.push('DEMO thresholds are ON for the two renal-cardiac checks only, on any record of the drug (it may be past use) and the worst undated values.');
+  return { sections: [section('overview', BU_TITLE, ['Case', 'Coded type 2 diabetes records', 'Coded hypertension records', 'Statin recorded', 'ACEi / ARB recorded', 'SGLT2i recorded', 'CKD / HF / ASCVD coded', 'Lowest eGFR (undated)', 'Highest UACR (undated, mg/g)', 'Smoking-status records',
+    ...(on ? ['ACEi / ARB with albuminuria (demo, undated)', 'SGLT2i with CKD or HF (demo, undated)'] : []), 'Data status'], overview)], notes };
+}
+
+async function buV4(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
+  const a1cOf = readByCase(await ctx.query(SQL.ob4), notes, 'HbA1c'), bpOf = readByCase(await ctx.query(SQL.bp4), notes, 'blood pressure');
+  const latest = async sql => new Map((await ctx.query(sql, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d) }]));
+  const egfr = await latest(SQL.egd4), uacr = await latest(SQL.uc4), ldl = await latest(SQL.ld4);
+  const smoke = new Map((await ctx.query(SQL.sm4, [asOf])).map(r => [r.patient_id, r.n])), birth = new Map((await ctx.query(SQL.pt4)).map(r => [r.patient_id, r.birth]));
+  const overview = [], gapRows = [];
+  for (const id of ctx.cases) {
+    const ar = a1cOf(id), br = bpOf(id), skipped = ar === null || br === null;
+    const a1c = skipped ? null : seriesOf(ar, LAB.hba1c, asOf).latest, P = pairDays(skipped ? [] : br, asOf), l = P.pairs[P.pairs.length - 1] || null;
+    const coded = codedRows(rx.get(id) || []), ok = coded.length > 0;
+    const recent = new Set(coded.map(r => ({ cls: drugClass({ code: r.code }), last: realDate(r.last) })).filter(d => CV_CLASSES.includes(d.cls) && (!asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays))).map(d => d.cls));
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id), u = uacr.get(id), ld = ldl.get(id), ind = indicationsOf(dxRows, hasCondition);
+    const row = [id, a1c ? a1c.v : null, a1c ? a1c.d : null, l ? `${l.s}/${l.dd}` : null, l ? l.d : null, ld ? ld.v : null, u ? u.v : null, e ? e.v : null, smoke.get(id) || 0];
+    const nodata = !(a1c || l || has || ok || e || u);                     // nothing coded: no goal, no gap, "not enough coded data"
+    if (on && !skipped && !nodata) {
+      const advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim())) || (e !== undefined && e.v < THRESHOLDS.advancedCkdEgfr), target = targetFor(ageAt(birth.get(id), asOf), advanced);
+      const j = judgeCv({ medOk: ok, hasDx: has, has: recent, dxRows, e: e ? e.v : undefined, u: u ? u.v : undefined, ldl: ld ? ld.v : undefined, age: ageAt(birth.get(id), asOf) });
+      const A = a1c ? (a1c.v <= target.value ? `at goal (${a1c.v}% vs target ${target.value}%)` : `above goal (${a1c.v}% vs target ${target.value}%)`) : 'no HbA1c';
+      const B = l ? (atBpGoal(l.s, l.dd, goal) ? `at goal (${l.s}/${l.dd})` : `above goal (${l.s}/${l.dd})`) : 'no blood pressure';
+      const Cc = j.statin, aOk = a1c ? a1c.v <= target.value : null, bOk = l ? atBpGoal(l.s, l.dd, goal) : null, cOk = j.statin === 'recorded' || /^no statin indication/.test(j.statin) ? true : isGap(j.statin) ? false : null;
+      const all = [aOk, bOk, cOk].includes(false) ? 'no' : [aOk, bOk, cOk].includes(null) ? 'cannot judge (a goal has no data)' : 'yes (A, B, C; S not assessable)';
+      const ckd = ind.includes('CKD') || (e !== undefined && e.v < THRESHOLDS.ckdEgfr), albu = u && u.v >= THRESHOLDS.albuminuriaA2;
+      const raas = !ok ? NOT_ENOUGH : !u ? 'no UACR' : !albu ? 'no albuminuria' : recent.has('acei') || recent.has('arb') ? 'recorded' : 'not recorded (gap to review)';
+      const sglt = !ok ? NOT_ENOUGH : !(ckd || ind.includes('HF')) ? (has || e ? 'no CKD or HF found' : NOT_ENOUGH) : recent.has('sglt2i') ? 'recorded' : 'not recorded (gap to review)';
+      const gaps = [], add = (g, basis) => gaps.push([g, basis]);
+      if (aOk === false && bOk === false) add('uncontrolled both HbA1c and blood pressure', `${A}; ${B}`);
+      if (stale(a1c, asOf) || stale(l, asOf)) add('no recent HbA1c or blood pressure', `HbA1c ${a1c ? a1c.d : 'never'}; BP ${l ? l.d : 'never'}`);
+      if (aOk === false && bOk !== false) add('HbA1c above target', A); if (bOk === false && aOk !== false) add('blood pressure above goal', B);
+      if (/^not recorded/.test(raas)) add('ACEi / ARB not recorded with albuminuria', `UACR ${u.v} mg/g`); if (/^not recorded/.test(sglt)) add('SGLT2 inhibitor not recorded with CKD or HF', ind.filter(k => k === 'HF').concat(ckd ? ['CKD'] : []).join(', '));
+      if (isGap(j.statin)) add('statin not recorded', j.statin); if (stale(u, asOf)) add('no recent UACR', u ? u.d : 'never');
+      gaps.forEach(([g, b], i) => gapRows.push([id, i + 1, g, b]));
+      row.push(target.value, A, B, Cc, smoke.get(id) ? `${smoke.get(id)} record(s), category not readable` : 'no record', all, raas, sglt, gaps.length, gaps.length ? gaps[0][0] : 'none found');
+    } else if (on) row.push(...Array(10).fill(null));
+    row.push(skipped ? 'not read (row limit reached)' : nodata ? NOT_ENOUGH : 'coded data found');
+    overview.push(row);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}; every value is the latest on or before that date. A drug counts as recent with a record in the last ${THRESHOLDS.recentRxDays} days.` : 'V4 uses codes and record dates. No as-of date was given: "no recent" checks cannot be judged by date and any medication record counts as recent.')
+    + ` ${BU_ITEMS} A blood pressure reading is a day with both a systolic and a diastolic result. Demo codes only. A case with no coded data is "${NOT_ENOUGH}".`, buNote(on, goal));
+  const sections = [section('overview', BU_TITLE, ['Case', 'Latest HbA1c (%)', 'HbA1c day', 'Latest BP', 'BP day', 'Latest LDL (mg/dL)', 'Latest UACR (mg/g)', 'Latest eGFR', 'Smoking-status records',
+    ...(on ? ['HbA1c target (%, demo)', 'A: HbA1c (demo)', 'B: blood pressure (demo)', 'C: statin (demo)', 'S: smoking', 'All goals met (demo)', 'ACEi / ARB with albuminuria (demo)', 'SGLT2i with CKD or HF (demo)', 'Gaps to review (demo)', 'Top priority gap (demo)'] : []), 'Data status'], overview)];
+  if (on) sections.push(section('gaps', 'Care gaps in priority order (demo)', ['Case', 'Priority', 'Gap', 'Basis'], gapRows));
+  return { sections, notes };
+}
+
 const ANALYTICS = [
   { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
   { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 },
@@ -1152,7 +1252,8 @@ const ANALYTICS = [
   { id: 'htn-bp-control', title: BP_TITLE, version: '1', text: ['v1'], v1: bpV1, v3: bpV2, v4: bpV4 },
   { id: 'htn-treatment', title: HTN_TITLE, version: '1', text: ['v1'], v1: htnTreatV1, v3: htnTreatV2, v4: htnTreatV4 },
   { id: 'htn-safety', title: HS_TITLE, version: '1', text: ['v1'], v1: hsV1, v3: hsV2, v4: hsV4 },
-  { id: 'htn-risk-followup', title: RF_TITLE, version: '1', text: ['v1'], v1: rfV1, v3: rfV2, v4: rfV4 }
+  { id: 'htn-risk-followup', title: RF_TITLE, version: '1', text: ['v1'], v1: rfV1, v3: rfV2, v4: rfV4 },
+  { id: 'dm2-htn-bundle', title: BU_TITLE, version: '1', text: ['v1'], v1: buV1, v3: buV2, v4: buV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
