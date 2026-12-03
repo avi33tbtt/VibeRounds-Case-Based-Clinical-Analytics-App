@@ -15,18 +15,19 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
 | F LLM | 47 | 39 | (phase done) |
-| G V3 / V5 enrichment | 16 | 9 | G2b4a |
+| G V3 / V5 enrichment | 16 | 10 | G2b4b |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-G2b4-split-2026-12-03.zip` (code is in `case-G2b3b-2026-12-03.zip`). Repo HEAD when cloned: `1273647` (tracker said `bee16bc`; not checked further). WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are still NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
+Last delivered zip: `case-G2b4a-2026-12-03.zip` (earlier zips: `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned: `1273647` (tracker said `bee16bc`; not checked further). WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are still NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | G2b4a | case-G2b4a-2026-12-03.zip | `index.html` (workspace: Code review box in the LLM panel, shown with the consent boxes via one line in the F2b `render`, own script), `test/enrichment-review-ui.test.js` (7 vm tests). Read only: one GET to the coverage route, no model call, no write | Only syntax checks of the page scripts and the test file; tests not run (zip first). F7a1 files still missing from repo | |
 | 2026-12-03 | (split) | case-G2b4-split-2026-12-03.zip | G2b4 split into G2b4a (basket strings with candidates and stored status, read-only list), G2b4b (Propose, Approve, Edit, Reject per string), G2b4c (bulk approve and stored proposals view); tracker only. Found: all in one is about 450 lines of `index.html` plus a vm test, over the 250-line UI guard | n/a | |
 | 2026-12-03 | G2b3b | case-G2b3b-2026-12-03.zip | `enrichment-routes.js` (`GET /api/enrichment/coverage?cases=&domain=`: basket rules as `query/run`, `coverage()` then `withCandidates()` on the read-only pool), `test/permissions.test.js` (1 POLICY entry), `test/enrichment-coverage-route.test.js` (4 real-server tests, stub pool). Audit rule already exists, so `security.js` and the pin are unchanged; keys are comma-separated in the query | `node --check` on the 3 files and `node enrichment-routes.js --selftest` (passed). Tests not run (zip first). F7a1 files still missing from repo | |
 | 2026-12-03 | G2b3a | case-G2b3a-2026-12-03.zip | `enrichment-routes.js` (`GET /api/enrichment/proposals`), `security.js` (route added to the `data.view` GET rule; `vendor-pin.json` updated, earlier edit notes kept), `test/permissions.test.js` (1 POLICY entry), `test/audit.test.js` (1 classify check), `test/enrichment-routes.test.js` (1 more real-server test) | `node --check` on the 6 JS files, `node enrichment-routes.js --selftest` and `sync-from-cohort --check` (passed). Tests not run (zip first) | |
@@ -460,7 +461,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | G2b3a | G2b2 | `GET /api/enrichment/proposals?domain=&status=&limit=&offset=` in `enrichment-routes.js`: stored rows (text, status, assertion, system, code, display, confidence, model, reviewedBy, bulkApproved) and counts per status, main pool, no patient data, limit at most 200; audit rule in `security.js` (add `enrichment/proposals` to the `data.view` GET rule, accept-local, pin update); matrix entry; real-server test. | DONE | 2026-12-03 | §10 | Filters domain and status, paging (limit 200), counts per status; audited as `data.view` (pin updated). Tests not run yet. |
 | G2b3b | G2b2, G1b | `GET /api/enrichment/coverage?cases=&domain=` in `enrichment-routes.js`: basket rules as `query/run` (same scope, 1 to 20 cases), `coverage()` then `withCandidates()` on the read-only pool, strings and counts only; the audit rule exists (`data.view`); matrix entry; real-server test. | DONE | 2026-12-03 | §10 | Route returns `coverage` and `candidates`; keys comma-separated; no `security.js` change. Tests not run yet. |
 | G2b4 | G2b3a, G2b3b, G2a3 | (split 2026-12-03: list, per-string actions and bulk approve are three UI concerns, about 450 lines with the vm test) | SPLIT | 2026-12-03 | §8 | Replaced by G2b4a to G2b4c. |
-| G2b4a | G2b3b, F2b | Review UI part 1 (`index.html`, workspace, own box in the LLM panel): domain select, Load on the basket via `GET /api/enrichment/coverage`, list of uncoded strings (records, cases, stored status, candidate codes), notes and counts, stale replies dropped. Read only. vm test. | TODO |  | §8 |  |
+| G2b4a | G2b3b, F2b | Review UI part 1 (`index.html`, workspace, own box in the LLM panel): domain select, Load on the basket via `GET /api/enrichment/coverage`, list of uncoded strings (records, cases, stored status, candidate codes), notes and counts, stale replies dropped. Read only. vm test. | DONE | 2026-12-03 | §8 | Code review box: domain, Load on the basket, strings with stored status and candidates as text, notes; stale replies dropped. Tests not run yet. |
 | G2b4b | G2b4a, G2a3, G2b2 | Review UI part 2: Propose (`POST /api/enrichment/propose` for the listed strings, AI-generated marking), per-string Approve, Edit (system, code), Reject via `PUT /api/enrichment/:domain/decision`; reload after each. vm test. | TODO |  | §8 |  |
 | G2b4c | G2b4b, G2b3a | Review UI part 3: bulk approve at a confidence (`POST /api/enrichment/bulk-approve`) and a stored proposals view (`GET /api/enrichment/proposals`, status filter, paging). vm test. | TODO |  | §8 |  |
 | G3a | G1a, D2a | V3 and V5: join approved rows to records without source code (`code_source`), `enrich` domains, source codes win. One analytic proves the pattern. | TODO |  | §5 |  |
