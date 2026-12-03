@@ -599,7 +599,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label class="llmtick"><input id="llmAttest" type="checkbox"> I confirm the loaded data is de-identified and its use here is ethically approved and legally permitted, I understand that case data will be sent to an external AI service, and I accept this for this session.</label>
     <div class="exrow"><button id="llmAccept" type="button" disabled>Accept for this session</button></div>
   </div>
-  <p id="llmNext" class="muted" hidden>The AI features open here in the next steps. Nothing is sent yet.</p>
+  <p id="llmNext" class="muted" hidden>Ask for a query below. Case summary and questions about a case arrive in later steps.</p>
   <div id="llmPrev" hidden>
     <h4 class="bkh">Preview what will be sent</h4>
     <p class="muted">Pick one case from the basket and what to prepare. The preview shows the exact JSON that a send would use. It is not sent from here.</p>
@@ -615,6 +615,21 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <div class="exrow"><button id="llmPreviewBtn" type="button" disabled>Preview what will be sent</button></div>
     <p id="llmPrevMsg" class="muted" role="status">Add a case to the basket to preview.</p>
     <div id="llmPrevOut" aria-live="polite"></div>
+  </div>
+  <div id="llmQuery" hidden>
+    <h4 class="bkh">Ask for a query</h4>
+    <p class="muted">Your question, the mode and the table and column names go to the AI model; no case data is sent. Do not type names, ids or other identifying details. You check the SQL, then run it here, read-only, on the cases in the basket. The SQL you run is written to the audit log.</p>
+    <label>Question <textarea id="llmQ" rows="2" maxlength="600" aria-label="Question for a query"></textarea></label>
+    <div class="exrow">
+      <label>Mode <select id="llmQMode" aria-label="Query mode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
+      <button id="llmPlanBtn" type="button" disabled>Plan query</button>
+    </div>
+    <p id="llmQMsg" class="muted" role="status">Write a question.</p>
+    <div id="llmQReview" hidden>
+      <p id="llmQInfo" class="muted"></p>
+      <label>SQL to review (you can edit it) <textarea id="llmQSql" rows="8" maxlength="8000" spellcheck="false" aria-label="SQL to review"></textarea></label>
+      <div class="exrow"><button id="llmRunBtn" type="button" disabled>Run on the basket</button></div>
+    </div>
   </div>
 </div>
 </section>
@@ -1043,6 +1058,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const on = !!(st && st.caseDataEnabled && st.consented);
     setLlmBadge(on);
     $('llmNext').hidden = !on; const pv = $('llmPrev'); if (pv) pv.hidden = !on;   // part 2 (row F2c5) lives in llmPrev
+    const qb = $('llmQuery'); if (qb) qb.hidden = !on;   // the query box (row F3b5)
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
     if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' for this session.' + (st.configured ? '' : ' No AI model is set up yet.')); return; }
@@ -1120,6 +1136,56 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     for (const id of ['llmCase', 'llmFeat', 'llmMode', 'llmNarr', 'llmShift']) $(id).addEventListener('change', () => { gates(); clearOut('Settings changed: preview again.'); });
     document.addEventListener('basket-changed', () => { fillCases(); clearOut(); });
     fillCases();
+  });
+})();
+</script>
+<script>
+  // LLM panel part 3 (row F3b5): the query box. Plan (POST /api/llm/query/plan) returns checked SQL; the person reviews or edits it; Run (POST
+  // /api/llm/query/run) checks it again on the server and the Result goes to the Output tab through `result-ready`. Nothing runs without the Run click.
+  // Model text is set with textContent or as a textarea value, never inner markup. Nothing is stored in the browser.
+(function () {
+  const q = { plan: 0, run: 0, planning: false, running: false, mode: null };
+  const say = (t, bad) => { const m = $('llmQMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const basket = () => (Array.isArray(S.basket) ? S.basket : []);
+  function gates() {
+    $('llmPlanBtn').disabled = q.planning || !$('llmQ').value.trim();
+    $('llmRunBtn').disabled = q.planning || q.running || !q.mode || !$('llmQSql').value.trim() || !basket().length;
+  }
+  function drop(msg) {   // the question or mode changed: the planned SQL no longer belongs to them
+    q.plan++; q.run++; q.planning = q.running = false; q.mode = null;
+    $('llmQReview').hidden = true; $('llmQSql').value = ''; $('llmQInfo').textContent = '';
+    gates(); if (msg) say(msg);
+  }
+  async function plan() {
+    const question = $('llmQ').value.trim(); if (q.planning || !question) return;
+    drop(); const t = q.plan, mode = $('llmQMode').value; q.planning = true; gates(); say('Asking the AI model for a query...');
+    try {
+      const j = await api('/api/llm/query/plan', { method: 'POST', body: { question, mode } });
+      if (t !== q.plan) return;
+      q.mode = j.mode; $('llmQSql').value = j.sql;
+      $('llmQInfo').textContent = `${j.title}. ${j.explanation} (AI-written by ${j.model}, mode ${String(j.mode).toUpperCase()}${j.repaired ? ', corrected once' : ''}; not reviewed.)`;
+      $('llmQReview').hidden = false; say(basket().length ? 'Check the SQL, then run it.' : 'Check the SQL. Add a case to the basket to run it.');
+    } catch (e) { if (t === q.plan) say(e.message, true); }
+    finally { if (t === q.plan) { q.planning = false; gates(); } }
+  }
+  async function run() {
+    const sql = $('llmQSql').value.trim(), cases = basket().slice(); if (q.running || !q.mode || !sql || !cases.length) return;
+    const t = ++q.run; q.running = true; gates(); say('Running the query...');
+    try {
+      const j = await api('/api/llm/query/run', { method: 'POST', body: { cases, mode: q.mode, sql } });
+      if (t !== q.run) return;
+      document.dispatchEvent(new CustomEvent('result-ready', { detail: j.result }));
+      say(`${j.rowCount} row(s)${j.truncated ? ' (cut off: there are more)' : ''} from ${cases.length} case(s). The result is in the Output tab.`);
+    } catch (e) { if (t === q.run) say(e.message, true); }
+    finally { if (t === q.run) { q.running = false; gates(); } }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('llmPlanBtn').addEventListener('click', plan); $('llmRunBtn').addEventListener('click', run);
+    $('llmQ').addEventListener('input', () => drop($('llmQ').value.trim() ? 'Plan a query for this question.' : 'Write a question.'));
+    $('llmQMode').addEventListener('change', () => drop('The mode changed: plan again.'));
+    $('llmQSql').addEventListener('input', () => { q.run++; q.running = false; gates(); });
+    document.addEventListener('basket-changed', () => { q.run++; q.running = false; gates(); if (q.mode) say(basket().length ? 'The basket changed. Run again for these cases.' : 'Add a case to the basket to run the query.'); });
+    gates();
   });
 })();
 </script>
