@@ -28,9 +28,9 @@ function stub({ p = P, rx = [], rx1 = [], rx4 = [], gaps = [] } = {}) {
 const req = (o = {}) => ({ analyticId: 'medication-history', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
 const l1 = (id, label, n, source = 'name') => ({ patient_id: id, label, source, n });
 
-test('the analytic is registered with V1, V2 and V4 and asks for text columns in V1 and V4 (V4 reads only the status)', () => {
+test('the analytic is registered with V1 to V5 and asks for text columns in V1 and V4 (V4 reads only the status)', () => {
   const a = C.ANALYTICS.find(x => x.id === 'medication-history');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1', 'v4']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v1', 'v4']); assert.deepStrictEqual(a.enrich, ['rx']);
 });
 
 test('V1 finds drugs by word, merges brand and generic, leaves out negated mentions, ignores look-alikes, lists other text, counts no-text records', async () => {
