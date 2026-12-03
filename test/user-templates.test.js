@@ -74,7 +74,7 @@ test('a database error gives a generic 500 and the detail only goes to the log',
 });
 
 test('without a user id the owner is null, so rows are matched with IS NOT DISTINCT FROM', async t => {
-  const s = await setup(t, { userId: undefined, rows: [] }); await s.call('GET', '/api/templates/user');
+  const s = await setup(t, { userId: null, rows: [] }); await s.call('GET', '/api/templates/user');
   assert.deepStrictEqual(s.q[0].params, [null]);
 });
 

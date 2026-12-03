@@ -29,7 +29,7 @@ async function setup(t, { env = { LLM_CASE_DATA_ENABLED: 'true' }, loader = asyn
   R.register(app, { pool, env, ...(withLoader ? { loadCase: async (req, key) => { calls.push(key); return loader(req, key); } } : {}) });
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   t.after(() => new Promise(r => srv.close(r)));
-  const call = async (method, path, body, cookie = 'vr_session=tok-A') => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method, headers: { 'content-type': 'application/json', cookie }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
+  const call = async (method, path, body, cookie = 'vr_session=tok-A') => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method, headers: { 'content-type': 'application/json', cookie }, body: body === undefined ? undefined : JSON.stringify(body) }); const txt = await r.text(); let json = null; try { json = JSON.parse(txt); } catch { /* not JSON */ } return { status: r.status, json }; };
   const consent = () => call('POST', '/api/llm/consent', OK);
   return { call, consent, calls, app };
 }

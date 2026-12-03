@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['tpSuggest', 'tpSelect', 'tpRun', 'tpMsg', 'tpList'];
+const IDS = ['tpSuggest', 'tpSelect', 'tpRun', 'tpMsg', 'tpList', 'tpEdit'];
 
 function makeDom() {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], attrs: {}, listeners: {}, setAttribute(k, x) { this.attrs[k] = x; },
@@ -60,7 +60,8 @@ test('the template list loads once and fills the select; no basket keeps buttons
   assert.deepStrictEqual(d.els.tpSelect.children.map(o => o.textContent), ['Generic case review (starter)', 'Diabetes review (starter)']);
   assert.strictEqual(d.els.tpSelect.value, 'generic');
   assert.strictEqual(d.els.tpSuggest.disabled, true); assert.strictEqual(d.els.tpRun.disabled, true);
-  assert.match(d.els.tpMsg.textContent, /Add cases to the basket/);
+  assert.match(index, /id="tpMsg"[^>]*>Add cases to the basket/);   // the page starts with this text; loading the list must not replace it
+  assert.strictEqual(d.els.tpMsg.textContent, '');
 });
 
 test('a failed list load shows the message and keeps Run off', async () => {
