@@ -28,9 +28,9 @@ const req = (o = {}) => ({ analyticId: 'problem-list', scope: 'batch:demo', pati
 const d4 = (id, code, n_asof, first, last, x = {}) => ({ patient_id: id, code, code_system: null, n_asof, n_undated: 0, n_after: 0, n_active: 0, n_ended: 0, first_date: first, last_date: last, ...x });
 const body = sql => sql.slice(sql.lastIndexOf(') SELECT ') + 2);
 
-test('the analytic is registered with V1, V2 and V4 and asks for text columns in V1 and V4 only', () => {
+test('the analytic is registered with V1 to V5 (V3 and V5 declare `enrich`) and asks for text columns in V1 and V4 only', () => {
   const a = C.ANALYTICS.find(x => x.id === 'problem-list');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']); assert.deepStrictEqual(a.text, ['v1', 'v4']);
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.enrich, ['dx']); assert.deepStrictEqual(a.text, ['v1', 'v4']);
 });
 
 test('V1 lists problems by text, most records first, counts records without text, and says there is no order in time', async () => {
