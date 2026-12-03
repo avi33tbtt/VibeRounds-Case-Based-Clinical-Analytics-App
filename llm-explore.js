@@ -1,5 +1,5 @@
 'use strict';
-// AI case explorer, part 1 (tracker row F6a1, plan 7.2): explorer sessions held in memory. Pure: no network, no database, no model, no case data.
+// AI case explorer, part 1 (tracker row F6a1, plan 7.2): explorer sessions held in memory. Pure: no network, no database, no model; sessions hold no case data.
 //   createExploreStore({ ttlMs = 3600000, max = 100, now, randomId })  -> { start, get, begin, abort, finish, review, stop }
 //   owner = { userId, sessionHash }: a session belongs to one user in one LLM session; anyone else gets EXPLORE_NOT_FOUND.
 //   start({ userId, sessionHash, mode, maxRounds })     maxRounds 1 to 20, mode v1 | v2 | v4
@@ -11,9 +11,17 @@
 // States: ready -> (sql step) awaiting-review -> ready; done when the last round is used and nothing awaits review; stopped by the person.
 // Every call returns a copy { id, mode, maxRounds, rounds, state, busy, log }. The log holds times, round numbers, fixed words and counts only.
 // Errors are ExploreError with status and code. Nothing is written to disk; a restart ends every session.
+// Part 2 (row F6a2): one round's prompt and reply.
+//   buildRoundInstructions({ catalog, mode, round, maxRounds, tried })   tried = { analytics: [ids], queries: [sql] }. Only catalog ids of tried
+//        analytics are named; tried SQL is never sent, it only filters the reply.
+//   parseRound(text, payload, { catalog, mode, tried }) -> { findings, counts, notes, step, next }   findings are checked by llm-evidence.js.
+//        At most ONE next step: { kind: 'analytic', id, title, reason } (in the catalog, offers the mode, not tried) or
+//        { kind: 'sql', title, sql, reason } (passes checkQuery, not tried). Anything else gives step 'none' and a note. Nothing is run here.
 // Self-test:  node llm-explore.js --selftest
 
 const crypto = require('crypto');
+const { EVIDENCE_FORMAT, verifyFindings } = require('./llm-evidence');
+const { checkQuery, COLUMNS, QUERY_ALIASES } = require('./llm-query');
 const MAX_ROUNDS = 20, MODES = ['v1', 'v2', 'v4'], STEPS = ['none', 'analytic', 'sql'];
 
 class ExploreError extends Error { constructor(m, code, status) { super(m); this.name = 'ExploreError'; this.code = code; this.status = status; } }
@@ -84,7 +92,46 @@ function createExploreStore({ ttlMs = 3600000, max = 100, now = Date.now, random
   };
 }
 
-module.exports = { createExploreStore, ExploreError, MAX_ROUNDS };
+const MODE_LIMITS = { v1: 'Match concepts by text only (display, note, substance, reaction): no code columns, dates, birth_date, status or abnormal_flag.', v2: 'Use source codes: no date columns and no status.', v4: 'Codes, dates and status may be used.' };
+const clean = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const sqlKey = q => String(q).trim().replace(/[\s;]+$/, '').replace(/\s+/g, ' ').toLowerCase();
+
+function buildRoundInstructions({ catalog, mode, round, maxRounds, tried = {} }) {
+  if (!MODES.includes(mode)) throw bad('mode must be v1, v2 or v4.');
+  const done = (tried.analytics || []).filter(id => catalog.some(a => a.id === id));
+  const open = catalog.filter(a => a.modes.includes(mode) && !done.includes(a.id));
+  return [
+    `You explore de-identified case data with a clinical analyst, one round at a time. This is round ${round} of ${maxRounds}. The data given is the result tables of the last step. Do not diagnose or recommend treatment.`,
+    EVIDENCE_FORMAT,
+    'Add to the same JSON object a key "next": null, or ONE next step: {"kind": "analytic", "id": string, "reason": string} or {"kind": "sql", "title": string, "sql": string, "reason": string}.',
+    round >= maxRounds ? 'This is the last round: "next" should be null unless one step is clearly still worth doing.' : '',
+    'Analytic ids (copy exactly): ' + (open.map(a => `${a.id} = ${a.title}`).join('; ') || 'none left'),
+    done.length ? 'Already tried, do not repeat: ' + done.join(', ') + '.' : '',
+    'SQL is one read-only PostgreSQL SELECT over these views, already limited to the case(s); a person reviews it before it runs. No "*", comments, semicolon, double quotes or "$"; never output patient_id.',
+    ...QUERY_ALIASES.map(a => `${a}(${COLUMNS[a].join(', ')})`),
+    `Mode ${mode.toUpperCase()}: ${MODE_LIMITS[mode]}`
+  ].filter(Boolean).join('\n');
+}
+
+function parseRound(text, payload, { catalog, mode, tried = {} }) {
+  const checked = verifyFindings(text, payload);   // throws LLM_BAD_REPLY when the reply cannot be read
+  const raw = JSON.parse(text.replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/)[0]).next;
+  const out = { findings: checked.findings, counts: checked.counts, notes: [...checked.notes], step: 'none', next: null };
+  if (raw === undefined || raw === null) return out;
+  const reason = clean(raw.reason, 300);
+  if (raw.kind === 'analytic') {
+    const a = catalog.find(x => x.id === raw.id);
+    if (a && a.modes.includes(mode) && !(tried.analytics || []).includes(a.id)) out.next = { kind: 'analytic', id: a.id, title: a.title, reason };
+  } else if (raw.kind === 'sql') {
+    const c = checkQuery(raw.sql, mode);
+    if (c.ok && !(tried.queries || []).some(q => sqlKey(q) === sqlKey(c.sql))) out.next = { kind: 'sql', title: clean(raw.title, 80) || 'Proposed query', sql: c.sql, reason };
+  }
+  if (out.next) out.step = out.next.kind;
+  else out.notes.push('The proposed next step was left out: not available, already tried, or a query that failed the safety check.');
+  return out;
+}
+
+module.exports = { createExploreStore, ExploreError, MAX_ROUNDS, buildRoundInstructions, parseRound };
 
 module.exports.selftest = () => {
   const assert = require('assert'), st = createExploreStore(), o = { userId: 1, sessionHash: 'a'.repeat(64) };

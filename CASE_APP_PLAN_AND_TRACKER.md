@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 40 | 27 | F6a2 |
+| F LLM | 40 | 28 | F6a3 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F6a1-2026-12-03.zip`. Repo HEAD when cloned: `aa4d333` (it holds the F6a split). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F6a2-2026-12-03.zip`. Repo HEAD when cloned: `a6d0d0e` (it holds F6a1). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F6a2 | case-F6a2-2026-12-03.zip | `llm-explore.js` (`buildRoundInstructions`, `parseRound`), `test/llm-explore.test.js` (3 more tests) | Only `node --check`; tests and selftest not run (zip first) | |
 | 2026-12-03 | F6a1 | case-F6a1-2026-12-03.zip | `llm-explore.js` (new, pure, `--selftest`: `createExploreStore`), `test/llm-explore.test.js` (5 tests) | Only `node --check`; tests and selftest not run (zip first) | |
 | 2026-12-03 | (split) | case-F6a-split-2026-12-03.zip | F6a split into F6a1 (session state), F6a2 (round prompt and parser), F6a3 (start, stop, preview), F6a4 (continue), F6a5 (SQL review and run); F6b now needs F6a5 (tracker only) | n/a | |
 | 2026-12-03 | F5b | case-F5b-2026-12-03.zip | `llm-nextsteps.js` (new, `--selftest`), `llm-routes.js` (`next-steps` preview and `POST /api/llm/next-steps`), `test/permissions.test.js` (1 POLICY entry), `test/llm-nextsteps-route.test.js` (3 real-server tests, F0 stub). No row builds a next-steps UI | Only `node --check`; tests and selftest not run (zip first) | |
@@ -402,7 +403,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F5b | F5a | Next-step suggestions (`/api/llm/next-steps`): catalog analytics or questions, never repeat tried ones. | DONE | 2026-12-03 | §7.2 | `llm-nextsteps.js` and `POST /api/llm/next-steps` (next-steps preview of a Result; catalog checked; tried ones filtered, tried questions never sent). No UI row. Tests not run yet. |
 | F6a | F3b4, F5b | (split 2026-12-03: a round state machine, a prompt and reply format, a route family with preview, permission and audit, a send step and an SQL review step exceed the guard) | SPLIT | 2026-12-03 | §7.2 | Replaced by F6a1 to F6a5. |
 | F6a1 | F5b | `llm-explore.js` (new, pure, `--selftest`): explorer sessions in memory, owner and LLM session only; rounds 1 to 20; states ready, awaiting review, stopped, done; log without case data. Test. | DONE | 2026-12-03 | §7.2 | `llm-explore.js`: in-memory sessions bound to user and LLM session, 1 to 20 rounds, one at a time, review pause, stop, counts-only log. Tests not run yet. |
-| F6a2 | F6a1 | `llm-explore.js`: round instructions and reply parser: evidence-linked findings plus at most one next step (catalog analytic, or SQL checked by `checkQuery`); tried steps not repeated. Test. | TODO |  | §7.2 |  |
+| F6a2 | F6a1 | `llm-explore.js`: round instructions and reply parser: evidence-linked findings plus at most one next step (catalog analytic, or SQL checked by `checkQuery`); tried steps not repeated. Test. | DONE | 2026-12-03 | §7.2 | `buildRoundInstructions`, `parseRound`: checked findings, one next step (catalog analytic or `checkQuery`-passed SQL); tried SQL is filtered, never sent. Tests not run yet. |
 | F6a3 | F6a2 | `llm-routes.js`: `POST /api/llm/explore/start` and `stop` (nothing sent) behind `requireCaseData`; `explorer` preview of a Result with a per-round consent reminder; matrix entries; audit rule for start and stop; real-server test. | TODO |  | §7.2, §9.2, §10 |  |
 | F6a4 | F6a3 | `POST /api/llm/explore/continue`: sends one round's preview (`sendPreview`), checks the reply, logs the round, never runs anything itself; matrix entry; real-server test (F0 stub). | TODO |  | §7.2, §9.2 |  |
 | F6a5 | F6a4, F3b4 | Pause to review AI SQL: the person approves or edits it, it runs through `runQuery` (read-only, re-checked), its Result feeds the next preview; audited; test. | TODO |  | §7.2, §10 |  |
