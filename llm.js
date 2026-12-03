@@ -14,7 +14,9 @@
 //       -> { feature, mode, alias, payload, categories, counts, notes }. Pure; builds what WOULD be sent, sends nothing. Features: case-summary, case-ask
 //       (from the Explorer record shape), insights, next-steps, explorer (from a Result). Whitelist only: ids, case keys, names, dates of birth never get in.
 //       V1 = text only (no codes, no dates), V2 = codes without dates, V4 = codes with dates (CD-7). V3/V5 refused. Narratives only in V1 and only when `narratives` is true.
-//       De-identification options (date shift) are F1c; caps and the hash are F1d.
+//       De-identification (row F1c): `identifiers` (strings to remove from text), V1 text is scrubbed of e-mails, phone and long id numbers, dates and the given identifiers;
+//       `dateShift: true` moves every date in V4 by ONE random offset per call (30 to 3650 days, either way; intervals kept); the offset stays server side (non-enumerable `shiftDays`).
+//       `offsetDays` is for tests only. Names in free text cannot be found by the app: the notes say so. Caps and the hash are F1d.
 // Self-test (no database, no network):  node llm.js --selftest
 
 const OR_URL = 'https://openrouter.ai/api/v1/chat/completions';
@@ -133,38 +135,75 @@ const NOTE_DOMAINS = ['conditions', 'medications', 'procedures'];
 const bp = msg => new LlmError(msg, 'LLM_BAD_PAYLOAD', 400);
 const clip = v => (typeof v === 'string' ? v.slice(0, 400) : v);
 
-function caseRecordPayload(rec, mode, alias, narratives) {
+// ---- Row F1c: de-identification helpers ----
+const ISO_RE = /\b\d{4}-\d{2}-\d{2}\b/g, DATE_ANY = /\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/g, EMAIL_RE = /[^\s@]+@[^\s@]+\.[A-Za-z]{2,}/g, LONGNUM_RE = /\b\d{6,}\b/g, PHONE_RE = /\+?\d[\d ()\-.]{6,}\d/g, MRN_RE = /\b(?:MRN|NHS|SSN|ID)\s*[:#]?\s*[A-Za-z0-9-]{3,}/gi;
+const realDay = t => /^\d{4}-\d{2}-\d{2}$/.test(t) && new Date(t + 'T00:00:00Z').toISOString().slice(0, 10) === t;
+function shiftDay(t, days) { if (!realDay(t)) return null; const d = new Date(t + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); }
+function makeDeid({ identifiers = [], dateShift = false, offsetDays } = {}) {
+  if (!Array.isArray(identifiers) || identifiers.some(x => typeof x !== 'string')) throw bp('identifiers must be a list of text');
+  if (offsetDays !== undefined && !(Number.isInteger(offsetDays) && offsetDays !== 0 && Math.abs(offsetDays) <= 3650)) throw bp('offsetDays must be a whole number, not 0, up to 3650 either way');
+  const ids = [...new Set(identifiers.map(x => x.trim()).filter(x => x.length >= 2))].sort((a, b) => b.length - a.length);
+  let days = null;
+  if (dateShift === true) { const c = require('crypto'); days = offsetDays !== undefined ? offsetDays : (c.randomInt(30, 3651)) * (c.randomInt(2) ? 1 : -1); }
+  const st = { removed: 0, badDates: 0 };
+  const scrub = x => {   // text with no dates, e-mails, phone or long numbers, and none of the given identifiers
+    if (typeof x !== 'string') return x; let t = x;
+    for (const id of ids) if (t.includes(id)) { t = t.split(id).join('[removed]'); st.removed++; }
+    for (const re of [EMAIL_RE, MRN_RE, DATE_ANY, LONGNUM_RE]) t = t.replace(re, () => { st.removed++; return '[removed]'; });
+    return t.replace(PHONE_RE, m => (m.replace(/\D/g, '').length >= 7 ? (st.removed++, '[removed]') : m));
+  };
+  const shift = x => {   // a whole date value (a V4 date field)
+    if (days === null || x === undefined || x === null) return x; const r = shiftDay(x, days); if (r === null) { st.badDates++; return undefined; } return r;
+  };
+  const shiftText = x => (days === null || typeof x !== 'string' ? x : x.replace(ISO_RE, m => { const r = shiftDay(m, days); if (r === null) { st.badDates++; return '[date]'; } return r; }));
+  return { scrub, shift, shiftText, shifted: days !== null, days, st, hasIds: ids.length > 0, idScrub: x => (typeof x === 'string' ? ids.reduce((t, id) => t.split(id).join('[removed]'), x) : x) };
+}
+function deidNotes(d, mode) {
+  const n = [];
+  if (d.st.removed) n.push(`${d.st.removed} identifier-like piece${d.st.removed === 1 ? '' : 's'} (dates, numbers, e-mail, phone or given identifiers) were removed from text.`);
+  if (d.st.badDates) n.push(`${d.st.badDates} date${d.st.badDates === 1 ? '' : 's'} that could not be shifted were left out.`);
+  if (d.shifted && mode !== 'v4') n.push('Date shifting was asked for but this mode sends no dates.');
+  if (mode === 'v1') n.push('Names in free text cannot be found by this app: send only de-identified data.');
+  return n;
+}
+
+function caseRecordPayload(rec, mode, alias, narratives, d) {
   if (!rec || typeof rec !== 'object') throw bp('caseRecord is required');
   const out = { alias, mode, records: {} }, counts = {}, notes = [], categories = [];
   const age = rec.patient && Number.isFinite(Number(rec.patient.ageYears)) && rec.patient.ageYears !== null ? Math.floor(Number(rec.patient.ageYears)) : null, sex = rec.patient && typeof rec.patient.gender === 'string' ? rec.patient.gender.slice(0, 20) : null;
   if (age !== null) { out.age = age; categories.push('age'); } if (sex) { out.sex = sex; categories.push('sex'); }
   for (const [dom, fields] of Object.entries(FIELDS[mode])) {
     const src = Array.isArray(rec[dom]) ? rec[dom] : [], use = mode === 'v1' && narratives && NOTE_DOMAINS.includes(dom) ? [...fields, 'note'] : fields;
-    let rows = src.map(r => { const o = {}; for (const f of use) { const v = r && r[f]; if (v !== null && v !== undefined && v !== '') o[f] = clip(v); } return o; }).filter(o => Object.keys(o).length);
+    let rows = src.map(r => { const o = {}; for (const f of use) { const v = r && r[f]; if (v !== null && v !== undefined && v !== '') o[f] = f === 'date' || f === 'start' || f === 'end' ? d.shift(v) : (mode === 'v1' ? d.scrub(clip(v)) : clip(v)); if (o[f] === undefined) delete o[f]; } return o; }).filter(o => Object.keys(o).length);
     if (rows.length < src.length) notes.push(`${src.length - rows.length} ${dom} record${src.length - rows.length === 1 ? '' : 's'} had nothing to send in ${mode.toUpperCase()} and ${src.length - rows.length === 1 ? 'was' : 'were'} left out.`);
     if (mode !== 'v4') rows = rows.map(o => [JSON.stringify(o), o]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(x => x[1]);   // source order is date order: sorted so V1 and V2 do not leak sequence
     if (rows.length) { out.records[dom] = rows; counts[dom] = rows.length; categories.push(dom); }
   }
-  return { payload: out, counts, categories, notes };
+  return { payload: out, counts, categories, notes: [...notes, ...deidNotes(d, mode)] };
 }
 
-function resultPayload(result, mode, alias) {
+function resultPayload(result, mode, alias, d) {
   const v = require('./case-analytics').validateResult(result); if (!v.ok) throw bp('result is not a valid Result: ' + v.errors[0]);
   if (result.mode !== mode) throw bp(`The result was run in ${String(result.mode).toUpperCase()}, so it cannot be sent as ${mode.toUpperCase()}`);
   const keys = result.scope.cases.flatMap((k, i) => [[k, `CASE-${i + 1}`], ...(String(k).includes('/') ? [[String(k).split('/').pop(), `CASE-${i + 1}`]] : [])]).sort((a, b) => b[0].length - a[0].length);
-  const al = x => { if (typeof x !== 'string') return x; let t = x; for (const [k, a] of keys) t = t.split(k).join(a); return t; };
+  const al = x => { if (typeof x !== 'string') return x; let t = d.idScrub(x); for (const [k, a] of keys) t = t.split(k).join(a); t = d.shiftText(t); return mode === 'v1' ? d.scrub(t) : t; };
   const tables = result.sections.filter(s => s.kind === 'table');
   const payload = { alias, mode, analytic: al(String(result.provider)), cases: result.scope.cases.length, sections: tables.map(s => ({ title: al(s.title), cols: s.cols.map(al), rows: s.rows.map(r => r.map(al)) })), notes: result.notes.map(al) };
   const skipped = result.sections.length - tables.length;
-  return { payload, counts: { tables: tables.length }, categories: tables.length ? ['result tables'] : [], notes: skipped ? [`${skipped} section${skipped === 1 ? '' : 's'} that are not tables (text, charts) were left out.`] : [] };
+  return { payload, counts: { tables: tables.length }, categories: tables.length ? ['result tables'] : [], notes: [...(skipped ? [`${skipped} section${skipped === 1 ? '' : 's'} that are not tables (text, charts) were left out.`] : []), ...deidNotes(d, mode)] };
 }
 
-function buildPayload({ feature, mode, caseRecord, result, alias = 'CASE-1', narratives = false } = {}) {
+function buildPayload({ feature, mode, caseRecord, result, alias = 'CASE-1', narratives = false, identifiers, dateShift = false, offsetDays } = {}) {
   if (!Object.prototype.hasOwnProperty.call(FEATURES, feature)) throw bp('feature must be one of ' + Object.keys(FEATURES).join(', '));
   if (!PAYLOAD_MODES.includes(mode)) throw bp('mode must be v1, v2 or v4 (V3 and V5 are not offered for case data yet)');
   if (typeof alias !== 'string' || !ALIAS_RE.test(alias)) throw bp('alias must look like CASE-1');
-  const b = FEATURES[feature] === 'case' ? caseRecordPayload(caseRecord, mode, alias, narratives === true) : resultPayload(result, mode, alias);
-  return { feature, mode, alias, ...b };
+  const ids = [...(identifiers === undefined ? [] : Array.isArray(identifiers) ? identifiers : (() => { throw bp('identifiers must be a list of text'); })()), ...(caseRecord && caseRecord.patient ? [caseRecord.patient.id, caseRecord.patient.caseKey, caseRecord.patient.name, caseRecord.patient.mrn].filter(x => typeof x === 'string') : [])];
+  const d = makeDeid({ identifiers: ids, dateShift: dateShift === true && mode === 'v4' ? true : false, offsetDays });
+  if (dateShift === true && mode !== 'v4') d.shifted = true;
+  const b = FEATURES[feature] === 'case' ? caseRecordPayload(caseRecord, mode, alias, narratives === true, d) : resultPayload(result, mode, alias, d);
+  const out = { feature, mode, alias, ...b };
+  Object.defineProperty(out, 'shiftDays', { value: d.days, enumerable: false });   // server side only: never in the payload, the audit or JSON
+  return out;
 }
 
 module.exports = { buildPayload, FEATURES, PAYLOAD_MODES, getConfig, publicView, cleanSave, saveSettings, caseDataEnabled, createClient, LlmError, OR_URL, HTTP_MSG };
@@ -181,6 +220,8 @@ module.exports.selftest = async () => {
     const p2 = buildPayload({ feature: 'case-summary', mode: 'v2', caseRecord: rec }), p4 = buildPayload({ feature: 'case-summary', mode: 'v4', caseRecord: rec });
     assert.ok(!/p1|2019|Type 2/.test(JSON.stringify(p2.payload)) && /2019/.test(JSON.stringify(p4.payload)));
     assert.throws(() => buildPayload({ feature: 'case-ask', mode: 'v3', caseRecord: rec }), /not offered/);
+    const sh = buildPayload({ feature: 'case-summary', mode: 'v4', caseRecord: rec, dateShift: true, offsetDays: 10 });
+    assert.ok(/2019-03-12/.test(JSON.stringify(sh.payload)) && !/2019-03-02/.test(JSON.stringify(sh)) && !('shiftDays' in JSON.parse(JSON.stringify(sh))));
   } finally { await stub.close(); }
   console.log('llm selftest ok');
 };

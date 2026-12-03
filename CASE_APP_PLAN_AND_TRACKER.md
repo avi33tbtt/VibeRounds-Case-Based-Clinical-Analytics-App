@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 19 | 3 | F1c |
+| F LLM | 19 | 4 | F1d |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F1b-2026-12-03.zip`. Repo HEAD when cloned: `0f5b207` (the tracker said `a617e6c`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F1c-2026-12-03.zip`. Repo HEAD when cloned: `d177e7c` (the tracker said `0f5b207`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F1c | case-F1c-2026-12-03.zip | `llm.js` (`makeDeid`, `buildPayload` options `identifiers`, `dateShift`, `offsetDays` (tests only); selftest extended), `test/llm-deid.test.js` (12 tests). Offset is non-enumerable `shiftDays`, so it is never in the payload or JSON. F1b already kept ids and narratives out by whitelist | `test/llm-deid.test.js`, `llm-payload.test.js`, `llm.test.js`: 38 tests, 38 pass, 0 fail, Node 22; `node llm.js --selftest` passes. 1 test of mine had a wrong expected date (fixed). Full suite not run; no breakage checks | |
 | 2026-12-03 | F1b | case-F1b-2026-12-03.zip | `llm.js` (`buildPayload`, `FEATURES`, `PAYLOAD_MODES`; selftest extended), `test/llm-payload.test.js` (11 tests). Case record (Explorer shape) for case-summary and case-ask; validated Result for insights, next-steps, explorer. Narratives only in V1 and only when `narratives` is true | `test/llm-payload.test.js` and `test/llm.test.js`: 26 tests, 26 pass, 0 fail, Node 22; `node llm.js --selftest` passes. I ran these before the zip although you asked for zip first (my slip). Full suite not run; no breakage checks. E4b5, E5a, E5b1a, E5b1b, E5b2, F0, F1a tests still not run in full | |
 | 2026-12-03 | F1a | case-F1a-2026-12-03.zip | `llm.js` (new, `--selftest`), `test/llm.test.js` (15 tests, all model calls go to the F0 stub). Settings code copied from cohort `evidence.js` (`getConfig`, `publicView`, `cleanSave`, `saveSettings`, test call); added master switch and `createClient`. Found: no F row builds `GET/POST /api/llm/settings` or `/api/llm/test` (F2a has status and consent only); say if you want a row for them | Not run yet (zip first), only `node --check` on the 2 files. E4b5, E5a, E5b1a, E5b1b, E5b2, F0 tests also not run | |
 | 2026-12-03 | F0 | case-F0-2026-12-03.zip | `llm-stub.js` (new, `--selftest`), `test/llm-stub.test.js` (9 tests). Wire format copied from the cohort `evidence.js` test call (URL, bearer key, `{model, messages, max_tokens}`). Kept at the repo root, not in `test/`, because `node --test` would run a helper placed there | Not run yet (zip first), only `node --check` on the 2 files. E4b5, E5a, E5b1a, E5b1b, E5b2 tests also not run | |
@@ -341,7 +342,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F0 | B2b | **LLM stub**: local fake OpenRouter gateway (deterministic canned replies) used by every LLM test; tests never call a real model. | DONE | 2026-12-03 | §11 rule 7 | `llm-stub.js`: fake chat-completions server, deterministic replies, queue for text, failure, malformed, delay; `fetch` refuses other hosts; `guardRealLlm`. Tests not run yet. |
 | F1a | F0, B2b | `llm.js` part 1: copy OpenRouter settings and test from cohort `evidence.js` `llm`; master switch `LLM_CASE_DATA_ENABLED`; stub-aware client. | DONE | 2026-12-03 | §7.2, §9.2 | `llm.js`: settings (`getConfig`, `publicView`, `cleanSave`, `saveSettings`), `caseDataEnabled` (exact "true"), `createClient` (`chat`, `test`). No routes: no row has the settings or test routes yet. Tests not run. |
 | F1b | F1a, D1c3 | `llm.js` part 2: payload builder per feature, reduced by mode (V1 text, V2 codes no dates, V4 codes with dates). | DONE | 2026-12-03 | §9.2, §2 CD-7 | `buildPayload`: whitelist fields per mode; V2 sorted (no date order); Result tables only, case keys to aliases; V3/V5 refused. No de-id options (F1c), caps or hash (F1d). Tests pass. |
-| F1c | F1b | `llm.js` part 3: de-identification (identifiers out, age, aliases, narratives off by default, optional date shift); selftest: no identifier fields, no dates in V2. | TODO |  | §9.2 | **Core safety row** |
+| F1c | F1b | `llm.js` part 3: de-identification (identifiers out, age, aliases, narratives off by default, optional date shift); selftest: no identifier fields, no dates in V2. | DONE | 2026-12-03 | §9.2 | **Core safety row.** Text scrubbed (dates, phone, e-mail, long numbers, ids); `dateShift` one offset per call, kept server side; ids never in V2/V4. Names in text not findable. Tests pass. |
 | F1d | F1c | `llm.js` part 4: caps (records, bytes) with truncation notes, SHA-256 payload hash. | TODO |  | §9.2 |  |
 | F2a | F1d | Consent API: `llm_consent`, `/api/llm/status`, `/api/llm/consent`, 403 on case-data calls without switch or consent. Test. | TODO |  | §9.1, §9.2 |  |
 | F2b | F2a, B4a | LLM panel UI: `DISC-1` disclaimer banner and attestation checkbox gate; header amber badge. | TODO |  | §9.1 | Disclaimer text from §9.1 verbatim |
