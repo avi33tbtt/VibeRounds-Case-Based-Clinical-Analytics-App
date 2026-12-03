@@ -7,8 +7,11 @@
 //   shared     tables without a `Case` column and other section kinds, as they are, and the notes that do not start with "<patient id>: ".
 //   differences  per mode, only where cases disagree: { mode, ready: [aliases], notReady: [aliases] }. Unknown cases are in neither list.
 // An alias is a label for lining cases up. It is NOT de-identification: `key` and other cells or shared text may still identify a case.
+// register(app, { pool, engine }) (row H1b; mounted in H1c):
+//   POST /api/case-analytics/multi  { id, cases: ["batch:x/p1", ...], mode?, args?, context? }  ->  { success, result }   result = splitByCase(...)
+//   Basket rules as `run`. One engine run over the whole basket (read only, no model), then the data fit of each case from the read-only pool.
 // Self-test:  node case-multi.js --selftest
-const { MODES } = require('./case-analytics');
+const { MODES, EngineError } = require('./case-analytics');
 
 const idOf = key => String(key).slice(String(key).lastIndexOf('/') + 1);
 
@@ -48,7 +51,32 @@ function splitByCase(result, keys, readiness = []) {
   return { mode: result.mode, cases, shared, differences };
 }
 
-module.exports = { splitByCase };
+function register(app, { pool, engine } = {}) {
+  app.post('/api/case-analytics/multi', async (req, res) => {
+    const { parseBasketInput, parseContext, dataFit, scopeSuffixesNow } = require('./cases');
+    const bad = m => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
+    const b = req.body;
+    if (b === null || typeof b !== 'object' || Array.isArray(b)) return bad('Send a JSON object.');
+    if (typeof b.id !== 'string' || !b.id) return bad('id (the analytic id) is required.');
+    if (!Array.isArray(b.cases)) return bad('cases must be a list of case keys.');
+    const basket = parseBasketInput({ keys: b.cases }); if (basket.error) return bad(basket.error);
+    let ctx = {};
+    if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(c.error); ctx = c.context; }
+    try {
+      const eng = engine || app.locals.caseAnalytics;
+      const result = await eng.run({ analyticId: b.id, scope: basket.scope, patientIds: basket.patientIds, mode: b.mode !== undefined ? b.mode : ctx.mode, asOf: ctx.asOf, params: b.args, requireCases: true });
+      const db = (app.locals.readonly && app.locals.readonly.pool) || pool;
+      const fit = await dataFit(db, await scopeSuffixesNow(db, basket.scope), basket.scope, basket.patientIds);
+      res.json({ success: true, result: splitByCase(result, fit.map(f => f.key), fit) });
+    } catch (e) {
+      if (e instanceof EngineError) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+      const l = app.locals.logger || console; if (l.error) l.error('multi-case run failed:', e && e.message);
+      res.status(500).json({ success: false, error: 'The multi-case run failed.', code: 'INTERNAL' });
+    }
+  });
+}
+
+module.exports = { splitByCase, register };
 
 module.exports.selftest = () => {
   const assert = require('assert');
