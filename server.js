@@ -385,7 +385,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     } catch (err) { fail(res, 'Synthetic generation failed', err); }
   });
   app.post('/api/synthetic/demo-pack', (req, res) => {
-    try { const r = require('./demo-pack').buildDemoPack(); res.json({ success: true, bundle: r.bundle, cases: r.cases }); }
+    try { const r = require('./demo-pack').buildDemoPack({ includeDm2Htn: !!(req.body && req.body.includeDm2Htn === true) }); res.json({ success: true, bundle: r.bundle, cases: r.cases }); }
     catch (err) { fail(res, 'Demo pack failed', err); }
   });
 

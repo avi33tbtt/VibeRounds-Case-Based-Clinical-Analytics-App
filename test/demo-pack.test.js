@@ -54,3 +54,41 @@ test('the pack imports as a bundle and DEMO_CASES pins one seed per profile', ()
   assert.strictEqual(pack.bundle.resourceType, 'Bundle');
   assert.strictEqual(END_DATE, '2026-01-01', 'fixed end date, not the clock');
 });
+
+// Task 2.15: the optional 7th case. The default pack above is unchanged and still six cases.
+const { DM2_HTN_CASE } = require('../demo-pack');
+const pack7 = buildDemoPack({ includeDm2Htn: true });
+const own7 = pack7.bundle.entry.map(e => e.resource).filter(x => (x.id || '').startsWith(pack7.cases[6].patientId.replace(/-p1$/, '-')));
+const codeOf = x => x.code && x.code.coding && x.code.coding[0] && x.code.coding[0].code;
+
+test('7th case is opt-in: the default pack stays six cases, only true switches it on, and the six are byte-identical either way', () => {
+  assert.strictEqual(pack.cases.length, 6); assert.ok(!pack.cases.some(c => c.profile === 'dm2-htn'));
+  assert.strictEqual(buildDemoPack({}).cases.length, 6);
+  for (const v of ['yes', 1, 'true', null, undefined]) assert.strictEqual(JSON.stringify(buildDemoPack({ includeDm2Htn: v })), JSON.stringify(pack), String(v));
+  assert.strictEqual(pack7.cases.length, 7);
+  assert.strictEqual(JSON.stringify(pack7.bundle.entry.slice(0, pack.bundle.entry.length)), JSON.stringify(pack.bundle.entry));
+  assert.deepStrictEqual(pack7.cases.slice(0, 6), pack.cases);
+  assert.deepStrictEqual(DEMO_CASES.map(c => c.seed), ['demo-default-23', 'demo-rich-chronic-18', 'demo-sparse-6', 'demo-text-only-1', 'demo-inpatient-1', 'demo-no-dates-2']);
+});
+
+test('7th case: pinned seed, deterministic, unique ids across all seven, named like the others', () => {
+  assert.strictEqual(DM2_HTN_CASE.seed, 'demo-dm2-htn-8');
+  assert.strictEqual(JSON.stringify(buildDemoPack({ includeDm2Htn: true })), JSON.stringify(pack7));
+  assert.strictEqual(new Set(pack7.cases.map(c => c.patientId)).size, 7);
+  const ids = pack7.bundle.entry.map(e => e.resource.id); assert.strictEqual(new Set(ids).size, ids.length);
+  const pat = pack7.bundle.entry.map(e => e.resource).filter(x => x.resourceType === 'Patient').at(-1);
+  assert.deepStrictEqual(pat.name, [{ family: 'Demo', given: ['Demo Case 7 (DM2 + HTN)'] }]);
+  assert.deepStrictEqual(pack7.cases[6], { alias: 'Demo Case 7 (DM2 + HTN)', profile: 'dm2-htn', seed: 'demo-dm2-htn-8', patientId: pat.id, note: DM2_HTN_CASE.note, resources: own7.length });
+});
+
+test('7th case: both diseases coded, many HbA1c and systolic readings, several drug classes, and it is fully coded', () => {
+  const dx = own7.filter(x => x.resourceType === 'Condition').map(codeOf);
+  assert.ok(dx.includes('44054006'), 'type 2 diabetes (SNOMED)'); assert.ok(dx.includes('38341003'), 'hypertension (SNOMED)');
+  const obs = own7.filter(x => x.resourceType === 'Observation');
+  assert.ok(obs.filter(o => codeOf(o) === '4548-4').length >= 12, 'HbA1c readings');
+  assert.ok(obs.filter(o => codeOf(o) === '8480-6').length >= 15, 'systolic readings');
+  assert.ok(own7.filter(x => x.resourceType === 'MedicationStatement').length >= 20);
+  assert.ok(obs.every(o => o.code && o.code.coding && o.code.coding.length), 'every observation is coded');
+  assert.ok(own7.filter(x => x.resourceType !== 'Patient').every(x => x.resourceType === 'Encounter' || JSON.stringify(x).match(CODES)), 'coded records carry a code system');
+});
+
