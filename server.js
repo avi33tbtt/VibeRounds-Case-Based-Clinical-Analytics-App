@@ -562,6 +562,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // User-saved templates (row E4b3): owner-private, main pool; app:access like the other case routes; audited by the template.* rules in security.js
   require('./user-templates').register(app, { pool });
 
+  // Case report (rows E5b1a, E5b1b): stateless POST /api/report builds a report from a Result the page sends; app:access; audited as case.report_build (no body kept)
+  require('./report').register(app);
+
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
     const f = path.join(__dirname, 'index.html');
