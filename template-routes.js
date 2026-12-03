@@ -54,7 +54,7 @@ async function caseFacts({ engine, scope, patientIds, asOf = null }) {
   if (!engine || typeof engine.run !== 'function') throw new TypeError('engine with run() is required');
   if (!Array.isArray(patientIds) || patientIds.length === 0) throw new TypeError('patientIds must be a non-empty list');
   const run = (analyticId, mode) => engine.run({ analyticId, scope, patientIds, mode, asOf, params: {}, requireCases: true });
-  const coded = table(await run('problem-list', asOf ? 'v4' : 'v2'), 'problems', ['Case', NAME]);
+  const coded = table(await run('problem-list', asOf ? 'v4' : 'v2'), asOf ? 'chronology' : 'problems', ['Case', NAME]);
   const named = table(await run('comorbidity-burden', 'v1'), 'conditions', ['Case', COND]);
   const counts = table(await run('data-quality', 'v4'), 'domains', ['Case', 'Record type', 'Records', 'Dated', AFTER]);
   return { cases: patientIds.map(id => {

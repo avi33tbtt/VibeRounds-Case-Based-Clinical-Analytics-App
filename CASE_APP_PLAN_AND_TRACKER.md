@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-E4a3-2026-12-03.zip`. Repo HEAD when cloned: `4ac1e6e` (E4a2b is present; earlier snapshot said `d2ad5c2`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-fix-test-run-2026-12-03.zip`. Repo HEAD when cloned: `90e5ffd` (E4a3 is present; earlier snapshot said `4ac1e6e`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (fix) | case-fix-test-run-2026-12-03.zip | `case-catalog.js` (V4 of chronic-control, case-pathway, what-changed, data-quality failed on PostgreSQL), `template-routes.js` (suggest with as-of date failed), `smoke.js` (3 wrong rules), 2 test stubs | Full suite, PostgreSQL 16, Node 22: first run 463, 459 pass, 3 fail, 1 skip (cohort checkout); after fixes 462 pass, 0 fail, 1 skip, twice. `npm run smoke` and selftests run after. This covers D9b and E3a to E4a3. `synthetic-routes` same-seed test failed once on a 1 s time difference (not fixed) | |
 | 2026-12-03 | E4a3 | case-E4a3-2026-12-03.zip | `template-routes.js` (`basketReadiness`, run route), `security.js` (capture on `case.template_run`), `vendor-pin.json`, `test/template-routes.test.js` (3 new tests), `test/permissions.test.js` (1 POLICY entry). Data-fit lookup is repeated from `cases.js` | Not run yet (zip first), only `node --check`; E3a to E4a2b tests and D9b also not run | |
 | 2026-12-03 | E4a2b | case-E4a2b-2026-12-03.zip | `server.js` (mount), `security.js` (`case.template_suggest`, list as `data.view`), `vendor-pin.json`, `test/template-routes.test.js` (1 new test), `test/permissions.test.js` (2 POLICY entries, needed so the matrix covers the routes) | Not run yet (zip first), only `node --check`; E3a, E3b, E4a1, E4a2a tests and D9b also not run | |
 | 2026-12-03 | E4a2a | case-E4a2a-2026-12-03.zip | `template-routes.js` (`register`: list and suggest), `test/template-routes.test.js` (5 tests). Not mounted; no permission or audit rule until E4a2b | Not run yet (zip first), only `node --check`; E3a, E3b, E4a1 tests and D9b also not run | |

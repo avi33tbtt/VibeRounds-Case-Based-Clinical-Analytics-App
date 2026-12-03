@@ -11,7 +11,7 @@ const DQ = ['Case', 'Record type', 'Records', 'Dated', 'After as-of date'];
 const sec = (id, cols, rows) => ({ sections: [{ id, cols, rows }] });
 const stub = (calls = []) => ({ run: async r => {
   calls.push(r);
-  if (r.analyticId === 'problem-list') return sec('problems', ['Case', 'Code', NAME], [['a', '1', 'Diabetes mellitus type 2'], ['a', '2', null], ['b', '3', 'Asthma']]);
+  if (r.analyticId === 'problem-list') return sec(r.mode === 'v4' ? 'chronology' : 'problems', ['Case', 'Code', NAME], [['a', '1', 'Diabetes mellitus type 2'], ['a', '2', null], ['b', '3', 'Asthma']]);
   if (r.analyticId === 'comorbidity-burden') return sec('conditions', ['Case', COND], [['a', 'Diabetes mellitus type 2'], ['b', 'Chronic kidney disease']]);
   return sec('domains', DQ, [['a', 'Problems', 3, 2, 1], ['a', 'Medications', 2, 2, 2], ['a', 'Observations', 4, 4, 0], ['a', 'Immunizations', 1, 1, 0]]);
 } });
