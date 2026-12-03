@@ -394,9 +394,22 @@ function textReactions(entries) {
     if (m.coding && m.coding.length) { m.text = m.text || m.coding[0].display; delete m.coding; }
 }
 
+// Coding level (option `coding`): a friendlier name for the `uncoded` option. When given, it wins over `uncoded` and over a profile default.
+//   full -> none (everything coded) | partial -> partial | none -> all (no codes, text only) | dx_only -> dx_only
+const CODING_TO_UNCODED = { full: 'none', partial: 'partial', none: 'all', dx_only: 'dx_only' };
+const CODINGS = Object.keys(CODING_TO_UNCODED);
+function codingOf(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const k = String(v).toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(CODING_TO_UNCODED, k)) throw new Error(`Unknown coding "${v}". Known: ${CODINGS.join(', ')}`);
+  return k;
+}
+
 function generateBundle(opts = {}) {
   const prof = profileOf(opts.profile);
+  const coding = codingOf(opts.coding);
   const o = { count: 100, seed: 42, years: 8, endDate: new Date(), ...(prof ? prof.defaults : {}), ...opts };
+  if (coding) o.uncoded = CODING_TO_UNCODED[coding];
   o.count = clamp(parseInt(o.count, 10) || 100, 1, 5000);
   o.years = clamp(parseInt(o.years, 10) || 8, 1, 20);
   const end = +new Date(o.endDate);
@@ -761,11 +774,11 @@ function generateBundle(opts = {}) {
 
   return {
     bundle: { resourceType: 'Bundle', type: 'collection', meta: { tag: [{ code: 'synthetic', display: 'Synthetic data - not real patients' }] }, entry: entries },
-    summary: { ...stats, resources: entries.length, seed: o.seed, years: o.years, endDate: isoDate(end), ...(prof ? { profile: prof.name } : {}), ...(enrich ? { enrich: enrichInfo } : {}), ...(inpatient ? { inpatient: inpatientInfo } : {}), ...(messy ? { messy: messyInfo } : {}), ...(uncodedInfo ? { uncoded: uncodedInfo } : {}) },
+    summary: { ...stats, resources: entries.length, seed: o.seed, years: o.years, endDate: isoDate(end), ...(prof ? { profile: prof.name } : {}), ...(enrich ? { enrich: enrichInfo } : {}), ...(inpatient ? { inpatient: inpatientInfo } : {}), ...(messy ? { messy: messyInfo } : {}), ...(uncodedInfo ? { uncoded: uncodedInfo } : {}), ...(coding ? { coding } : {}) },
   };
 }
 
-module.exports = { generateBundle, PROFILE_NAMES };
+module.exports = { generateBundle, PROFILE_NAMES, CODINGS };
 
 // ---------- self-test ----------
 if (require.main === module && process.argv.includes('--selftest')) {
@@ -781,5 +794,14 @@ if (require.main === module && process.argv.includes('--selftest')) {
   { const d = generateBundle({ ...base, uncoded: 'dx_only' }), u = d.summary.uncoded;
     assert.ok(u && u.mode === 'dx_only' && u.uncoded.dx === 0 && u.records.dx > 0, 'dx_only keeps every diagnosis coded');
     assert.ok(['rx', 'ob', 'pr', 'al', 'im'].every(k => u.uncoded[k] === u.records[k]), 'dx_only strips all other domains'); }
+  // coding option: same bundle as the matching `uncoded`; absent -> identical to before; bad value -> clear error
+  { const same = (a, b) => assert.strictEqual(json(a), json(b));
+    same(generateBundle({ ...base, coding: 'full' }), generateBundle(base));
+    same(generateBundle({ ...base, coding: 'partial' }), generateBundle({ ...base, uncoded: 'partial' }));
+    same(generateBundle({ ...base, coding: 'none' }), generateBundle({ ...base, uncoded: 'all' }));
+    same(generateBundle({ ...base, coding: 'dx_only' }), generateBundle({ ...base, uncoded: 'dx_only' }));
+    assert.strictEqual(generateBundle({ ...base, coding: 'dx_only' }).summary.coding, 'dx_only', 'summary shows coding');
+    assert.strictEqual(generateBundle(base).summary.coding, undefined, 'no coding in summary when not asked');
+    assert.throws(() => generateBundle({ ...base, coding: 'banana' }), /Unknown coding/); }
   console.log('synthetic.js self-test: all checks passed');
 }
