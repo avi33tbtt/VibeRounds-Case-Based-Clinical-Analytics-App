@@ -119,3 +119,20 @@ test('F6b2: Approve posts the edited SQL and the basket; a refused run keeps the
   assert.deepStrictEqual(c.calls[3], { path: '/api/llm/explore/review', body: { exploreId: ID, decision: 'reject' } }); assert.strictEqual(c.els.llmXStep.hidden, true); assert.strictEqual(c.els.llmXPreview.disabled, false);
   const n = await boot(server({ '/api/llm/explore/continue': go }), { basket: [] }); await round(n); assert.strictEqual(n.els.llmXApprove.disabled, true); assert.strictEqual(n.els.llmXReject.disabled, false);
 });
+
+// ---- row I6b2c: mobile and accessibility, query box and case explorer ----
+test('I6b2c static: visible labels name the controls, status lines can take focus, long outputs are not live regions', () => {
+  const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
+  const tag = id => block.match(new RegExp(`id="${id}"[^>]*>`))[0];
+  for (const id of ['llmQ', 'llmQMode', 'llmQSql', 'llmXMode', 'llmXRounds', 'llmXSql']) assert.doesNotMatch(tag(id), /aria-label/, id);
+  for (const id of ['llmQMsg', 'llmXMsg']) { assert.match(tag(id), /role="status"/, id); assert.match(tag(id), /tabindex="-1"/, id); }
+  for (const id of ['llmXPrev', 'llmXOut']) assert.doesNotMatch(tag(id), /aria-live/, id);
+});
+
+test('I6b2c: after a request the status line takes focus, unless the person has moved to another control', async () => {
+  const b = await boot(server()); let n = 0; b.els.llmXMsg.focus = () => n++;
+  await b.click('llmXStart'); assert.strictEqual(n, 1);
+  b.doc.activeElement = { disabled: false };
+  await b.click('llmXPreview'); assert.strictEqual(n, 1);
+});
+

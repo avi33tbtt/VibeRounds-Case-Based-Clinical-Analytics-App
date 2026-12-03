@@ -706,15 +706,15 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <div id="llmQuery" hidden>
     <h4 class="bkh">Ask for a query</h4>
     <p class="muted">Your question, the mode and the table and column names go to the AI model; no case data is sent. Do not type names, ids or other identifying details. You check the SQL, then run it here, read-only, on the cases in the basket. The SQL you run is written to the audit log.</p>
-    <label>Question <textarea id="llmQ" rows="2" maxlength="600" aria-label="Question for a query"></textarea></label>
+    <label class="llmq">Question for a query <textarea id="llmQ" rows="2" maxlength="600"></textarea></label>
     <div class="exrow">
-      <label>Mode <select id="llmQMode" aria-label="Query mode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
+      <label>Query mode <select id="llmQMode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
       <button id="llmPlanBtn" type="button" disabled>Plan query</button>
     </div>
-    <p id="llmQMsg" class="muted" role="status">Write a question.</p>
+    <p id="llmQMsg" class="muted" role="status" tabindex="-1">Write a question.</p>
     <div id="llmQReview" hidden>
       <p id="llmQInfo" class="muted"></p>
-      <label>SQL to review (you can edit it) <textarea id="llmQSql" rows="8" maxlength="8000" spellcheck="false" aria-label="SQL to review"></textarea></label>
+      <label class="llmq llmsql">SQL to review (you can edit it) <textarea id="llmQSql" rows="8" maxlength="8000" spellcheck="false"></textarea></label>
       <div class="exrow"><button id="llmRunBtn" type="button" disabled>Run on the basket</button></div>
     </div>
   </div>
@@ -722,18 +722,18 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <h4 class="bkh">AI case explorer</h4>
     <p class="muted">Rounds, one at a time. Each round starts from the latest result in the Output tab: you preview exactly what would be sent, then send that round. Consent applies to every round; nothing is sent without your click on Send round. AI answers can be wrong; check them against the record. A proposed next step runs only when you click it (a query is checked again on the server and runs read-only); its result goes to the Output tab and starts the next round's preview.</p>
     <div class="exrow">
-      <label>Mode <select id="llmXMode" aria-label="Explorer mode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
-      <label>Rounds <input id="llmXRounds" type="number" min="1" max="20" value="3" aria-label="Number of rounds"></label>
+      <label>Explorer mode <select id="llmXMode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
+      <label>Rounds (1 to 20) <input id="llmXRounds" type="number" min="1" max="20" value="3"></label>
       <button id="llmXStart" type="button">Start</button><button id="llmXStop" type="button" disabled>Stop</button>
     </div>
     <div class="exrow"><button id="llmXPreview" type="button" disabled>Preview this round</button><button id="llmXSend" type="button" disabled>Send round</button></div>
-    <p id="llmXMsg" class="muted" role="status">Run something so a result is in the Output tab, then start.</p>
-    <div id="llmXPrev" aria-live="polite"></div>
-    <div id="llmXOut" aria-live="polite"></div>
+    <p id="llmXMsg" class="muted" role="status" tabindex="-1">Run something so a result is in the Output tab, then start.</p>
+    <div id="llmXPrev"></div>
+    <div id="llmXOut"></div>
     <div id="llmXStep" hidden>
       <div class="exrow"><button id="llmXRunA" type="button" disabled hidden>Run this analytic on the basket</button></div>
       <div id="llmXRev" hidden>
-        <label>Proposed SQL (AI-written, not reviewed; you can edit it) <textarea id="llmXSql" rows="8" maxlength="8000" spellcheck="false" aria-label="Proposed SQL"></textarea></label>
+        <label class="llmq llmsql">Proposed SQL (AI-written, not reviewed; you can edit it) <textarea id="llmXSql" rows="8" maxlength="8000" spellcheck="false"></textarea></label>
         <div class="exrow"><button id="llmXApprove" type="button" disabled>Approve and run on the basket</button><button id="llmXReject" type="button" disabled>Reject</button></div>
       </div>
     </div>
@@ -1240,7 +1240,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 .llmtick input{flex:none} .llmq{display:block} .llmq textarea{display:block;width:100%;box-sizing:border-box}
 #llmPrevOut,#llmAskOut,#llmSumOut{overflow-wrap:anywhere} #llmPanel .chip{white-space:normal} #llmAskOut li,#llmSumOut li{margin-bottom:8px}
 #llmPrevOut pre{max-height:50vh;overflow:auto;white-space:pre-wrap;border:1px solid var(--muted);border-radius:6px;padding:8px}
-@media (max-width: 600px), (pointer: coarse) { #llmPanel .llmtick{min-height:44px;align-items:center} }</style>
+@media (max-width: 600px), (pointer: coarse) { #llmPanel .llmtick{min-height:44px;align-items:center} }
+/* row I6b2c: query box and case explorer */
+.llmsql textarea{font-family:monospace} #llmQInfo,#llmXPrev,#llmXOut{overflow-wrap:anywhere} #llmXOut li{margin-bottom:8px}
+#llmXPrev pre,#llmXOut pre{max-height:50vh;overflow:auto;white-space:pre-wrap;border:1px solid var(--muted);border-radius:6px;padding:8px}</style>
 <script>
   // LLM panel (row F2b). Shows the DISC-1 disclaimer and the attestation gate; the server (GET /api/llm/status, POST /api/llm/consent) decides whether
   // this session has accepted. The header badge is on only while the server says the session consented. No case data is sent here and nothing is stored in the browser.
@@ -1353,6 +1356,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const q = { plan: 0, run: 0, planning: false, running: false, mode: null };
   const say = (t, bad) => { const m = $('llmQMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const basket = () => (Array.isArray(S.basket) ? S.basket : []);
+  // The pressed button is disabled while its request runs: if focus was lost with it, put it on the outcome (row I6b2c).
+  const refocus = id => { const f = document.activeElement, m = $('llmQMsg'); if ((!f || f === document.body || f === $(id)) && m.focus) m.focus(); };
   function gates() {
     $('llmPlanBtn').disabled = q.planning || !$('llmQ').value.trim();
     $('llmRunBtn').disabled = q.planning || q.running || !q.mode || !$('llmQSql').value.trim() || !basket().length;
@@ -1372,7 +1377,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       $('llmQInfo').textContent = `${j.title}. ${j.explanation} (AI-written by ${j.model}, mode ${String(j.mode).toUpperCase()}${j.repaired ? ', corrected once' : ''}; not reviewed.)`;
       $('llmQReview').hidden = false; say(basket().length ? 'Check the SQL, then run it.' : 'Check the SQL. Add a case to the basket to run it.');
     } catch (e) { if (t === q.plan) say(e.message, true); }
-    finally { if (t === q.plan) { q.planning = false; gates(); } }
+    finally { if (t === q.plan) { q.planning = false; gates(); refocus('llmPlanBtn'); } }
   }
   async function run() {
     const sql = $('llmQSql').value.trim(), cases = basket().slice(); if (q.running || !q.mode || !sql || !cases.length) return;
@@ -1383,7 +1388,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       document.dispatchEvent(new CustomEvent('result-ready', { detail: j.result }));
       say(`${j.rowCount} row(s)${j.truncated ? ' (cut off: there are more)' : ''} from ${cases.length} case(s). The result is in the Output tab.`);
     } catch (e) { if (t === q.run) say(e.message, true); }
-    finally { if (t === q.run) { q.running = false; gates(); } }
+    finally { if (t === q.run) { q.running = false; gates(); refocus('llmRunBtn'); } }
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('llmPlanBtn').addEventListener('click', plan); $('llmRunBtn').addEventListener('click', run);
@@ -1451,6 +1456,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
   const active = () => !!x.id && (x.state === 'ready' || x.state === 'awaiting-review');
+  const scrollBox = (text, name) => { const p = el('pre', text); if (p.setAttribute) { p.setAttribute('tabindex', '0'); p.setAttribute('role', 'region'); p.setAttribute('aria-label', name); } return p; };
+  const refocus = () => { const f = document.activeElement, m = $('llmXMsg'); if ((!f || f === document.body || f.disabled) && m.focus) m.focus(); };   // the pressed button was disabled or hidden (row I6b2c)
   function gates() {
     $('llmXStart').disabled = x.busy || active();
     $('llmXStop').disabled = !active();
@@ -1468,7 +1475,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     out.appendChild(el('p', j.reminder, 'muted'));
     out.appendChild(el('p', 'Categories of data: ' + (j.categories.length ? j.categories.join(', ') : 'none') + '.'));
     if (j.notes && j.notes.length) { const ul = el('ul'); for (const n of j.notes) ul.appendChild(el('li', n)); out.appendChild(ul); }
-    out.appendChild(el('pre', JSON.stringify(j.payload, null, 2)));
+    out.appendChild(scrollBox(JSON.stringify(j.payload, null, 2), 'Exact payload that Send round would use'));
   }
   const badge = e => el('p', `Case data was sent to ${e.model} at ${e.sentAt} (disclaimer ${e.disclaimerVersion}).`, 'chip llm');
   function showAnswer(j) {
@@ -1484,7 +1491,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (j.next) {
       out.appendChild(el('p', j.next.kind === 'sql' ? `Proposed query (AI-written, not run): ${j.next.title}` : `Proposed analytic (not run): ${j.next.title}`, 'chip'));
       if (j.next.reason) out.appendChild(el('p', j.next.reason, 'muted'));
-      if (j.next.kind === 'sql') out.appendChild(el('pre', j.next.sql));
+      if (j.next.kind === 'sql') out.appendChild(scrollBox(j.next.sql, 'Proposed query text'));
     }
   }
   function showStep(n) {   // the proposed next step gets its action; nothing runs until it is clicked
@@ -1495,7 +1502,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const t = ++x.token; x.busy = true; gates();
     try { const j = await api(path, { method: 'POST', body }); if (t !== x.token) return null; return j; }
     catch (e) { if (t === x.token) { if (e.data && e.data.sent && e.data.egress) { wipe($('llmXOut')); $('llmXOut').appendChild(badge(e.data.egress)); } say(e.message, true); if (fail) fail(e); } return null; }
-    finally { if (t === x.token) { x.busy = false; gates(); } }
+    finally { if (t === x.token) { x.busy = false; gates(); refocus(); } }
   }
   async function start() {
     const rounds = Math.floor(Number($('llmXRounds').value)); if (x.busy || active()) return;
