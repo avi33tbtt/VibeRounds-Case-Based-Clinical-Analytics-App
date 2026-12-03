@@ -175,9 +175,9 @@ test('drawer: group scope sends the patient batch; a truncated domain says so; E
   const { d, calls } = await boot(p => p.startsWith('/api/explorer/patient?') ? reply(200, { ...DETAIL, truncated: { conditions: true } }) : p.startsWith('/api/explorer/patients') ? reply(200, { total: 1, patients: [row('p1', { batch: 'demo_2' })] }) : reply(200, OVERVIEW));
   d.els.exScope.value = 'group:demo'; await d.els.exSearch.fire('click');
   const tr = d.els.exBody.children[0]; assert.strictEqual(tr.tabIndex, 0);
-  for (const f of tr.listeners.keydown) await f({ key: 'Escape' });
+  for (const f of tr.listeners.keydown) await f({ key: 'Escape', preventDefault() {} });
   assert.ok(!calls.some(c => c.startsWith('/api/explorer/patient?')), 'other keys do nothing');
-  for (const f of tr.listeners.keydown) await f({ key: 'Enter' });
+  for (const f of tr.listeners.keydown) await f({ key: 'Enter', preventDefault() {} });
   await new Promise(r => setImmediate(r));
   const url = new URL('http://x' + calls.find(c => c.startsWith('/api/explorer/patient?')));
   assert.deepStrictEqual([...url.searchParams].sort(), [['batch', 'demo_2'], ['batchGroup', 'demo'], ['id', 'p1']]);
