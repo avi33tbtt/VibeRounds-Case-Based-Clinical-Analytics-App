@@ -589,16 +589,16 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <section class="tab" id="tab-workspace" role="tabpanel" hidden>
   <h2>Case workspace</h2>
   <h3 class="bkh">Case snapshot</h3>
-  <div class="exrow"><label>Case <select id="snPick" aria-label="Case shown in the snapshot" disabled></select></label><button id="snRefresh" type="button" disabled>Refresh</button></div>
+  <div class="exrow"><label>Case shown <select id="snPick" disabled></select></label><button id="snRefresh" type="button" disabled>Refresh</button></div>
   <p id="snMsg" class="muted" role="status">Add a case to the basket to see its snapshot.</p>
-  <div id="snBody" class="snbody" aria-label="Case snapshot"></div>
+  <div id="snBody" class="snbody" role="group" aria-label="Case snapshot"></div>
   <h3 class="bkh">Case basket</h3>
   <p class="muted">The cases you picked in the Patient Data Explorer. A basket holds 1 to 20 cases from one batch or group. Saved case sets keep patient ids, so they are yours alone.</p>
   <p id="bkLoaded" class="muted" role="status">No saved case set loaded.</p>
   <p id="bkEmpty" class="muted">The basket is empty. Add cases from the Patient Data Explorer.</p>
   <ul id="bkList" class="bklist" aria-label="Cases in the basket"></ul>
   <div class="exrow">
-    <label>Case set name <input id="bkName" maxlength="255" placeholder="for example Diabetes review" aria-label="Case set name"></label>
+    <label>Case set name <input id="bkName" maxlength="255" placeholder="for example Diabetes review"></label>
     <button id="bkSave" type="button" disabled>Save as new</button>
     <button id="bkUpdate" type="button" disabled>Save changes to loaded set</button>
     <button id="bkClear" type="button" disabled>Clear basket</button>
@@ -613,14 +613,14 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <h3 class="bkh">Case context</h3>
   <p class="muted">Why you are looking at this case and which part of its history matters. Only filled fields are kept. The context is saved with the loaded case set; the analysis mode is the one chosen in the header.</p>
   <div class="exrow">
-    <label>Reason for review <textarea id="ctxReason" rows="2" maxlength="1000" aria-label="Reason for review"></textarea></label>
-    <label>Focus concepts (comma separated) <input id="ctxConcepts" aria-label="Focus concepts, comma separated" placeholder="for example E11, hypertension"></label>
-    <label>Index event <input id="ctxIndex" maxlength="200" aria-label="Index event" placeholder="a diagnosis or admission"></label>
+    <label>Reason for review <textarea id="ctxReason" rows="2" maxlength="1000"></textarea></label>
+    <label>Focus concepts (comma separated) <input id="ctxConcepts" placeholder="for example E11, hypertension"></label>
+    <label>Index event <input id="ctxIndex" maxlength="200" placeholder="a diagnosis or admission"></label>
   </div>
   <div class="exrow">
-    <label>Window: days before <input id="ctxBefore" type="number" min="0" max="36500" aria-label="Window, days before the index event"></label>
-    <label>days after <input id="ctxAfter" type="number" min="0" max="36500" aria-label="Window, days after the index event"></label>
-    <label>As of <input id="ctxAsOf" type="date" aria-label="As-of date"></label>
+    <label>Window: days before <input id="ctxBefore" type="number" min="0" max="36500"></label>
+    <label>Window: days after <input id="ctxAfter" type="number" min="0" max="36500"></label>
+    <label>As-of date <input id="ctxAsOf" type="date"></label>
     <span id="ctxMode" class="chip" role="status">Mode: V2 Codes</span>
     <button id="ctxSave" type="button" disabled>Save context</button>
     <button id="ctxClear" type="button" disabled>Clear saved context</button>
@@ -629,11 +629,11 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <h3 class="bkh">Readiness</h3>
   <div class="exrow"><button id="rdRefresh" type="button" disabled>Refresh readiness</button></div>
   <p id="rdMsg" class="muted" role="status">Load or save a case set to see which analyses can run.</p>
-  <div id="rdStrip" class="rdstrip" aria-label="Readiness by analysis mode"></div>
+  <div id="rdStrip" class="rdstrip" role="group" aria-label="Readiness by analysis mode"></div>
   <div id="rdDetail" class="rddetail" aria-live="polite"></div>
   <h3 class="bkh">Intelligence panels</h3>
   <div class="exrow" role="group" aria-label="Intelligence panels">
-    <button type="button" aria-pressed="true">Templates</button>
+    <span class="chip">Templates: always shown</span>
     <button id="llmToggle" type="button" aria-pressed="false" aria-controls="llmPanel">AI (LLM)</button>
     <button type="button" disabled title="The Marketplace is locked until phase J.">Marketplace (later)</button>
   </div>
@@ -802,6 +802,13 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 .snbody { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; } .snitem { border:1px solid var(--line); border-radius:6px; padding:6px 10px; background:var(--bg); }
 .rdstrip { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; } .rdstrip button.chip { cursor:pointer; } .rddetail ul { margin:4px 0; padding-left:18px; }
 .snitem strong { display:block; font-size:12px; color:var(--muted); } .snitem ul { margin:2px 0; padding-left:18px; }
+/* row I6b1: contrast, state and touch targets for the whole workspace tab */
+#tab-workspace input, #tab-workspace select, #tab-workspace textarea, #tab-workspace button { border-color:var(--muted); }
+#tab-workspace button:disabled { border-style:dashed; cursor:default; }
+#tab-workspace button[aria-pressed="true"], #tab-workspace button[aria-expanded="true"] { border-color:var(--accent); border-width:2px; font-weight:600; }
+.snitem, .bklist li, #bkLoaded { overflow-wrap:anywhere; }
+@media (max-width: 600px), (pointer: coarse) { #tab-workspace button, #tab-workspace select, #tab-workspace textarea, #tab-workspace input:not([type="checkbox"]), #basketChip { min-height:44px; min-width:44px; } #tab-workspace input[type="checkbox"] { width:24px; height:24px; } #basketChip { display:inline-flex; align-items:center; justify-content:center; } #bkTable th, #bkTable td { padding:10px 8px; } #bkTable td button { margin-bottom:4px; } }
+@media (max-width: 600px) { #tab-workspace { padding:10px; } #tab-workspace .exrow label:not(.llmtick) { flex:1 1 140px; min-width:0; } #tab-workspace input:not([type="checkbox"]), #tab-workspace select, #tab-workspace textarea { font-size:16px; max-width:100%; } #tab-workspace .exrow label:not(.llmtick) > input:not([type="checkbox"]), #tab-workspace .exrow label:not(.llmtick) > select, #tab-workspace .exrow label:not(.llmtick) > textarea { width:100%; } }
 </style>
 <script>
 (() => {
@@ -814,6 +821,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
   const btn = (text, label, fn) => { const b = el('button', text); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
   const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const focus = n => { if (n && n.focus) n.focus(); };
+  // The saved-set table is rebuilt on every change, so focus is put back on the matching button of that set (row I6b1).
+  const focusSet = (id, text) => { const tr = $('bkBody').children[bk.sets.findIndex(s => s.id === id)]; focus(tr && Array.from(tr.children[4].children).find(b => b.textContent === text)); };
   const same = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
   // The loaded set is also published as S.caseSet {id, name} (null when none) with a `case-set-changed` event, for the context form.
   const setCurrent = c => { bk.current = c; S.caseSet = c ? { id: c.id, name: c.name } : null; document.dispatchEvent(new CustomEvent('case-set-changed', { detail: S.caseSet })); };
@@ -823,7 +833,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const list = $('bkList'); clear(list);
     for (const k of S.basket) {
       const li = el('li'); li.appendChild(el('span', idOf(k))); li.appendChild(el('span', '(' + scopeOf(k) + ')'));
-      li.appendChild(btn('Remove', 'Remove ' + idOf(k) + ' from the basket', () => { setBasket(S.basket.filter(x => x !== k)); renderBasket(); }));
+      li.appendChild(btn('Remove', 'Remove ' + idOf(k) + ' from the basket', () => {
+        const i = S.basket.indexOf(k); setBasket(S.basket.filter(x => x !== k)); renderBasket();
+        const next = $('bkList').children[Math.min(i, S.basket.length - 1)]; focus(next ? next.children[2] : $('bkName'));   // the pressed button is gone
+      }));
       list.appendChild(li);
     }
     $('bkEmpty').hidden = S.basket.length > 0;
@@ -839,13 +852,15 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       const tr = el('tr'), nameTd = el('td'), act = el('td');
       if (bk.rename === s.id) {
         const inp = el('input'); inp.value = s.name; inp.maxLength = 255; inp.setAttribute('aria-label', 'New name for ' + s.name); nameTd.appendChild(inp);
-        act.appendChild(btn('Save name', 'Save the new name', () => rename(s, inp.value))); act.appendChild(btn('Cancel', 'Cancel renaming', () => { bk.rename = null; renderSets(); }));
+        const stop = () => { bk.rename = null; renderSets(); focusSet(s.id, 'Rename'); };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); return rename(s, inp.value); } if (e.key === 'Escape') stop(); });
+        act.appendChild(btn('Save name', 'Save the new name', () => rename(s, inp.value))); act.appendChild(btn('Cancel', 'Cancel renaming', stop));
       } else {
         nameTd.textContent = s.name;
         act.appendChild(btn('Load', 'Load ' + s.name, () => load(s)));
-        act.appendChild(btn('Rename', 'Rename ' + s.name, () => { bk.rename = s.id; bk.confirm = null; renderSets(); }));
-        if (bk.confirm === s.id) { act.appendChild(btn('Confirm delete', 'Confirm deleting ' + s.name, () => remove(s))); act.appendChild(btn('Cancel', 'Cancel deleting', () => { bk.confirm = null; renderSets(); })); }
-        else act.appendChild(btn('Delete', 'Delete ' + s.name, () => { bk.confirm = s.id; renderSets(); }));
+        act.appendChild(btn('Rename', 'Rename ' + s.name, () => { bk.rename = s.id; bk.confirm = null; renderSets(); focus($('bkBody').children[bk.sets.indexOf(s)].children[0].children[0]); }));
+        if (bk.confirm === s.id) { act.appendChild(btn('Confirm delete', 'Confirm deleting ' + s.name, () => remove(s))); act.appendChild(btn('Cancel', 'Cancel deleting', () => { bk.confirm = null; renderSets(); focusSet(s.id, 'Delete'); })); }
+        else act.appendChild(btn('Delete', 'Delete ' + s.name, () => { bk.confirm = s.id; renderSets(); focusSet(s.id, 'Cancel'); }));   // focus starts on the safe choice
       }
       tr.appendChild(nameTd); tr.appendChild(el('td', s.scope)); tr.appendChild(el('td', String(s.patientCount))); tr.appendChild(el('td', (s.updatedAt || '').slice(0, 10))); tr.appendChild(act); body.appendChild(tr);
     }
@@ -882,11 +897,11 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   }
   async function rename(s, value) {
     const name = String(value).trim(); if (!name) return say('Give the case set a name.', true);
-    try { await api('/api/cases/' + s.id, { method: 'PUT', body: { name } }); if (bk.current && bk.current.id === s.id) setCurrent({ id: s.id, name }); bk.rename = null; say(`Renamed to "${name}".`); await refreshSets(); renderBasket(); }
+    try { await api('/api/cases/' + s.id, { method: 'PUT', body: { name } }); if (bk.current && bk.current.id === s.id) setCurrent({ id: s.id, name }); bk.rename = null; say(`Renamed to "${name}".`); await refreshSets(); renderBasket(); focusSet(s.id, 'Rename'); }
     catch (e) { say(e.message, true); }
   }
   async function remove(s) {
-    try { await api('/api/cases/' + s.id, { method: 'DELETE' }); if (bk.current && bk.current.id === s.id) forget(); bk.confirm = null; say(`Deleted "${s.name}". The basket was not changed.`); await refreshSets(); renderBasket(); }
+    try { await api('/api/cases/' + s.id, { method: 'DELETE' }); if (bk.current && bk.current.id === s.id) forget(); bk.confirm = null; say(`Deleted "${s.name}". The basket was not changed.`); await refreshSets(); renderBasket(); focus($('bkName')); }
     catch (e) { say(e.message, true); }
   }
   const openPanel = () => { showTab('workspace'); return refreshSets(); };
@@ -1044,7 +1059,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     for (const m of MODES) {
       const d = describe(m, rd.data.modes[m]), b = el('button', d.text); b.className = d.cls;
       b.setAttribute('type', 'button'); b.setAttribute('title', d.tip); b.setAttribute('aria-label', `${d.text}. ${d.tip.replace(/\n/g, ' ')}`);
-      b.addEventListener('click', () => { rd.open = rd.open === m ? null : m; showDetail(); });
+      b.setAttribute('aria-controls', 'rdDetail'); b.setAttribute('aria-expanded', String(rd.open === m));
+      b.addEventListener('click', () => { rd.open = rd.open === m ? null : m; Array.from(strip.children).forEach((x, i) => x.setAttribute('aria-expanded', String(rd.open === MODES[i]))); showDetail(); });
       strip.appendChild(b);
     }
     showDetail();

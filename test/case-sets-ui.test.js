@@ -152,3 +152,36 @@ test('the chip opens the Case workspace with a click or Enter or Space, and refr
   await d.els.basketChip.fire('keydown', { key: 'x' }); await d.els.basketChip.fire('keydown', { key: 'Enter' }); assert.strictEqual(calls.filter(c => c.p === '/api/cases').length, 3);
   await d.els.basketChip.fire('keydown', { key: ' ' }); assert.strictEqual(calls.filter(c => c.p === '/api/cases').length, 4);
 });
+
+// ---- row I6b1: mobile and accessibility, workspace top ----
+const wsBlock = () => index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
+
+test('I6b1 static: visible labels name the top controls, no dead toggle, touch targets and state styles are set', () => {
+  const b = wsBlock(), top = b.slice(0, b.indexOf('id="tpSuggest"'));
+  for (const id of ['snPick', 'bkName', 'ctxReason', 'ctxConcepts', 'ctxIndex', 'ctxBefore', 'ctxAfter', 'ctxAsOf']) {
+    const m = top.match(new RegExp(`<label>([^<]+)<(?:input|select|textarea) id="${id}"([^>]*)>`));
+    assert.ok(m && m[1].trim().length > 2, id); assert.doesNotMatch(m[2], /aria-label/, id);
+  }
+  assert.doesNotMatch(top, /<button type="button" aria-pressed="true">Templates/);
+  assert.match(b, /pointer: coarse[^\n]*min-height:44px/);
+  assert.match(b, /button\[aria-expanded="true"\]/);
+  assert.match(b, /input:not\(\[type="checkbox"\]\)/);
+});
+
+const focusLog = node => { const seen = { n: 0 }; node.focus = () => seen.n++; return seen; };
+
+test('I6b1: removing the last case of the basket moves focus to the case set name', async () => {
+  const { d, setBasket } = await boot(ok);
+  const name = focusLog(d.els.bkName);
+  setBasket(['batch:demo_1/p1']); d.doc.dispatchEvent({ type: 'basket-changed' });
+  await d.els.bkList.children[0].children[2].fire('click');
+  assert.strictEqual(d.els.bkList.children.length, 0); assert.strictEqual(name.n, 1);
+});
+
+test('I6b1: Escape leaves renaming without a request', async () => {
+  const { d, calls, button } = await boot(ok);
+  await button('Rename').fire('click');
+  const input = d.els.bkBody.children[0].children[0].children[0];
+  await input.fire('keydown', { key: 'Escape' });
+  assert.ok(button('Rename')); assert.deepStrictEqual(mutating(calls), []);
+});
