@@ -46,3 +46,18 @@ test('the posted Result is not changed and nothing is kept between calls', async
   const post = await setup(t), a = await (await post({ result: RESULT })).json(), b = await (await post({ result: { ...RESULT, mode: 'v4' } })).json();
   assert.strictEqual(a.report.mode, 'v2'); assert.strictEqual(b.report.mode, 'v4');
 });
+
+// ---- E5b1b: mounted in the real server, audited without the Result ----
+test('real server: POST /api/report is mounted and audited as case.report_build without the Result text', async t => {
+  const S = require('../server'), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const pool = { query: async () => ({ rows: [] }), connect: async () => { throw new Error('no db'); } };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp' }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  t.after(() => new Promise(r => srv.close(r)));
+  const secret = { ...RESULT, notes: ['secretnote-xyz'] };
+  const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/report`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ result: secret }) });
+  assert.strictEqual(res.status, 200); assert.strictEqual((await res.json()).report.notes[0], 'secretnote-xyz');
+  await new Promise(r => setTimeout(r, 100));
+  assert.deepStrictEqual(audit.map(a => a.action), ['case.report_build']);
+  assert.doesNotMatch(JSON.stringify(audit), /secretnote-xyz|batch:demo\/p1/);
+});

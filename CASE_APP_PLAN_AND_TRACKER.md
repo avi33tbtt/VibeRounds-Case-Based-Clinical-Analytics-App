@@ -13,7 +13,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
-| E Templates | 20 | 18 | E5b1b |
+| E Templates | 20 | 19 | E5b2 |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-E5b1a-2026-12-03.zip`. Repo HEAD when cloned: `a617e6c` (the tracker said `dc37dd5`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
+Last delivered zip: `case-E5b1b-2026-12-03.zip`. Repo HEAD when cloned: `a617e6c` (the tracker said `dc37dd5`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | E5b1b | case-E5b1b-2026-12-03.zip | `server.js` (mounts `report.js`), `security.js` (`case.report_build` rule), `vendor-pin.json`, `test/permissions.test.js` (1 POLICY entry), `test/audit.test.js` (1 classify check), `test/report-routes.test.js` (1 real-server test) | Not run yet (zip first), only `node --check` on the 6 files and the pin command. E4b5, E5a, E5b1a tests also not run | |
 | 2026-12-03 | E5b1a | case-E5b1a-2026-12-03.zip | `report.js` (`register`: `POST /api/report`), `test/report-routes.test.js` (5 tests). E5b1 split into E5b1a and E5b1b (mount, audit, permission, pin); E5b2 now needs E5b1b | Not run yet (zip first), only `node --check` on the 2 files | |
 | 2026-12-03 | (split) | case-E5b-split-2026-12-03.zip | E5b split into E5b1 (`POST /api/report` route, audit, permission) and E5b2 (Report tab UI); H3 and I4a now need E5b2 (tracker only). Found: no report route exists; `report.js` cannot run in the page | n/a | |
 | 2026-12-03 | E5a | case-E5a-2026-12-03.zip | `report.js` (new, pure, `--selftest`), `test/report.test.js` (10 tests). No route yet (the `/api/report` routes are not in a row; E5b UI can build from the Output Result) | Not run yet (zip first), only `node --check` on the 2 files. E4b5 test run: see its line | |
@@ -326,7 +327,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | E5b | E5a, D8a | (split 2026-12-03: `report.js` is a Node module and the page cannot load it; there is no report route (only an audit rule exists for `GET /api/report/:id`), so a route with permission, audit and matrix entries plus a UI section exceed the guard) | SPLIT | 2026-12-03 | §8, §10 | Replaced by E5b1 and E5b2. |
 | E5b1 | E5a | (split 2026-12-03: handler plus mount, audit and permission rules, vendor pin and matrix entry touch 3 source files and a vendored file; same split as E4a2) | SPLIT | 2026-12-03 | §10 | Replaced by E5b1a and E5b1b. |
 | E5b1a | E5a | `report.js` `register(app)`: stateless `POST /api/report`, body `{ result, template?: {title, status}, format? }`; Result validated, 5 MB cap, formats `report` (JSON object), `html`, `json` (downloads). Bare-app test. Not mounted. | DONE | 2026-12-03 | §10 | Bad body is 400 `BAD_REQUEST`; template metadata checked (status draft, starter, reviewed, user). Nothing stored. Tests not run yet. |
-| E5b1b | E5b1a | Mount in `server.js`; audit rule `case.report_build` for `POST /api/report` in `security.js` (accept-local, pin update); matrix entry in `test/permissions.test.js`; real-server test. | TODO |  | §10, §11 | Default permission app:access, as the other case routes. The existing `GET /api/report/:id` audit rule is unused. |
+| E5b1b | E5b1a | Mount in `server.js`; audit rule `case.report_build` for `POST /api/report` in `security.js` (accept-local, pin update); matrix entry in `test/permissions.test.js`; real-server test. | DONE | 2026-12-03 | §10, §11 | Mounted; rule has no capture, so the Result is never recorded; pin updated; matrix, audit classify and real-server tests added. Tests not run yet. |
 | E5b2 | E5b1b, D8a | Report tab UI: build the report from the Result held in Output (`S.result`), view it (text with `textContent`, tables), print button, download HTML and JSON. vm test. | TODO |  | §8 | Needs a Result in Output first. |
 
 ## PHASE F: LLM

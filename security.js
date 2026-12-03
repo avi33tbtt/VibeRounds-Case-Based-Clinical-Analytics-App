@@ -716,6 +716,7 @@ const RULES = [
   ['POST',   /^\/api\/templates\/run$/, 'case.template_run', 'analytics', { capture: 'caserun' }],   // template key, mode, number of cases
   ['POST',   /^\/api\/templates\/user$/, 'template.save', 'data'],
   ['PUT',    /^\/api\/templates\/user\/([^/]+)$/, 'template.update', 'data'],
+  ['POST',   /^\/api\/report$/, 'case.report_build', 'analytics'],   // the posted Result is not recorded; only that a report was built
   ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],
   ['POST',   /^\/api\/llm\/consent$/, 'llm.consent', 'llm'],
   ['POST',   /^\/api\/llm\/query\/plan$/, 'llm.query_request', 'external'],       // question and column names only, no patient data
