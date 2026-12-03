@@ -1,7 +1,7 @@
 'use strict';
 // Case report (tracker row E5a). Pure: no database, no network, no clock. Turns one validated Result (usually from a template run)
 // into a report object, a JSON export and a self-contained HTML export (no scripts, no external files, every value escaped).
-//   assembleReport(result, { template? })  -> { title, status, mode, asOf, cases, incomplete, summary, sections, skipped, notes, evidence, egress, prototypeNote }
+//   assembleReport(result, { template? })  -> { title, status, mode, modeName, modeNote, asOf, cases, incomplete, summary, sections, skipped, notes, evidence, egress, prototypeNote }
 //   toJson(report)  -> text (pretty JSON of the whole report, every section in full)
 //   toHtml(report)  -> text (text and table sections drawn; series, timeline and graph sections are named and left to the JSON export)
 //   register(app)   -> POST /api/report (row E5b1a; mounted by row E5b1b) and POST /api/report/case-set (row H3b)
@@ -14,6 +14,10 @@ const { validateResult } = require('./case-analytics');
 const PROTOTYPE = 'Prototype. Synthetic or de-identified, ethically approved and legally permitted data only. Not for clinical use.';
 const HTML_ROWS = 500;
 const SKIP_ID = 'steps-not-run', SUMMARY_ID = 'summary';
+// Row IR2: the mode in plain words, and in V1 / V2 a note that dates and trends need V4 (docs/REPORT-V2.md section 4).
+const MODE_NAMES = { v1: 'V1 Text', v2: 'V2 Codes', v3: 'V3 Enriched codes', v4: 'V4 Codes + time', v5: 'V5 Enriched codes + time' };
+const NO_TIME = { v1: 'text only', v2: 'codes, no dates' };
+const modeNote = m => NO_TIME[m] ? `This report was run in ${MODE_NAMES[m]} (${NO_TIME[m]}). Dates and trends need V4: run the template again in V4 to see them.` : null;
 
 function assembleReport(result, { template } = {}) {
   const v = validateResult(result); if (!v.ok) throw new TypeError('result is not valid: ' + v.errors[0]);
@@ -23,7 +27,7 @@ function assembleReport(result, { template } = {}) {
   const sections = result.sections.filter(s => s !== summary && s !== skip).map(s => ({ ...s }));
   const title = (template && typeof template.title === 'string' && template.title) || (summary && summary.title) || 'Case report';
   return {
-    title: title.slice(0, 200), status: template && template.status ? template.status : null, mode: result.mode, asOf: result.scope.asOf || null,
+    title: title.slice(0, 200), status: template && template.status ? template.status : null, mode: result.mode, modeName: MODE_NAMES[result.mode] || String(result.mode).toUpperCase(), modeNote: modeNote(result.mode), asOf: result.scope.asOf || null,
     cases: result.scope.cases.slice(), incomplete: skipped.some(s => s.Required === 'yes'), summary: summary ? summary.text : '',
     sections, skipped, notes: result.notes.slice(), evidence: result.evidence.map(e => ({ resource: e.resource, id: String(e.id) })),
     egress: { sent: result.egress.sent, categories: result.egress.categories.slice(), bytes: result.egress.bytes }, prototypeNote: PROTOTYPE,
@@ -53,6 +57,8 @@ function toHtml(report) {
     + 'table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}.warn{border:2px solid #b00;padding:6px 10px}.note,.meta{color:#555}'
     + '@media print{body{max-width:none;margin:0}section{break-inside:avoid}}</style></head><body>'
     + `<h1>${esc(report.title)}</h1><p class="meta">Mode ${esc(String(report.mode).toUpperCase())}; as of ${esc(report.asOf || 'not set')}; ${esc(report.cases.length)} case(s): ${report.cases.map(esc).join(', ')}.</p>`
+    + (report.modeName ? `<p class="meta">Data used: ${esc(report.modeName)}.</p>` : '')
+    + (report.modeNote ? `<p class="note">${esc(report.modeNote)}</p>` : '')
     + `<p class="warn">${esc(report.prototypeNote)}</p>`
     + (report.incomplete ? '<p class="warn">Incomplete: at least one required step did not run.</p>' : '')
     + (report.summary ? `<section>${para(report.summary)}</section>` : '')
@@ -163,7 +169,7 @@ function register(app) {
   });
 }
 
-module.exports = { assembleReport, toJson, toHtml, esc, PROTOTYPE, register, assembleCaseSetReport, caseSetToJson, caseSetToHtml };
+module.exports = { MODE_NAMES, assembleReport, toJson, toHtml, esc, PROTOTYPE, register, assembleCaseSetReport, caseSetToJson, caseSetToHtml };
 
 module.exports.selftest = () => {
   const assert = require('assert');
