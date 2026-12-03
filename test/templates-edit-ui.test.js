@@ -116,3 +116,35 @@ test('a server refusal (key taken) is shown and the editor stays open', async ()
   assert.match(b.d.els.tpMsg.textContent, /already have a template/); assert.strictEqual(b.d.els.tpMsg.className, 'chip bad');
   assert.ok(b.d.els.tpEditor.children.length > 0); assert.strictEqual(b.d.els.tpEdit.disabled, false);
 });
+
+// ---- row I6b2a: mobile and accessibility, template panel ----
+const focusLog = node => { const seen = { n: 0 }; node.focus = () => seen.n++; return seen; };
+
+test('I6b2a static: visible labels name the controls, the editor toggle has state, the editor is not a live region', () => {
+  const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
+  for (const id of ['tpSelect', 'tpAiConcepts']) assert.doesNotMatch(block.match(new RegExp(`id="${id}"[^>]*>`))[0], /aria-label/, id);
+  assert.match(block, /id="tpEdit" type="button" aria-expanded="false" aria-controls="tpEditor"/);
+  assert.doesNotMatch(block.match(/id="tpEditor"[^>]*>/)[0], /aria-live/);
+});
+
+test('I6b2a: Escape closes the editor, updates its state and returns focus, without a request', async () => {
+  const b = await boot(ok), back = focusLog(b.d.els.tpEdit);
+  await open(b); assert.strictEqual(b.d.els.tpEdit.attrs['aria-expanded'], 'true');
+  const before = b.calls.length;
+  for (const f of b.d.els.tpEditor.listeners.keydown) f({ key: 'Escape', preventDefault() {} });
+  assert.strictEqual(b.d.els.tpEditor.children.length, 0); assert.strictEqual(b.d.els.tpEdit.attrs['aria-expanded'], 'false');
+  assert.ok(back.n >= 1); assert.strictEqual(b.calls.length, before);
+});
+
+test('I6b2a: save works without the fake attrs property, and a bad field is marked and focused', async () => {
+  const b = await boot(ok); await open(b);
+  const key = b.find(b.d.els.tpEditor, 'data-field', 'key'), params = b.find(b.d.els.tpEditor, 'data-params', '0');
+  const save = saveBtn(b), seen = focusLog(params);
+  const strip = n => { delete n.attrs.id; for (const a of ['data-field', 'data-params', 'data-optional']) delete n.attrs[a]; n.children.forEach(strip); };
+  strip(b.d.els.tpEditor);   // a browser element has no `attrs`, so saving must not depend on it
+  key.value = 'new-one'; params.value = '{oops'; await save.fire('click');
+  assert.strictEqual(params.attrs['aria-invalid'], 'true'); assert.strictEqual(seen.n, 1);
+  params.value = '{}'; await save.fire('click'); await b.tick();
+  assert.strictEqual(b.calls.find(c => c.method === 'POST').body.template.key, 'new-one');
+});
+
