@@ -10,9 +10,18 @@
 //        LlmError from the client passes through (safe messages, no key).
 // Same prompt idea and reply format as the cohort app's `enrich-v1`, without the free-text reason (nothing stores it). Strings are record text: send only
 // strings that have candidates, and no case ids, dates or values. A proposal is a lead for a person to check, never a decision (it is stored as `proposed`, row G2a2).
+// Part 2 (row G2a2), below: proposeCodes({ pool, client, cfg, domain, strings, lookup, batch }) -> { domain, model, prompt_version, counts, results, notes, stopped }
+//   strings: 1 to 100 texts (or { text }); keyed like the cohort `normText`; repeats collapse. Strings already approved, edited or rejected are skipped (counted, never sent,
+//   never changed). Candidates come from `candidates()` (G1b). A string with no candidate is stored `proposed` without a code and NEVER sent to the model. The model
+//   chooses batch by batch (50 by default); each batch is stored as soon as it is checked, as `proposed` with model and prompt_version, by an upsert that only changes
+//   rows still `proposed` (`ON CONFLICT (domain, text_key) DO UPDATE ... WHERE status = 'proposed'`), so a decision made meanwhile is never overwritten. A model failure
+//   on the first batch throws and stores nothing; after the first batch it stops with a note and keeps what is stored. Only strings, candidate codes and the model's
+//   pick are used: no case ids, dates or values. `pool` is the MAIN pool (writes) and also serves the reference-table reads. Database text never leaves: EngineError 500.
 // Self-test:  node enrichment-propose.js --selftest
 
 const { LlmError } = require('./llm');
+const { candidates: lookupCandidates, normText } = require('./enrichment');
+const { EngineError } = require('./case-analytics');
 
 const PROMPT_VERSION = 'enrich-v1', BATCH = 50, MAX_TEXT = 500, MAX_CANDIDATES = 8, MAX_TOKENS = 4000;
 const DOMAIN_NAMES = { dx: 'diagnoses / conditions', rx: 'medications', ob: 'observations and lab tests', pr: 'procedures', al: 'allergies (the allergen)', im: 'immunizations (vaccines)' };
@@ -72,7 +81,62 @@ async function proposeBatch({ client, cfg, domain, items } = {}) {
   return { rows: cleanReply(r.text, numbered), model: r.model, usage: r.usage };
 }
 
-module.exports = { buildMessages, cleanReply, proposeBatch, PROMPT_VERSION, BATCH, DOMAIN_NAMES };
+const MAX_STRINGS = 100;
+const UPSERT = `INSERT INTO code_enrichment (domain, text_key, system, code, display, assertion, status, confidence, model, prompt_version, llm_pick)
+VALUES ($1, $2, $3, $4, $5, $6, 'proposed', $7, $8, $9, $10::jsonb)
+ON CONFLICT (domain, text_key) DO UPDATE SET system = EXCLUDED.system, code = EXCLUDED.code, display = EXCLUDED.display, assertion = EXCLUDED.assertion, confidence = EXCLUDED.confidence,
+  model = EXCLUDED.model, prompt_version = EXCLUDED.prompt_version, llm_pick = EXCLUDED.llm_pick, updated_at = NOW() WHERE code_enrichment.status = 'proposed'`;
+const DECIDED = ['approved', 'edited', 'rejected'];
+
+async function store(pool, domain, key, r, model) {
+  const picked = r && r.outcome === 'picked';
+  const pick = picked ? JSON.stringify({ system: r.system, code: r.code, display: r.display, assertion: r.assertion, confidence: r.confidence }) : null;
+  const res = await pool.query(UPSERT, [domain, key, picked ? r.system : null, picked ? r.code : null, picked ? r.display : null, picked ? r.assertion : 'confirmed', picked ? r.confidence : null, r ? model : null, r ? PROMPT_VERSION : null, pick]);
+  return res.rowCount > 0;
+}
+
+async function proposeCodes({ pool, client, cfg, domain, strings, lookup, batch = BATCH } = {}) {
+  if (!pool || typeof pool.query !== 'function') throw new EngineError(500, 'INTERNAL', 'proposeCodes needs a pool.');
+  checkDomain(domain);
+  if (!Number.isInteger(batch) || batch < 1 || batch > BATCH) throw bad(`batch must be 1 to ${BATCH}.`);
+  if (!Array.isArray(strings) || !strings.length || strings.length > MAX_STRINGS) throw bad(`strings must be a list of 1 to ${MAX_STRINGS} texts.`);
+  const keys = [], seen = new Set(); let unusable = 0;
+  for (const x of strings) {
+    const t = isObj(x) ? x.text : x;
+    if (typeof t !== 'string' || t.length > MAX_TEXT) throw bad(`Every string must be text of at most ${MAX_TEXT} characters.`);
+    const k = normText(t); if (!k) { unusable++; continue; } if (!seen.has(k)) { seen.add(k); keys.push(k); }
+  }
+  if (!keys.length) throw bad('strings has no usable text.');
+  const counts = { strings: keys.length, unusable, decidedSkipped: 0, noCandidate: 0, sent: 0, picked: 0, noPick: 0, invalidPick: 0, stored: 0, notStored: 0 }, notes = [], out = new Map();
+  let model = null, stopped = false;
+  const guard = async fn => { try { return await fn(); } catch (e) { if (e instanceof EngineError || e instanceof LlmError) throw e; throw new EngineError(500, 'INTERNAL', 'The enrichment store failed.'); } };
+  const decided = new Map((await guard(() => pool.query('SELECT text_key, status FROM code_enrichment WHERE domain = $1 AND text_key = ANY($2::text[])', [domain, keys]))).rows.map(x => [x.text_key, x.status]));
+  const open = keys.filter(k => { if (DECIDED.includes(decided.get(k))) { counts.decidedSkipped++; out.set(k, { text: k, outcome: 'decided', status: decided.get(k) }); return false; } return true; });
+  const lk = open.length ? await lookupCandidates({ pool, domain, strings: open, lookup }) : { results: [] }, byKey = new Map(lk.results.map(x => [x.text, x]));
+  const withC = [], without = [];
+  for (const k of open) { const c = byKey.get(k); (c && c.candidates.length ? withC : without).push(c && c.candidates.length ? { text: k, candidates: c.candidates } : k); }
+  for (let i = 0; i < withC.length; i += batch) {
+    const part = withC.slice(i, i + batch);
+    let r; try { r = await proposeBatch({ client, cfg, domain, items: part }); } catch (e) {
+      if (i === 0) throw e;
+      stopped = true; notes.push(`The model failed after ${i} of ${withC.length} string(s) were answered; the rest were not sent.`); break;
+    }
+    model = r.model; counts.sent += part.length;
+    for (const row of r.rows) {
+      counts[row.outcome === 'picked' ? 'picked' : row.outcome === 'no_pick' ? 'noPick' : 'invalidPick']++;
+      const ok = await guard(() => store(pool, domain, row.text, row, model)); counts[ok ? 'stored' : 'notStored']++;
+      out.set(row.text, ok ? { ...row, status: 'proposed' } : { ...row, status: 'not_stored' });
+    }
+  }
+  if (stopped) for (const x of withC.slice(counts.sent)) out.set(x.text, { text: x.text, outcome: 'not_sent', status: 'none' });
+  for (const k of without) { counts.noCandidate++; const ok = await guard(() => store(pool, domain, k, null, null)); counts[ok ? 'stored' : 'notStored']++; out.set(k, { text: k, outcome: 'no_candidate', status: ok ? 'proposed' : 'not_stored' }); }
+  if (counts.noCandidate) notes.push(`${counts.noCandidate} string(s) have no candidate code: stored without a code, not sent to the model.`);
+  if (counts.decidedSkipped) notes.push(`${counts.decidedSkipped} string(s) already have a decision and were left alone.`);
+  if (counts.notStored) notes.push(`${counts.notStored} proposal(s) were not stored because a decision was made meanwhile.`);
+  return { domain, model, prompt_version: PROMPT_VERSION, counts, results: keys.map(k => out.get(k)), notes, stopped };
+}
+
+module.exports = { buildMessages, cleanReply, proposeBatch, proposeCodes, PROMPT_VERSION, BATCH, DOMAIN_NAMES };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), { createStub } = require('./llm-stub'), { createClient } = require('./llm');
