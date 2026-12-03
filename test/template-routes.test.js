@@ -1,5 +1,5 @@
 'use strict';
-// Checks for row E4a2a: the list and suggest routes of template-routes.js, on a bare express app with a stub engine.
+// Checks for rows E4a2a and E4a2b: the list and suggest routes, on a bare express app with a stub engine, and mounted in the real server.
 const test = require('node:test');
 const assert = require('node:assert');
 const express = require('express');
@@ -65,4 +65,26 @@ test('an unreadable template folder gives a plain 500', async t => {
   const s = await setup(t, { engine: stub(), dir: path.join(__dirname, 'no-such-folder') });
   const r = await s.call('GET', '/api/templates');
   assert.strictEqual(r.status, 500); assert.doesNotMatch(JSON.stringify(r.json), /no-such-folder/);
+});
+
+test('real server: both routes are mounted, run on the real catalog and are audited without patient ids', async t => {
+  const S = require('../server'), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const client = { async query(sql, params) {
+    if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+    if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: params[0].map(patient_id => ({ patient_id })) };
+    return { rows: [] };
+  }, release() {} };
+  const pool = { query: async () => ({ rows: [] }), connect: async () => client };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp' }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  t.after(() => new Promise(r => srv.close(r)));
+  const base = `http://127.0.0.1:${srv.address().port}/api/templates`;
+  assert.strictEqual((await (await fetch(base)).json()).templates.length, 7);
+  const res = await fetch(base + '/suggest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cases: ['batch:demo/secretpatient'] }) });
+  const json = await res.json();
+  assert.strictEqual(res.status, 200, JSON.stringify(json));
+  assert.deepStrictEqual(json.cases[0].suggestions.map(x => x.key), ['data-quality', 'generic']);
+  await new Promise(r => setTimeout(r, 100));
+  assert.deepStrictEqual(audit.map(a => a.action).sort(), ['case.template_suggest', 'data.view']);
+  assert.doesNotMatch(JSON.stringify(audit), /secretpatient/);
 });
