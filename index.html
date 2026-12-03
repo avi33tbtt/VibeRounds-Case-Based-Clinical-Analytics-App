@@ -984,7 +984,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 (function () {
   // Readiness strip (row C5c): one chip per mode V1 to V5 from GET /api/cases/:id/readiness of the loaded (saved) case set. A chip says whether every
   // analytic offered in that mode can run for every case; the reasons are in its hover text and, for keyboards and touch, in the list under the strip
-  // (click or Enter). V3 and V5 are shown as "later" until phase G. Nothing is stored; page text is set with textContent.
+  // (click or Enter). V3 and V5 show like the others now (G3a4); "later" appears only if the server sends no list for a mode. Nothing is stored; page text is set with textContent.
   const MODES = ['v1', 'v2', 'v3', 'v4', 'v5'], rd = { id: null, token: 0, data: null, open: null };
   const say = (t, bad) => { const m = $('rdMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };

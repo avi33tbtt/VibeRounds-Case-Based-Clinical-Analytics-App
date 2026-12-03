@@ -61,6 +61,14 @@ test('a loaded set requests its readiness and shows five chips V1 to V5', async 
   const c = chips(); assert.strictEqual(c[1].cls, 'chip ok'); assert.strictEqual(c[3].cls, 'chip bad'); assert.strictEqual(c[0].cls, 'chip');
 });
 
+test('V3 and V5 chips show like the others when the server returns them (no "later")', async () => {
+  const modes = { v1: [], v2: [], v3: [an('a', 'Problem list', true, true)], v4: [], v5: [an('a', 'Problem list', true, false)] };
+  const { setSet, chips } = await boot(() => reply(200, readiness(modes)));
+  await setSet({ id: 7, name: 'Review' });
+  const c = chips(); assert.deepStrictEqual([c[2].text, c[2].cls, c[4].text, c[4].cls], ['V3 \u2713', 'chip ok', 'V5 \u2717', 'chip bad']);
+  assert.doesNotMatch(c.map(x => x.text).join(), /later/);
+});
+
 test('hover text and aria label carry the reasons; a partial mode shows ready/total analytics', async () => {
   const modes = { v1: [], v2: [], v4: [an('a', 'Case snapshot', true, true), an('b', 'Problem list', true, false)] };
   const { setSet, chips } = await boot(() => reply(200, readiness(modes)));

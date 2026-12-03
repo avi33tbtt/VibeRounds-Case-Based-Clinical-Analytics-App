@@ -56,7 +56,10 @@ test('per mode and analytic: offered, how many cases fit, and why not; orphans a
     const j = r.json, snap = m => j.modes[m].find(a => a.id === 'case-snapshot'), all = m => j.modes[m].find(a => a.id === 'all');
     assert.deepStrictEqual([j.caseSetId, j.scope, j.defaultMode, j.orphans], [7, 'batch:demo', 'v2', ['batch:demo/ghost']]);
     assert.deepStrictEqual(j.cases.map(c => [c.key, c.found, c.v1, c.v2, c.v4]), [['batch:demo/p1', true, true, true, true], ['batch:demo/p2', true, true, false, false], ['batch:demo/p3', true, false, true, false], ['batch:demo/ghost', false, false, false, false]]);
-    assert.deepStrictEqual(Object.keys(j.modes), ['v1', 'v2', 'v4']);
+    assert.deepStrictEqual(Object.keys(j.modes), ['v1', 'v2', 'v3', 'v4', 'v5']);
+    assert.deepStrictEqual(j.cases.map(c => [c.v3, c.v5]), [[true, true], [true, false], [true, false], [false, false]], 'V3 fits text or codes; V5 needs coded dated records');
+    assert.deepStrictEqual([snap('v3').offered, snap('v5').offered, all('v3').offered], [false, false, false]);
+    assert.match(snap('v3').reasons[0], /not offered in V3/);
     assert.deepStrictEqual(snap('v2'), { id: 'case-snapshot', title: 'Case snapshot', offered: true, ok: false, ready: 2, total: 3, missing: ['batch:demo/p2'], reasons: ['1 of 3 case(s) have no coded records, so V2 cannot run for them.'] });
     assert.deepStrictEqual([snap('v1').offered, snap('v1').ok, snap('v1').ready, snap('v1').total, snap('v4').offered], [true, false, 2, 3, true]);
     assert.deepStrictEqual(snap('v1').reasons, ['1 of 3 case(s) have no narrative text, so V1 cannot run for them.']);
@@ -121,7 +124,11 @@ test('buildReadiness: grouping of reasons, orphans, unknown mode', () => {
   assert.deepStrictEqual(buildReadiness(an, ['v2'], cs(3)).v2[0].reasons, ['3 of 3 case(s) have no coded records, so V2 cannot run for them.']);
   assert.deepStrictEqual(buildReadiness(an, ['v4'], [{ key: 'x', found: true, v1: false, v2: true, v4: false }]).v4[0].reasons, ['1 of 1 case(s) have codes but no dates, so V4 cannot run for them.']);
   assert.strictEqual(buildReadiness([{ id: 'a', title: 'A', modes: [] }], ['v2'], cs(1)).v2[0].reasons[0], 'A is not offered in V2; it offers no mode yet.');
-  assert.match(buildReadiness([{ id: 'a', title: 'A', modes: ['v3'] }], ['v3'], cs(1)).v3[0].reasons[0], /not enough data/);
+  assert.match(buildReadiness([{ id: 'a', title: 'A', modes: ['v9'] }], ['v9'], cs(1)).v9[0].reasons[0], /not offered/);
+  const en = [{ id: 'a', title: 'A', modes: ['v1', 'v2', 'v3', 'v4', 'v5'] }], c1 = { key: 'x', found: true, v1: false, v2: false, v4: false, v3: false, v5: false };
+  assert.deepStrictEqual(buildReadiness(en, ['v3', 'v5'], [c1]).v3[0].reasons, ['1 of 1 case(s) have neither coded records nor narrative text, so V3 cannot run for them.']);
+  assert.deepStrictEqual(buildReadiness(en, ['v5'], [{ ...c1, v2: true }]).v5[0].reasons, ['1 of 1 case(s) have codes but no dates, so V5 cannot run for them.']);
+  assert.strictEqual(buildReadiness(en, ['v3', 'v5'], [{ ...c1, v3: true, v5: true }]).v5[0].ok, true);
 });
 
 const DB = process.env.TEST_DATABASE_URL;

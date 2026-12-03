@@ -71,7 +71,8 @@ const shapeFull = (r, orphans) => ({ ...shapeSummary(r), keys: (r.patient_ids ||
 //   analytics: [{ id, title, modes }] from the engine catalog; cases: [{ key, found, v1, v2, v4 }] (does the data fit each mode).
 //   An analytic is ok in a mode when the mode is offered AND every case that still exists fits it. Cases gone from the data (orphans) are not counted.
 const UP = m => m.toUpperCase();
-const WHY = { v1: () => 'no narrative text', v2: () => 'no coded records', v4: c => (c.v2 ? 'codes but no dates' : 'no coded records') };
+// V3 and V5 (G3a4): enrichment can only code records the data already holds, so V3 fits a case with coded records or narrative text, and V5 a case that already has dated coded records (enriched codes are not counted before they are approved).
+const WHY = { v1: () => 'no narrative text', v2: () => 'no coded records', v3: () => 'neither coded records nor narrative text', v4: c => (c.v2 ? 'codes but no dates' : 'no coded records'), v5: c => (c.v2 ? 'codes but no dates' : 'no coded records') };
 function buildReadiness(analytics, modes, cases) {
   const live = cases.filter(c => c.found), total = live.length, out = {};
   for (const m of modes) out[m] = analytics.map(a => {
@@ -166,9 +167,10 @@ function register(app, { pool } = {}) {
       const q = EX.buildListSql(suffixes, { ids: row.patient_ids, q: null, concept: null, gender: null, ageMin: null, ageMax: null, hasDates: null, hasCodes: null, sort: 'id', limit: 1000, offset: 0 });
       const fit = new Map();                                    // a patient in several batches of a group fits a mode if any copy does
       for (const p of EX.shapeRows((await db().query(q.sql, q.params)).rows, row.batch_scope)) { const f = fit.get(p.patientId) || { v1: false, v2: false, v4: false }; for (const m of Object.keys(f)) f[m] = f[m] || p.modeFit[m]; fit.set(p.patientId, f); }
-      const cases = row.patient_ids.map(pid => ({ key: C.caseKey(row.batch_scope, pid), found: fit.has(pid), ...(fit.get(pid) || { v1: false, v2: false, v4: false }) }));
+      const withEnr = f => ({ ...f, v3: f.v1 || f.v2, v5: f.v4 });
+      const cases = row.patient_ids.map(pid => ({ key: C.caseKey(row.batch_scope, pid), found: fit.has(pid), ...withEnr(fit.get(pid) || { v1: false, v2: false, v4: false }) }));
       const analytics = (app.locals.caseAnalytics && app.locals.caseAnalytics.list()) || [];
-      const modes = A.MODES.filter(m => !A.NOT_READY.has(m));   // V3 and V5 join here in phase G (their data fit is not computed yet)
+      const modes = A.MODES.slice();   // all five; an analytic offers V3 and V5 only if it declares `enrich` (G3a2)
       res.json({ success: true, caseSetId: id, scope: row.batch_scope, defaultMode: A.DEFAULT_MODE, cases, orphans: cases.filter(c => !c.found).map(c => c.key), modes: buildReadiness(analytics, modes, cases) });
     } catch (err) { fail(res, 'case readiness failed:', err); }
   });
