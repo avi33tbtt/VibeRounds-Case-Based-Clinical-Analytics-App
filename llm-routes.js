@@ -33,6 +33,10 @@
 //   POST /api/llm/settings   body { apiKey?, model? } saved in app_settings (a saved value wins over .env) -> the same view. Audited as settings.llm_update.
 //   POST /api/llm/test       no body used: one tiny call ("Reply OK") with the saved or .env settings -> { success, ok, ms, model, error? }. No case data.
 //   The case-data master switch stays a server setting (LLM_CASE_DATA_ENABLED): it cannot be changed from here.
+//   AI case explorer, start and stop (row F6a3; nothing is sent by these), behind requireCaseData:
+//   POST /api/llm/explore/start  body { mode, rounds (1 to 20) }  ->  { success, session, reminder }     POST /api/llm/explore/stop  body { exploreId } -> { success, session }
+//   Preview of a round: POST /api/llm/case/preview with { feature: "explorer", exploreId, result, mode }: the exploration must be ready for a round and in the
+//   same mode; the reply also has round and reminder (consent is repeated for every round). Sessions: llm-explore.js, in app.locals.llmExploreStore.
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
@@ -40,6 +44,7 @@ const { caseDataEnabled, getConfig, publicView, cleanSave, saveSettings, buildPa
 const { planQuery } = require('./llm-query');
 const { EVIDENCE_FORMAT, verifyFindings } = require('./llm-evidence');
 const { createPreviewStore } = require('./llm-preview');
+const { createExploreStore } = require('./llm-explore');
 const { cleanTried, buildInstructions, parseSuggestions } = require('./llm-nextsteps');
 const { parseCaseKey } = require('./case-scope');
 const { runQuery } = require('./query-runner');
@@ -73,8 +78,9 @@ function requireCaseData({ pool, env = process.env } = {}) {
   };
 }
 
-const PREVIEW_FEATURES = ['case-summary', 'case-ask'], RESULT_FEATURES = ['insights', 'next-steps'], PREVIEW_MODES = ['v1', 'v2', 'v4'];
+const PREVIEW_FEATURES = ['case-summary', 'case-ask'], RESULT_FEATURES = ['insights', 'next-steps', 'explorer'], PREVIEW_MODES = ['v1', 'v2', 'v4'];
 const MAX_ASK = 600;
+const reminder = (round, max) => `Round ${round} of ${max}: nothing has been sent. Sending this round sends the data shown in its preview to an external AI service, under the disclaimer you accepted. Preview and check every round.`;
 const INSIGHT_INSTRUCTIONS = 'You explain the result tables of one analytics run on de-identified case data to a clinical analyst. Give short findings about what the tables show, using only those tables. Say what cannot be read from them. Rows may have been cut off. Do not diagnose or recommend treatment. ' + EVIDENCE_FORMAT;
 // A table cell that is an object or list would skip the id aliasing in llm.js, so such a result is not prepared.
 const plainCells = r => !Array.isArray(r.sections) || r.sections.every(s => !s || s.kind !== 'table' || !Array.isArray(s.rows) || s.rows.every(row => !Array.isArray(row) || row.every(c => c === null || ['string', 'number', 'boolean'].includes(typeof c))));
@@ -188,6 +194,26 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
       const tried = cleanTried(b.tried), engine = req.app.locals.caseAnalytics, catalog = engine ? engine.list() : [];
       return { instructions: buildInstructions(catalog, tried), read: s => parseSuggestions(s.text, { catalog, mode: s.preview.mode, tried }) };
     };
+    const explores = createExploreStore(); app.locals.llmExploreStore = explores;
+    const ownerOf = req => ({ userId: userIdOf(req), sessionHash: sessionHash(req) });
+    const exploreRoute = (path, act) => app.post(path, requireCaseData({ pool, env }), (req, res) => {
+      const b = req.body;
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return refuse(res, 400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+      try { res.set('Cache-Control', 'no-store'); res.json({ success: true, ...act(req, b) }); }
+      catch (err) {
+        if (err && err.name === 'ExploreError') return refuse(res, err.status, err.code, err.message);
+        logErr('LLM explore failed:', err || {}); refuse(res, 500, 'EXPLORE_FAILED', 'The exploration request failed.');
+      }
+    });
+    exploreRoute('/api/llm/explore/start', (req, b) => { const s = explores.start({ ...ownerOf(req), mode: b.mode, maxRounds: b.rounds }); return { session: s, reminder: reminder(1, s.maxRounds) }; });
+    exploreRoute('/api/llm/explore/stop', (req, b) => ({ session: explores.stop(b.exploreId, ownerOf(req)) }));
+    // A round can be previewed only while the exploration is ready for one (row F6a3). Claims nothing: row F6a4 claims the round when it sends.
+    const roundFor = (req, b) => {
+      const s = explores.get(b.exploreId, ownerOf(req));
+      if (s.state !== 'ready' || s.busy) return { status: 409, code: 'EXPLORE_NOT_READY', error: 'This exploration is not ready for a new round.' };
+      if (s.mode !== b.mode) return { status: 400, code: 'BAD_REQUEST', error: `This exploration runs in ${s.mode.toUpperCase()}.` };
+      return { round: s.rounds + 1, reminder: reminder(s.rounds + 1, s.maxRounds) };
+    };
     sendRoute({ path: '/api/llm/next-steps', feature: 'next-steps', plan: nextPlan, ask: false, failCode: 'NEXT_STEPS_FAILED', failText: 'The next steps could not be made.' });
     app.post('/api/llm/case/preview', requireCaseData({ pool, env }), async (req, res) => {
       const b = req.body;
@@ -200,6 +226,8 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
       if (!PREVIEW_MODES.includes(b.mode)) return refuse(res, 400, 'BAD_REQUEST', 'mode must be v1, v2 or v4.');
       for (const k of ['narratives', 'dateShift']) if (b[k] !== undefined && typeof b[k] !== 'boolean') return refuse(res, 400, 'BAD_REQUEST', k + ' must be true or false.');
       try {
+        const round = b.feature === 'explorer' ? roundFor(req, b) : null;
+        if (round && round.error) return refuse(res, round.status, round.code, round.error);
         const rec = onResult ? null : await loadCase(req, c.key);
         if (!onResult && !rec) return refuse(res, 404, 'CASE_NOT_FOUND', 'That case was not found.');
         const built = buildPayload({ feature: b.feature, mode: b.mode, caseRecord: rec, result: onResult ? b.result : undefined, narratives: b.narratives === true, dateShift: b.dateShift === true });
@@ -207,9 +235,10 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
         const cases = onResult ? b.result.scope.cases.length : 1;
         const previewId = previews.put({ userId: userIdOf(req), sessionHash: sessionHash(req), cases, built });
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, previewId, feature: built.feature, mode: built.mode, alias: built.alias, payload: built.payload, bytes: built.bytes, payloadHash: built.payloadHash, categories: built.categories, counts: built.counts, notes: built.notes, cases });
+        res.json({ success: true, previewId, feature: built.feature, mode: built.mode, alias: built.alias, payload: built.payload, bytes: built.bytes, payloadHash: built.payloadHash, categories: built.categories, counts: built.counts, notes: built.notes, cases, ...(round || {}) });
       } catch (err) {
         if (err && err.name === 'LlmError' && err.status === 400) return refuse(res, 400, err.code || 'LLM_BAD_PAYLOAD', err.message);
+        if (err && err.name === 'ExploreError') return refuse(res, err.status, err.code, err.message);
         logErr('LLM preview failed:', err || {});
         refuse(res, 500, 'PREVIEW_FAILED', 'The preview could not be built, so nothing was prepared.');
       }

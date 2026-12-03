@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "64f2874dd0481fa079b1a086223c4491734175cddf8344756b245df617965cd6",
-      "localEdit": "D1c2: case-analytics catalog read is audited as data.view; E4a2b, E4a3: template list, suggest and run audit rules; E5b1b: case.report_build audit rule for POST /api/report; F2a2: GET /api/llm/status is audited as data.view; F3b4: llm.query_run audit rule and caseq capture; F8a: settings:llm permission for /api/llm/settings and /api/llm/test"
+      "local": "dca56ba818523a2d9f6c6ac9afc5ab8890ac4244d94ad49a727a3e97e6624f6e",
+      "localEdit": "D1c2: case-analytics catalog read is audited as data.view; E4a2b, E4a3: template list, suggest and run audit rules; E5b1b: case.report_build audit rule for POST /api/report; F2a2: GET /api/llm/status is audited as data.view; F3b4: llm.query_run audit rule and caseq capture; F8a: settings:llm permission for /api/llm/settings and /api/llm/test; F6a3: llm.explore_start and llm.explore_stop audit rules"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
