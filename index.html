@@ -694,6 +694,19 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       <div class="exrow"><button id="llmRunBtn" type="button" disabled>Run on the basket</button></div>
     </div>
   </div>
+  <div id="llmExp" hidden>
+    <h4 class="bkh">AI case explorer</h4>
+    <p class="muted">Rounds, one at a time. Each round starts from the latest result in the Output tab: you preview exactly what would be sent, then send that round. Consent applies to every round; nothing is sent without your click on Send round. AI answers can be wrong; check them against the record. In this version the proposed next step is only shown, never run.</p>
+    <div class="exrow">
+      <label>Mode <select id="llmXMode" aria-label="Explorer mode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
+      <label>Rounds <input id="llmXRounds" type="number" min="1" max="20" value="3" aria-label="Number of rounds"></label>
+      <button id="llmXStart" type="button">Start</button><button id="llmXStop" type="button" disabled>Stop</button>
+    </div>
+    <div class="exrow"><button id="llmXPreview" type="button" disabled>Preview this round</button><button id="llmXSend" type="button" disabled>Send round</button></div>
+    <p id="llmXMsg" class="muted" role="status">Run something so a result is in the Output tab, then start.</p>
+    <div id="llmXPrev" aria-live="polite"></div>
+    <div id="llmXOut" aria-live="polite"></div>
+  </div>
 </div>
 </section>
 <style>
@@ -1124,6 +1137,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const ab = $('llmAsk'); if (ab) ab.hidden = !on;   // the ask box (row F4b2)
     const sb = $('llmSum'); if (sb) sb.hidden = !on;   // the summary box (row F4c2)
     const qb = $('llmQuery'); if (qb) qb.hidden = !on;   // the query box (row F3b5)
+    const xb = $('llmExp'); if (xb) xb.hidden = !on;   // the explorer box (row F6b1)
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
     if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' for this session.' + (st.configured ? '' : ' No AI model is set up yet.')); return; }
@@ -1251,6 +1265,87 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('llmQMode').addEventListener('change', () => drop('The mode changed: plan again.'));
     $('llmQSql').addEventListener('input', () => { q.run++; q.running = false; gates(); });
     document.addEventListener('basket-changed', () => { q.run++; q.running = false; gates(); if (q.mode) say(basket().length ? 'The basket changed. Run again for these cases.' : 'Add a case to the basket to run the query.'); });
+    gates();
+  });
+})();
+</script>
+<script>
+  // LLM panel part 3b (row F6b1): AI case explorer. Start and Stop (POST /api/llm/explore/start, stop); each round is previewed from the latest Output result
+  // (POST /api/llm/case/preview, feature explorer) and sent by id only (POST /api/llm/explore/continue). The proposed next step is shown as text and never run
+  // here (row F6b2). Model text is set with textContent only. Nothing is stored in the browser.
+(function () {
+  const x = { token: 0, id: null, state: null, busy: false, previewId: null, mode: null };
+  const say = (t, bad) => { const m = $('llmXMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const active = () => !!x.id && (x.state === 'ready' || x.state === 'awaiting-review');
+  function gates() {
+    $('llmXStart').disabled = x.busy || active();
+    $('llmXStop').disabled = !active();
+    $('llmXPreview').disabled = x.busy || x.state !== 'ready' || !S.result;
+    $('llmXSend').disabled = x.busy || !active() || !x.previewId;
+  }
+  const drop = () => { x.token++; x.busy = false; x.previewId = null; wipe($('llmXPrev')); };   // a preview or answer on screen, or still coming, belongs to the old state
+  const mark = j => { x.state = j.session.state; };
+  function showPreview(j) {
+    const out = $('llmXPrev'); wipe(out);
+    out.appendChild(el('p', `Preview only, nothing has been sent. Round ${j.round}, mode ${String(j.mode).toUpperCase()}; ${j.bytes} bytes; SHA-256 ${j.payloadHash}.`, 'chip llm'));
+    out.appendChild(el('p', j.reminder, 'muted'));
+    out.appendChild(el('p', 'Categories of data: ' + (j.categories.length ? j.categories.join(', ') : 'none') + '.'));
+    if (j.notes && j.notes.length) { const ul = el('ul'); for (const n of j.notes) ul.appendChild(el('li', n)); out.appendChild(ul); }
+    out.appendChild(el('pre', JSON.stringify(j.payload, null, 2)));
+  }
+  const badge = e => el('p', `Case data was sent to ${e.model} at ${e.sentAt} (disclaimer ${e.disclaimerVersion}).`, 'chip llm');
+  function showAnswer(j) {
+    const out = $('llmXOut'); wipe(out); out.appendChild(badge(j.egress));
+    const ul = el('ul');
+    for (const f of j.findings) {
+      const li = el('li'); li.appendChild(el('span', f.verified ? 'References found' : 'Unverified', f.verified ? 'chip' : 'chip bad')); li.appendChild(el('span', ' ' + f.text));
+      li.appendChild(el('div', f.evidence.length ? 'Cites: ' + f.evidence.map(e => `${e.resource} ${e.id}${e.found ? '' : ' (not in what was sent)'}`).join('; ') : 'Cites nothing.', 'muted'));
+      ul.appendChild(li);
+    }
+    out.appendChild(ul);
+    for (const n of j.notes) out.appendChild(el('p', n, 'muted'));
+    if (j.next) {
+      out.appendChild(el('p', j.next.kind === 'sql' ? `Proposed query (AI-written, not run): ${j.next.title}` : `Proposed analytic (not run): ${j.next.title}`, 'chip'));
+      if (j.next.reason) out.appendChild(el('p', j.next.reason, 'muted'));
+      if (j.next.kind === 'sql') out.appendChild(el('pre', j.next.sql));
+    }
+  }
+  async function call(path, body, fail) {
+    const t = ++x.token; x.busy = true; gates();
+    try { const j = await api(path, { method: 'POST', body }); if (t !== x.token) return null; return j; }
+    catch (e) { if (t === x.token) { if (e.data && e.data.sent && e.data.egress) { wipe($('llmXOut')); $('llmXOut').appendChild(badge(e.data.egress)); } say(e.message, true); if (fail) fail(e); } return null; }
+    finally { if (t === x.token) { x.busy = false; gates(); } }
+  }
+  async function start() {
+    const rounds = Math.floor(Number($('llmXRounds').value)); if (x.busy || active()) return;
+    if (!(rounds >= 1 && rounds <= 20)) { say('Rounds must be 1 to 20.', true); return; }
+    drop(); wipe($('llmXOut')); say('Starting...');
+    const j = await call('/api/llm/explore/start', { mode: $('llmXMode').value, rounds }); if (!j) return;
+    x.id = j.session.id; x.mode = j.session.mode; mark(j); say(j.reminder); gates();
+  }
+  async function stop() {
+    if (!active()) return; const id = x.id; drop();
+    const j = await call('/api/llm/explore/stop', { exploreId: id }); if (!j) return;
+    mark(j); say('The exploration is stopped. Nothing more will be sent.'); gates();
+  }
+  async function preview() {
+    if (x.busy || x.state !== 'ready' || !S.result) return; drop(); wipe($('llmXOut')); say('Preparing the preview...');
+    const j = await call('/api/llm/case/preview', { feature: 'explorer', exploreId: x.id, mode: x.mode, result: S.result }); if (!j) return;
+    x.previewId = j.previewId; showPreview(j); say('This is exactly what Send round would use. It can be used once.'); gates();
+  }
+  async function send() {
+    const id = x.previewId; if (x.busy || !active() || !id) return; wipe($('llmXOut')); say('Sending this round...');
+    const j = await call('/api/llm/explore/continue', { exploreId: x.id, previewId: id }, e => { if (e.status !== 400 && e.status !== 409) { x.previewId = null; wipe($('llmXPrev')); } }); if (!j) return;
+    x.previewId = null; wipe($('llmXPrev')); mark(j); showAnswer(j);
+    say(j.session.state === 'awaiting-review' ? 'A query is waiting for review. Reviewing it is not in this page yet: Stop ends the exploration.' : j.session.state === 'done' ? 'All rounds are used.' : `${j.counts.total} finding(s), ${j.counts.unverified} unverified. Preview the next round when ready.`);
+    gates();
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('llmXStart').addEventListener('click', start); $('llmXStop').addEventListener('click', stop);
+    $('llmXPreview').addEventListener('click', preview); $('llmXSend').addEventListener('click', send);
+    document.addEventListener('result-ready', () => { const had = !!x.previewId; if (had) { drop(); say('The result changed: preview this round again.'); } gates(); });
     gates();
   });
 })();
