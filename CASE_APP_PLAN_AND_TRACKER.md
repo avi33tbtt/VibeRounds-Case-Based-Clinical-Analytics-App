@@ -16,17 +16,18 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | E Templates | 20 | 20 | (phase done) |
 | F LLM | 47 | 39 | (phase done) |
 | G V3 / V5 enrichment | 28 | 28 | (phase done) |
-| H Multi-case | 6 | 0 | H1a |
+| H Multi-case | 6 | 1 | H1b |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-H1-split-2026-12-03.zip` (earlier zips: `case-G4-2026-12-03.zip`; `case-G3b10-2026-12-03.zip`; `case-G3b9-2026-12-03.zip`; `case-G3b8-2026-12-03.zip`; `case-G3b7-2026-12-03.zip`; `case-G3b6-2026-12-03.zip`; `case-G3b5-2026-12-03.zip`; `case-G3b4-2026-12-03.zip`; `case-G3b3-2026-12-03.zip`; `case-G3b2-2026-12-03.zip`; `case-G3b1-2026-12-03.zip`; `case-G3b-split-2026-12-03.zip`; `case-G3a5-2026-12-03.zip`; `case-G3a4-2026-12-03.zip`; `case-G3a3-2026-12-03.zip`; `case-G3a2-2026-12-03.zip`; `case-G3a1-2026-12-03.zip`; `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned: `021e505`. WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are still NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
+Last delivered zip: `case-H1a-2026-12-03.zip` (earlier zips: `case-H1-split-2026-12-03.zip`; `case-G4-2026-12-03.zip`; `case-G3b10-2026-12-03.zip`; `case-G3b9-2026-12-03.zip`; `case-G3b8-2026-12-03.zip`; `case-G3b7-2026-12-03.zip`; `case-G3b6-2026-12-03.zip`; `case-G3b5-2026-12-03.zip`; `case-G3b4-2026-12-03.zip`; `case-G3b3-2026-12-03.zip`; `case-G3b2-2026-12-03.zip`; `case-G3b1-2026-12-03.zip`; `case-G3b-split-2026-12-03.zip`; `case-G3a5-2026-12-03.zip`; `case-G3a4-2026-12-03.zip`; `case-G3a3-2026-12-03.zip`; `case-G3a2-2026-12-03.zip`; `case-G3a1-2026-12-03.zip`; `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned: `021e505`. WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are still NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | H1a | case-H1a-2026-12-03.zip | `case-multi.js` (new, pure, `--selftest`: `splitByCase`), `test/case-multi.test.js` (4 tests). Not mounted; an alias is a label, not de-identification | `node --check` and `node case-multi.js --selftest` (passed). Tests not run (zip first); G3b9, G3b10, G4 tests also not run | |
 | 2026-12-03 | (split) | case-H1-split-2026-12-03.zip | H1 split into H1a (pure per-case split), H1b (data-fit helper and route handler), H1c (mount, audit rule, pin, matrix, real-server test); H2a now needs H1c (tracker only). Found: the engine already runs a whole basket at once; the data-fit lookup sits inside the readiness route in `cases.js`; a new route needs a `security.js` rule and pin update | n/a | |
 | 2026-12-03 | G4 | case-G4-2026-12-03.zip | `smoke.js` (V3/V5 checks on the text-only case; temporary decisions from the demo dictionary, deleted afterwards), `test/smoke-enrich.test.js` (4 tests, one is readiness). Needs the G3b9 and G3b10 zips first. F7a1 files still missing from repo | `node --check` only; tests and smoke not run (zip first). G3b9 and G3b10 tests also not run | |
 | 2026-12-03 | G3b10 | case-G3b10-2026-12-03.zip | `index.html` (Enrichment box: compare analytic and mode pair, own script), `test/enrichment-compare-ui.test.js` (5 vm tests). Needs the G3b9 zip applied first. F7a1 files still missing from repo | Syntax checks of the page scripts and the test file; tests not run (zip first). G3b9 tests also not run | |
@@ -511,7 +512,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | H1 | D9b, C4c | (split 2026-12-03: a per-case result shape, a data-fit helper taken out of the readiness route, a new route, its mount, audit rule, pin and matrix entry exceed the 2-source-file guard) | SPLIT | 2026-12-03 | §5.1 row 14 | Replaced by H1a to H1c. |
-| H1a | D9b, C4c | `case-multi.js` (new, pure, `--selftest`): `splitByCase(result, keys, readiness)`: from one basket Result, per case under alias `CASE-n` (basket order) its rows of every table that has a `Case` column, the `Case` value replaced by the alias; tables without it listed as shared; per-case readiness and the cases whose readiness differs. Test. | TODO |  | §5.1 row 14 |  |
+| H1a | D9b, C4c | `case-multi.js` (new, pure, `--selftest`): `splitByCase(result, keys, readiness)`: from one basket Result, per case under alias `CASE-n` (basket order) its rows of every table that has a `Case` column, the `Case` value replaced by the alias; tables without it listed as shared; per-case readiness and the cases whose readiness differs. Test. | DONE | 2026-12-03 | §5.1 row 14 | `splitByCase`: per case rows and notes under `CASE-n`, shared sections, readiness differences per mode. Tests not run yet. |
 | H1b | H1a | `cases.js` exports the data-fit lookup of the readiness route (same behaviour); `case-multi.js` `register`: `POST /api/case-analytics/multi` `{id, cases, mode?, args?, context?}` runs through the engine (basket rules as `run`) and returns `splitByCase`. Not mounted. Test with a stub pool. | TODO |  | §5.1 row 14 |  |
 | H1c | H1b | Mount in `server.js`; audit rule in `security.js` (capture `caserun`, pin update); matrix entry; real-server test. | TODO |  | §10 |  |
 | H2a | H1c | Compare diff engine (pure): row-by-row differences; reuse cohort `compare.diffRuns` idea; test. | TODO |  |  |  |
