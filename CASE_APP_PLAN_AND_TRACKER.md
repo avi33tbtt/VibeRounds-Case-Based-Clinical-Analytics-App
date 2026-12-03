@@ -13,7 +13,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
-| E Templates | 10 | 3 | E2b |
+| E Templates | 10 | 4 | E3a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-E2a-2026-12-03.zip`. Repo HEAD when cloned: `ef7ec7f` (D7c is present; earlier snapshot said `9cfb6f8`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-E2b-2026-12-03.zip`. Repo HEAD when cloned: `ef7ec7f` (D7c is present; earlier snapshot said `9cfb6f8`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | E2b | case-E2b-2026-12-03.zip | `template-runner.js` (`assembleResult`, `runTemplateResult`; selftest extended), `test/template-result.test.js` (9 tests) | Template tests (E1a, E1b, E2a, E2b): 33 tests, 33 pass, 0 fail, Node 22; selftests pass; 11 breakage checks seen (10 caught, 1 survived, test added and caught). Not wired to a route; full suite not run; D9b still not run | |
 | 2026-12-03 | E2a | case-E2a-2026-12-03.zip | `template-runner.js` (new, `--selftest`), `test/template-runner.test.js` (8 tests) | `test/template-runner.test.js`: 8 of 8 pass, selftest passes, Node 22; 8 breakage checks seen, all caught. Engine is a stub; not wired to a route yet. Full suite not run; D9b still not run | |
 | 2026-12-03 | E1b | case-E1b-2026-12-03.zip | `templates.js` (`checkFacts`, `matchTemplate`, `suggestTemplates`; selftest extended), `test/templates-suggest.test.js` (8 tests) | `test/templates.test.js` and `test/templates-suggest.test.js`: 17 tests, 17 pass, 0 fail, Node 22; selftest passes; 6 breakage checks seen (5 caught, 1 equivalent term removed). Full suite not run; D9b still not run | |
 | 2026-12-03 | E1a | case-E1a-2026-12-03.zip (includes D9b) | `templates.js` (new, pure, `--selftest`), `test/templates.test.js` (9 tests); also the D9b files `smoke.js`, `test/smoke.test.js` | `test/templates.test.js`: 9 of 9 pass, selftest passes, Node 22; 5 breakage checks seen, all caught. D9b still NOT run (no tests, no PostgreSQL smoke) | |
@@ -286,7 +287,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | E1a | D1a | `templates.js` part 1: template JSON schema and pure validator (no code, known analytic ids and modes); selftest. | DONE | 2026-12-03 | §7.1 | `templates.js`: `validateTemplate` (shape, status, appliesWhen, steps vs catalog modes, JSON-only params, layout, narrative placeholders); no code allowed. Layout item is `{step, title?}`. |
 | E1b | E1a | `templates.js` part 2: `appliesWhen` matcher and deterministic suggestion; selftest. | DONE | 2026-12-03 | §7.1 | `templates.js`: `checkFacts`, `matchTemplate` (whole-word condition match, minData needs 1 record), `suggestTemplates` (drafts never suggested; fixed order, reasons for rejects). Facts are passed in. |
 | E2a | E1a, D2a | Template runner part 1: resolve params from case context, readiness check, run steps for the mode. | DONE | 2026-12-03 | §7.1 | `template-runner.js`: `resolveParams` ({asOf}, {indexEvent}, {window.NAME}), `planSteps` (readiness, skip codes), `runPlan`, `runTemplate`; drafts refused; engine injected. E2b builds the Result. |
-| E2b | E2a | Template runner part 2: skip-and-list steps not offered, assemble `Result` with fixed narrative placeholders. | TODO |  | §7.1 |  |
+| E2b | E2a | Template runner part 2: skip-and-list steps not offered, assemble `Result` with fixed narrative placeholders. | DONE | 2026-12-03 | §7.1 | `template-runner.js`: `assembleResult`, `runTemplateResult`: fixed narrative, layout order, `steps-not-run` table, banner by status, merged notes, evidence, egress; checked by `validateResult`. |
 | E3a | E2b | Starter templates 1 to 3 (Generic, Diabetes, Hypertension) in `templates/*.json`, `status:starter`, demo banner; validation test. | TODO |  | §7.1, §2 CD-8 |  |
 | E3b | E3a | Starter templates 4 to 7 (CKD, Medication and allergy safety, Post-admission, Data quality). | TODO |  | §7.1 |  |
 | E4a | E2b, E1b, C4c, D8a | Templates panel UI part 1: Case workspace tab, suggestions, run, show in Output. | TODO |  | §8.2 |  |
