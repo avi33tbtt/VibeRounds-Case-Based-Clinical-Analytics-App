@@ -13,7 +13,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
-| E Templates | 13 | 7 | E4a2 |
+| E Templates | 14 | 7 | E4a2a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-E4a1-2026-12-03.zip`. Repo HEAD when cloned: `f8b83b2` (E4a split is present; earlier snapshot said `06909c7`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-E4a2-split-2026-12-03.zip`. Repo HEAD when cloned: `1f6872e` (E4a1 is present; earlier snapshot said `f8b83b2`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | (split) | case-E4a2-split-2026-12-03.zip | E4a2 split into E4a2a (route handlers) and E4a2b (mount, permission, audit, vendor pin); E4a3 now needs E4a2b (tracker only) | n/a | |
 | 2026-12-03 | E4a1 | case-E4a1-2026-12-03.zip | `template-routes.js` (new, `--selftest`), `test/template-facts.test.js` (6 tests). Found: condition names from text cover chronic conditions only and are not cut at the as-of date (noted in output) | Not run yet (zip first), only `node --check`; E3a, E3b tests and D9b also not run | |
 | 2026-12-03 | (split) | case-E4a-split-2026-12-03.zip | E4a split into E4a1 (facts), E4a2 (list and suggest routes), E4a3 (run route), E4a4 (UI); E4b now needs E4a4 (tracker only). Found: no template routes exist yet | n/a | |
 | 2026-12-03 | E3b | case-E3b-2026-12-03.zip | `templates/ckd.json`, `medication-safety.json`, `post-admission.json`, `data-quality.json` (new), `test/templates-starter.test.js` (all 7 starters). Found: the context UI sets no `window`, and `indexEvent` is free text | Not run yet (zip first); E3a tests and D9b also not run | |
@@ -296,8 +297,10 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | E3b | E3a | Starter templates 4 to 7 (CKD, Medication and allergy safety, Post-admission, Data quality). | DONE | 2026-12-03 | §7.1 | `templates/{ckd,medication-safety,post-admission,data-quality}.json` (starter, no thresholds on); starter test covers all 7. Tests not run yet. |
 | E4a | E2b, E1b, C4c, D8a | (split 2026-12-03: no template routes exist; facts, a route family with permission/audit, and a UI section exceed the guard) | SPLIT | 2026-12-03 | §8.2 | Replaced by E4a1 to E4a4. |
 | E4a1 | E2b, E1b, E3b, C4c | `template-routes.js` (new): load `templates/*.json`, build suggestion facts (condition names, data counts) for a case through the case engine; test with stubs. No route yet. | DONE | 2026-12-03 | §7.1 | `template-routes.js` (`loadTemplates`, `caseFacts` from problem-list, comorbidity V1, data-quality V4), `test/template-facts.test.js`. Tests not run yet. |
-| E4a2 | E4a1 | `GET /api/templates` and `POST /api/templates/suggest`: mount in `server.js`, permission and audit rule in `security.js`; test. | TODO |  | §10 |  |
-| E4a3 | E4a2 | `POST /api/templates/run`: readiness, case context, `runTemplateResult`; permission and audit; test. | TODO |  | §7.1, §10 |  |
+| E4a2 | E4a1 | (split 2026-12-03: needs `template-routes.js`, `server.js` and the vendored `security.js` with its pin; more than 2 source files) | SPLIT | 2026-12-03 | §10 | Replaced by E4a2a and E4a2b. |
+| E4a2a | E4a1 | `template-routes.js`: `register(app, {engine})` with `GET /api/templates` and `POST /api/templates/suggest`; test on a bare express app with a stub engine. Not mounted yet. | TODO |  | §10 |  |
+| E4a2b | E4a2a | Mount in `server.js`; permission and audit rules in `security.js`, update `vendor-pin.json`; test through the real server. | TODO |  | §10 | `security.js` is vendored: record the local edit in the pin. |
+| E4a3 | E4a2b | `POST /api/templates/run`: readiness, case context, `runTemplateResult`; permission and audit; test. | TODO |  | §7.1, §10 |  |
 | E4a4 | E4a3, D8a | Templates panel UI part 1: Case workspace tab, suggestions, run, show in Output. | TODO |  | §8.2 | The context form sets no `window` (so no `sinceDate` for "what changed"). |
 | E4b | E4a4 | Templates panel UI part 2: edit params, save as user template (`case_templates` API), disabled Marketplace tab placeholder text. | TODO |  | §7.3, §8 |  |
 | E5a | E2b | `report.js`: assemble case report from template layout and skipped-step notes; JSON and HTML export; test. | TODO |  | §10 |  |
