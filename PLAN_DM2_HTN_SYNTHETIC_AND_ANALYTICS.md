@@ -103,7 +103,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
   New file with: threshold constants, helpers to read latest/series values by LOINC or text, age at as-of, drug-class lookup by RxNorm/text, and ONE tiny analytic (`dm2-hba1c-control`: latest HbA1c, band, trend, days since test) for V1/V2/V4, registered in `case-catalog.js` with the smallest possible edit. Pattern to copy: `chronic-control` (`case-catalog.js` ~line 1854) via `grep -n "controlV1\|controlMid\|controlDated"`.
   Prompt: "Task 2.1. Read only the `chronic-control` analytic code in `case-catalog.js` (grep -n, small ranges). Create `case-dm-htn.js` with helpers and `dm2-hba1c-control`, register it. Zip first, then ask about tests."
 
-- [ ] **2.2 DM2 treatment and inertia analytic** `dm2-treatment` (small-medium)
+- [x] **2.2 DM2 treatment and inertia analytic** `dm2-treatment` (small-medium)
 - [ ] **2.3 DM2 monitoring and screening analytic** `dm2-screening` (UACR, eGFR, retinal, foot, lipids overdue/due)
 - [ ] **2.4 DM2 safety analytic** `dm2-safety` (metformin vs eGFR, hypoglycaemia risk, SU with CKD)
 - [ ] **2.5 DM2 complications and CV protection analytic** `dm2-complications` (CKD/albuminuria stage, statin/ACEi/ARB/SGLT2i gaps)
@@ -144,6 +144,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-03 | 1.7 Part 1 tests (`test/synthetic-profiles.test.js`) | case-DMHTN-task1.7.zip | not yet (waiting for your yes) | |
 | 2026-12-03 | 1.8 Part 1 bundle | case-DMHTN-part1-2026-12-03.zip | not yet (waiting for your yes) | |
 | 2026-12-03 | 2.1 `case-dm-htn.js` + `dm2-hba1c-control` | case-DMHTN-task2.1.zip | not yet (waiting for your yes) | |
+| 2026-12-03 | 2.2 `dm2-treatment` | case-DMHTN-task2.2.zip | not yet (waiting for your yes) | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
@@ -153,3 +154,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - 2.1: HbA1c bands show only with `params.demoThresholds = true` (CD-8, same as `chronic-control`). Templates 2.11-2.13 must pass it if bands are wanted.
 - 2.1: registration is one spread line in `case-catalog.js`; each new analytic also needs the catalog lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` updated. `npm run smoke` part lists do not include the new analytic yet.
 - 2.1: `DRUG_CLASSES` and `ageAt` are ready for 2.2 onwards; individualised HbA1c target and testing interval are not in this small analytic.
+- 2.2: target and inertia show only with `params.demoThresholds = true` (CD-8), and inertia only in V4 (needs dates). A change = first record of a new glucose-lowering RxNorm code; medication records have no stop date or dose field, so a dose change under the same code is not seen.
+- 2.2: "advanced CKD" = ICD-10 N18.4-N18.6 or latest eGFR < 30; SNOMED-coded CKD carries no stage, so it relies on eGFR.
+- 2.2: the shared HbA1c query is capped at 2000 rows; in large baskets later cases show "not enough coded data" for inertia. Revisit before 2.14.
+- 2.2: catalog lists in the two tests updated; `npm run smoke` part lists still do not include the DM2 analytics.

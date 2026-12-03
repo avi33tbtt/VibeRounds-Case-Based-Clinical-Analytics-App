@@ -1,5 +1,5 @@
 'use strict';
-// Checks for plan task 2.1: case-dm-htn.js, analytic `dm2-hba1c-control`. Stub pool only.
+// Checks for plan tasks 2.1-2.2: case-dm-htn.js, analytics `dm2-hba1c-control` and `dm2-treatment`. Stub pool only.
 const test = require('node:test');
 const assert = require('node:assert');
 const E = require('../case-analytics');
@@ -8,11 +8,13 @@ const D = require('../case-dm-htn');
 const T = require('../terminology');
 
 const quiet = [{ patient_id: 'p1' }, { patient_id: 'p2' }];
+// Longest matching suffix wins, so one query cannot be answered with another's rows.
+const keyOf = sql => Object.keys(D.SQL).filter(x => sql.endsWith(D.SQL[x])).sort((a, b) => D.SQL[b].length - D.SQL[a].length)[0];
 function stub(rows = {}) {
   const client = { async query(sql) {
     if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
     if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: quiet };
-    const k = Object.keys(D.SQL).find(x => sql.endsWith(D.SQL[x]));
+    const k = keyOf(sql);
     return { rows: (k && rows[k]) || [] };
   }, release() {} };
   const eng = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(eng);
@@ -46,5 +48,42 @@ test('V1: written values are read, a negated mention is not', async () => {
   const rows = { ob1: [{ patient_id: 'p1', label: 'hba1c 8.2 %', n: 1 }, { patient_id: 'p2', label: 'no hba1c 9', n: 1 }] };
   const r = await stub(rows).run(req({ mode: 'v1' }));
   assert.deepStrictEqual(r.sections[1].rows, [['p1', 8.2, '%', 1]]);
+  assert.strictEqual(r.sections[0].rows[1].at(-1), 'not enough data in text');
+});
+
+const treat = (o = {}) => req({ analyticId: 'dm2-treatment', ...o });
+const rx = (code, o = {}) => ({ patient_id: 'p1', code, n: 1, ...o });
+const dxRow = code => ({ patient_id: 'p1', code, code_system: D.ICD10, n: 1 });
+
+test('dm2-treatment is registered with V1, V2 and V4', () => {
+  const a = C.ANALYTICS.find(x => x.id === 'dm2-treatment');
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v4']);
+});
+
+test('dm2-treatment V2: classes, metformin, cardio-renal gap; no coded medication says not enough coded data', async () => {
+  const r = await stub({ rx2: [rx('861007'), rx('310488'), rx(null)], dx2: [dxRow('N18.3')] }).run(treat());
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 2, 1, 'metformin, sulfonylurea', 'recorded', 'CKD', 'not recorded (gap to review)', 'coded medications found']);
+  assert.deepStrictEqual(r.sections[0].rows[1], ['p2', 0, 0, null, null, null, D.NOT_ENOUGH, D.NOT_ENOUGH]);
+});
+
+test('dm2-treatment V4: inertia without a change, none with one; no target unless asked', async () => {
+  const base = { rx4: [rx('861007', { first: '2023-01-01', last: '2024-06-01' })], pt4: [{ patient_id: 'p1', birth: '1970-01-01' }],
+    ob4: [ob(8.2, { d: '2024-01-01' }), ob(8.6, { d: '2024-04-01' })] };
+  const run = (rows, params = { demoThresholds: true }) => stub(rows).run(treat({ mode: 'v4', asOf: '2024-12-31', params }));
+  const col = (r, name) => r.sections[0].rows[0][r.sections[0].cols.indexOf(name)];
+  const a = await run(base); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
+  assert.strictEqual(col(a, 'HbA1c target (%, demo)'), 7); assert.strictEqual(col(a, 'Inertia now (demo)'), 'inertia'); assert.strictEqual(col(a, 'Past inertia pairs (demo)'), 1);
+  const b = await run({ ...base, rx4: [...base.rx4, rx('1545653', { first: '2024-05-01', last: '2024-11-01' })] });
+  assert.strictEqual(col(b, 'Inertia now (demo)'), 'change recorded');
+  const old = await run({ ...base, pt4: [{ patient_id: 'p1', birth: '1940-01-01' }], ob4: [ob(7.5, { d: '2024-01-01' }), ob(7.8, { d: '2024-04-01' })] });
+  assert.strictEqual(col(old, 'HbA1c target (%, demo)'), 8); assert.strictEqual(col(old, 'Inertia now (demo)'), 'last two results not both above target');
+  assert.strictEqual(col(await run({ ...base, rx4: [] }), 'Inertia now (demo)'), D.NOT_ENOUGH);
+  const off = await run(base, {}); assert.ok(!off.sections[0].cols.includes('Inertia now (demo)')); assert.strictEqual(off.sections.length, 2);
+});
+
+test('dm2-treatment V1: drug names are read from text, a negated mention is not', async () => {
+  const r = await stub({ rx1: [{ patient_id: 'p1', label: 'metformin daily', n: 2 }, { patient_id: 'p2', label: 'not on insulin', n: 1 }] }).run(treat({ mode: 'v1' }));
+  assert.deepStrictEqual(r.sections[1].rows, [['p1', 'metformin', 2]]);
   assert.strictEqual(r.sections[0].rows[1].at(-1), 'not enough data in text');
 });
