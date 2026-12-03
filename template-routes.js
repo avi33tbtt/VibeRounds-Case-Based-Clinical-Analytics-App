@@ -1,5 +1,6 @@
 'use strict';
-// Template routes, part 1 (tracker row E4a1): load the template files and build the suggestion facts for cases. No route yet (E4a2, E4a3).
+// Template routes (tracker rows E4a1, E4a2a): load the template files, build the suggestion facts for cases, and the list and suggest routes.
+// Not mounted in server.js yet (E4a2b adds the mount, permission and audit rules); the run route is E4a3.
 // Plan section 7.1. Nothing leaves the server. Facts come only from analytics run through the case engine (read-only, case-scoped):
 //   conditions  demo dictionary names of coded problems (problem-list: V2, or V4 when an as-of date is set), plus chronic conditions
 //               named in problem text without a negation word (comorbidity-burden V1). V1 reads no dates, so the as-of date cannot cut those.
@@ -8,7 +9,9 @@
 // Self-test:  node template-routes.js --selftest
 
 const fs = require('fs'), path = require('path');
-const { validateTemplate, knownAnalytics, FACT_LIMITS } = require('./templates');
+const { validateTemplate, knownAnalytics, suggestTemplates, FACT_LIMITS } = require('./templates');
+const { EngineError } = require('./case-analytics');
+const { parseBasketInput, parseContext } = require('./cases');
 
 const DIR = path.join(__dirname, 'templates');
 const FILE_STATUSES = ['starter', 'reviewed'], MAX_BYTES = 20000;
@@ -68,7 +71,39 @@ async function caseFacts({ engine, scope, patientIds, asOf = null }) {
   }) };
 }
 
-module.exports = { loadTemplates, caseFacts };
+// ---- Routes (E4a2a) ----
+//   GET  /api/templates           { success, templates: [template], errors: [{ file, error }] }
+//   POST /api/templates/suggest   { cases: ["batch:x/p1", ...], context?: { asOf, ... } }
+//        -> { success, asOf, cases: [{ case, data, suggestions, notSuggested, notes }], errors }
+// `cases` is a basket of case keys (same rules as the case analytics run route). Suggestions are per case. Nothing leaves the server.
+function register(app, { engine, dir = DIR } = {}) {
+  const bad = (res, m) => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
+  const fail = (res, what, e) => {
+    if (e instanceof EngineError) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+    const l = app.locals.logger || console; if (l.error) l.error(what, e && e.message);
+    res.status(500).json({ success: false, error: 'The templates request failed.', code: 'INTERNAL' });
+  };
+
+  app.get('/api/templates', (req, res) => {
+    try { res.json({ success: true, ...loadTemplates(dir) }); } catch (e) { fail(res, 'template list failed:', e); }
+  });
+
+  app.post('/api/templates/suggest', async (req, res) => {
+    const b = req.body;
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return bad(res, 'Send a JSON object.');
+    if (!Array.isArray(b.cases)) return bad(res, 'cases must be a list of case keys.');
+    const basket = parseBasketInput({ keys: b.cases }); if (basket.error) return bad(res, basket.error);
+    let ctx = {};
+    if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context; }
+    try {
+      const asOf = ctx.asOf || null, { templates, errors } = loadTemplates(dir);
+      const facts = await caseFacts({ engine: engine || app.locals.caseAnalytics, scope: basket.scope, patientIds: basket.patientIds, asOf });
+      res.json({ success: true, asOf, errors, cases: facts.cases.map(c => ({ case: c.case, data: c.facts.data, ...suggestTemplates(templates, c.facts), notes: c.notes })) });
+    } catch (e) { fail(res, 'template suggestion failed:', e); }
+  });
+}
+
+module.exports = { loadTemplates, caseFacts, register };
 
 module.exports.selftest = async () => {
   const assert = require('assert');
