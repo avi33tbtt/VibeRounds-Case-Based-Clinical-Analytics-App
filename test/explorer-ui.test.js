@@ -307,3 +307,39 @@ test('timeline: first and last dates sit at the chart ends; bad types and bad da
   fail = true; await c.d.els.exBody.children[0].fire('click');
   assert.strictEqual(c.d.els.exTimeline.children.length, 0); assert.strictEqual(c.d.els.exTimeNote.textContent, ''); assert.strictEqual(c.d.els.exAdd.disabled, true);
 });
+
+// ---- row I6a: mobile and accessibility ----
+const exBlock = () => index.slice(index.indexOf('<!-- BEGIN:explorer -->'), index.indexOf('<!-- END:explorer -->'));
+
+test('I6a static: visible labels name the filters, the pager comes before the preview, touch targets are set', () => {
+  const b = exBlock();
+  for (const m of b.matchAll(/<label>([^<]*)<(?:input|select) ([^>]*)>/g)) { assert.ok(m[1].trim().length > 2, m[2]); assert.doesNotMatch(m[2], /aria-label/); }
+  assert.ok(b.indexOf('id="exNext"') < b.indexOf('id="exDrawer"'));
+  assert.match(b, /pointer: coarse[^\n]*min-height:44px/);
+  assert.doesNotMatch(b, /\.fit\.off \{[^}]*opacity/);
+});
+
+test('I6a: a row opens with Space, richness and mode fit have names, Escape closes and returns focus to the row', async () => {
+  const detail = { patient: { caseKey: 'batch:demo_1/p1' }, counts: {}, timeline: [] };
+  const { d } = await boot(p => p.startsWith('/api/explorer/patients') ? reply(200, { total: 1, patients: [rich('p1', { labs: 2 }, { v1: true })] }) : p.startsWith('/api/explorer/patient?') ? reply(200, detail) : reply(200, OVERVIEW));
+  d.els.exScope.value = 'batch:demo_1'; await d.els.exSearch.fire('click');
+  const tr = d.els.exBody.children[0], cells = tr.children;
+  assert.match(cells[5].children[0].attrs['aria-label'], /Labs: 2/);
+  assert.strictEqual(cells[6].children[1].attrs['aria-label'], 'V2 not available for this patient');
+  let focused = 0, stopped = 0; tr.focus = () => focused++;
+  for (const f of tr.listeners.keydown) f({ key: ' ', preventDefault() { stopped++; } });
+  await new Promise(r => setImmediate(r));
+  assert.strictEqual(stopped, 1); assert.strictEqual(d.els.exDrawer.hidden, false);
+  for (const f of d.els.exDrawer.listeners.keydown) f({ key: 'Escape' });
+  assert.strictEqual(d.els.exDrawer.hidden, true); assert.strictEqual(focused, 1);
+});
+
+test('I6a: record tabs are one tab stop and the arrow keys move between them', async () => {
+  const { d } = await boot(p => p.startsWith('/api/explorer/patients') ? reply(200, { total: 1, patients: [row('p1')] }) : p.startsWith('/api/explorer/patient?') ? reply(200, { patient: {}, counts: {}, timeline: [] }) : reply(200, OVERVIEW));
+  d.els.exScope.value = 'batch:demo_1'; await d.els.exSearch.fire('click');
+  await d.els.exBody.children[0].fire('click'); await new Promise(r => setImmediate(r));
+  const tabs = () => d.els.exTabs.children;
+  assert.deepStrictEqual(tabs().map(b => b.tabIndex), [0, -1, -1, -1, -1, -1, -1]);
+  for (const f of tabs()[0].listeners.keydown) f({ key: 'ArrowLeft', preventDefault() {} });
+  assert.strictEqual(tabs()[6].attrs['aria-selected'], 'true'); assert.strictEqual(tabs()[6].tabIndex, 0);
+});

@@ -382,43 +382,49 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <h2>Patient Data Explorer</h2>
   <p class="muted">Find and choose cases. Every list is recorded in the audit log as a patient-data read.</p>
   <div class="exrow">
-    <label>Scope <select id="exScope" aria-label="Batch or batch group"><option value="">Choose a batch or group</option></select></label>
-    <label>Search <input id="exQ" type="search" maxlength="64" placeholder="id or text" aria-label="Free text search"></label>
-    <label>Concept <input id="exConcept" maxlength="64" placeholder="code or name" aria-label="Concept code or name"></label>
-    <label>Sex <select id="exGender" aria-label="Sex"><option value="">Any</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option><option value="unknown">Unknown</option></select></label>
-    <label>Age from <input id="exAgeMin" type="number" min="0" max="130" aria-label="Minimum age"></label>
-    <label>to <input id="exAgeMax" type="number" min="0" max="130" aria-label="Maximum age"></label>
-    <label>Has dates <select id="exHasDates" aria-label="Has dates"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
-    <label>Has codes <select id="exHasCodes" aria-label="Has codes"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
-    <label>Sort <select id="exSort" aria-label="Sort order"><option value="">Patient id</option><option value="richness">Richness (most records first)</option></select></label>
+    <label>Scope <select id="exScope"><option value="">Choose a batch or group</option></select></label>
+    <label>Search <input id="exQ" type="search" maxlength="64" placeholder="id or text"></label>
+    <label>Concept <input id="exConcept" maxlength="64" placeholder="code or name"></label>
+    <label>Sex <select id="exGender"><option value="">Any</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option><option value="unknown">Unknown</option></select></label>
+    <label>Age from <input id="exAgeMin" type="number" min="0" max="130"></label>
+    <label>Age to <input id="exAgeMax" type="number" min="0" max="130"></label>
+    <label>Has dates <select id="exHasDates"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
+    <label>Has codes <select id="exHasCodes"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
+    <label>Sort <select id="exSort"><option value="">Patient id</option><option value="richness">Richness (most records first)</option></select></label>
     <button id="exSearch" type="button">Search</button>
   </div>
   <p id="exMsg" class="muted" role="status">Choose a scope to list patients.</p>
-  <div class="extable"><table id="exTable">
+  <p id="exHint" class="muted">Select a patient row (click, tap, Enter or Space) to preview the record. Escape closes the preview.</p>
+  <div class="extable"><table id="exTable" aria-label="Patients" aria-describedby="exHint">
     <thead><tr><th scope="col">Patient</th><th scope="col">Batch</th><th scope="col">Age</th><th scope="col">Sex</th><th scope="col">Records</th><th scope="col">Richness</th><th scope="col">Mode fit</th></tr></thead>
     <tbody id="exBody"></tbody>
   </table></div>
+  <div class="exrow"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted" role="status"></span><button id="exNext" type="button" disabled>Next</button></div>
   <aside id="exDrawer" class="exdrawer" aria-label="Patient record preview" hidden>
     <div class="exrow"><strong id="exDrawerTitle">Patient</strong><button id="exClose" type="button">Close</button></div>
     <div class="exrow"><button id="exAdd" type="button" disabled>Add to basket</button><button id="exOpen" type="button" disabled>Open as single case</button><span id="exBasketMsg" class="muted" role="status"></span></div>
-    <div id="exTimeline" class="extable" aria-label="Timeline of dated records"></div>
+    <div id="exTimeline" class="extable" role="group" aria-label="Timeline of dated records"></div>
     <p id="exTimeNote" class="muted"></p>
     <p id="exRecMsg" class="muted" role="status"></p>
     <div id="exTabs" class="exrow" role="tablist" aria-label="Record domains"></div>
     <div class="extable"><table><thead><tr id="exRecHead"></tr></thead><tbody id="exRecBody"></tbody></table></div>
   </aside>
-  <div class="exrow"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted"></span><button id="exNext" type="button" disabled>Next</button></div>
 </section>
 <style>
 .exrow { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:end; margin:8px 0; } .exrow label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:2px; }
 .exrow input[type="number"] { width:70px; } .extable { overflow-x:auto; } #exTable { border-collapse:collapse; width:100%; } #exTable th, #exTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
 .exbars { display:flex; gap:3px; align-items:flex-end; height:22px; } .exbar { width:10px; background:var(--accent); min-height:2px; border-radius:2px 2px 0 0; }
-.fit { margin-right:3px; } .fit.off { opacity:.45; text-decoration:line-through; }
+.fit { margin-right:3px; } .fit.off { text-decoration:line-through; border-style:dashed; }
 .exdrawer { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:10px 0; background:var(--bg); } .exdrawer th, .exdrawer td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); }
 .tl-lane { stroke:var(--line); } .tl-text { fill:var(--muted); font-size:10px; } .tl-dot { stroke:var(--panel); stroke-width:1; }
 .tl-condition { fill:#b42318; } .tl-medication { fill:#1f6feb; } .tl-lab { fill:#1a7f37; } .tl-procedure { fill:#9a6700; } .tl-encounter { fill:#8250df; } .tl-immunization { fill:#0a7d8c; }
 .exdrawer button[aria-selected="true"] { border-color:var(--accent); font-weight:600; }
 #exBody tr { cursor:pointer; } #exBody tr:hover { background:var(--bg); }
+#tab-explorer input, #tab-explorer select, #tab-explorer button { border-color:var(--muted); }
+#tab-explorer button:disabled { border-style:dashed; cursor:default; }
+@media (prefers-color-scheme: dark) { .tl-condition { fill:#f85149; } .tl-medication { fill:#58a6ff; } .tl-lab { fill:#3fb950; } .tl-procedure { fill:#e3b341; } .tl-encounter { fill:#bc8cff; } .tl-immunization { fill:#39c5cf; } }
+@media (max-width: 600px), (pointer: coarse) { #tab-explorer input, #tab-explorer select, #tab-explorer button { min-height:44px; min-width:44px; } #exTable th, #exTable td { padding:12px 8px; } }
+@media (max-width: 600px) { #tab-explorer { padding:10px; } #tab-explorer .exrow label { flex:1 1 140px; } #tab-explorer .exrow input, #tab-explorer .exrow select { width:100%; font-size:16px; } #exTimeline svg { min-width:560px; } }
 </style>
 <script>
 (() => {
@@ -431,12 +437,13 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   function richnessCell(tr, c, max) {
     const td = document.createElement('td'), box = document.createElement('div');
     box.className = 'exbars'; box.title = BARS.map(([k, n]) => `${n}: ${c[k] || 0}`).join(', ');
+    box.setAttribute('role', 'img'); box.setAttribute('aria-label', box.title);
     for (const [k] of BARS) { const b = document.createElement('div'); b.className = 'exbar'; b.style.height = (max[k] ? Math.round(100 * (c[k] || 0) / max[k]) : 0) + '%'; box.appendChild(b); }
     td.appendChild(box); tr.appendChild(td);
   }
   function fitCell(tr, fit) {
     const td = document.createElement('td');
-    for (const [k, n] of FITS) { const ok = !!(fit && fit[k]), c = document.createElement('span'); c.className = 'chip fit' + (ok ? ' ok' : ' off'); c.textContent = n; c.title = n + (ok ? ' ready' : ' not available for this patient'); td.appendChild(c); }
+    for (const [k, n] of FITS) { const ok = !!(fit && fit[k]), c = document.createElement('span'); c.className = 'chip fit' + (ok ? ' ok' : ' off'); c.textContent = n; c.title = n + (ok ? ' ready' : ' not available for this patient'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', c.title); td.appendChild(c); }
     tr.appendChild(td);
   }
   // Record tabs: domain key (as the server names it), label, then [column title, field reader] pairs. Text only.
@@ -457,8 +464,14 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const box = $('exTabs'); clear(box);
     for (const [k, label] of TABS) {
       const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === dr.tab));
-      b.textContent = `${label} (${(dr.rec.counts && dr.rec.counts[k]) || 0})`; b.addEventListener('click', () => { dr.tab = k; drawRecords(); }); box.appendChild(b);
+      b.tabIndex = k === dr.tab ? 0 : -1; b.textContent = `${label} (${(dr.rec.counts && dr.rec.counts[k]) || 0})`; b.addEventListener('click', () => pickTab(k)); b.addEventListener('keydown', e => tabKey(e, k)); box.appendChild(b);
     }
+  }
+  function pickTab(k) { dr.tab = k; drawRecords(); const b = $('exTabs').children[TABS.findIndex(t => t[0] === k)]; if (b && b.focus) b.focus(); }
+  function tabKey(e, k) {
+    const i = TABS.findIndex(t => t[0] === k), n = TABS.length, to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault(); pickTab(TABS[to][0]);
   }
   function drawRecords() {
     drawTabs();
@@ -502,11 +515,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     setBasket([...S.basket, key]); bmsg(`Added. ${S.basket.length} in the basket.`); return true;
   }
   function openSingle() { const key = keyOf(); if (!key) { bmsg('This patient cannot be opened as a case (id not usable as a case key).'); return; } setBasket([key]); bmsg('Opened as a single case.'); showTab('workspace'); }
-  async function openPatient(p, scope) {
+  function closeDrawer() { dr.token++; $('exDrawer').hidden = true; const f = dr.from; dr.from = null; if (f && f.focus) f.focus(); }
+  async function openPatient(p, scope, from) {
     const t = ++dr.token, i = scope.indexOf(':'), q = new URLSearchParams();
     q.set('id', p.patientId); q.set(scope.slice(0, i) === 'group' ? 'batchGroup' : 'batchId', scope.slice(i + 1));
     if (scope.slice(0, i) === 'group' && p.batch) q.set('batch', p.batch);
-    $('exDrawer').hidden = false; $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; $('exAdd').disabled = true; $('exOpen').disabled = true;
+    dr.from = from || null; $('exDrawer').hidden = false; if ($('exClose').focus) $('exClose').focus(); $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; $('exAdd').disabled = true; $('exOpen').disabled = true;
     try {
       const r = await api('/api/explorer/patient?' + q.toString());
       if (t !== dr.token) return;                 // a newer click won
@@ -546,7 +560,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
         cell(tr, p.patientId + (p.inMultipleBatches ? ' (several batches)' : '')); cell(tr, p.batch || ''); cell(tr, p.ageYears === null ? '' : String(p.ageYears));
         cell(tr, p.gender || ''); cell(tr, String(p.counts ? p.counts.records : 0));
         richnessCell(tr, p.counts || {}, max); fitCell(tr, p.modeFit);
-        tr.tabIndex = 0; const sc = ex.loadedScope, open = () => openPatient(p, sc); tr.addEventListener('click', open); tr.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
+        tr.tabIndex = 0; const sc = ex.loadedScope, open = () => openPatient(p, sc, tr); tr.addEventListener('click', open); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
         body.appendChild(tr);
       }
       ex.total = r.total || 0;
@@ -560,7 +574,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   document.addEventListener('DOMContentLoaded', () => {
     $('exSearch').addEventListener('click', search);
     $('exAdd').addEventListener('click', addToBasket); $('exOpen').addEventListener('click', openSingle);
-    $('exClose').addEventListener('click', () => { dr.token++; $('exDrawer').hidden = true; });
+    $('exClose').addEventListener('click', closeDrawer);
+    $('exDrawer').addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
     $('exScope').addEventListener('change', search);
     $('exPrev').addEventListener('click', () => { ex.offset = Math.max(0, ex.offset - PAGE); return load(); });
     $('exNext').addEventListener('click', () => { ex.offset += PAGE; return load(); });
