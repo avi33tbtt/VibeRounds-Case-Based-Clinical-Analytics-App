@@ -297,3 +297,21 @@ test('upload: a file with markup in text is shown as text; static: no innerHTML 
   assert.strictEqual(h.d.els.outNotes.children[0].textContent, '<script>x</script>');
   assert.doesNotMatch(index.slice(index.indexOf('<!-- BEGIN:output -->'), index.indexOf('<!-- END:output -->')), /innerHTML|localStorage|sessionStorage|fetch\(|api\(/);
 });
+
+// ---- row I6b4: mobile and accessibility, Output ----
+test('I6b4: section headings and buttons are named and keep their state; tables are keyboard regions with column headers', async () => {
+  const { d, show } = await boot(); show(result());
+  const first = d.els.outSections.children[0], all = walk(first);
+  const btn = all.find(x => x.tag === 'button'), head = all.find(x => x.tag === 'strong');
+  assert.strictEqual(head.attrs.role, 'heading'); assert.strictEqual(btn.attrs['aria-label'], 'Hide section: Problems'); assert.strictEqual(btn.attrs['aria-expanded'], 'true');
+  btn.click(); assert.strictEqual(btn.attrs['aria-label'], 'Show section: Problems'); assert.strictEqual(btn.attrs['aria-expanded'], 'false');
+  assert.ok(all.filter(x => x.tag === 'th').every(x => x.attrs.scope === 'col'));
+  assert.ok(all.some(x => x.attrs.role === 'region' && x.attrs.tabindex === '0'));
+});
+
+test('I6b4: chart values are also listed as text', async () => {
+  const { d, show } = await boot();
+  show(result({ sections: [{ id: 's', title: 'HbA1c', kind: 'series', chart: 'line', series: [{ name: 'HbA1c', points: [{ x: '2026-01-01', y: 7.1 }] }] }] }));
+  assert.ok(walk(d.els.outSections).some(x => x.tag === 'li' && x.textContent === 'HbA1c: 2026-01-01, 7.1'));
+});
+
