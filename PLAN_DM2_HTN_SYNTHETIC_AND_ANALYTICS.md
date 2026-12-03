@@ -107,7 +107,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - [x] **2.3 DM2 monitoring and screening analytic** `dm2-screening` (UACR, eGFR, retinal, foot, lipids overdue/due)
 - [x] **2.4 DM2 safety analytic** `dm2-safety` (metformin vs eGFR, hypoglycaemia risk, SU with CKD)
 - [x] **2.5 DM2 complications and CV protection analytic** `dm2-complications` (CKD/albuminuria stage, statin/ACEi/ARB/SGLT2i gaps)
-- [ ] **2.6 HTN BP control analytic** `htn-bp-control`
+- [x] **2.6 HTN BP control analytic** `htn-bp-control`
 - [ ] **2.7 HTN treatment analytic** `htn-treatment` (classes, resistant HTN, inertia, dual RAAS)
 - [ ] **2.8 HTN monitoring and safety analytic** `htn-safety` (K and creatinine after ACEi/ARB, eGFR drop, electrolytes)
 - [ ] **2.9 HTN target-organ and follow-up analytic** `htn-risk-followup`
@@ -148,6 +148,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-03 | 2.3 `dm2-screening` | case-DMHTN-task2.3.zip | not yet (waiting for your yes) | |
 | 2026-12-03 | 2.4 `dm2-safety` | case-DMHTN-task2.4.zip | selftest only (`node case-dm-htn.js --selftest`); test files not run | |
 | 2026-12-04 | 2.5 `dm2-complications` | case-DMHTN-task2.5.zip | selftest + `node --test test/case-dm-htn.test.js` (21 pass, run once to check probed values); other test files not run | |
+| 2026-12-04 | 2.6 `htn-bp-control` | case-DMHTN-task2.6.zip | selftest + `node --test test/case-dm-htn.test.js` (25 pass, run to check probed values); other test files not run | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
@@ -174,3 +175,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - 2.5: V4 uses the latest eGFR / UACR / LDL / BMI on or before the as-of date (new queries `uc4`, `ld4`, `bm4`, reuse `egd4`; one row per patient). V2 uses the LOWEST eGFR and HIGHEST UACR ever (undated, a prompt only); the age-based statin rule and the LDL goal need dates and are not judged in V2. V1 judges nothing.
 - 2.5: hypertension for the ACEi / ARB rule = SNOMED 38341003 or ICD-10 I10-I16. Obesity = coded (SNOMED 414916001 / E66) or latest BMI >= 30. SGLT2i / GLP1-RA reuses the 2.2 rule (CKD coded or eGFR < 60, HF, ASCVD). Aspirin is flagged when recorded without ASCVD coded (review prompt, not an instruction).
 - 2.5: no coded medication -> the drug checks say "not enough coded data" (absence cannot be told from missing data). `npm run smoke` part lists still do not include the DM2 analytics. Catalog lists updated in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js`; 5 new tests in `test/case-dm-htn.test.js`.
+- 2.6: judgements show only with `params.demoThresholds = true` (CD-8). `params.bpGoal` = '130/80' (default) or '140/90' (else 400). At goal = systolic AND diastolic both below the goal. Stage (normal / elevated / stage 1 / stage 2 / severe above 180/120) is by the latest reading, demo values in `THRESHOLDS` (`bpGoals`, `bpMeanN` 3, `bpTrendDelta` 5 mmHg, `bpSevere`), clinician review needed.
+- 2.6: V4 pairs systolic and diastolic by day (daily mean); days with only one are counted, not used. Mean = last 3 paired days. Time to control = days from the first above-goal reading to the first later at-goal reading ("not controlled yet" / "never above goal" otherwise). Share at goal is over all paired days up to the as-of date.
+- 2.6: V2 has no dates: counts, lowest, highest, and (with thresholds) systolic and diastolic shares below goal counted separately, not paired. V1 reads "bp 150/92" pairs and a number after "systolic" / "diastolic"; it judges only the written pair (goal yes / no).
+- 2.6: unlike 2.2, the V4 BP query is cut off at 2000 rows like the others, but cases after the cut are shown as "not read (row limit reached)" instead of guessing. Home vs clinic BP, measurement setting and "BP measured at last 3 encounters" are not distinguished (2.9 follow-up). Catalog lists updated in the two tests; `npm run smoke` part lists still do not include the new analytics.

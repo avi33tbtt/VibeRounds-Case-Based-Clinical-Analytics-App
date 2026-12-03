@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.5: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` and `dm2-complications`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.6: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications` and `htn-bp-control`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -722,17 +722,148 @@ async function complV4(params, ctx) {
   section('detail', 'Complications and cardiovascular drug records', ['Case', 'Kind', 'Name', 'First record', 'Last record'], detail)], notes };
 }
 
+// ---- Analytic: htn-bp-control ----
+// Blood pressure control. Judgements (stage, goal, share at goal, time to control) show only with params.demoThresholds = true (CD-8).
+// params.bpGoal picks the goal: '130/80' (default) or '140/90'. At goal = systolic AND diastolic below the goal.
+Object.assign(THRESHOLDS, {
+  bpGoals: { '130/80': { s: 130, d: 80 }, '140/90': { s: 140, d: 90 } },
+  bpGoalDefault: '130/80',
+  bpMeanN: 3,                                     // mean of the last N blood pressure days
+  bpTrendDelta: 5,                                // mmHg: a smaller change in systolic (last minus first of the last trendPoints days) is "stable"
+  bpSevere: { s: 180, d: 120 }                    // above either: severe
+});
+const SBP = T.LABS.sbp, DBP = T.LABS.dbp, BP_IN = `code IN ('${SBP.code}', '${DBP.code}')`;   // dictionary constants only
+Object.assign(SQL, {
+  bp2: `SELECT patient_id, code, code_system, unit, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${BP_IN} GROUP BY patient_id, code, code_system, unit, value ORDER BY patient_id, code, value ${LIMIT}`,
+  bp4: `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${BP_IN} GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, effective_date::date, code, value ${LIMIT}`
+});
+const BP_TITLE = 'Hypertension: blood pressure control';
+const round1 = v => Math.round(v * 10) / 10;
+function bpGoalOf(params) {
+  const g = params && params.bpGoal;
+  if (g === undefined || g === null) return THRESHOLDS.bpGoalDefault;
+  if (Object.prototype.hasOwnProperty.call(THRESHOLDS.bpGoals, g)) return g;
+  throw new EngineError(400, 'BAD_REQUEST', `bpGoal must be one of ${Object.keys(THRESHOLDS.bpGoals).join(', ')} (or left out).`);
+}
+const atBpGoal = (s, d, goal) => s < THRESHOLDS.bpGoals[goal].s && d < THRESHOLDS.bpGoals[goal].d;
+function bpStage(s, d) {
+  if (s > THRESHOLDS.bpSevere.s || d > THRESHOLDS.bpSevere.d) return `severe (above ${THRESHOLDS.bpSevere.s}/${THRESHOLDS.bpSevere.d})`;
+  if (s >= 140 || d >= 90) return 'stage 2';
+  if (s >= 130 || d >= 80) return 'stage 1';
+  return s >= 120 ? 'elevated' : 'normal';
+}
+// Days that have both a systolic and a diastolic result (each day's results are already one mean per day), oldest first.
+function pairDays(rows, asOf) {
+  const s = seriesOf(rows, SBP, asOf), d = seriesOf(rows, DBP, asOf), dm = new Map(d.points.map(p => [p.d, p.v]));
+  const pairs = s.points.filter(p => dm.has(p.d)).map(p => ({ d: p.d, s: p.v, dd: dm.get(p.d) }));
+  return { pairs, single: s.points.length + d.points.length - 2 * pairs.length, after: s.after + d.after, undated: s.undated + d.undated, otherUnit: s.otherUnit + d.otherUnit };
+}
+function bpTrend(pairs) {
+  const p = pairs.slice(-THRESHOLDS.trendPoints); if (p.length < 2) return null;
+  const delta = p[p.length - 1].s - p[0].s;
+  return Math.abs(delta) < THRESHOLDS.bpTrendDelta ? 'stable' : delta > 0 ? 'rising' : 'falling';
+}
+function timeToControl(pairs, goal) {
+  const i = pairs.findIndex(p => !atBpGoal(p.s, p.dd, goal)); if (i < 0) return 'never above goal';
+  const j = pairs.findIndex((p, k) => k > i && atBpGoal(p.s, p.dd, goal));
+  return j < 0 ? 'not controlled yet' : daysBetween(pairs[i].d, pairs[j].d);
+}
+const bpNote = (on, goal) => (on
+  ? `DEMO thresholds are ON, clinician review needed: goal below ${goal} mmHg (systolic and diastolic both below it; choose with params.bpGoal = '130/80' or '140/90'); stage: normal below 120/80, elevated 120-129 and below 80, stage 1 130-139 or 80-89, stage 2 140+ or 90+, severe above ${THRESHOLDS.bpSevere.s}/${THRESHOLDS.bpSevere.d}.`
+  : 'Demo thresholds are OFF (CD-8): no stage, goal or share at goal is judged. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
+const countHtn = rows => rows.filter(r => hasCondition(r, HTN)).reduce((a, r) => a + r.n, 0);
+
+async function bpV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const sys = [], dia = []; let named = 0;
+    for (const r of ob.get(id) || []) {
+      const pair = mention(r.label, ['bp', 'blood pressure']);
+      if (pair !== null) {
+        named += r.n; const m = /^[\s:=-]*(?:(?:is|was|of|at)\s+)*(\d{2,3})\s*\/\s*(\d{2,3})(?!\d)/.exec(pair);
+        if (m) { sys.push(Number(m[1])); dia.push(Number(m[2])); detail.push([id, Number(m[1]), Number(m[2]), ...(on ? [atBpGoal(Number(m[1]), Number(m[2]), goal) ? 'yes' : 'no'] : []), r.n]); continue; }
+      }
+      const s = mention(r.label, SBP.terms), d = mention(r.label, DBP.terms), ws = s === null ? null : writtenValue(s), wd = d === null ? null : writtenValue(d);
+      if (s !== null || d !== null) named += r.n;
+      if (ws && !ws.unit) sys.push(ws.value); if (wd && !wd.unit) dia.push(wd.value);
+    }
+    const lo = a => (a.length ? Math.min(...a) : null), hi = a => (a.length ? Math.max(...a) : null);
+    overview.push([id, (dx.get(id) || []).filter(r => mention(r.label, HTN.terms) !== null).reduce((a, r) => a + r.n, 0), named, lo(sys), hi(sys), lo(dia), hi(dia), sys.length || dia.length ? 'values written in text' : 'not enough data in text']);
+  }
+  notes.unshift('V1 reads text only: hypertension is found by demo dictionary words; a blood pressure counts when written as "bp 150/90" (or "blood pressure ...") or as a number straight after the word systolic or diastolic. No codes and no dates, so there is no latest value, mean, trend or time to control (V4 reads dates).', bpNote(on, goal));
+  return { sections: [
+    section('overview', BP_TITLE, ['Case', 'Records naming hypertension', 'Records naming blood pressure', 'Lowest systolic written', 'Highest systolic written', 'Lowest diastolic written', 'Highest diastolic written', 'Data status'], overview),
+    section('detail', 'Blood pressures written as systolic/diastolic (no time order)', ['Case', 'Systolic', 'Diastolic', ...(on ? ['At goal (demo)'] : []), 'Records'], detail)
+  ], notes };
+}
+
+async function bpV2(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params), g = THRESHOLDS.bpGoals[goal]; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.bp2), notes, 'lab'));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const v = { s: [], d: [] }; let other = 0, ns = 0, nd = 0, gs = 0, gd = 0;
+    for (const r of ob.get(id) || []) {
+      const lab = isLab(r, SBP) ? SBP : isLab(r, DBP) ? DBP : null; if (!lab) continue;
+      if (!sameUnit(r.unit, lab)) { other += r.n; continue; }
+      const x = Number(r.v), k = lab === SBP ? 's' : 'd'; v[k].push(x); detail.push([id, k === 's' ? 'systolic' : 'diastolic', x, r.n]);
+      if (k === 's') { ns += r.n; if (x < g.s) gs += r.n; } else { nd += r.n; if (x < g.d) gd += r.n; }
+    }
+    const lo = a => (a.length ? Math.min(...a) : null), hi = a => (a.length ? Math.max(...a) : null), pct = (a, b) => (b ? Math.round(a / b * 100) : null);
+    overview.push([id, countHtn(codedRows(dx.get(id) || [])), ns, nd, lo(v.s), hi(v.s), lo(v.d), hi(v.d), other, ...(on ? [pct(gs, ns), pct(gd, nd)] : []), ns || nd ? 'coded results found' : NOT_ENOUGH]);
+  }
+  notes.unshift('V2 uses codes only (LOINC 8480-6 and 8462-4 in mm[Hg]): no record dates are read, so systolic and diastolic cannot be paired and there is no latest value, mean, trend or time to control (V4 reads dates).', bpNote(on, goal));
+  if (on) notes.push(`DEMO thresholds are ON: the shares below are of systolic readings below ${g.s} and of diastolic readings below ${g.d}, counted separately (not paired readings).`);
+  return { sections: [
+    section('overview', BP_TITLE, ['Case', 'Coded hypertension records', 'Systolic results', 'Diastolic results', 'Lowest systolic', 'Highest systolic', 'Lowest diastolic', 'Highest diastolic', 'Results in another unit (not read)',
+      ...(on ? ['Systolic readings at goal (%, demo)', 'Diastolic readings at goal (%, demo)'] : []), 'Data status'], overview),
+    section('detail', 'Blood pressure values (no time order)', ['Case', 'Kind', 'Value (mmHg)', 'Records'], detail)
+  ], notes };
+}
+
+async function bpV4(params, ctx) {
+  const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem'));
+  const obRows = await ctx.query(SQL.bp4), cut = obRows.length > MAX_ROWS, ob = group(capRows(obRows, notes, 'lab'));
+  const complete = new Set([...ob.keys()].slice(0, -1));     // when the rows are cut off, only cases before the last patient are complete
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const skipped = cut && !complete.has(id) && ob.has(id), P = skipped ? pairDays([], asOf) : pairDays(ob.get(id) || [], asOf), pr = P.pairs, l = pr[pr.length - 1] || null, last = pr.slice(-THRESHOLDS.bpMeanN);
+    for (const p of pr) detail.push([id, p.d, p.s, p.dd, ...(on ? [bpStage(p.s, p.dd), yn(atBpGoal(p.s, p.dd, goal))] : [])]);
+    const row = [id, countHtn(codedRows(dx.get(id) || [])), pr.length, l ? l.d : null, l ? l.s : null, l ? l.dd : null,
+      last.length ? round1(last.reduce((a, p) => a + p.s, 0) / last.length) : null, last.length ? round1(last.reduce((a, p) => a + p.dd, 0) / last.length) : null,
+      bpTrend(pr), l && asOf ? daysBetween(l.d, asOf) : null, P.single, P.after, P.undated, P.otherUnit];
+    if (on) {
+      const m = last.length ? { s: last.reduce((a, p) => a + p.s, 0) / last.length, d: last.reduce((a, p) => a + p.dd, 0) / last.length } : null;
+      row.push(goal, l ? bpStage(l.s, l.dd) : null, l ? yn(atBpGoal(l.s, l.dd, goal)) : null, m ? yn(atBpGoal(m.s, m.d, goal)) : null,
+        pr.length ? Math.round(pr.filter(p => atBpGoal(p.s, p.dd, goal)).length / pr.length * 100) : null, pr.length ? timeToControl(pr, goal) : null);
+    }
+    row.push(skipped ? 'not read (row limit reached)' : l ? 'dated pairs found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so days since the latest reading cannot be given.')
+    + ` A reading is a day with both a systolic and a diastolic result (a day with several values is shown as their mean). "Mean" is of the last ${THRESHOLDS.bpMeanN} such days. Trend compares the systolic of the last and first of up to ${THRESHOLDS.trendPoints} latest days; a change under ${THRESHOLDS.bpTrendDelta} mmHg is "stable" (demo value, clinician review needed). Days with only one of the two are counted, not used.`, bpNote(on, goal));
+  return { sections: [
+    section('overview', BP_TITLE, ['Case', 'Coded hypertension records', 'Blood pressure days', 'Latest day', 'Latest systolic', 'Latest diastolic', 'Mean systolic (last days)', 'Mean diastolic (last days)', 'Systolic trend', 'Days since latest reading', 'Days with only one of systolic / diastolic (not used)', 'Results after as-of (left out)', 'Results without a usable date', 'Results in another unit (not read)',
+      ...(on ? ['Goal used (mmHg)', 'Latest stage (demo)', 'Latest at goal (demo)', 'Mean of last days at goal (demo)', 'Readings at goal (%, demo)', 'Days from first above goal to first at goal (demo)'] : []), 'Data status'], overview),
+    section('detail', 'Blood pressure by day', ['Case', 'Day', 'Systolic', 'Diastolic', ...(on ? ['Stage (demo)', 'At goal (demo)'] : [])], detail)
+  ], notes };
+}
+
 const ANALYTICS = [
   { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
   { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 },
   { id: 'dm2-screening', title: SCREEN_TITLE, version: '1', text: ['v1'], v1: screenV1, v3: screenV2, v4: screenV4 },
   { id: 'dm2-safety', title: SAFETY_TITLE, version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
-  { id: 'dm2-complications', title: COMPL_TITLE, version: '1', text: ['v1'], v1: complV1, v3: complV2, v4: complV4 }
+  { id: 'dm2-complications', title: COMPL_TITLE, version: '1', text: ['v1'], v1: complV1, v3: complV2, v4: complV4 },
+  { id: 'htn-bp-control', title: BP_TITLE, version: '1', text: ['v1'], v1: bpV1, v3: bpV2, v4: bpV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
   mention, writtenValue, sameUnit, isLab, hasCondition, drugClass, realDate, daysBetween, ageAt, seriesOf, trendOf, bandOf, thresholdsOn,
-  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor, SCREENS, HYPO, metforminCheck, ckdStage, albCategory, judgeCv };
+  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor, SCREENS, HYPO, metforminCheck, ckdStage, albCategory, judgeCv, bpStage, atBpGoal, pairDays, timeToControl };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
@@ -755,6 +886,10 @@ module.exports.selftest = async () => {
   assert.deepStrictEqual([95, 70, 50, 35, 20, 10].map(ckdStage), ['G1', 'G2', 'G3a', 'G3b', 'G4', 'G5']); assert.deepStrictEqual([10, 30, 300, 301].map(albCategory), ['A1', 'A2', 'A2', 'A3']);
   const j = judgeCv({ medOk: true, hasDx: true, has: new Set(), dxRows: [{ code: 'I25.10', code_system: ICD10 }], e: 50, u: 40, ldl: 80, age: 60 });
   assert.ok(isGap(j.statin) && isGap(j.raas) && isGap(j.sglt2) && isGap(j.ldl) && isGap(j.aspirin));
+  assert.deepStrictEqual([[110, 70], [125, 75], [132, 78], [120, 85], [150, 80], [135, 95], [185, 100]].map(x => bpStage(...x)), ['normal', 'elevated', 'stage 1', 'stage 1', 'stage 2', 'stage 2', 'severe (above 180/120)']);
+  assert.ok(atBpGoal(129, 79, '130/80') && !atBpGoal(130, 70, '130/80') && atBpGoal(135, 85, '140/90'));
+  const bp = [[150, 90], [135, 85], [125, 75]].map((x, i) => ({ d: `2024-0${i + 1}-01`, s: x[0], dd: x[1] }));
+  assert.strictEqual(timeToControl(bp, '130/80'), 60); assert.strictEqual(timeToControl(bp.slice(0, 2), '130/80'), 'not controlled yet'); assert.strictEqual(timeToControl(bp.slice(2), '130/80'), 'never above goal');
   console.log('case-dm-htn selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });
