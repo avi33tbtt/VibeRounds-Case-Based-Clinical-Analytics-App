@@ -94,3 +94,57 @@ test('on the real server the route is mounted and audited as case.run_multi with
     const rec = audit.find(a => a.action === 'case.run_multi'); assert.ok(rec); assert.ok(!/SECRET/.test(JSON.stringify(rec)));
   } finally { srv.close(); }
 });
+
+// ---- H2b1: POST /api/case-analytics/compare-cases ----
+async function serve2() {
+  const pool = { async query(sql) { if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] }; return { rows: [{ patient_id: 'p1', batch: 'demo', coded: 1, coded_dated: 1 }, { patient_id: 'p10', batch: 'demo', coded: 1 }] }; } };
+  let cols = ['Case', 'Code', 'Records'];
+  const engine = { async run(o) {
+    if (o.analyticId !== 'a') throw new E.EngineError(404, 'UNKNOWN_ANALYTIC', 'Unknown analytic.');
+    return { provider: 'case-analytics', mode: o.mode || 'v2', scope: { cases: o.patientIds }, sections: [{ id: 't', title: 'T', kind: 'table', cols, rows: [[o.patientIds[0], 'c1', 2], [o.patientIds[0], 'c2', 1], [o.patientIds[1], 'c1', 3], [o.patientIds[1], 'c3', 1]] }], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } };
+  } };
+  const app = express(); app.use(express.json()); app.locals.logger = { error() {} }; register(app, { pool, engine });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const call = async body => { const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/case-analytics/compare-cases`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: res.status, json: await res.json() }; };
+  return { call, close: () => new Promise(r => srv.close(r)) };
+}
+
+test('compare-cases returns the row-by-row differences of the two cases', async () => {
+  const s = await serve2(); try {
+    const r = await s.call({ id: 'a', cases: KEYS, mode: 'v2' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    const x = r.json.result; assert.deepStrictEqual([x.mode, x.a, x.b], ['v2', 'CASE-1', 'CASE-2']);
+    const t = x.tables[0]; assert.strictEqual(t.id, 't');
+    assert.deepStrictEqual(t.onlyA.map(row => row[0]), ['c2']); assert.deepStrictEqual(t.onlyB.map(row => row[0]), ['c3']);
+    assert.strictEqual(t.changed.length, 1); assert.strictEqual(t.same, 0);
+    assert.ok(Array.isArray(x.notes) && Array.isArray(x.differences));
+  } finally { await s.close(); }
+});
+
+test('compare-cases needs exactly two different cases and passes engine errors on', async () => {
+  const s = await serve2(); try {
+    for (const cases of [[KEYS[0]], [KEYS[0], KEYS[0]], [KEYS[0], KEYS[1], 'batch:demo/p3'], 'x']) assert.strictEqual((await s.call({ id: 'a', cases })).status, 400, JSON.stringify(cases));
+    assert.strictEqual((await s.call({ cases: KEYS })).status, 400);
+    assert.strictEqual((await s.call({ id: 'nope', cases: KEYS })).json.code, 'UNKNOWN_ANALYTIC');
+  } finally { await s.close(); }
+});
+
+test('on the real server compare-cases is mounted and audited as case.run_multi without patient ids', async () => {
+  const S = require('../server'), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const client = { async query(sql, params) {
+    if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+    if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: params[0].map(patient_id => ({ patient_id })) };
+    return { rows: [] };
+  }, release() {} };
+  const pool = { query: async (sql, params) => client.query(sql, params), connect: async () => client };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp' }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  app.locals.caseAnalytics.register({ id: 'one', title: 'One', v3: async (p, ctx) => ({ sections: [{ id: 'overview', title: 'o', kind: 'table', cols: ['Case', 'Code'], rows: ctx.cases.map(id => [id, 'k']) }] }) });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/case-analytics/compare-cases`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'one', cases: ['batch:demo/SECRET-1', 'batch:demo/SECRET-2'] }) });
+    const j = await res.json(); assert.strictEqual(res.status, 200, JSON.stringify(j));
+    assert.deepStrictEqual([j.result.a, j.result.b, j.result.tables[0].same], ['CASE-1', 'CASE-2', 1]);
+    for (let i = 0; i < 40 && !audit.some(a => a.action === 'case.run_multi'); i++) await new Promise(r => setTimeout(r, 25));
+    const rec = audit.find(a => a.action === 'case.run_multi'); assert.ok(rec); assert.ok(!/SECRET/.test(JSON.stringify(rec)));
+  } finally { srv.close(); }
+});
