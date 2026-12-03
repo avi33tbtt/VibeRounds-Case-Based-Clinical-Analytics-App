@@ -10,8 +10,10 @@
 // register(app, { pool, engine }) (row H1b; mounted in server.js and audited as case.run_multi, row H1c):
 //   POST /api/case-analytics/multi  { id, cases: ["batch:x/p1", ...], mode?, args?, context? }  ->  { success, result }   result = splitByCase(...)
 //   Basket rules as `run`. One engine run over the whole basket (read only, no model), then the data fit of each case from the read-only pool.
+//   POST /api/case-analytics/compare-cases (row H2b1): see `register`; exactly two cases, returns the differences of CASE-1 and CASE-2.
 // Self-test:  node case-multi.js --selftest
 const { MODES, EngineError } = require('./case-analytics');
+const { diffCases } = require('./case-diff');
 
 const idOf = key => String(key).slice(String(key).lastIndexOf('/') + 1);
 
@@ -52,14 +54,17 @@ function splitByCase(result, keys, readiness = []) {
 }
 
 function register(app, { pool, engine } = {}) {
-  app.post('/api/case-analytics/multi', async (req, res) => {
+  // Both routes: the same request rules and ONE engine run over the basket, then the data fit of each case. `own(res, split)` sends the reply.
+  const handler = (needTwo, reply) => async (req, res) => {
     const { parseBasketInput, parseContext, dataFit, scopeSuffixesNow } = require('./cases');
     const bad = m => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
     const b = req.body;
     if (b === null || typeof b !== 'object' || Array.isArray(b)) return bad('Send a JSON object.');
     if (typeof b.id !== 'string' || !b.id) return bad('id (the analytic id) is required.');
     if (!Array.isArray(b.cases)) return bad('cases must be a list of case keys.');
+    if (needTwo && b.cases.length !== 2) return bad('cases must hold exactly two case keys.');
     const basket = parseBasketInput({ keys: b.cases }); if (basket.error) return bad(basket.error);
+    if (needTwo && basket.patientIds.length !== 2) return bad('Choose two different cases.');
     let ctx = {};
     if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(c.error); ctx = c.context; }
     try {
@@ -67,13 +72,23 @@ function register(app, { pool, engine } = {}) {
       const result = await eng.run({ analyticId: b.id, scope: basket.scope, patientIds: basket.patientIds, mode: b.mode !== undefined ? b.mode : ctx.mode, asOf: ctx.asOf, params: b.args, requireCases: true });
       const db = (app.locals.readonly && app.locals.readonly.pool) || pool;
       const fit = await dataFit(db, await scopeSuffixesNow(db, basket.scope), basket.scope, basket.patientIds);
-      res.json({ success: true, result: splitByCase(result, fit.map(f => f.key), fit) });
+      reply(res, splitByCase(result, fit.map(f => f.key), fit));
     } catch (e) {
       if (e instanceof EngineError) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+      if (e && e.name === 'DiffError') return res.status(422).json({ success: false, error: e.message, code: 'NOT_COMPARABLE' });
       const l = app.locals.logger || console; if (l.error) l.error('multi-case run failed:', e && e.message);
       res.status(500).json({ success: false, error: 'The multi-case run failed.', code: 'INTERNAL' });
     }
-  });
+  };
+  app.post('/api/case-analytics/multi', handler(false, (res, split) => res.json({ success: true, result: split })));
+  // Row H2b1: exactly two cases; the same run, then the row-by-row differences of CASE-1 and CASE-2 (case-diff.js). Read only, no model.
+  //   POST /api/case-analytics/compare-cases  { id, cases: [keyA, keyB], mode?, args?, context? }
+  //   -> { success, result: { mode, a: 'CASE-1', b: 'CASE-2', tables: [{ id, title, cols, keyCols, onlyA, onlyB, changed, same }], notes, differences } }
+  //   `differences` is the readiness difference of the split (modes where one case fits and the other does not). 422 NOT_COMPARABLE when the two tables cannot be lined up.
+  app.post('/api/case-analytics/compare-cases', handler(true, (res, split) => {
+    let d; try { d = diffCases(split, 'CASE-1', 'CASE-2'); } catch (e) { const x = new Error(e.message); x.name = 'DiffError'; throw x; }
+    res.json({ success: true, result: { ...d, differences: split.differences } });
+  }));
 }
 
 module.exports = { splitByCase, register };
