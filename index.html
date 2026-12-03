@@ -742,6 +742,20 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
         <button id="llmRvEditSave" type="button">Save as edited</button><button id="llmRvEditCancel" type="button">Cancel</button>
       </div>
     </div>
+    <h4 class="bkh">Bulk approve</h4>
+    <p class="muted">Approves the AI proposals in the list above that are confirmed, have a code and a confidence at or above the value. They are marked as bulk approved. Proposals without a code or below the value stay for your own look.</p>
+    <div class="exrow">
+      <label>Confidence (0.5 to 1) <input id="llmRvConf" type="number" min="0.5" max="1" step="0.05" value="0.9" aria-label="Minimum confidence"></label>
+      <label class="llmtick"><input id="llmRvTick" type="checkbox"> I accept that these proposals are approved without a look at each one.</label>
+      <button id="llmRvBulk" type="button" disabled>Approve confident proposals</button>
+    </div>
+    <h4 class="bkh">Stored decisions</h4>
+    <div class="exrow">
+      <label>Status <select id="llmRvSt" aria-label="Status"><option value="">All</option><option value="proposed">Proposed (AI, not reviewed)</option><option value="approved">Approved</option><option value="edited">Edited</option><option value="rejected">Rejected</option></select></label>
+      <button id="llmRvShow" type="button">Show stored decisions for this domain</button><button id="llmRvPrev" type="button" disabled>Previous</button><button id="llmRvNext" type="button" disabled>Next</button>
+    </div>
+    <p id="llmRvSMsg" class="muted" role="status">Stored decisions are shared by everyone who uses this database.</p>
+    <div id="llmRvSOut" aria-live="polite"></div>
   </div>
 </div>
 </section>
@@ -1467,15 +1481,18 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   // LLM panel part 5 (row G2b4a): code review list, READ ONLY. Loads the uncoded record names of the basket with candidate codes (GET /api/enrichment/coverage on the
   // basket; no model, nothing sent). Strings and counts are set with textContent only. A reply that arrives after the basket or domain changed is dropped. Nothing is
   // stored in the browser. Row G2b4b adds Propose (POST /api/enrichment/propose: strings and candidates only go out) and per string Approve, Edit, Reject
-  // (PUT /api/enrichment/:domain/decision, the string in the body); each runs only on its own click, then the list is loaded again. Bulk approve is row G2b4c.
+  // (PUT /api/enrichment/:domain/decision, the string in the body); each runs only on its own click, then the list is loaded again.
+  // Row G2b4c adds Bulk approve (POST /api/enrichment/bulk-approve for the loaded AI proposals only, behind a tick) and a paged view of stored decisions
+  // (GET /api/enrichment/proposals).
 (function () {
-  const r = { token: 0, busy: false, strings: [], btns: [] };
+  const r = { token: 0, busy: false, strings: [], btns: [] }, sv = { token: 0, offset: 0, total: 0 }, PAGE = 20;
   const basket = () => (Array.isArray(S.basket) ? S.basket : []);
   const say = (t, bad) => { const m = $('llmRvMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
-  const gates = () => { $('llmRvLoad').disabled = r.busy || !basket().length; $('llmRvProp').disabled = r.busy || !r.strings.some(s => !s.enrichment); for (const b of r.btns) b.disabled = r.busy; };
-  function drop(msg) { r.token++; r.strings = []; r.btns = []; $('llmRvEdit').hidden = true; wipe($('llmRvOut')); if (msg) say(msg); gates(); }
+  const bulkTexts = () => r.strings.filter(s => s.enrichment && s.enrichment.status === 'proposed' && s.enrichment.assertion === 'confirmed' && s.enrichment.code).map(s => s.text);
+  const gates = () => { $('llmRvLoad').disabled = r.busy || !basket().length; $('llmRvProp').disabled = r.busy || !r.strings.some(s => !s.enrichment); $('llmRvBulk').disabled = r.busy || !$('llmRvTick').checked || !bulkTexts().length; for (const b of r.btns) b.disabled = r.busy; };
+  function drop(msg) { r.token++; sv.token++; sv.offset = 0; sv.total = 0; wipe($('llmRvSOut')); $('llmRvPrev').disabled = $('llmRvNext').disabled = true; r.strings = []; r.btns = []; $('llmRvEdit').hidden = true; wipe($('llmRvOut')); if (msg) say(msg); gates(); }
   function draw(d) {
     const out = $('llmRvOut'), c = d.coverage, t = c.totals, cand = new Map(((d.candidates && d.candidates.strings) || []).map(x => [x.text, x]));
     wipe(out); r.strings = c.strings; r.btns = []; $('llmRvEdit').hidden = true;
@@ -1514,9 +1531,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   // One write at a time. `fn` makes the request; when the basket or domain changed meanwhile, the list is not redrawn.
   async function act(fn, note) {
     if (r.busy) return; const tk = r.token; r.busy = true; gates();
-    try { await fn(); } catch (err) { if (tk === r.token) { r.busy = false; gates(); say(err.message || 'That did not work.', true); } return; }
-    if (tk !== r.token) { say(note + ' The basket or domain changed: load the strings again.'); return; }
-    r.busy = false; await load(note);
+    let d; try { d = await fn(); } catch (err) { if (tk === r.token) { r.busy = false; gates(); say(err.message || 'That did not work.', true); } return; }
+    const msg = typeof note === 'function' ? note(d) : note;
+    if (tk !== r.token) { say(msg + ' The basket or domain changed: load the strings again.'); return; }
+    r.busy = false; await load(msg);
   }
   const decide = (text, body, note) => act(() => api('/api/enrichment/' + encodeURIComponent($('llmRvDom').value) + '/decision', { method: 'PUT', body: { text, ...body } }), note);
   function openEdit(text, e) {
@@ -1533,7 +1551,33 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (!strings.length) return say('No string without a stored decision.');
     return act(() => api('/api/enrichment/propose', { method: 'POST', body: { domain: $('llmRvDom').value, strings } }), `Proposed codes for ${strings.length} string(s) (AI proposals, not reviewed).`);
   }
+  function bulk() {
+    const c = Number($('llmRvConf').value), texts = bulkTexts();
+    if (!(c >= 0.5 && c <= 1)) return say('The confidence must be from 0.5 to 1.', true);
+    if (!texts.length) return say('No AI proposal in the list to approve.');
+    return act(() => api('/api/enrichment/bulk-approve', { method: 'POST', body: { domain: $('llmRvDom').value, minConfidence: c, texts } }), d => `Approved ${d && d.approved || 0} proposal(s) at confidence ${c} or more (bulk approved).`);
+  }
+  async function stored(offset) {
+    const my = ++sv.token, st = $('llmRvSt').value, m = $('llmRvSMsg'), out = $('llmRvSOut');
+    let q = '?domain=' + encodeURIComponent($('llmRvDom').value) + '&limit=' + PAGE + '&offset=' + offset; if (st) q += '&status=' + encodeURIComponent(st);
+    m.textContent = 'Loading...'; m.className = 'muted';
+    try {
+      const d = await api('/api/enrichment/proposals' + q); if (my !== sv.token) return;
+      sv.offset = offset; sv.total = d.total; wipe(out);
+      out.appendChild(el('p', `Proposed ${d.counts.proposed}, approved ${d.counts.approved}, edited ${d.counts.edited}, rejected ${d.counts.rejected}.`));
+      const ul = el('ul'); out.appendChild(ul);
+      for (const x of d.rows) {
+        const li = el('li'); li.appendChild(el('strong', x.text));
+        li.appendChild(el('span', ` ${x.status}${x.status === 'proposed' ? ' (AI proposal, not reviewed)' : ''}${x.bulkApproved ? ', bulk approved' : ''}${x.code ? ', ' + (x.system || '') + ' ' + x.code : ''}${x.confidence === null ? '' : ', confidence ' + x.confidence}${x.reviewedBy ? ', by ' + x.reviewedBy : ''}`, 'muted'));
+        ul.appendChild(li);
+      }
+      const to = Math.min(offset + d.rows.length, d.total); m.textContent = d.total ? `Showing ${offset + 1} to ${to} of ${d.total}.` : 'No stored decision matches.';
+      $('llmRvPrev').disabled = offset <= 0; $('llmRvNext').disabled = offset + PAGE >= d.total;
+    } catch (err) { if (my === sv.token) { m.textContent = err.message || 'The decisions could not be loaded.'; m.className = 'chip bad'; } }
+  }
   document.addEventListener('DOMContentLoaded', () => {
+    $('llmRvBulk').addEventListener('click', bulk); $('llmRvTick').addEventListener('change', gates);
+    $('llmRvShow').addEventListener('click', () => stored(0)); $('llmRvPrev').addEventListener('click', () => stored(Math.max(0, sv.offset - PAGE))); $('llmRvNext').addEventListener('click', () => stored(sv.offset + PAGE));
     $('llmRvLoad').addEventListener('click', () => load()); $('llmRvProp').addEventListener('click', propose);
     $('llmRvEditSave').addEventListener('click', saveEdit); $('llmRvEditCancel').addEventListener('click', () => { $('llmRvEdit').hidden = true; });
     $('llmRvDom').addEventListener('change', () => { r.busy = false; drop('Domain changed: load the strings again.'); });
