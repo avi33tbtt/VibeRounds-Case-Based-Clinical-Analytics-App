@@ -99,7 +99,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 
 ### Tasks
 
-- [ ] **2.1 Skeleton `case-dm-htn.js` + shared helpers** (small)
+- [x] **2.1 Skeleton `case-dm-htn.js` + shared helpers** (small)
   New file with: threshold constants, helpers to read latest/series values by LOINC or text, age at as-of, drug-class lookup by RxNorm/text, and ONE tiny analytic (`dm2-hba1c-control`: latest HbA1c, band, trend, days since test) for V1/V2/V4, registered in `case-catalog.js` with the smallest possible edit. Pattern to copy: `chronic-control` (`case-catalog.js` ~line 1854) via `grep -n "controlV1\|controlMid\|controlDated"`.
   Prompt: "Task 2.1. Read only the `chronic-control` analytic code in `case-catalog.js` (grep -n, small ranges). Create `case-dm-htn.js` with helpers and `dm2-hba1c-control`, register it. Zip first, then ask about tests."
 
@@ -143,9 +143,13 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-03 | 1.6b dm2-htn extra data elements | case-DMHTN-task1.6b.zip | selftest + identity check (other profiles byte-identical with fixed endDate) | |
 | 2026-12-03 | 1.7 Part 1 tests (`test/synthetic-profiles.test.js`) | case-DMHTN-task1.7.zip | not yet (waiting for your yes) | |
 | 2026-12-03 | 1.8 Part 1 bundle | case-DMHTN-part1-2026-12-03.zip | not yet (waiting for your yes) | |
+| 2026-12-03 | 2.1 `case-dm-htn.js` + `dm2-hba1c-control` | case-DMHTN-task2.1.zip | not yet (waiting for your yes) | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
 - 1.6b: HF, stroke and AF are still sparse in `dm2-htn` (CAD x1.8 and CKD risk raised only). Revisit if Part 2 analytics need more.
 - 1.6b: hypoglycaemia is a Condition (not a lab/ED visit). Smoking is a categorical Observation (LOINC 72166-2, SNOMED value).
 - 1.7: also fixed the stale `PROFILE_NAMES` assertion (now includes `dm2-htn`). Expected values were probed with a throwaway script, not by running the test file.
+- 2.1: HbA1c bands show only with `params.demoThresholds = true` (CD-8, same as `chronic-control`). Templates 2.11-2.13 must pass it if bands are wanted.
+- 2.1: registration is one spread line in `case-catalog.js`; each new analytic also needs the catalog lists in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js` updated. `npm run smoke` part lists do not include the new analytic yet.
+- 2.1: `DRUG_CLASSES` and `ageAt` are ready for 2.2 onwards; individualised HbA1c target and testing interval are not in this small analytic.
