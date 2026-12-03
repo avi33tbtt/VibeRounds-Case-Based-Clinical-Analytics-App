@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows E3a and E3b: the eight starter templates in templates/*.json.
+// Checks for rows E3a and E3b: the nine starter templates in templates/*.json.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -9,7 +9,7 @@ const R = require('../template-runner');
 
 const DIR = path.join(__dirname, '..', 'templates');
 const load = key => JSON.parse(fs.readFileSync(path.join(DIR, key + '.json'), 'utf8'));
-const KEYS = ['generic', 'diabetes', 'hypertension', 'ckd', 'medication-safety', 'post-admission', 'data-quality', 'dm2-comprehensive'];
+const KEYS = ['generic', 'diabetes', 'hypertension', 'ckd', 'medication-safety', 'post-admission', 'data-quality', 'dm2-comprehensive', 'htn-comprehensive'];
 const all = () => KEYS.map(load);
 const readiness = () => [...T.knownAnalytics()].map(([id]) => ({ id, offered: true, ok: true }));
 
@@ -36,7 +36,7 @@ test('starters are marked starter, say they are not reviewed, and switch on no t
 test('suggestion: the condition template comes before generic, and is not offered without its condition', () => {
   const keys = (conditions, data = { problems: 1 }) => T.suggestTemplates(all(), { conditions, data }).suggestions.map(s => s.key);
   assert.deepStrictEqual(keys(['Diabetes mellitus type 2']), ['diabetes', 'dm2-comprehensive', 'data-quality', 'generic']);
-  assert.deepStrictEqual(keys(['Hypertensive disorder']), ['hypertension', 'data-quality', 'generic']);
+  assert.deepStrictEqual(keys(['Hypertensive disorder']), ['htn-comprehensive', 'hypertension', 'data-quality', 'generic']);
   assert.deepStrictEqual(keys(['Chronic kidney disease']), ['ckd', 'data-quality', 'generic']);
   assert.deepStrictEqual(keys(['Prediabetes']), ['data-quality', 'generic']);
   assert.deepStrictEqual(keys([], {}), ['data-quality', 'generic']);
