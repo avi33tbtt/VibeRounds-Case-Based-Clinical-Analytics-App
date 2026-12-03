@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 30 | 18 | F3b5 |
+| F LLM | 30 | 19 | F4a |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F3b4-2026-12-03.zip`. Repo HEAD when cloned: `10f70fe` (it holds F3b3; commits are all named "5th commit", so rows cannot be matched). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F3b5-2026-12-03.zip`. Repo HEAD when cloned: `43a5cf1` (it holds F3b4; commits are all named "5th commit", so rows cannot be matched). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F3b5 | case-F3b5-2026-12-03.zip | `index.html` (workspace: query box in the LLM panel, one guard in the F2b `render`, `llmNext` text), `test/llm-query-ui.test.js` (5 vm tests) | Only syntax checks of the page scripts and the test file; tests not run (zip first) | |
 | 2026-12-03 | F3b4 | case-F3b4-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/query/run`), `security.js` (rule and `caseq` capture; `vendor-pin.json`), `test/permissions.test.js` (1 POLICY entry), `test/llm-query-run-route.test.js` (4 real-server tests, stub pools) | Only `node --check` on the changed JS files; tests not run (zip first) | |
 | 2026-12-03 | F3b3 | case-F3b3-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/query/plan`), `server.js` (client, `llmFetch` option), `test/permissions.test.js` (1 POLICY entry), `test/llm-query-route.test.js` (4 real-server tests, F0 stub) | Only `node --check` on the 4 files; tests not run (zip first) | |
 | 2026-12-03 | F3b2 | case-F3b2-2026-12-03.zip | `query-runner.js` (new, `--selftest`: `runQuery`, `cell`), `llm-query.js` (`checkQuery` refuses `$`, so the SQL cannot read the `$1` id list), `test/query-runner.test.js` (9 tests, 8 stub plus 1 real-DB), `test/llm-query.test.js` (2 more refusals). Result provider `case-query`, egress none; cells JSON-safe; duplicate column names refused | Not run as asked, except the two selftests (`query-runner`, `llm-query`), which passed, and `node --check` on the test files. Real-DB test written blind | |
@@ -378,7 +379,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F3b2 | F3b1 | `query-runner.js` (new): `runQuery({getPool, scope, patientIds, mode, sql, maxRows, timeoutMs})`: re-check with `checkQuery`, build views with `{aliases: QUERY_ALIASES, text: true}`, one READ ONLY transaction, always ROLLBACK, 60 s, row cap 500, result as a `table` section. Test with a stub pool plus one real-DB check. | DONE | 2026-12-03 | §4, §7.2 | `query-runner.js`: wraps the SQL as a subquery with LIMIT, cases must exist, DB errors give the code only. `llm-query.js` now refuses `$`. No route. Tests not run yet. |
 | F3b3 | F3b1, F2a2 | `llm-routes.js`: `POST /api/llm/query/plan` (audit rule `llm.query_request` exists): body `{question, mode, asOf?}`; behind the consent gate only (no case data sent); returns the checked SQL for review; mount, permission-matrix entry, real-server test. | DONE | 2026-12-03 | §7.2, §10 | `POST /api/llm/query/plan`: consent gate, `planQuery`, 422 if refused twice; mounted (`llmFetch` test option), matrix entry. Tests not run yet. |
 | F3b4 | F3b2, F3b3 | `POST /api/llm/query/run`: body `{cases, mode, sql}` (the edited SQL is re-checked, never trusted); owner/scope checks as `case-analytics`; audit rule in `security.js` (accept-local, pin update) without the SQL result; matrix entry; real-server test. | DONE | 2026-12-03 | §10 | `POST /api/llm/query/run`: consent gate, basket rules, read-only `runQuery`; audit `llm.query_run` (SQL, mode, case count; pin updated), matrix entry. Tests not run yet. |
-| F3b5 | F3b4, F2b | Query box UI in the LLM panel: question, plan, editable SQL review box, Run, result to Output (`result-ready`). vm test. | TODO |  | §8 |  |
+| F3b5 | F3b4, F2b | Query box UI in the LLM panel: question, plan, editable SQL review box, Run, result to Output (`result-ready`). vm test. | DONE | 2026-12-03 | §8 | Query box in the LLM panel: question, mode, plan, editable SQL, run on basket, `result-ready`; stale replies dropped. F3b complete. Tests not run yet. |
 | F4a | F2c4 | Evidence verifier: model JSON `{findings:[{text, evidence:[{resource,id}]}]}`; server checks refs exist in the sent payload; unverified marking. Pure plus test. | TODO |  | §7.2 |  |
 | F4b | F4a, F2c5 | Ask about this case (`/api/llm/case/ask`) and UI box. | TODO |  | §7.2 |  |
 | F4c | F4a | Case summary (`/api/llm/case/summary`) and UI button. | TODO |  | §7.2 |  |
