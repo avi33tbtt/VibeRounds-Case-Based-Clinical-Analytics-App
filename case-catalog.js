@@ -709,6 +709,69 @@ async function safetyV4(params, ctx) {
   return { sections, notes };
 }
 
+// ---- G3b5: Medication safety V3 and V5 = V2 and V4 plus findings that exist ONLY WITH APPROVED ENRICHMENT (domains rx and al) ----
+// Source tables are those of V2 and V4. Source and enriched codes are then matched together, and a pair or conflict the source codes alone do not give is
+// listed apart, with the side(s) that depend on enrichment. An enriched drug counts only with an RxNorm system on the decision. Dates are always the records' own.
+function drugSide(rows, enriched, dated) {                         // per case: Map(demo drug key -> { first, last }) of drugs usable in this mode
+  const out = new Map();
+  for (const r of rows) {
+    if (!hasCode(r.code) || (enriched && r.code_system !== T.SYSTEMS.rxnorm)) continue;
+    const m = MEDS.get(String(r.code).trim()); if (!m || (dated && r.n_asof + r.n_undated === 0)) continue;
+    const c = out.get(r.patient_id) || new Map(), d = c.get(m.key) || { n: 0, first: null, last: null };
+    d.n += dated ? r.n_asof : r.n; if (dated && r.first_date && (d.first === null || r.first_date < d.first)) d.first = r.first_date; if (dated && r.last_date && (d.last === null || r.last_date > d.last)) d.last = r.last_date;
+    c.set(m.key, d); out.set(r.patient_id, c);
+  }
+  return out;
+}
+function mergeDrugs(a = new Map(), b = new Map()) {
+  const out = new Map([...a].map(([k, d]) => [k, { ...d }]));
+  for (const [k, d] of b) { const e = out.get(k); if (!e) { out.set(k, { ...d }); continue; } e.n += d.n; if (d.first && (!e.first || d.first < e.first)) e.first = d.first; if (d.last && (!e.last || d.last > e.last)) e.last = d.last; }
+  return out;
+}
+function allergyHit(rows, c, asOf, dated) {                        // null when this allergy is not usable; else { at: earliest usable recorded date or null }
+  const hits = rows.filter(r => allergenIs(r, c)); if (!hits.length) return null;
+  if (!dated) return { at: null };
+  const dates = hits.map(r => realDate(r.recorded_date)), known = dates.filter(x => x !== null && (asOf === null || x <= asOf)).sort(cmp);
+  return known.length || dates.includes(null) ? { at: known[0] || null } : null;
+}
+const dependsOn = parts => parts.filter(p => p[0]).map(p => p[1]).join(' and ');
+
+async function safetyEnriched(params, ctx, dated) {
+  const out = await (dated ? safetyV4 : safetyV2)(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), cmpCase = caseOrder(ids);
+  const read = async (sql, p, label) => capRows((await ctx.query(sql, p)).slice().sort(cmpCase), notes, label);
+  const dateP = dated ? [asOf] : undefined;
+  const src = drugSide(await read(dated ? SQL4.rx : SQL.rx, dateP, 'drug'), false, dated), enr = drugSide(await read(dated ? SQL_RXE5 : SQL_RXE3, dateP, 'enriched drug'), true, dated);
+  const srcAl = await read(dated ? SQL_AL4 : SQL_AL2, undefined, 'allergy'), enrAl = await read(dated ? SQL_ALE5 : SQL_ALE3, undefined, 'enriched allergy');
+  const per = new Map(), pairs = [], conflicts = [];
+  for (const id of ids) {
+    const s = src.get(id) || new Map(), e = enr.get(id) || new Map(), all = mergeDrugs(s, e), mine = srcAl.filter(r => r.patient_id === id), extra = enrAl.filter(r => r.patient_id === id);
+    const usable = (m, k) => m.has(k) && (!dated || m.get(k).n > 0);   // a V5 pair needs a dated record of each drug, as in V4
+    let np = 0, nc = 0;
+    for (const p of pairsOf(new Set(all.keys()))) {
+      if (!usable(all, p.ak) || !usable(all, p.bk) || (usable(s, p.ak) && usable(s, p.bk))) continue;
+      const dep = dependsOn([[!usable(s, p.ak), 'drug A'], [!usable(s, p.bk), 'drug B']]), a = all.get(p.ak), b = all.get(p.bk); np++;
+      pairs.push(dated ? [id, p.a.display, p.b.display, a.first, a.last, b.first, b.last, dep, p.note] : [id, p.a.display, p.b.display, dep, p.note]);
+    }
+    for (const c of CONFLICTS) {
+      const d = all.get(c.dk), hit = allergyHit([...mine, ...extra], c, asOf, dated); if (!d || !hit) continue;
+      const own = allergyHit(mine, c, asOf, dated); if (s.has(c.dk) && own) continue;
+      const dep = dependsOn([[!s.has(c.dk), 'the drug'], [!own, 'the allergy']]); nc++;
+      conflicts.push(dated ? [id, c.al.display, c.drug.display, hit.at, d.first, d.last, dep, c.note] : [id, c.al.display, c.drug.display, dep, c.note]);
+    }
+    per.set(id, [np, nc]);
+    if (np + nc > 0) notes.push(`${id}: ${np} risky pair(s) and ${nc} allergy conflict(s) depend on approved enrichment; they are listed apart from the source-coded findings.`);
+  }
+  const m = dated ? 'V5' : 'V3', base = dated ? 'V4' : 'V2';
+  notes.unshift(`${m} is ${base} (source codes, unchanged) plus separate tables of findings that DEPEND ON ENRICHMENT: a code from an approved, confirmed decision of the Code review box, given to a drug or allergy record with no source code. They are not source findings; "Depends on enrichment" names the side that does. ${dated ? 'Dates are the records\' own (cut at the as-of date); enrichment never adds a date. No relation in time and no assumed overlap are worked out for these findings. ' : 'No record dates are read. '}The demo lists and their limits are the same as for the source findings, and no finding listed is not a statement of safety.`);
+  const ov = out.sections[0];
+  return { sections: [{ ...ov, cols: [...ov.cols, 'Risky pairs that depend on enrichment', 'Conflicts that depend on enrichment'], rows: ov.rows.map(r => [...r, ...(per.get(r[0]) || [0, 0])]) }, ...out.sections.slice(1),
+    { id: 'enriched-pairs', title: 'Risky pairs that depend on enrichment (demo list)', kind: 'table', cols: dated ? ['Case', 'Drug A', 'Drug B', 'A first prescribed', 'A last prescribed', 'B first prescribed', 'B last prescribed', 'Depends on enrichment', 'Note (demo text)'] : ['Case', 'Drug A', 'Drug B', 'Depends on enrichment', 'Note (demo text)'], rows: pairs },
+    { id: 'enriched-conflicts', title: 'Allergy and drug conflicts that depend on enrichment (demo mapping)', kind: 'table', cols: dated ? ['Case', 'Allergen', 'Drug', 'Allergy first recorded', 'Drug first prescribed', 'Drug last prescribed', 'Depends on enrichment', 'Note (demo text)'] : ['Case', 'Allergen', 'Drug', 'Depends on enrichment', 'Note (demo text)'], rows: conflicts }], notes };
+}
+const safetyV3 = (p, ctx) => safetyEnriched(p, ctx, false), safetyV5 = (p, ctx) => safetyEnriched(p, ctx, true);
+const safetyMid = (p, ctx) => (ctx.mode === 'v3' ? safetyV3 : safetyV2)(p, ctx);
+const safetyDated = (p, ctx) => (ctx.mode === 'v5' ? safetyV5 : safetyV4)(p, ctx);
+
 // D3c2: analytic 8 "Allergy profile", V1. The demo dictionary words of each allergen are searched in `substance` (the stored display text), with the
 // same simple negation check as analytic 9. Reaction and severity are shown as stored. No codes, no dates and no new view columns.
 const AL_RE = wordRes(Object.entries(T.ALLERGENS).map(([key, d]) => ({ key, display: d.display, terms: Array.isArray(d.terms) ? d.terms : [] })));
@@ -1641,7 +1704,7 @@ const ANALYTICS = [
   { id: 'problem-list', title: 'Problem list and chronology', version: '2', text: ['v1', 'v4'], enrich: ['dx'], v1: problemsV1, v3: problemsMid, v4: problemsDated },
   { id: 'comorbidity-burden', title: 'Comorbidity and burden', version: '2', text: ['v1', 'v4'], enrich: ['dx'], v1: comorbidV1, v3: comorbMid, v4: comorbDated },
   { id: 'medication-history', title: 'Medication history', version: '2', text: ['v1', 'v4'], enrich: ['rx'], v1: medsV1, v3: medsMid, v4: medsDated },
-  { id: 'medication-safety', title: 'Medication safety', version: '2', text: ['v1', 'v2', 'v4'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
+  { id: 'medication-safety', title: 'Medication safety', version: '3', text: ['v1', 'v2', 'v4'], enrich: ['rx', 'al'], v1: safetyV1, v3: safetyMid, v4: safetyDated },
   { id: 'allergy-profile', title: 'Allergy profile', version: '4', text: ['v2', 'v4'], enrich: ['al'], v1: allergyV1, v3: allergyMid, v4: allergyDated },
   { id: 'lab-trends', title: 'Lab and vital trends', version: '5', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
   { id: 'chronic-control', title: 'Chronic disease control', version: '1', text: ['v1'], v1: controlV1, v3: controlV2, v4: controlV4 },
@@ -1657,12 +1720,12 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(a);
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV4, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV4, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV4, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV4, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
-  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['problem-list', 'comorbidity-burden', 'medication-history', 'allergy-profile', 'lab-trends'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
+  for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];
   const out = await snapshotV2({}, { cases: ['p1'], asOf: null, query });
