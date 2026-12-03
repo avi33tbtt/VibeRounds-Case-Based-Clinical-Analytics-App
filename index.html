@@ -1702,6 +1702,88 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   })();
 </script>
 <script>
+  // Compare two cases (row H2b2): the Compare tab. POST /api/case-analytics/compare-cases (read only, no model) for two cases of the basket, one analytic and one mode,
+  // then the differences as text tables (only in CASE-1, only in CASE-2, changed cells, same count). The analytic list comes from the catalog, read once when the
+  // basket first has two cases. Page text is set with textContent; nothing is stored. Side-by-side drawing is row H2b3.
+  (function () {
+    const v = { token: 0, busy: false, list: 'none', cat: [] }, basket = () => (Array.isArray(S.basket) ? S.basket : []), LIMIT = 50;
+    const say = (t, bad) => { const m = $('ccMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+    const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+    const cell = x => (x === null || x === undefined ? '-' : String(x));
+    const gate = () => { $('ccRun').disabled = v.busy || v.list !== 'ready' || basket().length < 2 || $('ccA').value === $('ccB').value || !$('ccMode').value; };
+    const idle = () => (basket().length < 2 ? 'Add two cases to the basket to compare them.' : 'Choose two cases, an analytic and a mode, then compare.');
+    function fill(sel, items, keep) {
+      wipe(sel);
+      for (const [value, label] of items) { const o = el('option', label); o.value = value; sel.appendChild(o); }
+      sel.value = items.some(x => x[0] === keep) ? keep : (items[0] ? items[0][0] : '');
+    }
+    function modes() {
+      const a = v.cat.find(x => x.id === $('ccId').value), list = a ? a.modes || [] : [], keep = $('ccMode').value;
+      fill($('ccMode'), list.map(m => [m, String(m).toUpperCase()]), list.includes(keep) ? keep : (list.includes('v2') ? 'v2' : list[0]));
+    }
+    function people() {
+      const keys = basket().slice(), a = $('ccA').value, b = $('ccB').value, items = keys.map(k => [k, k]);
+      fill($('ccA'), items, keys.includes(a) ? a : keys[0]); fill($('ccB'), items, keys.includes(b) && b !== $('ccA').value ? b : keys.find(k => k !== $('ccA').value));
+    }
+    async function load() {
+      if (v.list === 'ready' || v.list === 'loading' || basket().length < 2) return;
+      v.list = 'loading'; gate();
+      try {
+        const d = await api('/api/case-analytics/catalog');
+        v.cat = (d.analytics || []).filter(a => (a.modes || []).length);
+        if (!v.cat.length) throw new Error('No analytic is available.');
+        fill($('ccId'), v.cat.map(a => [a.id, a.title]), v.cat[0].id); modes(); v.list = 'ready'; say(idle());
+      } catch (e) { v.list = 'none'; say(`The analytic list could not be read: ${e.message} Change the basket to try again.`, true); }
+      gate();
+    }
+    function grid(cols, rows) {
+      const t = el('table'), head = el('tr');
+      for (const c of cols) head.appendChild(el('th', c)); t.appendChild(head);
+      for (const r of rows.slice(0, LIMIT)) { const tr = el('tr'); for (const x of r) tr.appendChild(el('td', cell(x))); t.appendChild(tr); }
+      return t;
+    }
+    function list(out, title, cols, rows) {
+      if (!rows.length) return;
+      out.appendChild(el('p', `${title}: ${rows.length}${rows.length > LIMIT ? ` (first ${LIMIT} shown)` : ''}`));
+      out.appendChild(grid(cols, rows));
+    }
+    function draw(res) {
+      const out = $('ccOut'); wipe(out);
+      if (!res || !Array.isArray(res.tables)) { say('The reply is not a comparison.', true); return; }
+      out.appendChild(el('p', `Mode ${String(res.mode).toUpperCase()}. ${res.a} is the first case, ${res.b} the second.`, 'chip'));
+      let diff = 0;
+      for (const t of res.tables) {
+        const a = t.onlyA || [], b = t.onlyB || [], c = t.changed || [], cols = t.cols || [];
+        diff += a.length + b.length + c.length;
+        out.appendChild(el('h4', `${t.title || t.id}: ${t.same} the same, ${a.length} only in ${res.a}, ${b.length} only in ${res.b}, ${c.length} changed`, 'bkh'));
+        list(out, `Only in ${res.a}`, cols, a); list(out, `Only in ${res.b}`, cols, b);
+        list(out, 'Changed', ['Key', 'Column', res.a, res.b], c.flatMap(x => x.cells.map(k => [(x.key || []).map(cell).join(' / '), k.col, k.a, k.b])));
+      }
+      for (const d of res.differences || []) out.appendChild(el('p', `In ${String(d.mode).toUpperCase()} data fits ${(d.ready || []).join(', ') || 'neither case'}; it does not fit ${(d.notReady || []).join(', ') || 'neither case'}.`, 'muted'));
+      for (const n of res.notes || []) out.appendChild(el('p', String(n), 'muted'));
+      say(diff ? `${diff} difference(s) found.` : 'No difference found in the compared tables.');
+    }
+    async function run() {
+      if (v.busy || v.list !== 'ready' || $('ccRun').disabled) return;
+      const t = ++v.token; v.busy = true; gate(); wipe($('ccOut')); say('Comparing...');
+      try {
+        const body = { id: $('ccId').value, cases: [$('ccA').value, $('ccB').value], mode: $('ccMode').value, context: S.context };
+        const d = await api('/api/case-analytics/compare-cases', { method: 'POST', body }); if (t !== v.token) return;
+        draw(d.result);
+      } catch (e) { if (t !== v.token) return; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); } }
+    }
+    const drop = m => { v.token++; v.busy = false; wipe($('ccOut')); say(m); gate(); };
+    document.addEventListener('DOMContentLoaded', () => {
+      $('ccRun').addEventListener('click', run);
+      $('ccId').addEventListener('change', () => { modes(); drop('The choice changed: compare again.'); });
+      for (const id of ['ccA', 'ccB', 'ccMode']) $(id).addEventListener('change', () => drop('The choice changed: compare again.'));
+      document.addEventListener('basket-changed', () => { people(); drop(idle()); return load(); });
+      people(); gate(); load();
+    });
+  })();
+</script>
+<script>
   // LLM panel part 4 (row F4b2): ask about this case. Sends the held `case-ask` preview id and the question (POST /api/llm/case/ask); the server sends
   // exactly the previewed payload. Findings are shown with textContent only; a finding whose cited rows were not all sent is marked Unverified.
 (function () {
@@ -2017,7 +2099,19 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </section>
 <!-- END:output -->
 <!-- BEGIN:compare -->
-<section class="tab" id="tab-compare" role="tabpanel" hidden><h2>Compare</h2><p class="note">Side-by-side cases arrive with row H2b.</p></section>
+<section class="tab" id="tab-compare" role="tabpanel" hidden>
+  <h2>Compare</h2>
+  <p class="note">Runs one analytic on two cases of the basket on the server (no model, nothing sent) and lists what differs: rows only in one case, changed cells and how many rows are the same. A difference is in what was recorded or computed, not a clinical finding. CASE-1 is the first case chosen, CASE-2 the second; the labels are not de-identification.</p>
+  <div class="exrow">
+    <label>First case <select id="ccA" aria-label="First case"></select></label>
+    <label>Second case <select id="ccB" aria-label="Second case"></select></label>
+    <label>Analytic <select id="ccId" aria-label="Analytic to compare"></select></label>
+    <label>Mode <select id="ccMode" aria-label="Mode"></select></label>
+    <button id="ccRun" type="button" disabled>Compare the two cases</button>
+  </div>
+  <p id="ccMsg" class="muted" role="status">Add two cases to the basket to compare them.</p>
+  <div id="ccOut" aria-live="polite"></div>
+</section>
 <!-- END:compare -->
 <!-- BEGIN:report -->
 <section class="tab" id="tab-report" role="tabpanel" hidden>
