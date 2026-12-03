@@ -1076,7 +1076,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </script>
 <script>
   // LLM panel part 2 (row F2c5): Preview only. The server builds the de-identified payload (POST /api/llm/case/preview) and keeps it; this page shows it
-  // (text set with textContent, never innerHTML). Nothing is sent to a model from here: Send arrives with the feature rows. Nothing is stored in the browser.
+  // (text set with textContent, never inner markup). Nothing is sent to a model from here: Send arrives with the feature rows. Nothing is stored in the browser.
 (function () {
   const pv = { token: 0 };
   const say = (t, bad) => { const m = $('llmPrevMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
@@ -1362,7 +1362,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </style>
 <script>
   // Report tab (row E5b2). The report comes from the server (POST /api/report, which checks the Result and builds it with report.js); this page only
-  // shows it (text set with textContent, never innerHTML), prints it and downloads the server's HTML or JSON text. Nothing is stored in the browser.
+  // shows it (text set with textContent, never inner markup), prints it and downloads the server's HTML or JSON text. Nothing is stored in the browser.
 (function () {
   const rp = { token: 0, result: null, report: null };
   const say = (t, bad) => { const m = $('repMsg'); m.textContent = t; m.className = (bad ? 'chip bad' : 'muted') + ' noprint'; };
@@ -1370,8 +1370,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
   const ROWS = 500;
   function enable() { for (const id of ['repPrint', 'repHtml', 'repJson']) $(id).disabled = !rp.report; }
-  async function post(format) {
-    const res = await fetch('/api/report', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ result: rp.result, format }) });
+  async function post(format, result) {
+    const res = await fetch('/api/report', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ result, format }) });
     if (!res.ok) { let m = 'HTTP ' + res.status; try { const j = await res.json(); m = j.error || m; } catch (e) { /* not JSON */ } throw new Error(m); }
     return res;
   }
@@ -1401,7 +1401,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (!S.result) { say('There is no result in Output yet. Run a template or load an output file first.', true); return; }
     const t = ++rp.token, result = S.result; say('Building...');
     try {
-      const j = await (await post('report')).json();
+      const j = await (await post('report', result)).json();
       if (t !== rp.token) return;
       rp.result = result; rp.report = j.report; show(j.report); enable(); say('Report built from the result in Output. Print it or download it.');
     } catch (e) { if (t === rp.token) say(e.message, true); }
@@ -1409,7 +1409,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   async function download(fmt) {
     if (!rp.report || !rp.result) return;
     try {
-      const text = await (await post(fmt)).text();
+      const text = await (await post(fmt, rp.result)).text();
       const url = URL.createObjectURL(new Blob([text], { type: fmt === 'html' ? 'text/html' : 'application/json' }));
       const a = document.createElement('a'); a.href = url; a.download = 'case-report-' + String(rp.result.runId).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) + '.' + fmt; a.click(); URL.revokeObjectURL(url);
       say('Downloaded the report as ' + fmt.toUpperCase() + '.');

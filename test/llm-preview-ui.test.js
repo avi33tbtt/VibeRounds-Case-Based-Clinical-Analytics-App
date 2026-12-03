@@ -64,7 +64,7 @@ test('Preview posts the chosen case, feature, mode and the two ticks (false by d
   const all = b.texts(b.d.els.llmPrevOut).join('\n');
   assert.ok(all.includes(JSON.stringify(PAYLOAD, null, 2)), 'exact payload'); assert.match(all, /Preview only, nothing has been sent/); assert.ok(all.includes('90 bytes') && all.includes('h'.repeat(64)));
   assert.ok(all.includes('age, conditions') && all.includes('One note.') && /Send is not available yet/.test(all));
-  assert.deepStrictEqual(b.state(), { previewId: PREVIEW.previewId, case: KEY, feature: 'case-summary', mode: 'v2', payloadHash: 'h'.repeat(64) });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(b.state())), { previewId: PREVIEW.previewId, case: KEY, feature: 'case-summary', mode: 'v2', payloadHash: 'h'.repeat(64) });
   assert.ok(b.d.events.some(e => e.type === 'llm-preview-ready' && e.detail.previewId === PREVIEW.previewId));
 });
 

@@ -27,7 +27,7 @@ test('every tab has a button and one section wrapped in BEGIN/END markers, in th
 
 test('header has the db badge, user, mode selector V1 to V5 (V2 default), basket chip and a hidden LLM badge', () => {
   for (const id of ['dbBadge', 'userBadge', 'modeSelect', 'basketChip', 'llmBadge']) assert.ok(html.includes(`id="${id}"`), id);
-  const opts = [...html.matchAll(/<option value="(v\d)"( selected)?>/g)];
+  const hdr = html.split('id="modeSelect"')[1].split('</select>')[0], opts = [...hdr.matchAll(/<option value="(v\d)"( selected)?>/g)];
   assert.deepStrictEqual(opts.map(m => m[1]), ['v1', 'v2', 'v3', 'v4', 'v5']);
   assert.strictEqual(opts.find(m => m[2]).at(1), 'v2');
   assert.match(html, /id="llmBadge" class="chip llm hidden"/, 'LLM badge starts hidden');
