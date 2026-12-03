@@ -104,7 +104,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
   Prompt: "Task 2.1. Read only the `chronic-control` analytic code in `case-catalog.js` (grep -n, small ranges). Create `case-dm-htn.js` with helpers and `dm2-hba1c-control`, register it. Zip first, then ask about tests."
 
 - [x] **2.2 DM2 treatment and inertia analytic** `dm2-treatment` (small-medium)
-- [ ] **2.3 DM2 monitoring and screening analytic** `dm2-screening` (UACR, eGFR, retinal, foot, lipids overdue/due)
+- [x] **2.3 DM2 monitoring and screening analytic** `dm2-screening` (UACR, eGFR, retinal, foot, lipids overdue/due)
 - [ ] **2.4 DM2 safety analytic** `dm2-safety` (metformin vs eGFR, hypoglycaemia risk, SU with CKD)
 - [ ] **2.5 DM2 complications and CV protection analytic** `dm2-complications` (CKD/albuminuria stage, statin/ACEi/ARB/SGLT2i gaps)
 - [ ] **2.6 HTN BP control analytic** `htn-bp-control`
@@ -145,6 +145,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-03 | 1.8 Part 1 bundle | case-DMHTN-part1-2026-12-03.zip | not yet (waiting for your yes) | |
 | 2026-12-03 | 2.1 `case-dm-htn.js` + `dm2-hba1c-control` | case-DMHTN-task2.1.zip | not yet (waiting for your yes) | |
 | 2026-12-03 | 2.2 `dm2-treatment` | case-DMHTN-task2.2.zip | not yet (waiting for your yes) | |
+| 2026-12-03 | 2.3 `dm2-screening` | case-DMHTN-task2.3.zip | not yet (waiting for your yes) | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
@@ -158,3 +159,5 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - 2.2: "advanced CKD" = ICD-10 N18.4-N18.6 or latest eGFR < 30; SNOMED-coded CKD carries no stage, so it relies on eGFR.
 - 2.2: the shared HbA1c query is capped at 2000 rows; in large baskets later cases show "not enough coded data" for inertia. Revisit before 2.14.
 - 2.2: catalog lists in the two tests updated; `npm run smoke` part lists still do not include the DM2 analytics.
+- 2.3: overdue shows only with `params.demoThresholds = true` and in V4. A case with no coded lab (or procedure) records at all is "not enough coded data" rather than "never".
+- 2.3: lipid panel = any one of LDL / HDL / total cholesterol / triglycerides. UACR, retinal and foot exam codes are the demo `DMX` codes, repeated in `case-dm-htn.js`.
