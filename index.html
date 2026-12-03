@@ -599,7 +599,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label class="llmtick"><input id="llmAttest" type="checkbox"> I confirm the loaded data is de-identified and its use here is ethically approved and legally permitted, I understand that case data will be sent to an external AI service, and I accept this for this session.</label>
     <div class="exrow"><button id="llmAccept" type="button" disabled>Accept for this session</button></div>
   </div>
-  <p id="llmNext" class="muted" hidden>Ask about a case or ask for a query below. Case summary arrives in a later step.</p>
+  <p id="llmNext" class="muted" hidden>Summarise or ask about a case, or ask for a query, below.</p>
   <div id="llmPrev" hidden>
     <h4 class="bkh">Preview what will be sent</h4>
     <p class="muted">Pick one case from the basket and what to prepare. The preview shows the exact JSON that a send would use. Previewing sends nothing.</p>
@@ -623,6 +623,13 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <div class="exrow"><button id="llmAskBtn" type="button" disabled>Send preview and question</button></div>
     <p id="llmAskMsg" class="muted" role="status">Preview with "Ask about this case" first.</p>
     <div id="llmAskOut" aria-live="polite"></div>
+  </div>
+  <div id="llmSum" hidden>
+    <h4 class="bkh">Case summary</h4>
+    <p class="muted">First preview with the feature "Case summary". Send then sends exactly that preview, with fixed instructions, to the AI model. AI answers can be wrong; check them against the record.</p>
+    <div class="exrow"><button id="llmSumBtn" type="button" disabled>Send preview for a summary</button></div>
+    <p id="llmSumMsg" class="muted" role="status">Preview with "Case summary" first.</p>
+    <div id="llmSumOut" aria-live="polite"></div>
   </div>
   <div id="llmQuery" hidden>
     <h4 class="bkh">Ask for a query</h4>
@@ -1067,6 +1074,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     setLlmBadge(on);
     $('llmNext').hidden = !on; const pv = $('llmPrev'); if (pv) pv.hidden = !on;   // part 2 (row F2c5) lives in llmPrev
     const ab = $('llmAsk'); if (ab) ab.hidden = !on;   // the ask box (row F4b2)
+    const sb = $('llmSum'); if (sb) sb.hidden = !on;   // the summary box (row F4c2)
     const qb = $('llmQuery'); if (qb) qb.hidden = !on;   // the query box (row F3b5)
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
@@ -1127,7 +1135,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     out.appendChild(el('p', 'Categories of data: ' + (j.categories.length ? j.categories.join(', ') : 'none') + '.'));
     if (j.notes && j.notes.length) { const ul = el('ul'); for (const n of j.notes) ul.appendChild(el('li', n)); out.appendChild(ul); }
     out.appendChild(el('pre', JSON.stringify(j.payload, null, 2)));
-    out.appendChild(el('p', (j.feature === 'case-ask' ? 'Send it with your question below.' : 'Send is not available yet: it arrives with the AI feature rows.') + ' The preview is kept on the server for a short time and can be used once.', 'muted'));
+    out.appendChild(el('p', (j.feature === 'case-ask' ? 'Send it with your question below.' : 'Send it with the Case summary button below.') + ' The preview is kept on the server for a short time and can be used once.', 'muted'));
   }
   async function preview() {
     const key = $('llmCase').value; if (!key) { say('Add a case to the basket to preview.', true); return; }
@@ -1244,6 +1252,55 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('llmAskBtn').addEventListener('click', send); $('llmAskQ').addEventListener('input', gates);
     document.addEventListener('llm-preview-cleared', reset);
     document.addEventListener('llm-preview-ready', () => { gates(); if (held()) say('Preview ready. Write a question, then send.'); });
+    gates();
+  });
+})();
+</script>
+<script>
+  // LLM panel part 5 (row F4c2): case summary. Sends only the held `case-summary` preview id (POST /api/llm/case/summary); the server sends exactly the
+  // previewed payload with fixed instructions. Findings are shown as in the ask box, with textContent only. Nothing is stored in the browser.
+(function () {
+  const s = { token: 0, sending: false };
+  const say = (t, bad) => { const m = $('llmSumMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const held = () => (S.llmPreview && S.llmPreview.feature === 'case-summary' ? S.llmPreview : null);
+  const gates = () => { $('llmSumBtn').disabled = s.sending || !held(); };
+  const badge = (e, p) => el('p', `Case data was sent to ${e.model} at ${e.sentAt} (disclaimer ${e.disclaimerVersion}); case ${p.case}, mode ${String(p.mode).toUpperCase()}.`, 'chip llm');
+  function show(j, p) {
+    const out = $('llmSumOut'); out.appendChild(badge(j.egress, p));
+    const ul = el('ul');
+    for (const f of j.findings) {
+      const li = el('li'); li.appendChild(el('span', f.verified ? 'References found' : 'Unverified', f.verified ? 'chip' : 'chip bad')); li.appendChild(el('span', ' ' + f.text));
+      li.appendChild(el('div', f.evidence.length ? 'Cites: ' + f.evidence.map(e => `${e.resource} ${e.id}${e.found ? '' : ' (not in what was sent)'}`).join('; ') : 'Cites nothing.', 'muted'));
+      ul.appendChild(li);
+    }
+    out.appendChild(ul);
+    for (const n of j.notes) out.appendChild(el('p', n, 'muted'));
+  }
+  async function send() {
+    const p = held(); if (s.sending || !p) return;
+    const t = ++s.token; s.sending = true; gates(); wipe($('llmSumOut')); say('Sending...');
+    const used = () => { if (S.llmPreview === p) S.llmPreview = null; };
+    try {
+      const j = await api('/api/llm/case/summary', { method: 'POST', body: { previewId: p.previewId } });
+      used(); if (t !== s.token) return;
+      show(j, p); say(`${j.counts.total} finding(s), ${j.counts.unverified} unverified. The preview is used up: preview again to send again.`);
+    } catch (e) {
+      if (e.status !== 400) used();   // a 400 is refused before the preview is taken
+      if (t !== s.token) return;
+      if (e.data && e.data.sent && e.data.egress) $('llmSumOut').appendChild(badge(e.data.egress, p));
+      say(e.message, true);
+    } finally { if (t === s.token) { s.sending = false; gates(); } }
+  }
+  function reset() {   // the preview changed or went away: a summary on screen, or still coming, belongs to the old one
+    const was = s.sending; s.token++; s.sending = false; wipe($('llmSumOut')); gates();
+    say(was ? 'The earlier preview was already being sent; its summary is not shown.' : 'Preview with "Case summary" first.');
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('llmSumBtn').addEventListener('click', send);
+    document.addEventListener('llm-preview-cleared', reset);
+    document.addEventListener('llm-preview-ready', () => { gates(); if (held()) say('Preview ready. Send it for a summary.'); });
     gates();
   });
 })();
