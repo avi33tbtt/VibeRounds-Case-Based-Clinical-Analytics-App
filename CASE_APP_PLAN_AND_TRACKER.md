@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 42 | 32 | F6a5 |
+| F LLM | 42 | 33 | F6b |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-F6a4-2026-12-03.zip`. Repo HEAD when cloned: `4b954aa` (it holds F6a3). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F6a5-2026-12-03.zip`. Repo HEAD when cloned: `c7d2589` (it holds F6a4). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F6a5 | case-F6a5-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/explore/review`), `security.js` (audit rule `llm.explore_review`, `explorev` capture; `vendor-pin.json`), `test/permissions.test.js` (1 POLICY entry), `test/llm-explore-review.test.js` (5 real-server tests, F0 stub, stub pools) | Only `node --check`; tests not run (zip first). `sync-from-cohort --check` ok | |
 | 2026-12-03 | F6a4 | case-F6a4-2026-12-03.zip | `llm-routes.js` (`POST /api/llm/explore/continue`), `test/permissions.test.js` (1 POLICY entry), `test/llm-explore-continue.test.js` (3 real-server tests, F0 stub) | Only `node --check`; tests not run (zip first) | |
 | 2026-12-03 | F6a3 | case-F6a3-2026-12-03.zip | `llm-routes.js` (explore start, stop, round preview), `security.js` (2 audit rules; `vendor-pin.json`), `test/permissions.test.js` (2 POLICY entries), `test/llm-explore-route.test.js` (3 real-server tests) | Only syntax checks; tests not run (zip first) | |
 | 2026-12-03 | F8a, F8b | case-F8-ai-settings-2026-12-03.zip | `llm-routes.js` (settings and test routes), `security.js` (permission rule; `vendor-pin.json`), `index.html` (Connect: AI settings), `test/permissions.test.js` (3 POLICY entries), `test/llm-settings-route.test.js` (3), `test/llm-settings-ui.test.js` (3) | Only syntax checks; tests not run (zip first) | |
@@ -409,7 +410,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F6a2 | F6a1 | `llm-explore.js`: round instructions and reply parser: evidence-linked findings plus at most one next step (catalog analytic, or SQL checked by `checkQuery`); tried steps not repeated. Test. | DONE | 2026-12-03 | §7.2 | `buildRoundInstructions`, `parseRound`: checked findings, one next step (catalog analytic or `checkQuery`-passed SQL); tried SQL is filtered, never sent. Tests not run yet. |
 | F6a3 | F6a2 | `llm-routes.js`: `POST /api/llm/explore/start` and `stop` (nothing sent) behind `requireCaseData`; `explorer` preview of a Result with a per-round consent reminder; matrix entries; audit rule for start and stop; real-server test. | DONE | 2026-12-03 | §7.2, §9.2, §10 | Start and stop routes, `explorer` round preview with reminder; audit `llm.explore_start`/`stop` (pin updated), matrix entries. Tests not run yet. |
 | F6a4 | F6a3 | `POST /api/llm/explore/continue`: sends one round's preview (`sendPreview`), checks the reply, logs the round, never runs anything itself; matrix entry; real-server test (F0 stub). | DONE | 2026-12-03 | §7.2, §9.2 | Continue route: sends only this round's preview, checks the reply, logs the round, holds a proposed SQL for review, runs nothing. Tests not run yet. |
-| F6a5 | F6a4, F3b4 | Pause to review AI SQL: the person approves or edits it, it runs through `runQuery` (read-only, re-checked), its Result feeds the next preview; audited; test. | TODO |  | §7.2, §10 |  |
+| F6a5 | F6a4, F3b4 | Pause to review AI SQL: the person approves or edits it, it runs through `runQuery` (read-only, re-checked), its Result feeds the next preview; audited; test. | DONE | 2026-12-03 | §7.2, §10 | `POST /api/llm/explore/review`: approve (as proposed or edited) runs via `runQuery`, returns the Result; reject runs nothing; failed run keeps review open. Audit `llm.explore_review` (pin updated). Tests not run yet. |
 | F6b | F6a5 | AI case explorer UI. | TODO |  | §7.2 |  |
 | F7a | F1a, E3b | AI template recommender (concept list only, query tier), marked as AI suggestion. | TODO |  | §7.2 |  |
 | F7b | F7a | AI-drafted template saved as `draft`; cannot run until a person marks `reviewed`. Test. | TODO |  | §7.1 |  |
