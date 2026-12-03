@@ -235,8 +235,40 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
   return { register, list, run };
 }
 
+// ---- Compare (tracker row G3b9) ----
+// compareResults(base, enriched) takes two Results of ONE analytic (V2 and V3, or V4 and V5) and says, per table, which rows the enriched mode adds.
+// A table only the enriched mode has: every row is added. A table both have: rows are matched on the base columns only (V3/V5 may append columns).
+// Only counts and identifying cells (case, kind, code, system, screening, measure, drug, allergen) leave here; no values, dates or names.
+const KEY_COL = /^(Kind|Code|System|Screening|Measure|Drug|Drug A|Drug B|Allergen)( \(.*\))?$/;
+const MAX_KEYS = 2000;
+function compareResults(base, enriched) {
+  const tables = new Map(base.sections.filter(s => s.kind === 'table').map(s => [s.id, s])), counts = [], keys = [];
+  let total = 0;
+  for (const s of enriched.sections.filter(x => x.kind === 'table')) {
+    const b = tables.get(s.id);
+    let added = s.rows;
+    if (b) {
+      const at = b.cols.map(c => s.cols.indexOf(c)), left = new Map();
+      for (const row of b.rows) { const k = stableStringify(row); left.set(k, (left.get(k) || 0) + 1); }
+      added = s.rows.filter(row => { const k = stableStringify(at.map(i => (i < 0 ? null : row[i]))), n = left.get(k) || 0; if (n > 0) left.set(k, n - 1); return n === 0; });
+    }
+    counts.push([s.id, s.title, b ? b.rows.length : 0, s.rows.length, added.length]);
+    total += added.length;
+    const who = s.cols.indexOf('Case'), idx = s.cols.map((c, i) => (KEY_COL.test(c) ? i : -1)).filter(i => i >= 0);
+    for (const row of added) if (keys.length < MAX_KEYS) keys.push([s.id, who < 0 ? null : row[who], idx.map(i => String(row[i] ?? '')).join(' | ')]);
+  }
+  const notes = [`${enriched.mode.toUpperCase()} compared with ${base.mode.toUpperCase()}: rows that appear only with approved enrichment. They depend on enrichment and are not source findings. Only counts and keys are listed. Columns that ${enriched.mode.toUpperCase()} appends to a shared table are not compared.`,
+    'The two modes are run one after the other, so an import between them could also change rows.'];
+  if (total > keys.length) notes.push(`Only the first ${MAX_KEYS} keys are listed; the counts cover all rows.`);
+  for (const [r, other] of [[base, 'base'], [enriched, 'enriched']]) for (const n of r.notes) if (/^Only the first \d+ /.test(n)) notes.push(`In the ${other} run: ${n}`);
+  return { sections: [
+    { id: 'counts', title: 'Rows added by enrichment, per table', kind: 'table', cols: ['Table', 'Title', `Rows in ${base.mode.toUpperCase()}`, `Rows in ${enriched.mode.toUpperCase()}`, 'Rows added'], rows: counts },
+    { id: 'added', title: 'Keys of the added rows', kind: 'table', cols: ['Table', 'Case', 'Key'], rows: keys }], notes };
+}
+
 // ---- Routes (tracker row D1c2) ----
 //   GET  /api/case-analytics/catalog   { analytics: [{ id, title, modes }], modes, defaultMode }
+//   POST /api/case-analytics/compare   { id, cases, context? }  ->  { success, result }   context.mode v4 / v5 compares V4 with V5, v2 / v3 (default) V2 with V3.
 //   POST /api/case-analytics/run       { id, cases: ["batch:x/p1", ...], mode?, args?, context?: { asOf, mode, ... }, refresh? }  ->  { success, result }
 // `cases` is a basket of case keys (same rules as the Explorer and /api/cases: 1 to 20, one batch or group). Every patient must exist now (404 otherwise).
 // The mode comes from the body, else from context.mode, else V2. Reads go through the read-only pool; the audit rule `case.run` (security.js) records
@@ -249,26 +281,46 @@ function register(app, { pool, engine } = {}) {
 
   app.get('/api/case-analytics/catalog', (req, res) => res.json({ success: true, analytics: eng.list(), modes: MODES.slice(), defaultMode: DEFAULT_MODE }));   // V3 and V5 are listed; each analytic's own `modes` says whether it offers them (G3a4)
 
+  const failed = (res, e) => {
+    if (e instanceof EngineError) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+    const l = app.locals.logger || console; if (l.error) l.error('case analytic failed:', e && e.message);
+    res.status(500).json({ success: false, error: 'The analytic failed.', code: 'INTERNAL' });
+  };
+  // The checks that run and compare share: the analytic id, the basket of case keys and the optional context.
+  const readRequest = b => {
+    if (!isObj(b)) return { error: 'Send a JSON object.' };
+    if (typeof b.id !== 'string' || !b.id) return { error: 'id (the analytic id) is required.' };
+    if (!Array.isArray(b.cases)) return { error: 'cases must be a list of case keys.' };
+    const basket = parseBasketInput({ keys: b.cases }); if (basket.error) return { error: basket.error };
+    if (b.context === undefined || b.context === null) return { basket, ctx: {} };
+    const c = parseContext(b.context); return c.error ? { error: c.error } : { basket, ctx: c.context };
+  };
+
+  app.post('/api/case-analytics/compare', async (req, res) => {
+    const b = req.body, q = readRequest(b); if (q.error) return bad(res, q.error);
+    const asked = q.ctx.mode === undefined || q.ctx.mode === null ? DEFAULT_MODE : q.ctx.mode;
+    const pair = ['v2', 'v3'].includes(asked) ? ['v2', 'v3'] : ['v4', 'v5'].includes(asked) ? ['v4', 'v5'] : null;
+    if (!pair) return res.status(400).json({ success: false, error: 'Compare needs context.mode v2 or v3 (V2 with V3), or v4 or v5 (V4 with V5).', code: 'BAD_MODE' });
+    try {
+      const go = mode => eng.run({ analyticId: b.id, scope: q.basket.scope, patientIds: q.basket.patientIds, mode, asOf: q.ctx.asOf, requireCases: true });
+      const enriched = await go(pair[1]), base = await go(pair[0]);   // enriched first: an analytic without V3/V5 is refused before anything else runs
+      const result = { provider: 'case-analytics', runId: crypto.randomUUID(), mode: pair[1], scope: enriched.scope, ...compareResults(base, enriched), evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } };
+      const v = validateResult(result); if (!v.ok) throw new Error('bad compare result: ' + v.errors.slice(0, 3).join('; '));
+      res.json({ success: true, result });
+    } catch (e) { failed(res, e); }
+  });
+
   app.post('/api/case-analytics/run', async (req, res) => {
-    const b = req.body;
-    if (!isObj(b)) return bad(res, 'Send a JSON object.');
-    if (typeof b.id !== 'string' || !b.id) return bad(res, 'id (the analytic id) is required.');
-    if (!Array.isArray(b.cases)) return bad(res, 'cases must be a list of case keys.');
-    const basket = parseBasketInput({ keys: b.cases }); if (basket.error) return bad(res, basket.error);
-    let ctx = {};
-    if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context; }
+    const b = req.body, q = readRequest(b); if (q.error) return bad(res, q.error);
+    const { basket, ctx } = q;
     try {
       const result = await eng.run({ analyticId: b.id, scope: basket.scope, patientIds: basket.patientIds, mode: b.mode !== undefined ? b.mode : ctx.mode, asOf: ctx.asOf, params: b.args, refresh: b.refresh === true, requireCases: true });
       res.json({ success: true, result });
-    } catch (e) {
-      if (e instanceof EngineError) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
-      const l = app.locals.logger || console; if (l.error) l.error('case analytic failed:', e && e.message);
-      res.status(500).json({ success: false, error: 'The analytic failed.', code: 'INTERNAL' });
-    }
+    } catch (e) { failed(res, e); }
   });
 }
 
-module.exports = { MODES, FN, ENRICHED, NOT_READY, DEFAULT_MODE, PROVIDER_KINDS, EGRESS_LEVELS, SECTION_KINDS, hasMode, modesOf, parseMode, validateProvider, validateAnalytic, validateResult, createEngine, EngineError, createResultCache, cacheKey, stableStringify, register };
+module.exports = { MODES, FN, ENRICHED, NOT_READY, DEFAULT_MODE, PROVIDER_KINDS, EGRESS_LEVELS, SECTION_KINDS, hasMode, modesOf, parseMode, validateProvider, validateAnalytic, validateResult, createEngine, EngineError, createResultCache, cacheKey, stableStringify, compareResults, register };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
@@ -312,6 +364,10 @@ module.exports.selftest = () => {
   assert.strictEqual(M.cacheKey(k), M.cacheKey({ ...k, cases: ['p1', 'p2'], params: { b: 2, a: 1 } })); assert.notStrictEqual(M.cacheKey(k), M.cacheKey({ ...k, mode: 'v4' }));
   let t = 0; const c = M.createResultCache({ max: 1, ttlMs: 10, now: () => t }); c.set('x', { v: 1 }); c.set('y', { v: 2 });
   assert.ok(c.get('x') === undefined && c.get('y').v === 2); t = 10; assert.strictEqual(c.get('y'), undefined);
+  // compare
+  const tab = (id, cols, rows) => ({ id, title: id, kind: 'table', cols, rows });
+  const cm = M.compareResults({ mode: 'v2', notes: [], sections: [tab('o', ['Case'], [['p1']])] }, { mode: 'v3', notes: [], sections: [tab('o', ['Case', 'Extra'], [['p1', 1]]), tab('enriched', ['Case', 'Code (enriched)', 'Records'], [['p1', 'c1', 7]])] });
+  assert.deepStrictEqual(cm.sections.map(x => x.rows), [[['o', 'o', 1, 1, 0], ['enriched', 'enriched', 0, 1, 1]], [['enriched', 'p1', 'c1']]]);
   console.log('case-analytics.js self-test: all checks passed');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();
