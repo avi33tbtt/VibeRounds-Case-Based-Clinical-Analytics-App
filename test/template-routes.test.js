@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows E4a2a and E4a2b: the list and suggest routes, on a bare express app with a stub engine, and mounted in the real server.
+// Checks for rows E4a2a, E4a2b and E4a3: the list, suggest and run routes, on a bare express app with a stub engine, and mounted in the real server.
 const test = require('node:test');
 const assert = require('node:assert');
 const express = require('express');
@@ -87,4 +87,51 @@ test('real server: both routes are mounted, run on the real catalog and are audi
   await new Promise(r => setTimeout(r, 100));
   assert.deepStrictEqual(audit.map(a => a.action).sort(), ['case.template_suggest', 'data.view']);
   assert.doesNotMatch(JSON.stringify(audit), /secretpatient/);
+});
+
+// ---- E4a3: the run route ----
+const runDb = (rows) => ({ query: async sql => (/information_schema/.test(sql) ? { rows: [{ suffix: 'demo' }] } : { rows }) });
+const rich = id => ({ patient_id: id, texted: 1, coded: 1, coded_dated: 1 });
+function runEngine(calls = [], fail = {}) {
+  const known = require('../templates').knownAnalytics();
+  return { list: () => [...known].map(([id, modes]) => ({ id, title: id, modes })),
+    run: async r => { calls.push(r); if (fail[r.analyticId]) throw fail[r.analyticId]; return { sections: [{ id: 's', title: r.analyticId, kind: 'text', text: 'ok' }], notes: [], evidence: [] }; } };
+}
+async function setupRun(t, { rows = [rich('p1')], calls = [], fail } = {}) {
+  const s = await setup(t, { engine: runEngine(calls, fail) });
+  s.app.locals.readonly = { pool: runDb(rows) };
+  s.run = o => s.call('POST', '/api/templates/run', { id: 'generic', cases: ['batch:demo/p1'], ...o });
+  return s;
+}
+
+test('run: steps run in the chosen mode with the context, and the result carries the starter banner', async t => {
+  const calls = [], s = await setupRun(t, { calls });
+  const r = await s.run({ mode: 'v4', context: { asOf: '2026-01-31', window: { sinceDate: '2025-01-01' }, mode: 'v2' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.strictEqual(r.json.result.mode, 'v4'); assert.strictEqual(r.json.result.egress.sent, false);
+  assert.ok(r.json.result.notes.some(n => /not clinician reviewed/.test(n)));
+  assert.ok(calls.every(c => c.mode === 'v4' && c.asOf === '2026-01-31' && c.scope === 'batch:demo' && c.requireCases === true));
+  assert.deepStrictEqual(calls.find(c => c.analyticId === 'what-changed').params, { since: '2025-01-01' });
+  assert.strictEqual((await s.run({})).json.result.mode, 'v2', 'V2 is the default');
+});
+
+test('run: a step that cannot run or fails is listed, without the cause of a server failure', async t => {
+  const s = await setupRun(t, { rows: [{ patient_id: 'p1', coded: 1 }], fail: { 'allergy-profile': new Error('secret hunter2') } });
+  const r = await s.run({});
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  const off = r.json.result.sections.find(x => x.id === 'steps-not-run').rows.map(x => `${x[1]} ${x[3]}`);
+  assert.ok(off.includes('allergy-profile failed') && off.includes('what-changed skipped'));
+  assert.doesNotMatch(JSON.stringify(r.json), /hunter2/);
+  const v4 = await s.run({ mode: 'v4' });
+  assert.ok(v4.json.result.sections.find(x => x.id === 'steps-not-run').rows.length > 0, 'codes without dates cannot run in V4');
+});
+
+test('run: bad input, unknown template, unknown scope and missing case are refused before any step runs', async t => {
+  const calls = [], s = await setupRun(t, { calls });
+  for (const [o, status, code] of [[{ id: '' }, 400, 'BAD_REQUEST'], [{ cases: 'x' }, 400, 'BAD_REQUEST'], [{ context: 5 }, 400, 'BAD_REQUEST'], [{ mode: 'v9' }, 400, 'BAD_MODE'], [{ mode: 'v5' }, 400, 'BAD_MODE'],
+    [{ id: 'nope' }, 404, 'UNKNOWN_TEMPLATE'], [{ cases: ['batch:zzz/p1'] }, 404, 'SCOPE_NOT_FOUND'], [{ cases: ['batch:demo/p1', 'batch:demo/ghost'] }, 404, 'CASES_NOT_FOUND']]) {
+    const r = await s.run(o);
+    assert.deepStrictEqual([r.status, r.json.code], [status, code], JSON.stringify(o));
+  }
+  assert.strictEqual(calls.length, 0);
 });

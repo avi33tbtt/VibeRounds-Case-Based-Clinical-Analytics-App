@@ -713,7 +713,7 @@ const RULES = [
   ['POST',   /^\/api\/case-analytics\/run$/, 'case.run', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/case-analytics\/compare$/, 'case.compare', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/templates\/suggest$/, 'case.template_suggest', 'analytics', { capture: 'caserun' }],   // reads case data; records the number of cases only
-  ['POST',   /^\/api\/templates\/run$/, 'case.template_run', 'analytics'],
+  ['POST',   /^\/api\/templates\/run$/, 'case.template_run', 'analytics', { capture: 'caserun' }],   // template key, mode, number of cases
   ['POST',   /^\/api\/templates\/user$/, 'template.save', 'data'],
   ['PUT',    /^\/api\/templates\/user\/([^/]+)$/, 'template.update', 'data'],
   ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],
