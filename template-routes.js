@@ -6,6 +6,8 @@
 //               named in problem text without a negation word (comorbidity-burden V1). V1 reads no dates, so the as-of date cannot cut those.
 //   data        record counts per kind from data-quality V4. With an as-of date, records dated after it are not counted; undated ones are.
 //
+// Saved templates (row E4b4): with a `pool`, list, suggest and run also read the caller's own saved templates (case_templates, origin user).
+// They are addressed as `user:<key>` (list field `userTemplates`; suggestions and run), so they never shadow a starter. Status is forced to `user`.
 // Self-test:  node template-routes.js --selftest
 
 const fs = require('fs'), path = require('path');
@@ -96,8 +98,32 @@ async function basketReadiness({ db, scope, patientIds, analytics, mode }) {
 //   POST /api/templates/run       { id: template key, cases: [...], mode?, context?: { asOf, mode, indexEvent, window, ... } }  ->  { success, result }
 //        The mode comes from the body, else from context.mode, else V2. Steps that cannot run are listed in the result, never faked.
 // `cases` is a basket of case keys (same rules as the case analytics run route). Suggestions are per case. Nothing leaves the server.
-function register(app, { engine, dir = DIR } = {}) {
+// The caller's saved templates (row E4b4), from case_templates through the main pool, owner-only. Each body is checked again with its status
+// FORCED to `user`, so a row edited by hand cannot pose as a starter or reviewed template. A bad row is reported and left out.
+const USER_PREFIX = 'user:';
+async function loadUserTemplates(pool, ownerId, known = knownAnalytics()) {
+  const templates = [], errors = [], seen = new Set();
+  const r = await pool.query("SELECT body FROM case_templates WHERE origin = 'user' AND owner_id IS NOT DISTINCT FROM $1 ORDER BY id", [ownerId]);
+  for (const row of r.rows) {
+    const t = row && row.body && typeof row.body === 'object' && !Array.isArray(row.body) ? { ...row.body, status: 'user' } : null, name = t && typeof t.key === 'string' ? t.key.slice(0, 40) : '(no key)';
+    const v = t ? validateTemplate(t, known) : { ok: false, errors: ['not a template'] };
+    if (!v.ok) errors.push({ file: 'saved template ' + name, error: v.errors[0] });
+    else if (seen.has(t.key)) errors.push({ file: 'saved template ' + name, error: 'another saved template has the same key' });
+    else { seen.add(t.key); templates.push(t); }
+  }
+  return { templates, errors };
+}
+const prefixed = list => list.map(x => ({ ...x, key: USER_PREFIX + x.key }));
+
+function register(app, { engine, dir = DIR, pool } = {}) {
   const eng = () => engine || app.locals.caseAnalytics;
+  const owner = req => (req.user && Number.isInteger(req.user.id) ? req.user.id : null);
+  // Saved templates never stop the starters: when they cannot be read the starters still work and the error is listed.
+  const userOf = async req => {
+    if (!pool) return { templates: [], errors: [] };
+    try { return await loadUserTemplates(pool, owner(req)); }
+    catch (e) { logErr('saved templates could not be read:', e); return { templates: [], errors: [{ file: 'saved templates', error: 'could not be read' }] }; }
+  };
   const logErr = (what, e) => { const l = app.locals.logger || console; if (l.error) l.error(what, e && e.message); };
   const bad = (res, m) => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
   const fail = (res, what, e) => {
@@ -106,8 +132,11 @@ function register(app, { engine, dir = DIR } = {}) {
     res.status(500).json({ success: false, error: 'The templates request failed.', code: 'INTERNAL' });
   };
 
-  app.get('/api/templates', (req, res) => {
-    try { res.json({ success: true, ...loadTemplates(dir) }); } catch (e) { fail(res, 'template list failed:', e); }
+  app.get('/api/templates', async (req, res) => {
+    try {
+      const base = loadTemplates(dir), mine = await userOf(req);
+      res.json({ success: true, templates: base.templates, errors: [...base.errors, ...mine.errors], userTemplates: mine.templates.map(t => ({ key: USER_PREFIX + t.key, title: t.title, status: 'user' })) });
+    } catch (e) { fail(res, 'template list failed:', e); }
   });
 
   app.post('/api/templates/suggest', async (req, res) => {
@@ -118,9 +147,11 @@ function register(app, { engine, dir = DIR } = {}) {
     let ctx = {};
     if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context; }
     try {
-      const asOf = ctx.asOf || null, { templates, errors } = loadTemplates(dir);
+      const asOf = ctx.asOf || null, { templates, errors } = loadTemplates(dir), mine = await userOf(req);
       const facts = await caseFacts({ engine: eng(), scope: basket.scope, patientIds: basket.patientIds, asOf });
-      res.json({ success: true, asOf, errors, cases: facts.cases.map(c => ({ case: c.case, data: c.facts.data, ...suggestTemplates(templates, c.facts), notes: c.notes })) });
+      const both = c => { const a = suggestTemplates(templates, c.facts), u = mine.templates.length ? suggestTemplates(mine.templates, c.facts) : { suggestions: [], notSuggested: [] };
+        return { suggestions: [...a.suggestions, ...prefixed(u.suggestions)], notSuggested: [...a.notSuggested, ...prefixed(u.notSuggested)] }; };
+      res.json({ success: true, asOf, errors: [...errors, ...mine.errors], cases: facts.cases.map(c => ({ case: c.case, data: c.facts.data, ...both(c), notes: c.notes })) });
     } catch (e) { fail(res, 'template suggestion failed:', e); }
   });
 
@@ -135,7 +166,8 @@ function register(app, { engine, dir = DIR } = {}) {
     const m = parseMode(b.mode !== undefined ? b.mode : ctx.mode);
     if (m.error || !MODES.includes(m.mode) || NOT_READY.has(m.mode)) return res.status(400).json({ success: false, error: m.error || 'That mode is not available.', code: 'BAD_MODE' });
     try {
-      const template = loadTemplates(dir).templates.find(t => t.key === b.id);
+      const isMine = b.id.startsWith(USER_PREFIX);   // a saved template is addressed as user:<key>, so it can never replace or shadow a starter
+      const template = isMine ? (await userOf(req)).templates.find(t => USER_PREFIX + t.key === b.id) : loadTemplates(dir).templates.find(t => t.key === b.id);
       if (!template) return res.status(404).json({ success: false, error: 'Unknown template.', code: 'UNKNOWN_TEMPLATE' });
       const { scope, patientIds } = basket, e = eng();
       const readiness = await basketReadiness({ db: app.locals.readonly.pool, scope, patientIds, analytics: e.list(), mode: m.mode });
@@ -149,7 +181,7 @@ function register(app, { engine, dir = DIR } = {}) {
   });
 }
 
-module.exports = { loadTemplates, caseFacts, basketReadiness, register };
+module.exports = { loadTemplates, loadUserTemplates, USER_PREFIX, caseFacts, basketReadiness, register };
 
 module.exports.selftest = async () => {
   const assert = require('assert');

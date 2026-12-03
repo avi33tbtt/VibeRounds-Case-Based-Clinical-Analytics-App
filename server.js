@@ -557,7 +557,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   require('./case-catalog').registerAll(app.locals.caseAnalytics);
 
   // Templates (rows E4a2a, E4a2b): list and suggest routes, on the same case engine; audit rules in security.js
-  require('./template-routes').register(app, { engine: app.locals.caseAnalytics });
+  require('./template-routes').register(app, { engine: app.locals.caseAnalytics, pool });
 
   // User-saved templates (row E4b3): owner-private, main pool; app:access like the other case routes; audited by the template.* rules in security.js
   require('./user-templates').register(app, { pool });
