@@ -68,7 +68,7 @@ Prototype. Synthetic data only. Not for clinical use.
   `test/synthetic-profiles.test.js`: `dm2-htn` + `full` -> 100% patients with both diagnoses coded, ~0% uncoded; `partial` -> some uncoded; `none` -> zero codes anywhere; `dx_only` -> dx coded, everything else uncoded; same seed -> identical output.
   Prompt: "Task 1.7. Add the tests only. Zip, then ask whether to run."
 
-- [ ] **1.8 Part 1 zip + full test run** (you decide)
+- [x] **1.8 Part 1 zip + full test run** (you decide)
   Final zip `case-DMHTN-part1-<date>.zip`; run `npm test` only if you say yes.
 
 ---
@@ -142,6 +142,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-03 | 1.6a `dm2-htn` profile | case-DMHTN-task1.6a.zip | selftest only | |
 | 2026-12-03 | 1.6b dm2-htn extra data elements | case-DMHTN-task1.6b.zip | selftest + identity check (other profiles byte-identical with fixed endDate) | |
 | 2026-12-03 | 1.7 Part 1 tests (`test/synthetic-profiles.test.js`) | case-DMHTN-task1.7.zip | not yet (waiting for your yes) | |
+| 2026-12-03 | 1.8 Part 1 bundle | case-DMHTN-part1-2026-12-03.zip | not yet (waiting for your yes) | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
