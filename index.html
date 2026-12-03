@@ -766,6 +766,15 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     </div>
     <p id="llmEnMsg" class="muted" role="status">Add a case to the basket, then show what enrichment added.</p>
     <div id="llmEnOut" aria-live="polite"></div>
+    <h4 class="bkh">Compare: rows added by enrichment</h4>
+    <p class="muted">Runs one analytic on the basket with and without approved enrichment on the server (no model, nothing sent) and lists only counts and keys of the added rows.</p>
+    <div class="exrow">
+      <label>Analytic <select id="llmCmpId" aria-label="Analytic to compare"></select></label>
+      <label>Modes <select id="llmCmpPair" aria-label="Modes to compare"><option value="v3">V2 with V3 (no dates)</option><option value="v5">V4 with V5 (record dates)</option></select></label>
+      <button id="llmCmpRun" type="button" disabled>Compare</button>
+    </div>
+    <p id="llmCmpMsg" class="muted" role="status">Add a case to the basket to compare.</p>
+    <div id="llmCmpOut" aria-live="polite"></div>
   </div>
 </div>
 </section>
@@ -1634,6 +1643,61 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       document.addEventListener('basket-changed', () => drop(basket().length ? 'The basket changed: show it again.' : null));
       document.addEventListener('result-ready', ev => { const r = ev && ev.detail; if (r && ['v3', 'v5'].includes(r.mode) && (r.sections || []).some(x => x.id === 'enriched')) { v.token++; v.busy = false; draw(r); gate(); } });
       gate();
+    });
+  })();
+</script>
+<script>
+  // Compare (row G3b10): in the Enrichment box. POST /api/case-analytics/compare on the basket (read only, no model) and show counts and keys of the rows
+  // enrichment adds. The analytic list comes from the catalog, read once when the basket first has a case. Page text is set with textContent; nothing is stored.
+  (function () {
+    const v = { token: 0, busy: false, list: 'none' }, basket = () => (Array.isArray(S.basket) ? S.basket : []);
+    const say = (t, bad) => { const m = $('llmCmpMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+    const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+    const gate = () => { $('llmCmpRun').disabled = v.busy || v.list !== 'ready' || !basket().length; };
+    const idle = () => (basket().length ? 'Choose an analytic, then compare.' : 'Add a case to the basket to compare.');
+    async function load() {
+      if (v.list === 'ready' || v.list === 'loading' || !basket().length) return;
+      v.list = 'loading'; gate();
+      try {
+        const d = await api('/api/case-analytics/catalog');
+        const offered = (d.analytics || []).filter(a => (a.modes || []).includes('v3') || (a.modes || []).includes('v5'));
+        if (!offered.length) throw new Error('No analytic offers V3 or V5.');
+        const sel = $('llmCmpId'); wipe(sel);
+        for (const a of offered) { const o = el('option', a.title); o.value = a.id; sel.appendChild(o); }
+        sel.value = offered[0].id; v.list = 'ready'; say(idle());
+      } catch (e) { v.list = 'none'; say(`The analytic list could not be read: ${e.message} Change the basket to try again.`, true); }
+      gate();
+    }
+    function draw(res) {
+      const out = $('llmCmpOut'), find = id => (res.sections || []).find(x => x.id === id), counts = find('counts'), added = find('added');
+      wipe(out);
+      if (!counts || !added) { say('The reply is not a comparison.', true); return; }
+      const total = counts.rows.reduce((n, r) => n + r[4], 0);
+      out.appendChild(el('p', `Mode ${String(res.mode).toUpperCase()}. ENRICHED: the added rows are not source data.`, 'chip'));
+      for (const s of [counts, added]) {
+        out.appendChild(el('p', s.title));
+        const ul = el('ul'); out.appendChild(ul);
+        for (const row of s.rows) ul.appendChild(el('li', s.cols.map((c, i) => `${c}: ${row[i] === null || row[i] === undefined ? '-' : row[i]}`).join('; ')));
+      }
+      for (const n of res.notes || []) out.appendChild(el('p', String(n), 'muted'));
+      say(`${total} row(s) added by enrichment.`);
+    }
+    async function run() {
+      if (v.busy || v.list !== 'ready' || !basket().length) return;
+      const t = ++v.token, mode = $('llmCmpPair').value === 'v5' ? 'v5' : 'v3'; v.busy = true; gate(); wipe($('llmCmpOut')); say('Comparing...');
+      try {
+        const body = { id: $('llmCmpId').value, cases: basket().slice(), context: Object.assign({}, S.context, { mode }) };
+        const d = await api('/api/case-analytics/compare', { method: 'POST', body }); if (t !== v.token) return;
+        draw(d.result);
+      } catch (e) { if (t !== v.token) return; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); } }
+    }
+    const drop = m => { v.token++; v.busy = false; wipe($('llmCmpOut')); say(m); gate(); };
+    document.addEventListener('DOMContentLoaded', () => {
+      $('llmCmpRun').addEventListener('click', run);
+      for (const id of ['llmCmpId', 'llmCmpPair']) $(id).addEventListener('change', () => drop('The choice changed: compare again.'));
+      document.addEventListener('basket-changed', () => { drop(basket().length ? 'The basket changed: compare again.' : idle()); return load(); });
+      gate(); load();
     });
   })();
 </script>
