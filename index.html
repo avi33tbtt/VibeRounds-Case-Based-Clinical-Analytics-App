@@ -2012,7 +2012,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   </div>
   <div id="outNotes" class="note hidden"></div>
   <div id="outSections"></div>
-  <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}</style>
+  <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}
+/* row I6b4: mobile and accessibility, Output */
+#tab-output{overflow-wrap:anywhere} .outbody th,.outbody td{overflow-wrap:normal} .outhead strong{min-width:0} .outbody svg{display:block;min-width:480px} .outvals summary{cursor:pointer;padding:6px 0}
+#tab-output button,#tab-output input{border-color:var(--muted)} #tab-output button:disabled{border-style:dashed;cursor:default}
+@media (max-width:600px),(pointer:coarse){#tab-output button,#tab-output input[type="file"],.outvals summary{min-height:44px;min-width:44px}}
+@media (max-width:600px){#tab-output{padding:10px} #tab-output .exrow label{flex:1 1 100%;min-width:0} #tab-output input[type="file"]{width:100%;max-width:100%;min-width:0;font-size:16px}}</style>
 <script>
 (function () {
   const KINDS_LATER = { graph: 'no row yet' };   // drawn by later rows; D8a lists them as a note
@@ -2031,6 +2036,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const num = v => typeof v === 'number' && Number.isFinite(v);
   const dayOf = x => { if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x)) return null; const t = Date.parse(x + 'T00:00:00Z'); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === x ? t / 86400000 : null; };
   const fmt = v => String(Number(v.toPrecision(4)));
+  // Row I6b4: chart and timeline marks only name themselves on hover, so the same values are also listed as text.
+  function values(b, lines) {
+    const d = el('details', undefined, 'outvals'), ul = el('ul'); d.appendChild(el('summary', 'Values as text'));
+    for (const t of lines) ul.appendChild(el('li', t));
+    d.appendChild(ul); b.appendChild(d);
+  }
   function chart(b, sec) {
     const kind = sec.chart === 'bar' ? 'bar' : 'line';
     const list = Array.isArray(sec.series) ? sec.series.filter(x => x && Array.isArray(x.points)) : [];
@@ -2074,6 +2085,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       }
     }
     b.appendChild(svg);
+    values(b, data.flatMap(d => d.pts.map(p => `${d.name}: ${p.x}, ${p.y}`)));
     if (data.length > 1) { const lg = el('div', undefined, 'outlegend'); for (const d of data) lg.appendChild(el('span', '\u25a0 ' + d.name + (kind === 'line' && DASH[d.i] ? ' (dashed)' : '') + '  ')); b.appendChild(lg); }
     const nt = []; if (skipped) nt.push(`${skipped} point(s) without a number not drawn.`); if (cut) nt.push(`${cut} point(s) beyond ${MAXPTS} per series not drawn.`);
     if (nt.length) b.appendChild(el('p', nt.join(' '), 'muted'));
@@ -2109,6 +2121,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       svg.appendChild(sv('text', { x: LM + pw, y: ay + 14, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, dayStr(d1)));
       if (asOf !== null) { const x = xp(asOf); svg.appendChild(sv('line', { x1: x.toFixed(1), y1: TM, x2: x.toFixed(1), y2: ay, stroke: 'currentColor', 'stroke-dasharray': '4 3' })); svg.appendChild(sv('text', { x: x.toFixed(1), y: ay + 27, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor' }, 'as of ' + sec.asOf)); }
       b.appendChild(svg);
+      values(b, L.flatMap(l => l.ev.map(e => `${l.name}: ${e.date}${e.label ? ': ' + e.label : ''}`)));
     }
     const nt = []; if (undated) nt.push(`${undated} event(s) without a valid date not drawn.`); if (cut) nt.push(`${cut} event(s) beyond ${MAXEV} per lane not drawn.`);
     if (nt.length) b.appendChild(el('p', nt.join(' '), 'muted'));
@@ -2118,11 +2131,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (sec.kind === 'text') { b.appendChild(el('pre', sec.text)); return b; }
     if (sec.kind === 'table') {
       const t = el('table'), th = el('thead'), hr = el('tr');
-      for (const c of sec.cols) hr.appendChild(el('th', c));
+      for (const c of sec.cols) { const h = el('th', c); h.setAttribute('scope', 'col'); hr.appendChild(h); }
       th.appendChild(hr); t.appendChild(th);
       const tb = el('tbody');
       for (const row of sec.rows || []) { const tr = el('tr'); for (const v of row) tr.appendChild(el('td', cell(v))); tb.appendChild(tr); }
       t.appendChild(tb); b.appendChild(t);
+      b.setAttribute('tabindex', '0'); b.setAttribute('role', 'region'); b.setAttribute('aria-label', `Table: ${sec.title}`);   // a wide table can be scrolled by keyboard
       if (!(sec.rows || []).length) b.appendChild(el('p', 'No rows.', 'muted'));
       return b;
     }
@@ -2138,7 +2152,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (section.kind === 'timeline') { lanes(host, section); return true; }
     return false;
   };
-  function setShown(sec, node, shown) { node.classList.toggle('hidden', !shown); sec.btn.textContent = shown ? 'Hide' : 'Show'; sec.btn.setAttribute('aria-expanded', String(shown)); }
+  function setShown(sec, node, shown) { node.classList.toggle('hidden', !shown); sec.btn.textContent = shown ? 'Hide' : 'Show'; sec.btn.setAttribute('aria-expanded', String(shown)); sec.btn.setAttribute('aria-label', `${sec.btn.textContent} section: ${sec.title}`); }
 
   let current = [];
   window.showOutput = function (result, source) {
@@ -2155,9 +2169,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('outNotes').classList.toggle('hidden', notes.length === 0);
     for (const s of result.sections) {
       const box = el('div', undefined, 'outsec'), head = el('div', undefined, 'outhead'), btn = el('button', 'Hide');
-      btn.type = 'button'; head.appendChild(el('strong', s.title)); head.appendChild(btn); box.appendChild(head);
+      const name = el('strong', s.title); name.setAttribute('role', 'heading'); name.setAttribute('aria-level', '3');
+      btn.type = 'button'; btn.setAttribute('aria-expanded', 'true'); btn.setAttribute('aria-label', `Hide section: ${s.title}`); head.appendChild(name); head.appendChild(btn); box.appendChild(head);
       const b = body(s); box.appendChild(b); list.appendChild(box);
-      const rec = { btn, b, shown: true }; current.push(rec);
+      const rec = { btn, b, shown: true, title: s.title }; current.push(rec);
       btn.addEventListener('click', () => { rec.shown = !rec.shown; setShown(rec, b, rec.shown); });
     }
     $('outToggleAll').textContent = 'Hide all'; $('outToggleAll').disabled = current.length === 0; $('outDownload').disabled = false;
@@ -2198,12 +2213,13 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     return name;
   };
   async function loadFile(file) {
-    const msg = $('outFileMsg'); msg.textContent = '';
+    const msg = $('outFileMsg'); msg.textContent = ''; msg.className = 'muted';
+    const refuse = t => { msg.textContent = t; msg.className = 'chip bad'; };
     if (!file) return;
-    if (file.size > MAXFILE) { msg.textContent = 'That file is over 5 MB; not loaded.'; return; }
-    let r; try { r = JSON.parse(await file.text()); } catch (e) { msg.textContent = 'That file is not valid JSON; not loaded.'; return; }
+    if (file.size > MAXFILE) { refuse('That file is over 5 MB; not loaded.'); return; }
+    let r; try { r = JSON.parse(await file.text()); } catch (e) { refuse('That file is not valid JSON; not loaded.'); return; }
     const errs = window.checkOutputFile(r);
-    if (errs.length) { msg.textContent = 'Not a case output file: ' + errs.slice(0, 3).join('; ') + (errs.length > 3 ? ` (and ${errs.length - 3} more)` : '') + '.'; return; }
+    if (errs.length) { refuse('Not a case output file: ' + errs.slice(0, 3).join('; ') + (errs.length > 3 ? ` (and ${errs.length - 3} more)` : '') + '.'); return; }
     S.result = r; window.showOutput(r, 'file'); msg.textContent = 'Loaded ' + String(file.name || 'file') + '.';
   }
   document.addEventListener('DOMContentLoaded', () => {

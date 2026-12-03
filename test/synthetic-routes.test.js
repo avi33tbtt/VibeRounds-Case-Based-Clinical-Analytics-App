@@ -49,10 +49,14 @@ test('profiles lists default plus the six case profiles', async () => {
   } finally { await s.close(); }
 });
 
-test('generate: same seed gives the same bundle, bundle is synthetic-tagged, nothing is written to the database', async () => {
+test('generate: same seed gives the same bundle, bundle is synthetic-tagged, nothing is written to the database', async t => {
   const s = await setup();
   try {
     const body = { profile: 'sparse', count: 3, seed: 'abc', years: 2 };
+    // Records end at "now": hold the clock still so two requests a second apart still compare equal.
+    const Real = global.Date, now = Real.now();
+    global.Date = class extends Real { constructor(...x) { if (x.length) super(...x); else super(now); } static now() { return now; } };
+    t.after(() => { global.Date = Real; });
     const a = await s.call('POST', '/api/synthetic/generate', 'admin', body), b = await s.call('POST', '/api/synthetic/generate', 'admin', body);
     assert.strictEqual(a.status, 200);
     assert.ok(a.json.bundle.entry.length > 0);
