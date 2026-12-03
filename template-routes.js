@@ -1,6 +1,6 @@
 'use strict';
-// Template routes (tracker rows E4a1, E4a2a): load the template files, build the suggestion facts for cases, and the list and suggest routes.
-// Not mounted in server.js yet (E4a2b adds the mount, permission and audit rules); the run route is E4a3.
+// Template routes (tracker rows E4a1, E4a2a, E4a3): load the template files, build the suggestion facts for cases, and the list, suggest
+// and run routes. Mounted in server.js; audit rules are in security.js.
 // Plan section 7.1. Nothing leaves the server. Facts come only from analytics run through the case engine (read-only, case-scoped):
 //   conditions  demo dictionary names of coded problems (problem-list: V2, or V4 when an as-of date is set), plus chronic conditions
 //               named in problem text without a negation word (comorbidity-burden V1). V1 reads no dates, so the as-of date cannot cut those.
@@ -10,8 +10,10 @@
 
 const fs = require('fs'), path = require('path');
 const { validateTemplate, knownAnalytics, suggestTemplates, FACT_LIMITS } = require('./templates');
-const { EngineError } = require('./case-analytics');
-const { parseBasketInput, parseContext } = require('./cases');
+const { EngineError, MODES, NOT_READY, parseMode } = require('./case-analytics');
+const { parseBasketInput, parseContext, buildReadiness } = require('./cases');
+const { runTemplateResult } = require('./template-runner');
+const CS = require('./case-scope'), EX = require('./explorer');
 
 const DIR = path.join(__dirname, 'templates');
 const FILE_STATUSES = ['starter', 'reviewed'], MAX_BYTES = 20000;
@@ -71,16 +73,36 @@ async function caseFacts({ engine, scope, patientIds, asOf = null }) {
   }) };
 }
 
-// ---- Routes (E4a2a) ----
+// ---- Readiness for a basket (E4a3) ----
+// The same data-fit rule as GET /api/cases/:id/readiness (cases.js), for cases that need not be a saved set. Reads only richness flags.
+const SUFFIXES_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1";
+
+async function basketReadiness({ db, scope, patientIds, analytics, mode }) {
+  const names = (await db.query(SUFFIXES_SQL)).rows.map(r => r.suffix).filter(x => typeof x === 'string' && /^[a-z0-9_]{1,30}$/.test(x));
+  const suffixes = CS.scopeSuffixes(scope, names);
+  if (!suffixes.length) throw new EngineError(404, 'SCOPE_NOT_FOUND', 'That batch or group does not exist.');
+  const q = EX.buildListSql(suffixes, { ids: patientIds, q: null, concept: null, gender: null, ageMin: null, ageMax: null, hasDates: null, hasCodes: null, sort: 'id', limit: 1000, offset: 0 });
+  const fit = new Map();                                        // a patient in several batches of a group fits a mode if any copy does
+  for (const p of EX.shapeRows((await db.query(q.sql, q.params)).rows, scope)) { const f = fit.get(p.patientId) || { v1: false, v2: false, v4: false }; for (const m of Object.keys(f)) f[m] = f[m] || p.modeFit[m]; fit.set(p.patientId, f); }
+  const missing = patientIds.filter(id => !fit.has(id));
+  if (missing.length) throw new EngineError(404, 'CASES_NOT_FOUND', `${missing.length} case(s) not found in ${scope}: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''}.`);
+  return buildReadiness(analytics, [mode], patientIds.map(id => ({ key: CS.caseKey(scope, id), found: true, ...fit.get(id) })))[mode];
+}
+
+// ---- Routes (E4a2a, E4a3) ----
 //   GET  /api/templates           { success, templates: [template], errors: [{ file, error }] }
 //   POST /api/templates/suggest   { cases: ["batch:x/p1", ...], context?: { asOf, ... } }
 //        -> { success, asOf, cases: [{ case, data, suggestions, notSuggested, notes }], errors }
+//   POST /api/templates/run       { id: template key, cases: [...], mode?, context?: { asOf, mode, indexEvent, window, ... } }  ->  { success, result }
+//        The mode comes from the body, else from context.mode, else V2. Steps that cannot run are listed in the result, never faked.
 // `cases` is a basket of case keys (same rules as the case analytics run route). Suggestions are per case. Nothing leaves the server.
 function register(app, { engine, dir = DIR } = {}) {
+  const eng = () => engine || app.locals.caseAnalytics;
+  const logErr = (what, e) => { const l = app.locals.logger || console; if (l.error) l.error(what, e && e.message); };
   const bad = (res, m) => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
   const fail = (res, what, e) => {
     if (e instanceof EngineError) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
-    const l = app.locals.logger || console; if (l.error) l.error(what, e && e.message);
+    logErr(what, e);
     res.status(500).json({ success: false, error: 'The templates request failed.', code: 'INTERNAL' });
   };
 
@@ -97,13 +119,37 @@ function register(app, { engine, dir = DIR } = {}) {
     if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context; }
     try {
       const asOf = ctx.asOf || null, { templates, errors } = loadTemplates(dir);
-      const facts = await caseFacts({ engine: engine || app.locals.caseAnalytics, scope: basket.scope, patientIds: basket.patientIds, asOf });
+      const facts = await caseFacts({ engine: eng(), scope: basket.scope, patientIds: basket.patientIds, asOf });
       res.json({ success: true, asOf, errors, cases: facts.cases.map(c => ({ case: c.case, data: c.facts.data, ...suggestTemplates(templates, c.facts), notes: c.notes })) });
     } catch (e) { fail(res, 'template suggestion failed:', e); }
   });
+
+  app.post('/api/templates/run', async (req, res) => {
+    const b = req.body;
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return bad(res, 'Send a JSON object.');
+    if (typeof b.id !== 'string' || !b.id) return bad(res, 'id (the template key) is required.');
+    if (!Array.isArray(b.cases)) return bad(res, 'cases must be a list of case keys.');
+    const basket = parseBasketInput({ keys: b.cases }); if (basket.error) return bad(res, basket.error);
+    let ctx = {};
+    if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context; }
+    const m = parseMode(b.mode !== undefined ? b.mode : ctx.mode);
+    if (m.error || !MODES.includes(m.mode) || NOT_READY.has(m.mode)) return res.status(400).json({ success: false, error: m.error || 'That mode is not available.', code: 'BAD_MODE' });
+    try {
+      const template = loadTemplates(dir).templates.find(t => t.key === b.id);
+      if (!template) return res.status(404).json({ success: false, error: 'Unknown template.', code: 'UNKNOWN_TEMPLATE' });
+      const { scope, patientIds } = basket, e = eng();
+      const readiness = await basketReadiness({ db: app.locals.readonly.pool, scope, patientIds, analytics: e.list(), mode: m.mode });
+      const run = async step => {
+        try { return await e.run({ ...step, scope, patientIds, requireCases: true }); }
+        catch (err) { if (!(err && err.status < 500)) logErr(`template step ${step.analyticId} failed:`, err); throw err; }
+      };
+      const result = await runTemplateResult(template, { mode: m.mode, ctx: { asOf: ctx.asOf || null, indexEvent: ctx.indexEvent, window: ctx.window }, readiness, run, cases: patientIds });
+      res.json({ success: true, result });
+    } catch (e) { fail(res, 'template run failed:', e); }
+  });
 }
 
-module.exports = { loadTemplates, caseFacts, register };
+module.exports = { loadTemplates, caseFacts, basketReadiness, register };
 
 module.exports.selftest = async () => {
   const assert = require('assert');
