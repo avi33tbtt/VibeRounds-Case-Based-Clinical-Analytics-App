@@ -9,14 +9,20 @@
 //   GET  /api/enrichment/proposals?domain=&status=&limit=&offset=   (row G2b3a) stored proposals and decisions, newest change first (limit 1 to 200, default 50)
 //        -> { success, rows: [{ domain, text, status, assertion, system, code, display, confidence, model, promptVersion, reviewedBy, reviewedAt, bulkApproved }],
 //             counts: { proposed, approved, edited, rejected } (for the domain filter), total (for both filters), limit, offset }. Main pool, strings and codes only; audited as data.view.
+//   GET  /api/enrichment/coverage?cases=<key>,<key>&domain=dx|rx|ob|pr|al   (row G2b3b) the uncoded strings of a basket, with candidate codes
+//        -> { success, domain, coverage: { cases, totals, strings, stringsTotal, truncated, notes }, candidates: { counts, sources, strings: [{ text, records, cases, enrichment, status, candidates }] } }
+//        Basket rules as `POST /api/llm/query/run` (1 to 20 case keys of one batch scope); `coverage()` then `withCandidates()` on the READ-ONLY pool; no model, strings and counts only;
+//        audited by the existing `data.view` rule. Errors: 400 BAD_REQUEST, 404 SCOPE_NOT_FOUND / CASES_NOT_FOUND, 504 TIMEOUT, 500 INTERNAL.
 // The two review routes need a signed-in user (the e-mail is stored as `reviewed_by` with the time; without one: 401, fail closed). Permission app:access (as the other case routes);
 // audited by the rules `enrichment.review` and `enrichment.bulk_approve` in security.js, which keep the route and the domain, never the string or the code.
 // Errors: 400 BAD_REQUEST, 401 AUTH_REQUIRED, 404 NOT_FOUND, 409 NO_CODE, 500 INTERNAL (database text never leaves).
-// Row G2b3 adds the list routes the page reads. Self-test:  node enrichment-routes.js --selftest
+// Self-test:  node enrichment-routes.js --selftest
 
 const express = require('express');
 const { EngineError } = require('./case-analytics');
 const { reviewOne, bulkApprove, DOMAINS } = require('./enrichment-review');
+const { coverage, withCandidates } = require('./enrichment');
+const { parseBasketInput } = require('./cases');
 
 const STATUSES = ['proposed', 'approved', 'edited', 'rejected'];
 const COLS = 'domain, text_key, status, assertion, system, code, display, confidence::float8 AS confidence, model, prompt_version, reviewed_by, reviewed_at, bulk_approved';
@@ -54,6 +60,20 @@ function register(app, { pool } = {}) {
       const counts = Object.fromEntries(STATUSES.map(k => [k, 0])); for (const r of by) if (STATUSES.includes(r.status)) counts[r.status] = Number(r.n);
       res.json({ success: true, rows: rows.map(r => ({ domain: r.domain, text: r.text_key, status: r.status, assertion: r.assertion, system: r.system, code: r.code, display: r.display, confidence: r.confidence === null || r.confidence === undefined ? null : Number(r.confidence), model: r.model, promptVersion: r.prompt_version, reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at, bulkApproved: !!r.bulk_approved })),
         counts, total: status ? counts[status] : STATUSES.reduce((a, k) => a + counts[k], 0), limit, offset });
+    } catch (err) { fail(res, err); }
+  });
+  app.get('/api/enrichment/coverage', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const no = m => res.status(400).json({ success: false, code: 'BAD_REQUEST', error: m });
+    const cs = one(req.query.cases), domain = one(req.query.domain);
+    if (typeof cs !== 'string' || !cs) return no('cases must be a comma-separated list of case keys.');
+    if (typeof domain !== 'string' || !domain) return no('domain is required.');
+    const basket = parseBasketInput({ keys: cs.split(',') });
+    if (basket.error) return no(basket.error);
+    try {
+      const rp = (app.locals.readonly && app.locals.readonly.pool) || pool, cov = await coverage({ getPool: () => rp, scope: basket.scope, patientIds: basket.patientIds, domain });
+      const cand = await withCandidates({ pool: rp, coverage: cov });
+      res.json({ success: true, domain: cov.domain, coverage: { cases: cov.cases, totals: cov.totals, strings: cov.strings, stringsTotal: cov.stringsTotal, truncated: cov.truncated, notes: cov.notes }, candidates: { counts: cand.counts, sources: cand.sources, strings: cand.strings } });
     } catch (err) { fail(res, err); }
   });
   app.put('/api/enrichment/:domain/decision', parse, async (req, res) => {
