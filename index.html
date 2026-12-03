@@ -742,55 +742,55 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <h3 class="bkh">Code review: uncoded strings of the basket</h3>
     <p class="muted">Reads the basket on the server (no model, nothing sent): the record names that have no source code, with candidate codes from the reference data. Candidates are suggestions, not decisions.</p>
     <div class="exrow">
-      <label>Domain <select id="llmRvDom" aria-label="Domain"><option value="dx">Conditions</option><option value="rx">Medications</option><option value="ob">Observations</option><option value="pr">Procedures</option><option value="al">Allergies</option></select></label>
+      <label>Domain <select id="llmRvDom"><option value="dx">Conditions</option><option value="rx">Medications</option><option value="ob">Observations</option><option value="pr">Procedures</option><option value="al">Allergies</option></select></label>
       <button id="llmRvLoad" type="button" disabled>Load strings for the basket</button>
       <button id="llmRvProp" type="button" disabled>Propose codes with AI</button>
     </div>
     <p class="muted">Propose sends only the listed record names that have no stored decision, with their candidate codes, to the AI model (no patient data). A proposal is not a decision: a person approves, edits or rejects it.</p>
-    <p id="llmRvMsg" class="muted" role="status">Add a case to the basket to load its uncoded strings.</p>
-    <div id="llmRvOut" aria-live="polite"></div>
-    <div id="llmRvEdit" hidden>
+    <p id="llmRvMsg" class="muted" role="status" tabindex="-1">Add a case to the basket to load its uncoded strings.</p>
+    <div id="llmRvOut"></div>
+    <div id="llmRvEdit" role="group" aria-label="Edit a code" hidden>
       <p>Edit the code for: <strong id="llmRvEditFor"></strong></p>
       <div class="exrow">
-        <label>Code system <input id="llmRvSys" type="text" maxlength="255" aria-label="Code system"></label>
-        <label>Code <input id="llmRvCode" type="text" maxlength="50" aria-label="Code"></label>
-        <label>Name <input id="llmRvDisp" type="text" maxlength="200" aria-label="Code name"></label>
+        <label>Code system <input id="llmRvSys" type="text" maxlength="255"></label>
+        <label>Code <input id="llmRvCode" type="text" maxlength="50"></label>
+        <label>Code name <input id="llmRvDisp" type="text" maxlength="200"></label>
         <button id="llmRvEditSave" type="button">Save as edited</button><button id="llmRvEditCancel" type="button">Cancel</button>
       </div>
     </div>
     <h4 class="bkh">Bulk approve</h4>
     <p class="muted">Approves the AI proposals in the list above that are confirmed, have a code and a confidence at or above the value. They are marked as bulk approved. Proposals without a code or below the value stay for your own look.</p>
     <div class="exrow">
-      <label>Confidence (0.5 to 1) <input id="llmRvConf" type="number" min="0.5" max="1" step="0.05" value="0.9" aria-label="Minimum confidence"></label>
+      <label>Minimum confidence (0.5 to 1) <input id="llmRvConf" type="number" min="0.5" max="1" step="0.05" value="0.9"></label>
       <label class="llmtick"><input id="llmRvTick" type="checkbox"> I accept that these proposals are approved without a look at each one.</label>
       <button id="llmRvBulk" type="button" disabled>Approve confident proposals</button>
     </div>
     <h4 class="bkh">Stored decisions</h4>
     <div class="exrow">
-      <label>Status <select id="llmRvSt" aria-label="Status"><option value="">All</option><option value="proposed">Proposed (AI, not reviewed)</option><option value="approved">Approved</option><option value="edited">Edited</option><option value="rejected">Rejected</option></select></label>
+      <label>Status <select id="llmRvSt"><option value="">All</option><option value="proposed">Proposed (AI, not reviewed)</option><option value="approved">Approved</option><option value="edited">Edited</option><option value="rejected">Rejected</option></select></label>
       <button id="llmRvShow" type="button">Show stored decisions for this domain</button><button id="llmRvPrev" type="button" disabled>Previous</button><button id="llmRvNext" type="button" disabled>Next</button>
     </div>
-    <p id="llmRvSMsg" class="muted" role="status">Stored decisions are shared by everyone who uses this database.</p>
-    <div id="llmRvSOut" aria-live="polite"></div>
+    <p id="llmRvSMsg" class="muted" role="status" tabindex="-1">Stored decisions are shared by everyone who uses this database.</p>
+    <div id="llmRvSOut"></div>
   </div>
   <div id="llmEnr" hidden>
     <h3 class="bkh">Enrichment view: what V3 and V5 added</h3>
     <p class="muted">Runs the problem list in V3 (no dates) or V5 (record dates) on the basket on the server (no model, nothing sent) and shows only the problems that were coded by approved enrichment. They are not source data; the source-coded problems stay in the normal views.</p>
     <div class="exrow">
-      <label>Mode <select id="llmEnMode" aria-label="Enrichment mode"><option value="v3">V3 (codes, no dates)</option><option value="v5">V5 (codes with record dates)</option></select></label>
+      <label>Mode <select id="llmEnMode"><option value="v3">V3 (codes, no dates)</option><option value="v5">V5 (codes with record dates)</option></select></label>
       <button id="llmEnRun" type="button" disabled>Show what enrichment added</button>
     </div>
-    <p id="llmEnMsg" class="muted" role="status">Add a case to the basket, then show what enrichment added.</p>
-    <div id="llmEnOut" aria-live="polite"></div>
+    <p id="llmEnMsg" class="muted" role="status" tabindex="-1">Add a case to the basket, then show what enrichment added.</p>
+    <div id="llmEnOut"></div>
     <h4 class="bkh">Compare: rows added by enrichment</h4>
     <p class="muted">Runs one analytic on the basket with and without approved enrichment on the server (no model, nothing sent) and lists only counts and keys of the added rows.</p>
     <div class="exrow">
-      <label>Analytic <select id="llmCmpId" aria-label="Analytic to compare"></select></label>
-      <label>Modes <select id="llmCmpPair" aria-label="Modes to compare"><option value="v3">V2 with V3 (no dates)</option><option value="v5">V4 with V5 (record dates)</option></select></label>
+      <label>Analytic <select id="llmCmpId"></select></label>
+      <label>Modes <select id="llmCmpPair"><option value="v3">V2 with V3 (no dates)</option><option value="v5">V4 with V5 (record dates)</option></select></label>
       <button id="llmCmpRun" type="button" disabled>Compare</button>
     </div>
-    <p id="llmCmpMsg" class="muted" role="status">Add a case to the basket to compare.</p>
-    <div id="llmCmpOut" aria-live="polite"></div>
+    <p id="llmCmpMsg" class="muted" role="status" tabindex="-1">Add a case to the basket to compare.</p>
+    <div id="llmCmpOut"></div>
   </div>
 </div>
 </section>
@@ -805,6 +805,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 /* row I6b2a: template panel */
 #tpList, #tpAiOut, #tpEditor { overflow-wrap:anywhere; } #tpList li, #tpAiOut li { margin-bottom:6px; }
 #tpEditor label { display:block; margin:6px 0; } #tpEditor textarea { display:block; width:100%; box-sizing:border-box; } #tpEditor input:not([type="checkbox"]) { max-width:100%; } #tpEditor button { margin:0 6px 6px 0; } #tpEditor [aria-invalid="true"] { border-color:var(--bad); border-width:2px; }
+/* row I6b3: code review and enrichment view */
+#llmRev, #llmEnr { overflow-wrap:anywhere; } #llmRvOut li, #llmRvSOut li, #llmEnOut li, #llmCmpOut li { margin-bottom:8px; } #llmRvOut li button { margin:4px 6px 0 0; } #llmRev [aria-invalid="true"] { border-color:var(--bad); border-width:2px; } #llmRev select, #llmEnr select { max-width:100%; }
 /* row I6b1: contrast, state and touch targets for the whole workspace tab */
 #tab-workspace input, #tab-workspace select, #tab-workspace textarea, #tab-workspace button { border-color:var(--muted); }
 #tab-workspace button:disabled { border-style:dashed; cursor:default; }
@@ -1571,6 +1573,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const say = (t, bad) => { const m = $('llmRvMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const focus = n => { if (n && n.focus) n.focus(); };
+  // A pressed button that was disabled or redrawn loses focus: put it on the status line unless the person moved to another control (row I6b3).
+  const refocus = id => { const f = document.activeElement; if (!f || f === document.body || f.disabled) focus($(id)); };
+  let opener = null;
+  function closeEdit() { $('llmRvEdit').hidden = true; focus(opener); opener = null; }
+  const mark = (id, bad) => { const n = $(id); if (n.setAttribute) n.setAttribute('aria-invalid', bad ? 'true' : 'false'); };
   const bulkTexts = () => r.strings.filter(s => s.enrichment && s.enrichment.status === 'proposed' && s.enrichment.assertion === 'confirmed' && s.enrichment.code).map(s => s.text);
   const gates = () => { $('llmRvLoad').disabled = r.busy || !basket().length; $('llmRvProp').disabled = r.busy || !r.strings.some(s => !s.enrichment); $('llmRvBulk').disabled = r.busy || !$('llmRvTick').checked || !bulkTexts().length; for (const b of r.btns) b.disabled = r.busy; };
   function drop(msg) { r.token++; sv.token++; sv.offset = 0; sv.total = 0; wipe($('llmRvSOut')); $('llmRvPrev').disabled = $('llmRvNext').disabled = true; r.strings = []; r.btns = []; $('llmRvEdit').hidden = true; wipe($('llmRvOut')); if (msg) say(msg); gates(); }
@@ -1589,9 +1597,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
         const cl = el('ul'); li.appendChild(cl);
         for (const k of x.candidates) cl.appendChild(el('li', `${k.system || ''} ${k.code}: ${k.display}`));
       } else if (!e || e.status === 'proposed') li.appendChild(el('div', 'Unverified: no candidate code found.', 'muted'));
-      const row = el('div'), add = (label, fn) => { const b = el('button', label); b.type = 'button'; b.addEventListener('click', fn); r.btns.push(b); row.appendChild(b); };
+      const row = el('div'), add = (label, fn) => { const b = el('button', label); b.type = 'button'; if (b.setAttribute) b.setAttribute('aria-label', `${label}: ${s.text}`); b.addEventListener('click', () => fn(b)); r.btns.push(b); row.appendChild(b); };
       if (e && e.code && e.status !== 'approved') add('Approve', () => decide(s.text, { decision: 'approve' }, 'Approved.'));
-      if (!e || e.status !== 'approved') add('Edit', () => openEdit(s.text, e));
+      if (!e || e.status !== 'approved') add('Edit', from => openEdit(s.text, e, from));
       if (!e || e.status !== 'rejected') add('Reject', () => decide(s.text, { decision: 'reject' }, 'Rejected.'));
       li.appendChild(row);
       ul.appendChild(li);
@@ -1607,23 +1615,24 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       const d = await api('/api/enrichment/coverage?cases=' + encodeURIComponent(basket().join(',')) + '&domain=' + encodeURIComponent($('llmRvDom').value));
       if (my !== r.token) return; draw(d); say((note ? note + ' ' : '') + `Loaded ${d.coverage.strings.length} string(s).`);
     } catch (err) { if (my !== r.token) return; say(err.message || 'The strings could not be loaded.', true); }
-    finally { if (my === r.token) { r.busy = false; gates(); } }
+    finally { if (my === r.token) { r.busy = false; gates(); refocus('llmRvMsg'); } }
   }
   // One write at a time. `fn` makes the request; when the basket or domain changed meanwhile, the list is not redrawn.
   async function act(fn, note) {
     if (r.busy) return; const tk = r.token; r.busy = true; gates();
-    let d; try { d = await fn(); } catch (err) { if (tk === r.token) { r.busy = false; gates(); say(err.message || 'That did not work.', true); } return; }
+    let d; try { d = await fn(); } catch (err) { if (tk === r.token) { r.busy = false; gates(); say(err.message || 'That did not work.', true); refocus('llmRvMsg'); } return; }
     const msg = typeof note === 'function' ? note(d) : note;
     if (tk !== r.token) { say(msg + ' The basket or domain changed: load the strings again.'); return; }
     r.busy = false; await load(msg);
   }
   const decide = (text, body, note) => act(() => api('/api/enrichment/' + encodeURIComponent($('llmRvDom').value) + '/decision', { method: 'PUT', body: { text, ...body } }), note);
-  function openEdit(text, e) {
-    $('llmRvEdit').hidden = false; $('llmRvEditFor').textContent = text; $('llmRvSys').value = e && e.system || ''; $('llmRvCode').value = e && e.code || ''; $('llmRvDisp').value = '';
+  function openEdit(text, e, from) {
+    opener = from || null; mark('llmRvSys'); mark('llmRvCode'); $('llmRvEdit').hidden = false; $('llmRvEditFor').textContent = text; $('llmRvSys').value = e && e.system || ''; $('llmRvCode').value = e && e.code || ''; $('llmRvDisp').value = ''; focus($('llmRvSys'));
   }
   function saveEdit() {
     const text = $('llmRvEditFor').textContent, system = $('llmRvSys').value.trim(), code = $('llmRvCode').value.trim(), display = $('llmRvDisp').value.trim();
-    if (!system || !code) return say('Give the code system and the code.', true);
+    mark('llmRvSys', !system); mark('llmRvCode', !code);
+    if (!system || !code) { say('Give the code system and the code.', true); focus($(system ? 'llmRvCode' : 'llmRvSys')); return; }
     const body = { decision: 'edit', system, code }; if (display) body.display = display;
     return decide(text, body, 'Saved as edited.');
   }
@@ -1634,7 +1643,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   }
   function bulk() {
     const c = Number($('llmRvConf').value), texts = bulkTexts();
-    if (!(c >= 0.5 && c <= 1)) return say('The confidence must be from 0.5 to 1.', true);
+    mark('llmRvConf', !(c >= 0.5 && c <= 1));
+    if (!(c >= 0.5 && c <= 1)) { say('The confidence must be from 0.5 to 1.', true); focus($('llmRvConf')); return; }
     if (!texts.length) return say('No AI proposal in the list to approve.');
     return act(() => api('/api/enrichment/bulk-approve', { method: 'POST', body: { domain: $('llmRvDom').value, minConfidence: c, texts } }), d => `Approved ${d && d.approved || 0} proposal(s) at confidence ${c} or more (bulk approved).`);
   }
@@ -1653,14 +1663,18 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
         ul.appendChild(li);
       }
       const to = Math.min(offset + d.rows.length, d.total); m.textContent = d.total ? `Showing ${offset + 1} to ${to} of ${d.total}.` : 'No stored decision matches.';
-      $('llmRvPrev').disabled = offset <= 0; $('llmRvNext').disabled = offset + PAGE >= d.total;
+      $('llmRvPrev').disabled = offset <= 0; $('llmRvNext').disabled = offset + PAGE >= d.total; refocus('llmRvSMsg');
     } catch (err) { if (my === sv.token) { m.textContent = err.message || 'The decisions could not be loaded.'; m.className = 'chip bad'; } }
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('llmRvBulk').addEventListener('click', bulk); $('llmRvTick').addEventListener('change', gates);
     $('llmRvShow').addEventListener('click', () => stored(0)); $('llmRvPrev').addEventListener('click', () => stored(Math.max(0, sv.offset - PAGE))); $('llmRvNext').addEventListener('click', () => stored(sv.offset + PAGE));
     $('llmRvLoad').addEventListener('click', () => load()); $('llmRvProp').addEventListener('click', propose);
-    $('llmRvEditSave').addEventListener('click', saveEdit); $('llmRvEditCancel').addEventListener('click', () => { $('llmRvEdit').hidden = true; });
+    $('llmRvEditSave').addEventListener('click', saveEdit); $('llmRvEditCancel').addEventListener('click', closeEdit);
+    $('llmRvEdit').addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') { ev.preventDefault(); closeEdit(); }
+      else if (ev.key === 'Enter' && ev.target && ev.target.tagName === 'INPUT') { ev.preventDefault(); saveEdit(); }
+    });
     $('llmRvDom').addEventListener('change', () => { r.busy = false; drop('Domain changed: load the strings again.'); });
     document.addEventListener('basket-changed', () => { const had = $('llmRvOut').firstChild; r.busy = false; drop(had ? 'The basket changed: load the strings again.' : null); });
     gates();
@@ -1677,6 +1691,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
     const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
     const gate = () => { $('llmEnRun').disabled = v.busy || !basket().length; };
+    const refocus = () => { const f = document.activeElement, m = $('llmEnMsg'); if ((!f || f === document.body || f === $('llmEnRun')) && m.focus) m.focus(); };
     function draw(res) {
       const out = $('llmEnOut'); wipe(out);
       const sec = (res.sections || []).find(x => x.id === 'enriched');
@@ -1695,7 +1710,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
         const body = { id: 'problem-list', cases: basket().slice(), mode }; if (S.context) body.context = S.context;
         const d = await api('/api/case-analytics/run', { method: 'POST', body }); if (t !== v.token) return;
         draw(d.result);
-      } catch (e) { if (t !== v.token) return; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); } }
+      } catch (e) { if (t !== v.token) return; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); refocus(); } }
     }
     const drop = m => { v.token++; v.busy = false; wipe($('llmEnOut')); say(m || 'Add a case to the basket, then show what enrichment added.'); gate(); };
     document.addEventListener('DOMContentLoaded', () => {
@@ -1716,6 +1731,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
     const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
     const gate = () => { $('llmCmpRun').disabled = v.busy || v.list !== 'ready' || !basket().length; };
+    const refocus = () => { const f = document.activeElement, m = $('llmCmpMsg'); if ((!f || f === document.body || f === $('llmCmpRun')) && m.focus) m.focus(); };
     const idle = () => (basket().length ? 'Choose an analytic, then compare.' : 'Add a case to the basket to compare.');
     async function load() {
       if (v.list === 'ready' || v.list === 'loading' || !basket().length) return;
@@ -1751,7 +1767,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
         const body = { id: $('llmCmpId').value, cases: basket().slice(), context: Object.assign({}, S.context, { mode }) };
         const d = await api('/api/case-analytics/compare', { method: 'POST', body }); if (t !== v.token) return;
         draw(d.result);
-      } catch (e) { if (t !== v.token) return; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); } }
+      } catch (e) { if (t !== v.token) return; say(e.message, true); } finally { if (t === v.token) { v.busy = false; gate(); refocus(); } }
     }
     const drop = m => { v.token++; v.busy = false; wipe($('llmCmpOut')); say(m); gate(); };
     document.addEventListener('DOMContentLoaded', () => {
