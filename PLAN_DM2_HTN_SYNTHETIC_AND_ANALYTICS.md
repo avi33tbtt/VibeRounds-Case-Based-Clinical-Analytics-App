@@ -106,7 +106,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - [x] **2.2 DM2 treatment and inertia analytic** `dm2-treatment` (small-medium)
 - [x] **2.3 DM2 monitoring and screening analytic** `dm2-screening` (UACR, eGFR, retinal, foot, lipids overdue/due)
 - [x] **2.4 DM2 safety analytic** `dm2-safety` (metformin vs eGFR, hypoglycaemia risk, SU with CKD)
-- [ ] **2.5 DM2 complications and CV protection analytic** `dm2-complications` (CKD/albuminuria stage, statin/ACEi/ARB/SGLT2i gaps)
+- [x] **2.5 DM2 complications and CV protection analytic** `dm2-complications` (CKD/albuminuria stage, statin/ACEi/ARB/SGLT2i gaps)
 - [ ] **2.6 HTN BP control analytic** `htn-bp-control`
 - [ ] **2.7 HTN treatment analytic** `htn-treatment` (classes, resistant HTN, inertia, dual RAAS)
 - [ ] **2.8 HTN monitoring and safety analytic** `htn-safety` (K and creatinine after ACEi/ARB, eGFR drop, electrolytes)
@@ -147,6 +147,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-03 | 2.2 `dm2-treatment` | case-DMHTN-task2.2.zip | not yet (waiting for your yes) | |
 | 2026-12-03 | 2.3 `dm2-screening` | case-DMHTN-task2.3.zip | not yet (waiting for your yes) | |
 | 2026-12-03 | 2.4 `dm2-safety` | case-DMHTN-task2.4.zip | selftest only (`node case-dm-htn.js --selftest`); test files not run | |
+| 2026-12-04 | 2.5 `dm2-complications` | case-DMHTN-task2.5.zip | selftest + `node --test test/case-dm-htn.test.js` (21 pass, run once to check probed values); other test files not run | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
@@ -168,3 +169,8 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - 2.4: "CKD" for hypoglycaemia risk and sulfonylurea = CKD coded, or latest eGFR below 60 (one low reading is not a CKD diagnosis; the inputs are shown in the `checks` section so a clinician can judge).
 - 2.4: hypoglycaemia episodes are read from coded Conditions only (SNOMED 302866003 or ICD-10 E16.0-E16.2 / E11.64x); they are shown as a count and are not an input to the risk flag (the flag is about the risk, not past events).
 - 2.4: catalog lists updated in `test/case-catalog.test.js` (2 places) and `test/case-analytics-routes.test.js`; 5 new tests added in `test/case-dm-htn.test.js` (expected values probed with a throwaway script, test files not run). `npm run smoke` part lists still do not include the DM2 analytics. HbA1c series in V4 safety has the same 2000-row cap as 2.2.
+- 2.5: judgements show only with `params.demoThresholds = true` (CD-8); coded complications, latest eGFR / UACR and recent drug classes always show. Thresholds added to `THRESHOLDS` (`statinAgeMin/Max` 40/75, `ldlGoal` 100, `ldlGoalAscvd` 70, `albuminuriaA2/A3` 30/300, `obeseBmi` 30), demo values, clinician review needed.
+- 2.5: CKD stage is by eGFR only (G1-G5) and says so in a note; a stage needs a result persisting over 3 months and is not a diagnosis. Albuminuria category A1-A3 from the latest UACR (mg/g, demo `DMX` code 9318-7).
+- 2.5: V4 uses the latest eGFR / UACR / LDL / BMI on or before the as-of date (new queries `uc4`, `ld4`, `bm4`, reuse `egd4`; one row per patient). V2 uses the LOWEST eGFR and HIGHEST UACR ever (undated, a prompt only); the age-based statin rule and the LDL goal need dates and are not judged in V2. V1 judges nothing.
+- 2.5: hypertension for the ACEi / ARB rule = SNOMED 38341003 or ICD-10 I10-I16. Obesity = coded (SNOMED 414916001 / E66) or latest BMI >= 30. SGLT2i / GLP1-RA reuses the 2.2 rule (CKD coded or eGFR < 60, HF, ASCVD). Aspirin is flagged when recorded without ASCVD coded (review prompt, not an instruction).
+- 2.5: no coded medication -> the drug checks say "not enough coded data" (absence cannot be told from missing data). `npm run smoke` part lists still do not include the DM2 analytics. Catalog lists updated in `test/case-catalog.test.js` and `test/case-analytics-routes.test.js`; 5 new tests in `test/case-dm-htn.test.js`.

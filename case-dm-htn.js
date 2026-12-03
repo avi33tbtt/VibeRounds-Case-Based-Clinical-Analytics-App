@@ -1,5 +1,5 @@
 'use strict';
-// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.4: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening` and `dm2-safety`.
+// DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.5: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety` and `dm2-complications`.
 // DEMO THRESHOLDS, CLINICIAN REVIEW NEEDED (CD-8). As in `chronic-control`, no value is put in a band unless params.demoThresholds is true.
 // Modes: V1 text only; V2 codes without dates; V4 codes with record dates, cut at the as-of date. Reads only through ctx.query over the case views.
 // This file does not require case-catalog.js (the catalog requires this file). Codes are representative demo codes.
@@ -581,16 +581,158 @@ async function safetyV4(params, ctx) {
   return { sections, notes };
 }
 
+// ---- Analytic: dm2-complications ----
+// Complications (CKD stage, albuminuria category, retinopathy, neuropathy, CAD, HF, stroke, obesity) and cardiovascular protection
+// (statin, ACEi / ARB, SGLT2i / GLP1-RA, LDL goal, aspirin). Judgements show only with params.demoThresholds = true (CD-8).
+Object.assign(THRESHOLDS, {
+  statinAgeMin: 40, statinAgeMax: 75,             // statin expected in this age range (or with ASCVD)
+  ldlGoal: 100, ldlGoalAscvd: 70,                 // LDL goal (mg/dL): below this; the lower one with ASCVD
+  albuminuriaA2: 30, albuminuriaA3: 300,          // UACR (mg/g): A1 below the first, A3 above the second
+  obeseBmi: 30                                    // BMI (kg/m2) at or above this counts as obesity
+});
+Object.assign(CLASS_NAMES, { statin: 'statin', acei: 'ACE inhibitor', arb: 'ARB', aspirin: 'aspirin' });
+const CV_CLASSES = ['statin', 'acei', 'arb', 'sglt2i', 'glp1ra', 'aspirin'];
+const UACR = { code: '9318-7', unit: 'mg/g', terms: ['uacr', 'urine albumin creatinine ratio', 'albumin/creatinine'] };
+const HTN = snomed('hypertension', /^I1[0-6](\.|$)/);
+const COMPL = [                                   // complications named in the result (CKD, HF and the two ASCVD kinds reuse INDICATIONS)
+  { name: 'CKD', c: CKD },
+  { name: 'retinopathy', c: { snomed: '4855003', icd10: /^E11\.3/, terms: ['diabetic retinopathy', 'retinopathy'] } },
+  { name: 'neuropathy', c: { snomed: '230572002', icd10: /^E11\.4/, terms: ['diabetic neuropathy', 'peripheral neuropathy'] } },
+  { name: 'CAD', c: INDICATIONS.ASCVD[0] },
+  { name: 'HF', c: INDICATIONS.HF },
+  { name: 'stroke', c: INDICATIONS.ASCVD[1] },
+  { name: 'obesity', c: snomed('obesity', /^E66(\.|$)/) }
+];
+const latestSql = (code, unit) => `SELECT DISTINCT ON (patient_id) patient_id, value::float8 AS v, to_char(effective_date::date, 'YYYY-MM-DD') AS d FROM ob WHERE value IS NOT NULL AND code = '${code}' AND unit = '${unit}' AND effective_date IS NOT NULL AND ($2::date IS NULL OR effective_date::date <= $2::date) ORDER BY patient_id, effective_date DESC, value`;   // dictionary constants only
+Object.assign(SQL, {
+  uc2: `SELECT patient_id, MAX(value)::float8 AS v FROM ob WHERE value IS NOT NULL AND code = '${UACR.code}' AND unit = '${UACR.unit}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
+  uc4: latestSql(UACR.code, UACR.unit),
+  ld4: latestSql(T.LABS.ldl.code, T.LABS.ldl.unit),
+  bm4: latestSql(T.LABS.bmi.code, T.LABS.bmi.unit)
+});
+const COMPL_TITLE = 'Type 2 diabetes: complications and cardiovascular protection';
+const COMPL_ITEMS = 'Items: CKD stage (by eGFR only), albuminuria category (by UACR), retinopathy, neuropathy, CAD, HF, stroke, obesity; statin, ACEi / ARB, SGLT2i / GLP1-RA, LDL goal and aspirin. A flag is a prompt to review, never an instruction to change treatment.';
+const complNote = on => (on
+  ? `DEMO thresholds are ON, clinician review needed: CKD stage G1 90+, G2 60-89, G3a 45-59, G3b 30-44, G4 15-29, G5 below 15 (eGFR only: a stage needs a result persisting over 3 months and is not a diagnosis); albuminuria A1 below ${THRESHOLDS.albuminuriaA2}, A2 ${THRESHOLDS.albuminuriaA2}-${THRESHOLDS.albuminuriaA3}, A3 above ${THRESHOLDS.albuminuriaA3} mg/g; statin expected with ASCVD or at age ${THRESHOLDS.statinAgeMin}-${THRESHOLDS.statinAgeMax}; ACEi / ARB expected with hypertension coded or UACR at or above ${THRESHOLDS.albuminuriaA2}; SGLT2i or GLP1-RA expected with CKD (coded, or eGFR below ${THRESHOLDS.ckdEgfr}), HF or ASCVD; LDL goal below ${THRESHOLDS.ldlGoal} mg/dL (below ${THRESHOLDS.ldlGoalAscvd} with ASCVD); aspirin expected only with ASCVD (secondary prevention).`
+  : 'Demo thresholds are OFF (CD-8): no stage, category or gap is judged. Send params.demoThresholds = true to show them.');
+function ckdStage(e) {
+  if (e === undefined || e === null) return null;
+  return e >= 90 ? 'G1' : e >= 60 ? 'G2' : e >= 45 ? 'G3a' : e >= 30 ? 'G3b' : e >= 15 ? 'G4' : 'G5';
+}
+function albCategory(u) {
+  if (u === undefined || u === null) return null;
+  return u > THRESHOLDS.albuminuriaA3 ? 'A3' : u >= THRESHOLDS.albuminuriaA2 ? 'A2' : 'A1';
+}
+const isGap = s => typeof s === 'string' && /^(not recorded \(gap|above goal|flag)/.test(s);
+// One judgement for V2 and V4. i: { medOk, hasDx, has (Set of drug classes), dxRows, e, u, ldl, age }. age undefined = no dates (V2), null = unknown.
+function judgeCv(i) {
+  const has = i.has, ind = indicationsOf(i.dxRows, hasCondition), ascvd = ind.includes('ASCVD'), htn = i.dxRows.some(r => hasCondition(r, HTN));
+  if (i.e !== undefined && i.e < THRESHOLDS.ckdEgfr && !ind.includes('CKD')) ind.push('CKD');
+  const out = {};
+  out.statin = !i.medOk ? NOT_ENOUGH : has.has('statin') ? 'recorded' : ascvd ? 'not recorded (gap to review: ASCVD coded)' : i.age === undefined ? 'cannot judge (age needs dates: V4)'
+    : i.age === null ? 'cannot judge (age unknown)' : i.age >= THRESHOLDS.statinAgeMin && i.age <= THRESHOLDS.statinAgeMax ? `not recorded (gap to review: age ${THRESHOLDS.statinAgeMin} to ${THRESHOLDS.statinAgeMax})` : 'no statin indication by demo rule';
+  const need = htn || (i.u !== undefined && i.u >= THRESHOLDS.albuminuriaA2);
+  out.raas = !i.medOk ? NOT_ENOUGH : has.has('acei') || has.has('arb') ? 'recorded' : need ? 'not recorded (gap to review: hypertension or albuminuria)'
+    : !i.hasDx && i.u === undefined ? 'cannot judge (no hypertension code or UACR)' : 'no indication found';
+  out.sglt2 = !i.medOk || (!i.hasDx && i.e === undefined) ? NOT_ENOUGH : cardioRenal(ind, has);
+  out.ldl = i.ldl === undefined ? 'no LDL result' : i.ldl < (ascvd ? THRESHOLDS.ldlGoalAscvd : THRESHOLDS.ldlGoal) ? `at goal (below ${ascvd ? THRESHOLDS.ldlGoalAscvd : THRESHOLDS.ldlGoal})`
+    : `above goal (goal below ${ascvd ? THRESHOLDS.ldlGoalAscvd : THRESHOLDS.ldlGoal})`;
+  out.aspirin = !i.medOk ? NOT_ENOUGH : ascvd ? (has.has('aspirin') ? 'recorded (secondary prevention)' : 'not recorded (gap to review: ASCVD coded)')
+    : has.has('aspirin') ? (i.hasDx ? 'flag: aspirin without ASCVD coded, review' : 'cannot judge (no diagnosis codes)') : 'no flag';
+  return out;
+}
+const CV_COLS = ['Statin (demo)', 'ACEi / ARB (demo)', 'SGLT2i or GLP1-RA (demo)', 'LDL goal (demo)', 'Aspirin (demo)', 'Gaps to review (demo)'];
+const cvRow = j => [j.statin, j.raas, j.sglt2, j.ldl, j.aspirin, [j.statin, j.raas, j.sglt2, j.ldl, j.aspirin].filter(isGap).length];
+const complNamed = dxRows => COMPL.filter(x => dxRows.some(r => hasCondition(r, x.c))).map(x => x.name);
+
+async function complV1(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], dxRows = dx.get(id) || [], obRows = ob.get(id) || [];
+    const found = COMPL.filter(x => dxRows.some(r => mention(r.label, x.c.terms) !== null)).map(x => x.name);
+    const drugs = CV_CLASSES.filter(c => meds.some(r => DRUG_CLASSES[c].some(d => mention(r.label, d.terms) !== null)));
+    const values = [];
+    for (const r of obRows) { const after = mention(r.label, EGFR.terms); const w = after === null ? null : writtenValue(after); if (w && !w.unit) values.push(w.value); }
+    for (const n of found) detail.push([id, 'complication', n]);
+    for (const c of drugs) detail.push([id, 'drug', CLASS_NAMES[c]]);
+    const text = meds.length || dxRows.length || obRows.length;
+    overview.push([id, dxRows.length ? found.join(', ') || 'none named' : null, meds.length ? drugs.map(c => CLASS_NAMES[c]).join(', ') || 'none named' : null, values.length ? Math.min(...values) : null, text ? 'text read' : 'not enough data in text']);
+  }
+  notes.unshift(`V1 reads text only: complications and drugs are found by demo dictionary words; an eGFR counts only when a number is written straight after the word. ${COMPL_ITEMS} No codes and no dates, so nothing is judged (V4 reads dates). A mention is not proof of a diagnosis or of current use.`, complNote(false));
+  return { sections: [section('overview', COMPL_TITLE, ['Case', 'Complications named', 'Cardiovascular drugs named', 'Lowest eGFR written', 'Data status'], overview),
+    section('detail', 'Complications and drugs named in text', ['Case', 'Kind', 'Name'], detail)],
+  notes: on ? [...notes, 'V1 judges nothing: demoThresholds has no effect in text mode.'] : notes };
+}
+
+async function complV2(params, ctx) {
+  const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
+  const egfr = new Map((await ctx.query(SQL.eg2)).map(r => [r.patient_id, Number(r.v)])), uacr = new Map((await ctx.query(SQL.uc2)).map(r => [r.patient_id, Number(r.v)]));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0, found = new Set();
+    for (const r of coded) { const c = drugClass({ code: r.code }); if (CV_CLASSES.includes(c)) found.add(c); }
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id), u = uacr.get(id), named = complNamed(dxRows);
+    for (const n of named) detail.push([id, 'complication', n]);
+    for (const c of CV_CLASSES) if (found.has(c)) detail.push([id, 'drug', CLASS_NAMES[c]]);
+    const row = [id, has ? named.join(', ') || 'none coded' : null, ok ? CV_CLASSES.filter(c => found.has(c)).map(c => CLASS_NAMES[c]).join(', ') || 'none recorded' : null, e === undefined ? null : e, u === undefined ? null : u];
+    if (on) row.push(ckdStage(e), albCategory(u), ...cvRow({ ...judgeCv({ medOk: ok, hasDx: has, has: found, dxRows, e, u, ldl: undefined, age: undefined }), ldl: 'needs dates: V4' }));
+    row.push(has || ok || e !== undefined || u !== undefined ? 'coded data found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift(`V2 uses codes only (demo SNOMED / ICD-10 / RxNorm / LOINC lists). No dates, so the eGFR is the LOWEST value ever recorded and the UACR the HIGHEST, not the current ones; the LDL goal, age-based statin rule and drug recency need dates (V4). ${COMPL_ITEMS} A record without a code is not read, so \"none\" is not proof of absence.`, complNote(false));
+  if (on) notes.push('DEMO thresholds are ON: the CKD stage and albuminuria category come from the worst undated value and are a prompt to look, not a stage; the LDL goal is not judged without dates.');
+  return { sections: [section('overview', COMPL_TITLE, ['Case', 'Complications coded', 'Cardiovascular drugs recorded', 'Lowest eGFR (undated)', 'Highest UACR (undated, mg/g)',
+    ...(on ? ['CKD stage by eGFR (demo, undated)', 'Albuminuria category (demo, undated)', ...CV_COLS] : []), 'Data status'], overview),
+  section('detail', 'Complications and cardiovascular drugs (no time order)', ['Case', 'Kind', 'Name'], detail)], notes };
+}
+
+async function complV4(params, ctx) {
+  const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
+  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
+  const latest = async sql => new Map((await ctx.query(sql, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d) }]));
+  const egfr = await latest(SQL.egd4), uacr = await latest(SQL.uc4);
+  const ldl = on ? await latest(SQL.ld4) : new Map(), bmi = on ? await latest(SQL.bm4) : new Map();
+  const birth = new Map((on ? await ctx.query(SQL.pt4) : []).map(r => [r.patient_id, r.birth]));
+  const overview = [], detail = [];
+  for (const id of ctx.cases) {
+    const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0;
+    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last) })).filter(d => CV_CLASSES.includes(d.cls));
+    const recent = new Set(drugs.filter(d => !asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays)).map(d => d.cls));
+    const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id), u = uacr.get(id), named = complNamed(dxRows);
+    for (const n of named) detail.push([id, 'complication', n, null, null]);
+    for (const d of drugs) detail.push([id, 'drug', CLASS_NAMES[d.cls], d.first, d.last]);
+    const row = [id, has ? named.join(', ') || 'none coded' : null, ok ? CV_CLASSES.filter(c => recent.has(c)).map(c => CLASS_NAMES[c]).join(', ') || 'none recently' : null, e ? e.v : null, e ? e.d : null, u ? u.v : null, u ? u.d : null];
+    if (on) {
+      const b = bmi.get(id), l = ldl.get(id), age = ageAt(birth.get(id), asOf);
+      const j = judgeCv({ medOk: ok, hasDx: has, has: recent, dxRows, e: e ? e.v : undefined, u: u ? u.v : undefined, ldl: l ? l.v : undefined, age });
+      const obese = named.includes('obesity') || (b && b.v >= THRESHOLDS.obeseBmi);
+      row.push(e ? ckdStage(e.v) : null, u ? albCategory(u.v) : null, b ? b.v : null, has || b ? yn(obese) : null, l ? l.v : null, ...cvRow(j));
+    }
+    row.push(has || ok || e || u ? 'coded data found' : NOT_ENOUGH);
+    overview.push(row);
+  }
+  notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}. The eGFR, UACR, LDL and BMI are the latest on or before that date (dates shown where kept); a drug counts as recent with a record in the last ${THRESHOLDS.recentRxDays} days.`
+    : 'V4 uses codes and record dates. No as-of date was given: the latest results are used and any medication record counts as recent.')
+    + ` ${COMPL_ITEMS} Medication records have no stop date, so \"recent\" is not proof of current use. Demo codes only. A case with no coded diagnosis, medication or result is \"${NOT_ENOUGH}\".`, complNote(on));
+  return { sections: [section('overview', COMPL_TITLE, ['Case', 'Complications coded', `Cardiovascular drugs (last ${THRESHOLDS.recentRxDays} days)`, 'Latest eGFR', 'eGFR date', 'Latest UACR (mg/g)', 'UACR date',
+    ...(on ? ['CKD stage by eGFR (demo)', 'Albuminuria category (demo)', 'Latest BMI', 'Obesity (demo)', 'Latest LDL (mg/dL)', ...CV_COLS] : []), 'Data status'], overview),
+  section('detail', 'Complications and cardiovascular drug records', ['Case', 'Kind', 'Name', 'First record', 'Last record'], detail)], notes };
+}
+
 const ANALYTICS = [
   { id: 'dm2-hba1c-control', title: TITLE, version: '1', text: ['v1'], v1: hba1cV1, v3: hba1cV2, v4: hba1cV4 },
   { id: 'dm2-treatment', title: TREAT_TITLE, version: '1', text: ['v1'], v1: treatV1, v3: treatV2, v4: treatV4 },
   { id: 'dm2-screening', title: SCREEN_TITLE, version: '1', text: ['v1'], v1: screenV1, v3: screenV2, v4: screenV4 },
-  { id: 'dm2-safety', title: SAFETY_TITLE, version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 }
+  { id: 'dm2-safety', title: SAFETY_TITLE, version: '1', text: ['v1'], v1: safetyV1, v3: safetyV2, v4: safetyV4 },
+  { id: 'dm2-complications', title: COMPL_TITLE, version: '1', text: ['v1'], v1: complV1, v3: complV2, v4: complV4 }
 ];
 
 module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
   mention, writtenValue, sameUnit, isLab, hasCondition, drugClass, realDate, daysBetween, ageAt, seriesOf, trendOf, bandOf, thresholdsOn,
-  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor, SCREENS, HYPO, metforminCheck };
+  GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor, SCREENS, HYPO, metforminCheck, ckdStage, albCategory, judgeCv };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
@@ -610,6 +752,9 @@ module.exports.selftest = async () => {
   assert.strictEqual(metforminCheck(true, 28), 'contraindicated (eGFR below 30): review now'); assert.strictEqual(metforminCheck(true, 40), 'review dose (eGFR 30 to 44)');
   assert.strictEqual(metforminCheck(true, 60), 'no flag'); assert.strictEqual(metforminCheck(true, undefined, false), 'cannot judge (no eGFR)'); assert.strictEqual(metforminCheck(false, 20), null);
   assert.ok(hasCondition({ code: 'E16.2', code_system: ICD10 }, HYPO) && hasCondition({ code: '302866003' }, HYPO) && !hasCondition({ code: 'E11.9', code_system: ICD10 }, HYPO));
+  assert.deepStrictEqual([95, 70, 50, 35, 20, 10].map(ckdStage), ['G1', 'G2', 'G3a', 'G3b', 'G4', 'G5']); assert.deepStrictEqual([10, 30, 300, 301].map(albCategory), ['A1', 'A2', 'A2', 'A3']);
+  const j = judgeCv({ medOk: true, hasDx: true, has: new Set(), dxRows: [{ code: 'I25.10', code_system: ICD10 }], e: 50, u: 40, ldl: 80, age: 60 });
+  assert.ok(isGap(j.statin) && isGap(j.raas) && isGap(j.sglt2) && isGap(j.ldl) && isGap(j.aspirin));
   console.log('case-dm-htn selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });
