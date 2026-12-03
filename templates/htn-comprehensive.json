@@ -1,0 +1,35 @@
+{
+  "key": "htn-comprehensive",
+  "title": "Hypertension comprehensive review",
+  "status": "starter",
+  "appliesWhen": {"conditions": ["hypertension", "hypertensive", "htn", "high blood pressure", "elevated bp"], "minData": ["problems"]},
+  "steps": [
+    {"analytic": "case-snapshot", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "problem-list", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "htn-bp-control", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "htn-treatment", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "htn-safety", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "htn-risk-followup", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "lab-trends", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "medication-history", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "medication-safety", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
+    {"analytic": "what-changed", "params": {"since": "{window.sinceDate}"}, "modes": ["v4"], "optional": true}
+  ],
+  "layout": [
+    {"step": 0, "title": "Snapshot"},
+    {"step": 1, "title": "Problems"},
+    {"step": 2, "title": "Blood pressure control"},
+    {"step": 3, "title": "Treatment, resistant hypertension and inertia"},
+    {"step": 4, "title": "Monitoring and medication safety"},
+    {"step": 5, "title": "Target-organ findings, risk and follow-up"},
+    {"step": 6, "title": "Labs and vitals"},
+    {"step": 7, "title": "Medications"},
+    {"step": 8, "title": "General medication safety"},
+    {"step": 9, "title": "What changed"}
+  ],
+  "narrative": [
+    "Demo starter template, not clinician reviewed. Thresholds and judgements stay switched off until the content owner reviews this template (CD-8). Not for clinical use.",
+    "{stepsRun} step(s) ran and {stepsSkipped} did not, for {caseCount} case(s) as of {asOf} in {mode}.",
+    "Where coded data is missing, a step says so instead of guessing."
+  ]
+}
