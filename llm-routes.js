@@ -11,10 +11,15 @@
 //                           behind requireCaseData. Builds the de-identified payload and keeps it in the preview store (app.locals.llmPreviewStore); sends NOTHING.
 //                           Reply { success, previewId, feature, mode, alias, payload, bytes, payloadHash, categories, counts, notes, cases: 1 }.
 //                           loadCase(req, caseKey) -> case record (Explorer shape) or null (404). Not mounted yet (row F2c3).
+//   POST /api/llm/query/plan     (row F3b3) body { question, mode: "v1"|"v2"|"v4", asOf? } behind requireCaseData. Query tier: only the question, the mode and the
+//                           view and column names leave the server (llm-query.js); no patient data is read and nothing is run. At most two model calls (one repair).
+//                           Reply { success, title, explanation, sql, mode, model, repaired }; a query still refused after the repair is 422 LLM_QUERY_REFUSED
+//                           with the reason only. `client` is the llm.js client (tests give one that can only reach the stub).
 // Self-test:  node llm-routes.js --selftest
 
 const crypto = require('crypto');
-const { caseDataEnabled, getConfig, buildPayload } = require('./llm');
+const { caseDataEnabled, getConfig, buildPayload, createClient } = require('./llm');
+const { planQuery } = require('./llm-query');
 const { createPreviewStore } = require('./llm-preview');
 const { parseCaseKey } = require('./case-scope');
 const DISCLAIMER_VERSION = 'DISC-1';
@@ -48,7 +53,7 @@ function requireCaseData({ pool, env = process.env } = {}) {
 
 const PREVIEW_FEATURES = ['case-summary', 'case-ask'], PREVIEW_MODES = ['v1', 'v2', 'v4'];
 
-function register(app, { pool, env = process.env, loadCase, store } = {}) {
+function register(app, { pool, env = process.env, loadCase, store, client = createClient() } = {}) {
   const logErr = (m, err) => { const l = app.locals && app.locals.logger || console; if (l.error) l.error(m, err.message); };
   async function status(req) {
     const cfg = await getConfig(pool, env).catch(() => ({ apiKey: '', model: '' }));
@@ -69,6 +74,21 @@ function register(app, { pool, env = process.env, loadCase, store } = {}) {
     } catch (err) {
       logErr('LLM consent failed:', err);
       res.status(500).json({ success: false, error: err.code === '42P01' ? 'llm_consent table is missing: run Initialize Schema first' : 'The consent could not be saved.' });
+    }
+  });
+  app.post('/api/llm/query/plan', requireCaseData({ pool, env }), async (req, res) => {
+    const b = req.body, no = (code, c, error, extra) => res.status(code).json({ success: false, code: c, error, ...extra });
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return no(400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+    try {
+      const cfg = await getConfig(pool, env);
+      const r = await planQuery({ client, cfg, question: b.question, mode: b.mode, asOf: b.asOf });
+      res.set('Cache-Control', 'no-store');
+      if (!r.ok) return no(422, 'LLM_QUERY_REFUSED', r.error, { mode: r.mode, repaired: r.repaired });
+      res.json({ success: true, title: r.title, explanation: r.explanation, sql: r.sql, mode: r.mode, model: r.model, repaired: r.repaired });
+    } catch (err) {
+      if (err && err.name === 'LlmError') return no(err.status, err.code, err.message);
+      logErr('LLM query plan failed:', err || {});
+      no(500, 'PLAN_FAILED', 'The query could not be planned.');
     }
   });
   if (typeof loadCase === 'function') {

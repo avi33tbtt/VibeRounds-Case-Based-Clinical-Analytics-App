@@ -287,7 +287,7 @@ function makePool(env = process.env) {
   });
 }
 
-function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null, readonlyPool = null, port = null } = {}) {
+function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null, readonlyPool = null, port = null, llmFetch = null } = {}) {
   if (!pool) throw new Error('createApp needs a pool');
   const app = express();
   const IMPORT_TOKEN = crypto.randomBytes(32).toString('hex');   // for the future FHIR connector, which imports over loopback
@@ -568,7 +568,8 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // LLM consent API (rows F2a1, F2a2): status and consent; `requireCaseData` (llm-routes.js) is the gate for every case-data LLM route added later.
   // The master switch LLM_CASE_DATA_ENABLED is read from the same env as the rest of the app; audited by the llm.consent rule and the data.view rule in security.js
   // Row F2c3 adds POST /api/llm/case/preview: the case record comes from the Explorer loader (read-only pool); the route builds and keeps a preview and sends nothing.
-  require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key) });
+  // Row F3b3 adds POST /api/llm/query/plan (question and column names only; audited as llm.query_request). `llmFetch` is for tests (the stub gateway).
+  require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key), client: require('./llm').createClient({ fetchImpl: llmFetch || undefined }) });
 
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
