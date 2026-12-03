@@ -131,6 +131,22 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - [ ] **3.2** Same seed with Partially coded, Diagnosis coded only, Non coded; compare how each template degrades (V1 text works, V2/V4 shrink).
 - [ ] **3.3** Write findings (what looks clinically wrong or unrealistic) into "Notes / leftovers" below; those become fix tasks.
 
+### Part 3 checklist (added 2026-12-04, matches the real tab and field names)
+
+**Setup (once).** Scratch Postgres database, `.env` from `.env.example` (`DATABASE_URL`, `DATABASE_READONLY_URL` after running `db-readonly.sql`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `IMPORT_PASSWORD`), `npm ci`, `npm start`, open `http://localhost:3056`, sign in, **Connect** tab: initialise the schema. Optional before the walk-through: `TEST_DATABASE_URL=<scratch db> npm test` and `npm run smoke` (the only way the DB tests and the untested `en4` query in `htn-risk-followup` get run).
+
+**3.1 Fully coded cohort**
+1. **Import data** tab, synthetic block: Profile `dm2-htn`, Coding level "Fully coded", Patients 50, Seed `walk1`, Generate. Tick the data-use confirmation, batch name `dmhtn-full`, import password, Import.
+2. **Patient Data Explorer**: pick the batch, add up to 20 cases to the basket (limit 20), including a few with CKD or many drugs.
+3. **Case workspace**: set the mode to V2, click "Suggest templates". Expect `dm2-htn-cardiometabolic` first for a case with both diseases, then `diabetes`, `dm2-comprehensive`, `htn-comprehensive`, `hypertension`.
+4. Run each of the three new templates in V2. Then set mode V4 and "As of" to a date near the end of the data (the generator end date is the day you generated it), and run them again. Open the **Output** tab each time.
+5. Look for: no step "failed" (the "Steps that did not run" section should list only `what-changed`, which needs a since date); the HbA1c step says "coded results found"; the banner says "not clinician reviewed" and no HbA1c bands, targets, inertia or overdue judgements are shown (CD-8: thresholds are off in starter templates); `htn-risk-followup` in V4 (the `en4` query) runs without a database error; no "row limit reached" note on 50 cases.
+6. Optional: the 7th demo case through the API: `POST /api/synthetic/demo-pack` with body `{"includeDm2Htn": true}` (needs an admin session), then import the returned bundle.
+
+**3.2 Same seed, other coding levels.** Repeat step 1 with Seed `walk1` and Coding level "Partially coded" (batch `dmhtn-partial`), "Diagnosis coded only" (`dmhtn-dx`), "Non coded (text only)" (`dmhtn-none`). Run the same template in V1, V2 and V4 on the same cases. Expect: V1 still shows text findings; V2 and V4 shrink as coding drops; on "Diagnosis coded only" and "Non coded" every HbA1c and BP step says "not enough coded data" and no value is invented; nothing errors.
+
+**3.3 Findings.** Write anything clinically wrong, unrealistic or confusing into "Notes / leftovers" as one line each (template or analytic id, mode, coding level, what you saw). Things worth checking: HbA1c and BP trends that look implausible; drug classes that never appear (MRA, loop are not generated); the smoking "S" of ABCS (not readable, see 2.9); whether a hypertension-only case being offered the DM2+HTN template first is acceptable (see 2.13); whether you want thresholds on (needs Avinash's review per CD-8, or a user-level switch).
+
 ---
 
 ## Progress log
@@ -158,6 +174,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-04 | 2.13 template `dm2-htn-cardiometabolic.json` (+ fix of stale key list in `test/template-facts.test.js` missed in 2.11/2.12) | case-DMHTN-task2.13.zip | not yet (waiting for your yes); validated with `validateTemplate` (ok), suggestion order probed | |
 | 2026-12-04 | 2.14 template tests (`test/templates.test.js` +4, `test/template-runner.test.js` +7) | case-DMHTN-task2.14.zip | only the 11 NEW tests, once, through a throwaway shim (all pass); the two files and all other test files not run with `node --test` | |
 | 2026-12-04 | 2.15 opt-in 7th demo case (`demo-pack.js`, `server.js` route flag, `test/demo-pack.test.js` +3, `test/synthetic-routes.test.js` +1) | case-DMHTN-task2.15.zip | `node demo-pack.js --selftest` (pass) and only the 4 NEW tests via a throwaway shim (pass); no `node --test` run, other tests not run | |
+| 2026-12-04 | Part 3 checklist written (3.1-3.3 NOT done: manual, needs a database) | case-DMHTN-part3-checklist.zip | n/a | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
