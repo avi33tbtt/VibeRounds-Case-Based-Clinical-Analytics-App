@@ -111,7 +111,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - [x] **2.7 HTN treatment analytic** `htn-treatment` (classes, resistant HTN, inertia, dual RAAS)
 - [x] **2.8 HTN monitoring and safety analytic** `htn-safety` (K and creatinine after ACEi/ARB, eGFR drop, electrolytes)
 - [x] **2.9 HTN target-organ and follow-up analytic** `htn-risk-followup`
-- [ ] **2.10 Combined analytic** `dm2-htn-bundle` (ABCS goals, priority gap list)
+- [x] **2.10 Combined analytic** `dm2-htn-bundle` (ABCS goals, priority gap list)
   Each of 2.2 to 2.10: one analytic = one chat. Prompt pattern: "Task 2.N. Add analytic `<id>` to `case-dm-htn.js` (V1, V2, V4) using the helpers already there and the clinical rules in section 'Clinical content' of the plan; register it; zip first, then ask about tests." Every analytic must: return `{overview, detail}` tables like the others, state thresholds used, say "not enough coded data" when inputs are missing, never invent values.
 
 - [ ] **2.11 Template `dm2-comprehensive.json`** (small)
@@ -152,6 +152,7 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 | 2026-12-04 | 2.7 `htn-treatment` | case-DMHTN-task2.7.zip | selftest + `node --test test/case-dm-htn.test.js` (29 pass, run to check probed values); other test files not run | |
 | 2026-12-04 | 2.8 `htn-safety` | case-DMHTN-task2.8.zip | selftest + `node --test test/case-dm-htn.test.js` (33 pass, run to check probed values); other test files not run | |
 | 2026-12-04 | 2.9 `htn-risk-followup` | case-DMHTN-task2.9.zip | selftest + `node --test test/case-dm-htn.test.js` (36 pass, run to check probed values); other test files not run | |
+| 2026-12-04 | 2.10 `dm2-htn-bundle` | case-DMHTN-task2.10.zip | selftest + `node --test test/case-dm-htn.test.js` (39 pass, run to check probed values); other test files not run | |
 
 ## Notes / leftovers
 - 1.6b: extra DM2/HTN terms live in `DMX` at the top of `synthetic.js` (not in `knowledge.js`, so the graph and other profiles stay unchanged). Codes are representative demo codes, verify before real use. Because they are not in `knowledge.js`, catalog analytics keyed on those dictionaries will not recognise them; Part 2 helpers must match by code/text directly.
@@ -196,3 +197,9 @@ Clinical content (guideline-style, editable constants at the top of `case-dm-htn
 - 2.9: target-organ findings = coded CKD, LVH (SNOMED 55827005 / ICD-10 I51.7, demo code), HF, stroke, CAD, AF. LVH and AF are not made by the `dm2-htn` generator (AF and HF sparse, see 1.6b), so they will mostly show "none coded" on synthetic data. CKD stage / albuminuria category / obesity reuse the 2.5 helpers and say "eGFR only, not a diagnosis".
 - 2.9: follow-up is read from the latest paired BP day (see 2.6) and from encounters (view `en`, `start_date`). "BP at the last 3 encounters" = a systolic or diastolic result on the same date as the encounter start. The new `en4` query uses a sub-select with a window function and EXISTS; it passes the engine's "one SELECT" rule and the stub tests, but like the other queries it has NOT been run against a real database here: run it once in 3.1. V2 shows encounter and smoking-record counts only (no dates).
 - 2.9: catalog lists updated in the two tests; 3 new tests in `test/case-dm-htn.test.js`.
+- 2.10: judgements show only with `params.demoThresholds = true` (CD-8); `params.bpGoal` as in 2.6. No new thresholds: it reuses the HbA1c target (2.2), BP goal (2.6), statin / albuminuria / CKD rules (2.5) and `screenDays` (365) for "recent".
+- 2.10: ABCS: A = latest HbA1c at or below the individual target; B = latest paired BP below goal; C = statin recorded when expected (or "no statin indication by demo rule"), LDL shown as a fact; S = only the number of smoking-status records, NEVER judged (category not readable, see 2.9). "All goals met" therefore covers A, B and C and says "(A, B, C; S not assessable)". Any unmet goal = "no"; a goal with no data = "cannot judge".
+- 2.10: renal-cardiac = ACEi / ARB (recent) when UACR is 30+ mg/g; SGLT2 inhibitor (recent) when CKD (coded or eGFR < 60) or HF is present (GLP1-RA does not satisfy this one, unlike 2.2 / 2.5).
+- 2.10: gap order (fixed in code, change by editing the `add` calls in `buV4`): 1 uncontrolled both, 2 no recent HbA1c or BP, 3 HbA1c above target (alone), 4 BP above goal (alone), 5 ACEi / ARB with albuminuria, 6 SGLT2i with CKD or HF, 7 statin, 8 no recent UACR. The order is a demo choice for clinician review.
+- 2.10: a case with no coded data at all gets no goals and no gaps ("not enough coded data"). A bug found while testing (a data-less case showed "no recent" gaps) was fixed before the zip. HbA1c and BP query rows are capped at 2000 like the others: cases after the cut show "not read (row limit reached)". V2 judges only the two renal-cardiac checks (undated, any record of the drug); V1 judges nothing.
+- 2.10: catalog lists updated in the two tests; 3 new tests in `test/case-dm-htn.test.js` (V4 test covers ordered gaps and the all-goals-met "yes"). `npm run smoke` part lists still do not include the new analytics.
