@@ -152,6 +152,60 @@ function crossProblems(res, onlyMode = null) {   // res[analytic][mode] = result
   return p;
 }
 
+// ---- G4: V3 and V5 on the text-only demo case ----
+// Codes come only from the demo dictionary, for a string that IS one of its terms (or starts with one). Nothing clinical is made up here.
+const ENR_DICTS = { dx: ['CONDITIONS', 'snomed'], rx: ['MEDICATIONS', 'rxnorm'] };
+function dictDecision(domain, text) {
+  const T = require('./terminology'), [dict, system] = ENR_DICTS[domain], t = String(text).toLowerCase();
+  const d = Object.values(T[dict]).find(x => (x.terms || []).some(w => t === w.toLowerCase() || t.startsWith(w.toLowerCase() + ' ')));
+  return d ? { system: T.SYSTEMS[system], code: d.code, display: d.display } : null;
+}
+// The codes that approved or edited, confirmed decisions give to the strings of a coverage reply.
+const decidedCodes = strings => [...new Set(strings.map(s => s.enrichment).filter(e => e && ['approved', 'edited'].includes(e.status) && e.assertion === 'confirmed' && e.system && e.code).map(e => String(e.code)))].sort();
+// base = the V2 (or V4) result, r = the V3 (or V5) result of one analytic.
+function enrichProblems(base, r, { asOf, ids }) {
+  const dated = r.mode === 'v5', p = genericProblems(r, { mode: dated ? 'v4' : 'v2', asOf, ids }).map(x => x.replace(/^V2 shows/, 'V3 shows'));
+  const extra = (r.sections || []).filter(s => /^enriched/.test(s.id));
+  if (!extra.length) p.push('no enriched section');
+  const had = new Set((base.sections || []).map(s => s.id));
+  for (const id of had) if (!sec(r, id)) p.push(`source section ${id} is missing`);
+  for (const row of require('./case-analytics').compareResults(base, r).sections[0].rows) if (had.has(row[0]) && (row[4] !== 0 || row[2] !== row[3])) p.push(`source section ${row[0]} changed under enrichment`);
+  return p;
+}
+// The enriched problem list of one case names exactly the codes the decisions give.
+function enrichedCodeProblems(r, pid, expected) {
+  const s = sec(r, 'enriched'), i = s ? colOf(s, 'Code (enriched)') : -1;
+  if (!s || i < 0) return ['no enriched problem section'];
+  const got = [...new Set(caseRows(s, pid).map(x => String(x[i])))].sort();
+  return JSON.stringify(got) === JSON.stringify(expected) ? [] : [`enriched codes are [${got.join(', ')}], expected [${expected.join(', ')}]`];
+}
+// Decisions are shared by the whole database: only strings with no decision get one, and only the rows added here are deleted again (the caller does that).
+async function enrichmentChecks({ pool, base, batch, pid, have, report, added }) {
+  const key = `batch:${batch}/${pid}`, asOf = ASOFS[0];
+  const coverage = async domain => (await (await fetch(`${base}/api/enrichment/coverage?cases=${encodeURIComponent(key)}&domain=${domain}`)).json()).coverage;
+  const expected = {};
+  for (const domain of Object.keys(ENR_DICTS)) {
+    const before = await coverage(domain);
+    if (!before) { report(`enrichment: ${domain} coverage of the text-only case`, ['no coverage in the reply']); return; }
+    for (const s of before.strings) {
+      const d = s.enrichment ? null : dictDecision(domain, s.text); if (!d) continue;
+      const q = await pool.query("INSERT INTO code_enrichment (domain, text_key, system, code, display, assertion, status, reviewed_by, reviewed_at) VALUES ($1, $2, $3, $4, $5, 'confirmed', 'approved', 'smoke', NOW()) ON CONFLICT (domain, text_key) DO NOTHING RETURNING id", [domain, s.text, d.system, d.code, d.display]);
+      added.push(...q.rows.map(x => x.id));
+    }
+    expected[domain] = decidedCodes((await coverage(domain)).strings);
+    report(`enrichment: ${domain} strings of the text-only case have decisions`, expected[domain].length ? [] : ['no string has a usable decision']);
+  }
+  const run = async (id, mode) => { const r = await fetch(base + '/api/case-analytics/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, mode, cases: [key], context: { asOf } }) }); const j = await r.json(); if (r.status !== 200) throw new Error(`${id} ${mode}: HTTP ${r.status}`); return j.result; };
+  for (const [id, modes] of have) for (const [low, high] of [['v2', 'v3'], ['v4', 'v5']]) {
+    if (!modes.includes(high)) continue;
+    try {
+      const b = await run(id, low), r = await run(id, high), p = enrichProblems(b, r, { asOf, ids: [pid] });
+      if (id === 'problem-list') p.push(...enrichedCodeProblems(r, pid, expected.dx));
+      report(`enrichment: ${id} ${high} on the text-only case`, p);
+    } catch (e) { report(`enrichment: ${id} ${high} on the text-only case`, [e.message]); }
+  }
+}
+
 async function main(env = process.env, out = console.log) {
   const url = env.SMOKE_DATABASE_URL;
   if (!url) { out('smoke: SMOKE_DATABASE_URL is not set, so nothing was run. Point it at a PostgreSQL database you can write to (the smoke test creates the app tables if missing, imports a temporary batch and deletes it).'); return 2; }
@@ -162,6 +216,7 @@ async function main(env = process.env, out = console.log) {
   const base = `http://127.0.0.1:${srv.address().port}`, batch = 'smoke_' + Date.now().toString(36);
   const call = (path, body, method = 'POST') => fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-import-password': pw }, body: method === 'DELETE' ? undefined : JSON.stringify(body) });
   let failed = 0, passed = 0, imported = false;
+  const added = [];                                                // enrichment decisions this run inserted
   const report = (name, problems) => { if (problems.length) { failed++; out(`FAIL ${name}`); for (const x of problems.slice(0, 5)) out(`     ${x}`); } else { passed++; out(`ok   ${name}`); } };
   try {
     const init = await call('/api/init-schema', {}); report('create tables', init.status === 200 ? [] : [`HTTP ${init.status}`]);
@@ -183,7 +238,9 @@ async function main(env = process.env, out = console.log) {
       }
       report(`analytics agree with each other as of ${asOf}`, crossProblems(res, asOf === ASOFS[0] ? null : 'v4'));
     }
+    await enrichmentChecks({ pool, base, batch, pid: pack.cases.find(c => c.profile === 'text-only').patientId, have, report, added });
   } finally {
+    if (added.length) { try { await pool.query('DELETE FROM code_enrichment WHERE id = ANY($1::int[])', [added]); out(`ok   ${added.length} temporary enrichment decision(s) deleted`); } catch { failed++; out(`FAIL temporary enrichment decisions were not deleted (ids ${added.join(', ')})`); } }
     if (imported) { const d = await call(`/api/batches/${batch}`, undefined, 'DELETE'); out(d.status === 200 ? `ok   temporary batch ${batch} deleted` : `WARN temporary batch ${batch} was not deleted (HTTP ${d.status})`); }
     await new Promise(r => srv.close(r)); await pool.end();
   }
@@ -191,5 +248,5 @@ async function main(env = process.env, out = console.log) {
   return failed ? 1 : 0;
 }
 
-module.exports = { main, genericProblems, countProblems, sumProblems, dqProblems, orderProblems, crossProblems, PART1, PART2, MODES, ASOFS, COUNTS, SUMS, ORDERED, CROSS, V4_ONLY, SINCE, modesOf, paramsOf };
+module.exports = { main, dictDecision, decidedCodes, enrichProblems, enrichedCodeProblems, genericProblems, countProblems, sumProblems, dqProblems, orderProblems, crossProblems, PART1, PART2, MODES, ASOFS, COUNTS, SUMS, ORDERED, CROSS, V4_ONLY, SINCE, modesOf, paramsOf };
 if (require.main === module) main().then(c => process.exit(c), e => { console.error('smoke: ' + (e && e.message || e)); process.exit(1); });

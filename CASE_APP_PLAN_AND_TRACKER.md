@@ -15,18 +15,19 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
 | F LLM | 47 | 39 | (phase done) |
-| G V3 / V5 enrichment | 31 | 27 | G4 |
+| G V3 / V5 enrichment | 31 | 28 | (phase done) |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-G3b10-2026-12-03.zip` (earlier zips: `case-G3b9-2026-12-03.zip`; `case-G3b8-2026-12-03.zip`; `case-G3b7-2026-12-03.zip`; `case-G3b6-2026-12-03.zip`; `case-G3b5-2026-12-03.zip`; `case-G3b4-2026-12-03.zip`; `case-G3b3-2026-12-03.zip`; `case-G3b2-2026-12-03.zip`; `case-G3b1-2026-12-03.zip`; `case-G3b-split-2026-12-03.zip`; `case-G3a5-2026-12-03.zip`; `case-G3a4-2026-12-03.zip`; `case-G3a3-2026-12-03.zip`; `case-G3a2-2026-12-03.zip`; `case-G3a1-2026-12-03.zip`; `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned: `021e505`. WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are still NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
+Last delivered zip: `case-G4-2026-12-03.zip` (earlier zips: `case-G3b10-2026-12-03.zip`; `case-G3b9-2026-12-03.zip`; `case-G3b8-2026-12-03.zip`; `case-G3b7-2026-12-03.zip`; `case-G3b6-2026-12-03.zip`; `case-G3b5-2026-12-03.zip`; `case-G3b4-2026-12-03.zip`; `case-G3b3-2026-12-03.zip`; `case-G3b2-2026-12-03.zip`; `case-G3b1-2026-12-03.zip`; `case-G3b-split-2026-12-03.zip`; `case-G3a5-2026-12-03.zip`; `case-G3a4-2026-12-03.zip`; `case-G3a3-2026-12-03.zip`; `case-G3a2-2026-12-03.zip`; `case-G3a1-2026-12-03.zip`; `case-G2b3b-2026-12-03.zip` holds the coverage route). Repo HEAD when cloned: `021e505`. WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are still NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | G4 | case-G4-2026-12-03.zip | `smoke.js` (V3/V5 checks on the text-only case; temporary decisions from the demo dictionary, deleted afterwards), `test/smoke-enrich.test.js` (4 tests, one is readiness). Needs the G3b9 and G3b10 zips first. F7a1 files still missing from repo | `node --check` only; tests and smoke not run (zip first). G3b9 and G3b10 tests also not run | |
 | 2026-12-03 | G3b10 | case-G3b10-2026-12-03.zip | `index.html` (Enrichment box: compare analytic and mode pair, own script), `test/enrichment-compare-ui.test.js` (5 vm tests). Needs the G3b9 zip applied first. F7a1 files still missing from repo | Syntax checks of the page scripts and the test file; tests not run (zip first). G3b9 tests also not run | |
 | 2026-12-03 | G3b9 | case-G3b9-2026-12-03.zip | `case-analytics.js` (`compareResults`, `POST /api/case-analytics/compare`, request checks shared with run), `test/case-compare.test.js` (4 real-server tests, stub pool), `test/permissions.test.js` (1 POLICY entry). Audit uses the existing `case.compare` rule (the row said `case.run`), so `security.js` and the pin are unchanged. UI moved to new row G3b10. F7a1 files still missing from repo | `node --check` on the 3 files and `node case-analytics.js --selftest` (passed). Tests not run (zip first) | |
 | 2026-12-03 | G3b8 | case-G3b8-2026-12-03.zip | `case-catalog.js` (`controlEnriched`), new `test/case-control-enrich.test.js` (4 stub, 1 real-DB written blind), mode lists in 3 test files | `node --check`, `node case-catalog.js --selftest` (passed). Tests not run (zip first) | |
@@ -502,7 +503,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | G3b8 | G3b1, G3b3 | `chronic-control` V3 and V5 (domains `ob`, `dx`): enriched measures in their own section; demo thresholds stay off (CD-8). Same pattern as G3a3: declares `enrich`, reads `<d>_e` from `case-enrich.js`, source code wins, enriched rows kept in a separate section and marked, never a date from enrichment. Dispatch on `ctx.mode` as `problemsMid`/`problemsDated`. Test (stub plus one real-DB check). | DONE | 2026-12-03 | §5 | `controlV3`/`controlV5`: source tables unchanged, `enriched` measures (record's own value and date), no goals there; version 2. Tests not run yet. |
 | G3b9 | G3b1 | Compare V2/V3 and V4/V5 for one analytic on the basket: `POST /api/case-analytics/compare` `{id, cases, context}` runs the analytic in both modes through the engine and returns a `Result` listing, per table, rows added by enrichment (counts and keys only); audited as `case.run`; matrix entry; real-server test. Uses the analytics rolled so far; UI is part of the Enrichment box only if it fits (else a new row). | DONE | 2026-12-03 | §5 | `compare` route: context.mode picks V2/V3 (default) or V4/V5; counts and keys of added rows; audited `case.compare`. UI is G3b10. Tests not run yet. |
 | G3b10 | G3b9, G3a5 | Compare in the Enrichment box (`index.html`): pick an analytic that offers V3/V5, call `POST /api/case-analytics/compare` on the basket, show counts and keys as text, marked enriched; stale replies dropped. vm test. | DONE | 2026-12-03 | §8 | Compare in the Enrichment box: catalog analytics with V3/V5, V2/V3 or V4/V5, counts and keys as text, stale replies dropped. Tests not run yet. |
-| G4 | G3b1, G3b2, G3b3, G3b4, G3b5, G3b6, G3b7, G3b8, G3b9 | Smoke and value checks for V3/V5 on the `text-only` demo case; readiness strip shows V3/V5. | TODO |  |  |  |
+| G4 | G3b1, G3b2, G3b3, G3b4, G3b5, G3b6, G3b7, G3b8, G3b9 | Smoke and value checks for V3/V5 on the `text-only` demo case; readiness strip shows V3/V5. | DONE | 2026-12-03 |  | `npm run smoke` also checks V3/V5 on the text-only case (source tables unchanged, enriched codes match decisions); readiness test. Not run yet. |
 
 ## PHASE H: Multi-case
 
