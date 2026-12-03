@@ -1,0 +1,26 @@
+{
+  "key": "medication-safety",
+  "title": "Medication and allergy safety review",
+  "status": "starter",
+  "appliesWhen": {"conditions": [], "minData": ["drugs"]},
+  "steps": [
+    {"analytic": "medication-history", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "medication-safety", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "allergy-profile", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "problem-list", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
+    {"analytic": "lab-trends", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
+    {"analytic": "what-changed", "params": {"since": "{window.sinceDate}"}, "modes": ["v4"], "optional": true}
+  ],
+  "layout": [
+    {"step": 0, "title": "Medications"},
+    {"step": 1, "title": "Medication safety"},
+    {"step": 2, "title": "Allergies"},
+    {"step": 3, "title": "Problems"},
+    {"step": 4, "title": "Labs and vitals"},
+    {"step": 5, "title": "What changed"}
+  ],
+  "narrative": [
+    "Demo starter template, not clinician reviewed. Not for clinical use.",
+    "{stepsRun} step(s) ran and {stepsSkipped} did not, for {caseCount} case(s) as of {asOf} in {mode}."
+  ]
+}

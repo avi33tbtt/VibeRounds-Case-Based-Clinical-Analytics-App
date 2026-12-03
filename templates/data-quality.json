@@ -1,0 +1,18 @@
+{
+  "key": "data-quality",
+  "title": "Data quality of this case",
+  "status": "starter",
+  "appliesWhen": {"conditions": [], "minData": []},
+  "steps": [
+    {"analytic": "data-quality", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "case-snapshot", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true}
+  ],
+  "layout": [
+    {"step": 0, "title": "Data quality"},
+    {"step": 1, "title": "Snapshot"}
+  ],
+  "narrative": [
+    "Demo starter template, not clinician reviewed. Not for clinical use.",
+    "{stepsRun} step(s) ran and {stepsSkipped} did not, for {caseCount} case(s) as of {asOf} in {mode}."
+  ]
+}

@@ -1,5 +1,5 @@
 'use strict';
-// Checks for row E3a: the starter templates 1 to 3 in templates/*.json.
+// Checks for rows E3a and E3b: the seven starter templates in templates/*.json.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -9,13 +9,13 @@ const R = require('../template-runner');
 
 const DIR = path.join(__dirname, '..', 'templates');
 const load = key => JSON.parse(fs.readFileSync(path.join(DIR, key + '.json'), 'utf8'));
-const KEYS = ['generic', 'diabetes', 'hypertension'];
+const KEYS = ['generic', 'diabetes', 'hypertension', 'ckd', 'medication-safety', 'post-admission', 'data-quality'];
 const all = () => KEYS.map(load);
 const readiness = () => [...T.knownAnalytics()].map(([id]) => ({ id, offered: true, ok: true }));
 
 test('every file in templates/ is a valid template, and its key is the file name', () => {
   const files = fs.readdirSync(DIR).filter(f => f.endsWith('.json'));
-  for (const k of KEYS) assert.ok(files.includes(k + '.json'), k);
+  assert.deepStrictEqual(files.sort(), KEYS.map(k => k + '.json').sort());
   for (const f of files) {
     const t = load(f.slice(0, -5));
     assert.deepStrictEqual(T.validateTemplate(t), { ok: true, errors: [] }, f);
@@ -34,11 +34,13 @@ test('starters are marked starter, say they are not reviewed, and switch on no t
 });
 
 test('suggestion: the condition template comes before generic, and is not offered without its condition', () => {
-  const keys = conditions => T.suggestTemplates(all(), { conditions, data: { problems: 1 } }).suggestions.map(s => s.key);
-  assert.deepStrictEqual(keys(['Diabetes mellitus type 2']), ['diabetes', 'generic']);
-  assert.deepStrictEqual(keys(['Hypertensive disorder']), ['hypertension', 'generic']);
-  assert.deepStrictEqual(keys(['Prediabetes']), ['generic']);
-  assert.deepStrictEqual(T.suggestTemplates(all(), { conditions: [], data: {} }).suggestions.map(s => s.key), ['generic']);
+  const keys = (conditions, data = { problems: 1 }) => T.suggestTemplates(all(), { conditions, data }).suggestions.map(s => s.key);
+  assert.deepStrictEqual(keys(['Diabetes mellitus type 2']), ['diabetes', 'data-quality', 'generic']);
+  assert.deepStrictEqual(keys(['Hypertensive disorder']), ['hypertension', 'data-quality', 'generic']);
+  assert.deepStrictEqual(keys(['Chronic kidney disease']), ['ckd', 'data-quality', 'generic']);
+  assert.deepStrictEqual(keys(['Prediabetes']), ['data-quality', 'generic']);
+  assert.deepStrictEqual(keys([], {}), ['data-quality', 'generic']);
+  assert.deepStrictEqual(keys([], { drugs: 1, encounters: 1 }), ['medication-safety', 'post-admission', 'data-quality', 'generic']);
 });
 
 test('each starter runs in every mode with a stub engine: V4 only steps are listed elsewhere, "what changed" needs sinceDate', () => {
@@ -53,7 +55,8 @@ test('each starter runs in every mode with a stub engine: V4 only steps are list
     }
     const full = R.planSteps(t, { mode: 'v4', ctx: { window: { sinceDate: '2025-01-01' } }, readiness: readiness() });
     assert.ok(full.every(p => p.status === 'run'), t.key);
-    assert.deepStrictEqual(full.find(p => p.analytic === 'what-changed').params, { since: '2025-01-01' });
+    const changed = full.find(p => p.analytic === 'what-changed');
+    if (t.key !== 'data-quality') assert.deepStrictEqual(changed.params, { since: '2025-01-01' });
   }
 });
 
