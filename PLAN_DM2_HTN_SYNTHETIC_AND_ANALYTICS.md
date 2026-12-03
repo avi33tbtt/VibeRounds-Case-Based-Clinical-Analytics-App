@@ -1,0 +1,143 @@
+# Plan: coding-level options, DM2+HTN synthetic cohort, and DM2 / HTN analytics templates
+
+Repo: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App
+Reference (read-only): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App (`synthetic.js` already has `uncoded: none | partial | all | dx_only`)
+
+Prototype. Synthetic data only. Not for clinical use.
+
+---
+
+## How we work (saves your free limit)
+
+1. **One task per chat.** Paste the task's "Prompt" line. Claude must not read whole big files (`case-catalog.js` 1,895 lines, `knowledge.js` 1,787, `index.html` 2,264): use `grep -n` + `sed -n 'A,Bp'` only.
+2. **Order of delivery for every task:** (a) make the change, (b) give you the **zip**, (c) ask "Run tests?", (d) run tests **only if you say yes**.
+3. After a task: unzip over your clone, commit, tick the box below, note the zip name in the log.
+4. If a task still feels big, stop at a natural point, commit, and write what is left under "Notes / leftovers".
+5. Tests when you say yes: run only the relevant file first (`node --test test/<file>.test.js`, `node synthetic.js --selftest`), full `npm test` only in the last task of each part.
+
+## What I found in the repo (so nobody re-explores)
+
+| Thing | Where | Fact |
+|---|---|---|
+| Generator | `synthetic.js` (780 lines) | `generateBundle(opts)`; `PROFILES` at ~line 354 (`rich-chronic, sparse, text-only, inpatient, no-dates`); `applyUncoded(entries, rng2, mode)` ~line 319 supports only `none/partial/all` (cohort app also has `dx_only`); chronic model ~line 512 (`chance('diabetes' ...)`, `chance('hypertension' ...)`); meds ~line 535; HbA1c/SBP/LDL/eGFR series ~line 556-570 |
+| Route | `server.js` ~line 365 | `/api/synthetic/generate` only passes `count, years, seed, profile` (no coding option) |
+| UI | `index.html` ~lines 182-190 and 258-285 | Profile / Patients / Years / Seed + Generate button; nothing for coding level |
+| Demo pack | `demo-pack.js` | 6 pinned cases, one per profile (do not change; it must stay stable) |
+| Templates | `templates/*.json` (`diabetes.json`, `hypertension.json` exist) | Pure JSON; steps may only use **catalog analytic ids** in modes `v1, v2, v4`; validator in `templates.js` |
+| Analytics catalog | `case-catalog.js` | Analytic = `{ id, title, version, text, enrich, v1, v3, v4 }`; already has `chronic-control`, `lab-trends`, `care-gaps`, `medication-safety`, `comorbidity-burden` |
+| Tests | `test/synthetic-profiles.test.js`, `synthetic-routes.test.js`, `synthetic-ui.test.js`, `templates.test.js`, `template-runner.test.js` | Extend these, do not make new styles |
+
+## Design decisions (so we agree before coding)
+
+- **Coding level** is a new independent option `coding` (separate from `profile`), values:
+  `full` (default) | `partial` | `none` | `dx_only`. Internally mapped to the existing `uncoded` option (`full -> none`, `partial -> partial`, `none -> all`, `dx_only -> dx_only`). Old `uncoded` and old profile `text-only` keep working.
+- **DM2 + HTN cohort** is a new profile `dm2-htn`: every patient has both diseases (T2DM E11 / SNOMED, HTN I10 / SNOMED), with realistic extra data. It is combined with any coding level, so "fully coded DM2+HTN" = `profile: dm2-htn` + `coding: full`.
+- **Analytics templates** can only call catalog analytics. To make them clinically rich we add **new catalog analytics in a new file `case-dm-htn.js`** (registered in `case-catalog.js` with a few lines), then two new templates use them. Reason: `case-catalog.js` is huge; a new file keeps every task small.
+- New analytics are written for **V1 (text), V2 (codes), V4 (codes + dates)** like the others, so they also behave sensibly on partially coded and non-coded data (they report "not enough coded data" instead of guessing).
+
+---
+
+## PART 1: Coding-level options and DM2+HTN data (generator)
+
+- [ ] **1.1 Add `dx_only` to `applyUncoded`** (small)
+  Port the `dx_only` branch from the cohort app (`synthetic.js` lines ~337-338 and its selftest lines ~733-735): diagnoses stay coded, every other domain loses its code.
+  Prompt: "Task 1.1 of PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md. Clone the Case app. In `synthetic.js` only, add `dx_only` support to `applyUncoded` and the `uncoded` option parsing, copying the approach from the cohort app's `synthetic.js`. Add selftest lines. Zip first, then ask me whether to run tests."
+
+- [ ] **1.2 New `coding` option in the generator** (small)
+  `generateBundle({coding})` maps to `uncoded` as above; unknown value throws a clear error; summary shows `coding`. Do not change output when `coding` is absent (existing seeds must stay identical).
+  Prompt: "Task 1.2. In `synthetic.js` add the `coding` option (full/partial/none/dx_only) mapped to `uncoded`. Existing output with no `coding` must stay byte-identical. Add selftest lines. Zip first, then ask about tests."
+
+- [ ] **1.3 Route + validation for `coding`** (small)
+  `server.js` `/api/synthetic/generate`: accept `coding`, 400 on unknown value, return it in summary. `/api/synthetic/profiles` also returns `codings: [...]`. Extend `test/synthetic-routes.test.js`.
+  Prompt: "Task 1.3. Edit only the two synthetic routes in `server.js` and `test/synthetic-routes.test.js` (add tests, do not run them until I say). Zip first, then ask."
+
+- [ ] **1.4 UI dropdown "Coding level"** (small)
+  `index.html` synthetic block (~lines 182-190, 258-285): add a select with 4 options labelled "Fully coded", "Partially coded", "Non coded (text only)", "Diagnosis coded only"; send `coding`; show it in the info line. Extend `test/synthetic-ui.test.js`.
+  Prompt: "Task 1.4. Use `sed -n` on `index.html` lines 175-195 and 255-290 only. Add the Coding select and wire it. Extend `test/synthetic-ui.test.js`. Zip first, then ask."
+
+- [ ] **1.5 Audit what DM2/HTN data the generator already makes** (read-only, report only)
+  Generate 200 patients with seed `audit`, and print (counts only): share with diabetes / HTN / both; which codes exist for HbA1c, glucose, SBP/DBP, LDL, eGFR, creatinine, potassium, UACR, BMI, smoking; which drug classes (metformin, SU, DPP4, SGLT2i, GLP1, insulin, ACEi, ARB, CCB, thiazide, beta-blocker, statin, aspirin); which procedures/screenings (retinal exam, foot exam, UACR test, flu vaccine). Output a short table "present / missing". No code changes.
+  Prompt: "Task 1.5. Do not change any file. Write a throwaway script that generates 200 patients and prints the present/missing table for DM2+HTN data elements. Give me only the table and the list of what 1.6 must add."
+
+- [ ] **1.6 `dm2-htn` profile: both diseases in every patient** (medium; split 1.6a/1.6b if needed)
+  1.6a: profile forces `diabetes` and `hypertension` onset for every patient (T2DM onset age 35-70, HTN onset around or before DM), keeps deterministic seeding, adds the profile to `PROFILE_NAMES` (route and UI pick it up automatically).
+  1.6b: add the missing data elements found in 1.5 (examples: UACR, potassium, creatinine, BMI, smoking status, SGLT2i / GLP1 / sulfonylurea / thiazide / beta-blocker / statin, retinal and foot exam procedures, hypoglycemia episodes, complications such as CKD, neuropathy, retinopathy, CAD, HF, stroke) with realistic correlation: poorer adherence -> higher HbA1c and SBP, treatment intensification lagging by months (therapeutic inertia), CKD risk rising with long duration and high HbA1c. Only inside the `dm2-htn` profile so other profiles stay unchanged.
+  Prompt: "Task 1.6a / 1.6b. Work only in `synthetic.js` around lines 354-365 and 512-600. ..."
+
+- [ ] **1.7 Tests for Part 1** (small, run only if you say yes)
+  `test/synthetic-profiles.test.js`: `dm2-htn` + `full` -> 100% patients with both diagnoses coded, ~0% uncoded; `partial` -> some uncoded; `none` -> zero codes anywhere; `dx_only` -> dx coded, everything else uncoded; same seed -> identical output.
+  Prompt: "Task 1.7. Add the tests only. Zip, then ask whether to run."
+
+- [ ] **1.8 Part 1 zip + full test run** (you decide)
+  Final zip `case-DMHTN-part1-<date>.zip`; run `npm test` only if you say yes.
+
+---
+
+## PART 2: DM2 and HTN analytics (new catalog analytics + templates)
+
+Clinical content (guideline-style, editable constants at the top of `case-dm-htn.js`, flagged "demo thresholds, clinician review needed"):
+
+**Type 2 diabetes**
+1. Glycaemic control: latest HbA1c; bands (<7.0, 7.0-8.0, 8.0-9.0, >9.0); trend over last 4 values; time in target (share of readings at or below the individual target, default 7.0, 8.0 if age 75+ or advanced CKD); days since last HbA1c; HbA1c testing interval (every 3 months if uncontrolled, 6 if stable).
+2. Treatment and inertia: drug classes in use (metformin, SU, DPP4, SGLT2i, GLP1-RA, insulin); first-line metformin present; **inertia** = HbA1c above target on two consecutive readings with no new drug class or dose change within 90 to 180 days; SGLT2i / GLP1-RA present when CKD, HF or ASCVD is coded.
+3. Safety: metformin with eGFR < 30 (contraindicated) or 30-45 (review dose); hypoglycaemia risk (insulin or SU with HbA1c < 6.5 in age 75+ or CKD); SU with CKD.
+4. Complication screening (annual): UACR, eGFR, retinal exam, foot exam, lipid panel; each "done within 12 months / overdue / never".
+5. Complications and comorbidity: CKD stage by eGFR, albuminuria category (A1/A2/A3), retinopathy, neuropathy, CAD, HF, stroke, obesity (BMI).
+6. Cardiovascular protection: statin use if age 40-75 (or ASCVD), ACEi/ARB if HTN or albuminuria, LDL goal (< 100, < 70 with ASCVD), aspirin only with ASCVD (secondary prevention).
+
+**Hypertension**
+1. BP control: latest and mean of last 3 BP; at goal (< 130/80 default, < 140/90 alternative toggle); stage by latest reading; trend; share of readings at goal; time from first elevated reading to first controlled reading.
+2. Treatment: classes in use (ACEi, ARB, CCB, thiazide, beta-blocker, MRA, other); number of classes; **resistant hypertension** = uncontrolled on 3 classes including a diuretic; **inertia** = two uncontrolled readings and no change within 90 to 180 days; ACEi + ARB dual blockade flag.
+3. Monitoring and safety: potassium and creatinine within 2 weeks to 3 months after ACEi/ARB start; hyperkalaemia and eGFR drop > 30% after start; thiazide with hyponatraemia; beta-blocker with asthma/COPD flag (demo).
+4. Target-organ and risk: eGFR/UACR, LV hypertrophy or HF coded, stroke, CAD, AF; lipid, smoking, BMI; simple 10-year-risk placeholders are **not** computed (no invented scores).
+5. Follow-up: visit interval since last BP, missed follow-up, BP measured at last 3 encounters.
+
+**Combined DM2 + HTN "cardiometabolic bundle"**
+- ABCS goals table: A1c at goal, BP at goal, cholesterol/statin, smoking status; "all goals met" flag.
+- Renal-cardiac protection: ACEi/ARB in albuminuria, SGLT2i in CKD or HF.
+- Highest-priority gaps list (ordered): uncontrolled both, no recent labs, missing statin, missing UACR, etc.
+
+### Tasks
+
+- [ ] **2.1 Skeleton `case-dm-htn.js` + shared helpers** (small)
+  New file with: threshold constants, helpers to read latest/series values by LOINC or text, age at as-of, drug-class lookup by RxNorm/text, and ONE tiny analytic (`dm2-hba1c-control`: latest HbA1c, band, trend, days since test) for V1/V2/V4, registered in `case-catalog.js` with the smallest possible edit. Pattern to copy: `chronic-control` (`case-catalog.js` ~line 1854) via `grep -n "controlV1\|controlMid\|controlDated"`.
+  Prompt: "Task 2.1. Read only the `chronic-control` analytic code in `case-catalog.js` (grep -n, small ranges). Create `case-dm-htn.js` with helpers and `dm2-hba1c-control`, register it. Zip first, then ask about tests."
+
+- [ ] **2.2 DM2 treatment and inertia analytic** `dm2-treatment` (small-medium)
+- [ ] **2.3 DM2 monitoring and screening analytic** `dm2-screening` (UACR, eGFR, retinal, foot, lipids overdue/due)
+- [ ] **2.4 DM2 safety analytic** `dm2-safety` (metformin vs eGFR, hypoglycaemia risk, SU with CKD)
+- [ ] **2.5 DM2 complications and CV protection analytic** `dm2-complications` (CKD/albuminuria stage, statin/ACEi/ARB/SGLT2i gaps)
+- [ ] **2.6 HTN BP control analytic** `htn-bp-control`
+- [ ] **2.7 HTN treatment analytic** `htn-treatment` (classes, resistant HTN, inertia, dual RAAS)
+- [ ] **2.8 HTN monitoring and safety analytic** `htn-safety` (K and creatinine after ACEi/ARB, eGFR drop, electrolytes)
+- [ ] **2.9 HTN target-organ and follow-up analytic** `htn-risk-followup`
+- [ ] **2.10 Combined analytic** `dm2-htn-bundle` (ABCS goals, priority gap list)
+  Each of 2.2 to 2.10: one analytic = one chat. Prompt pattern: "Task 2.N. Add analytic `<id>` to `case-dm-htn.js` (V1, V2, V4) using the helpers already there and the clinical rules in section 'Clinical content' of the plan; register it; zip first, then ask about tests." Every analytic must: return `{overview, detail}` tables like the others, state thresholds used, say "not enough coded data" when inputs are missing, never invent values.
+
+- [ ] **2.11 Template `dm2-comprehensive.json`** (small)
+  Steps: case-snapshot, problem-list, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `dm2-safety`, `dm2-complications`, lab-trends, medication-history, care-gaps (optional), what-changed (V4, optional). Layout titles + narrative placeholders only from the allowed list (`caseCount, asOf, mode, stepsRun, stepsSkipped`). Keep the existing `diabetes.json` untouched.
+- [ ] **2.12 Template `htn-comprehensive.json`** (small): same style with the HTN analytics.
+- [ ] **2.13 Template `dm2-htn-cardiometabolic.json`** (small): bundle + both sets (key steps only, rest optional).
+  Prompt for 2.11-2.13: "Copy the shape of `templates/diabetes.json`; validate with `node templates.js --selftest` only if I say yes."
+
+- [ ] **2.14 Template tests** (small): extend `test/templates.test.js` and `test/template-runner.test.js` so the 3 new templates validate and run on a generated `dm2-htn` cohort in V1/V2/V4; one test per coding level proves graceful "not enough data" on `none`.
+- [ ] **2.15 Demo pack addition (optional, ask first)**: add one pinned `dm2-htn` demo case. This changes `demo-pack.js` and its tests, so do it last and only if you want it.
+
+---
+
+## PART 3: See it work (manual walk-through, no code)
+
+- [ ] **3.1** Start the app, Settings > Synthetic data: generate `dm2-htn` + Fully coded, 50 patients, import, run the 3 new templates in V2 and V4.
+- [ ] **3.2** Same seed with Partially coded, Diagnosis coded only, Non coded; compare how each template degrades (V1 text works, V2/V4 shrink).
+- [ ] **3.3** Write findings (what looks clinically wrong or unrealistic) into "Notes / leftovers" below; those become fix tasks.
+
+---
+
+## Progress log
+
+| Date | Task | Zip | Tests run? | Commit |
+|---|---|---|---|---|
+| | | | | |
+
+## Notes / leftovers
+-
