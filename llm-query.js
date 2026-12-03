@@ -54,7 +54,7 @@ const MODE_RULES = {
 };
 
 const bad = (message, status = 400, code = 'LLM_BAD_QUERY') => new LlmError(message, code, status);
-const realDay = t => /^\d{4}-\d{2}-\d{2}$/.test(t) && new Date(t + 'T00:00:00Z').toISOString().slice(0, 10) === t;
+const realDay = t => { if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return false; const d = new Date(t + 'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t; };
 
 function cleanQuestion(q) {
   if (typeof q !== 'string') throw bad('Write your question in a few words.');

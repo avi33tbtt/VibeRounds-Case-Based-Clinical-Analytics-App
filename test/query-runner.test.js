@@ -43,7 +43,7 @@ test('the views: only the allowed aliases, text columns on, ref left out, ids pa
 });
 
 test('a query that breaks the rules is refused before any connection is made', async () => {
-  for (const [sql, mode, re] of [['DELETE FROM dx', 'v2', /read-only|SELECT/i], ['SELECT onset_date FROM dx', 'v2', /does not use dates/], ['SELECT 1 FROM users', 'v4', /Use only the views/], ['SELECT code FROM dx', 'v1', /text only/], ['SELECT 1', 'v3', /V3 and V5/], ['SELECT $1', 'v4', /\$/]]) {
+  for (const [sql, mode, re] of [['DELETE FROM dx', 'v2', /read-only|SELECT/i], ['SELECT onset_date FROM dx', 'v2', /does not use dates/], ['SELECT 1 FROM users', 'v4', /"users" is not allowed/], ['SELECT code FROM dx', 'v1', /text only/], ['SELECT 1', 'v3', /V3 and V5/], ['SELECT $1', 'v4', /\$/]]) {
     const s = stubPool(), e = await fails(runQuery(base(s, { sql, mode })), 400, 'BAD_QUERY'); assert.match(e.message, re); assert.strictEqual(s.connects(), 0);
   }
 });
@@ -64,7 +64,7 @@ test('scope and cases: bad or unknown scope, missing patient, bad ids', async ()
 });
 
 test('timeouts: database cancel and an exhausted budget are 504; a database error gives only its code, never its text', async () => {
-  let s = stubPool({ failOn: /FROM \(/ }); await fails(runQuery(base(s)), 504, 'TIMEOUT'); assert.strictEqual(s.log[s.log.length - 1].sql, 'ROLLBACK'); assert.deepStrictEqual(s.rel, [null]);
+  let s = stubPool({ failOn: /FROM \(/ }); await fails(runQuery(base(s)), 504, 'TIMEOUT'); assert.strictEqual(s.log[s.log.length - 1].sql, 'ROLLBACK'); assert.ok(s.rel[0] instanceof Error, 'a timed-out connection is dropped, as in the engine');
   let t = 1000; s = stubPool(); await fails(runQuery(base(s, { timeoutMs: 10, now: () => (t += 20) })), 504, 'TIMEOUT');
   s = stubPool({ failOn: /FROM \(/, failCode: '42703', failMessage: 'column "secret value 998877" does not exist' });
   const e = await fails(runQuery(base(s)), 400, 'QUERY_FAILED'); assert.match(e.message, /database code 42703/); assert.ok(!/998877|secret/.test(e.message));
