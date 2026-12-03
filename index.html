@@ -1221,7 +1221,85 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <section class="tab" id="tab-compare" role="tabpanel" hidden><h2>Compare</h2><p class="note">Side-by-side cases arrive with row H2b.</p></section>
 <!-- END:compare -->
 <!-- BEGIN:report -->
-<section class="tab" id="tab-report" role="tabpanel" hidden><h2>Report</h2><p class="note">The case report arrives with row E5b.</p></section>
+<section class="tab" id="tab-report" role="tabpanel" hidden>
+  <h2>Report</h2>
+  <p class="muted noprint">The report is built from the result currently shown in the Output tab (run a template, or load an output file). Building it sends that result to this server only; nothing is stored.</p>
+  <div class="exrow noprint">
+    <button id="repBuild" type="button">Build report from Output</button>
+    <button id="repPrint" type="button" disabled>Print</button>
+    <button id="repHtml" type="button" disabled>Download HTML</button>
+    <button id="repJson" type="button" disabled>Download JSON</button>
+  </div>
+  <p id="repMsg" class="muted noprint" role="status">Run a template first, then build the report.</p>
+  <article id="repView" aria-live="polite"></article>
+</section>
+<style>
+#repView table { border-collapse:collapse; width:100%; margin:6px 0; } #repView th, #repView td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; } #repView .repwarn { border:2px solid #b00; padding:6px 10px; }
+@media print { header, nav.tabs, .noprint { display:none !important; } }
+</style>
+<script>
+  // Report tab (row E5b2). The report comes from the server (POST /api/report, which checks the Result and builds it with report.js); this page only
+  // shows it (text set with textContent, never innerHTML), prints it and downloads the server's HTML or JSON text. Nothing is stored in the browser.
+(function () {
+  const rp = { token: 0, result: null, report: null };
+  const say = (t, bad) => { const m = $('repMsg'); m.textContent = t; m.className = (bad ? 'chip bad' : 'muted') + ' noprint'; };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const ROWS = 500;
+  function enable() { for (const id of ['repPrint', 'repHtml', 'repJson']) $(id).disabled = !rp.report; }
+  async function post(format) {
+    const res = await fetch('/api/report', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ result: rp.result, format }) });
+    if (!res.ok) { let m = 'HTTP ' + res.status; try { const j = await res.json(); m = j.error || m; } catch (e) { /* not JSON */ } throw new Error(m); }
+    return res;
+  }
+  function paragraphs(box, text) { for (const l of String(text).split('\n')) box.appendChild(el('p', l)); }
+  function show(r) {
+    const v = $('repView'); wipe(v);
+    v.appendChild(el('h3', r.title));
+    v.appendChild(el('p', `Mode ${String(r.mode).toUpperCase()}; as of ${r.asOf || 'not set'}; ${r.cases.length} case(s): ${r.cases.join(', ')}.`, 'muted'));
+    v.appendChild(el('p', r.prototypeNote, 'repwarn'));
+    if (r.incomplete) v.appendChild(el('p', 'Incomplete: at least one required step did not run.', 'repwarn'));
+    if (r.summary) paragraphs(v, r.summary);
+    for (const s of r.sections) {
+      v.appendChild(el('h4', s.title));
+      if (s.kind === 'text') paragraphs(v, s.text);
+      else if (s.kind === 'table') {
+        const t = el('table'), h = el('tr'); for (const c of s.cols) h.appendChild(el('th', c)); t.appendChild(h);
+        for (const row of s.rows.slice(0, ROWS)) { const tr = el('tr'); for (const c of row) tr.appendChild(el('td', c === null || c === undefined ? '' : String(c))); t.appendChild(tr); }
+        v.appendChild(t); if (s.rows.length > ROWS) v.appendChild(el('p', `${s.rows.length - ROWS} more row(s) are in the JSON download.`, 'muted'));
+      } else v.appendChild(el('p', `This ${s.kind} section is drawn in the Output tab and is in the JSON download; it is not drawn here.`, 'muted'));
+    }
+    if (r.skipped.length) { v.appendChild(el('h4', 'Steps that did not run')); const ul = el('ul'); for (const k of r.skipped) ul.appendChild(el('li', `Step ${k.Step} (${k.Analytic}), ${k.Required === 'yes' ? 'required' : 'optional'}: ${k.Outcome}. ${k.Reason}`)); v.appendChild(ul); }
+    if (r.notes.length) { v.appendChild(el('h4', 'Notes')); const ul = el('ul'); for (const n of r.notes) ul.appendChild(el('li', n)); v.appendChild(ul); }
+    v.appendChild(el('h4', 'Data use'));
+    v.appendChild(el('p', r.egress.sent ? `Data was sent out (${r.egress.categories.join(', ')}; ${r.egress.bytes} bytes).` : 'No data left this server to make this report.'));
+  }
+  async function build() {
+    if (!S.result) { say('There is no result in Output yet. Run a template or load an output file first.', true); return; }
+    const t = ++rp.token, result = S.result; say('Building...');
+    try {
+      const j = await (await post('report')).json();
+      if (t !== rp.token) return;
+      rp.result = result; rp.report = j.report; show(j.report); enable(); say('Report built from the result in Output. Print it or download it.');
+    } catch (e) { if (t === rp.token) say(e.message, true); }
+  }
+  async function download(fmt) {
+    if (!rp.report || !rp.result) return;
+    try {
+      const text = await (await post(fmt)).text();
+      const url = URL.createObjectURL(new Blob([text], { type: fmt === 'html' ? 'text/html' : 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'case-report-' + String(rp.result.runId).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) + '.' + fmt; a.click(); URL.revokeObjectURL(url);
+      say('Downloaded the report as ' + fmt.toUpperCase() + '.');
+    } catch (e) { say(e.message, true); }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('repBuild').addEventListener('click', build); $('repPrint').addEventListener('click', () => window.print());
+    $('repHtml').addEventListener('click', () => download('html')); $('repJson').addEventListener('click', () => download('json'));
+    document.addEventListener('result-ready', () => { rp.token++; rp.report = null; rp.result = null; wipe($('repView')); enable(); say('A new result is in Output. Build the report again.'); });
+    enable();
+  });
+})();
+</script>
 <!-- END:report -->
 <!-- BEGIN:audit -->
 <section class="tab" id="tab-audit" role="tabpanel" hidden><h2>Audit log</h2><p class="note">Admin audit view. Not yet built.</p></section>
