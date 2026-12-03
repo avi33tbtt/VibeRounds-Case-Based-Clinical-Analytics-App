@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 19 | 0 | F0 |
+| F LLM | 19 | 1 | F1a |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-E5b2-2026-12-03.zip`. Repo HEAD when cloned: `a617e6c` (the tracker said `dc37dd5`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F0-2026-12-03.zip`. Repo HEAD when cloned: `a617e6c` (the tracker said `dc37dd5`; the commits are all named "5th commit", so I could not tell which rows they hold). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F0 | case-F0-2026-12-03.zip | `llm-stub.js` (new, `--selftest`), `test/llm-stub.test.js` (9 tests). Wire format copied from the cohort `evidence.js` test call (URL, bearer key, `{model, messages, max_tokens}`). Kept at the repo root, not in `test/`, because `node --test` would run a helper placed there | Not run yet (zip first), only `node --check` on the 2 files. E4b5, E5a, E5b1a, E5b1b, E5b2 tests also not run | |
 | 2026-12-03 | E5b2 | case-E5b2-2026-12-03.zip | `index.html` (report section: build, view, print, download HTML and JSON), `test/report-ui.test.js` (8 tests). Phase E done | Not run yet (zip first), only syntax check of the page scripts and `node --check` on the test. Print not tried in a real browser. Earlier unrun: E4b5, E5a, E5b1a, E5b1b tests | |
 | 2026-12-03 | E5b1b | case-E5b1b-2026-12-03.zip | `server.js` (mounts `report.js`), `security.js` (`case.report_build` rule), `vendor-pin.json`, `test/permissions.test.js` (1 POLICY entry), `test/audit.test.js` (1 classify check), `test/report-routes.test.js` (1 real-server test) | Not run yet (zip first), only `node --check` on the 6 files and the pin command. E4b5, E5a, E5b1a tests also not run | |
 | 2026-12-03 | E5b1a | case-E5b1a-2026-12-03.zip | `report.js` (`register`: `POST /api/report`), `test/report-routes.test.js` (5 tests). E5b1 split into E5b1a and E5b1b (mount, audit, permission, pin); E5b2 now needs E5b1b | Not run yet (zip first), only `node --check` on the 2 files | |
@@ -335,7 +336,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| F0 | B2b | **LLM stub**: local fake OpenRouter gateway (deterministic canned replies) used by every LLM test; tests never call a real model. | TODO |  | §11 rule 7 | Moved up from I2 |
+| F0 | B2b | **LLM stub**: local fake OpenRouter gateway (deterministic canned replies) used by every LLM test; tests never call a real model. | DONE | 2026-12-03 | §11 rule 7 | `llm-stub.js`: fake chat-completions server, deterministic replies, queue for text, failure, malformed, delay; `fetch` refuses other hosts; `guardRealLlm`. Tests not run yet. |
 | F1a | F0, B2b | `llm.js` part 1: copy OpenRouter settings and test from cohort `evidence.js` `llm`; master switch `LLM_CASE_DATA_ENABLED`; stub-aware client. | TODO |  | §7.2, §9.2 | grep `llm` block in cohort evidence.js, sed that range only |
 | F1b | F1a, D1c3 | `llm.js` part 2: payload builder per feature, reduced by mode (V1 text, V2 codes no dates, V4 codes with dates). | TODO |  | §9.2, §2 CD-7 |  |
 | F1c | F1b | `llm.js` part 3: de-identification (identifiers out, age, aliases, narratives off by default, optional date shift); selftest: no identifier fields, no dates in V2. | TODO |  | §9.2 | **Core safety row** |
