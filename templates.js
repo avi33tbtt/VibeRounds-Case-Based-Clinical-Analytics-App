@@ -18,10 +18,12 @@ const KEY = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const isText = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
-// Analytic id -> offered modes, read from the case catalog (lazy, so this file loads on its own).
+// Templates run in V1, V2 and V4 only: V3 and V5 (enrichment) are offered by some analytics but template steps cannot use them yet, so they are left out here.
+const TEMPLATE_MODES = ['v1', 'v2', 'v4'];
+// Analytic id -> offered modes usable in a template, read from the case catalog (lazy, so this file loads on its own).
 function knownAnalytics() {
   const { ANALYTICS } = require('./case-catalog'), { modesOf } = require('./case-analytics');
-  return new Map(ANALYTICS.map(a => [a.id, modesOf(a)]));
+  return new Map(ANALYTICS.map(a => [a.id, modesOf(a).filter(m => TEMPLATE_MODES.includes(m))]));
 }
 
 // JSON data only: null, booleans, finite numbers, strings, arrays and plain objects; no functions, no cycles, no odd keys.

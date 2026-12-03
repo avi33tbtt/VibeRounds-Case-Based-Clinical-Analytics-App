@@ -58,7 +58,7 @@ function register(app, { pool } = {}) {
       const rows = (await pool.query(`SELECT ${COLS} FROM code_enrichment WHERE ($1::text IS NULL OR domain = $1) AND ($2::text IS NULL OR status = $2) ORDER BY updated_at DESC, id DESC LIMIT $3 OFFSET $4`, [domain, status, limit, offset])).rows;
       const by = (await pool.query('SELECT status, count(*)::int AS n FROM code_enrichment WHERE ($1::text IS NULL OR domain = $1) GROUP BY status', [domain])).rows;
       const counts = Object.fromEntries(STATUSES.map(k => [k, 0])); for (const r of by) if (STATUSES.includes(r.status)) counts[r.status] = Number(r.n);
-      res.json({ success: true, rows: rows.map(r => ({ domain: r.domain, text: r.text_key, status: r.status, assertion: r.assertion, system: r.system, code: r.code, display: r.display, confidence: r.confidence === null || r.confidence === undefined ? null : Number(r.confidence), model: r.model, promptVersion: r.prompt_version, reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at, bulkApproved: !!r.bulk_approved })),
+      res.json({ success: true, rows: rows.map(r => ({ domain: r.domain, text: r.text_key, status: r.status, assertion: r.assertion, system: r.system, code: r.code, display: r.display, confidence: r.confidence === null || r.confidence === undefined ? null : Number(r.confidence), model: r.model ?? null, promptVersion: r.prompt_version ?? null, reviewedBy: r.reviewed_by ?? null, reviewedAt: r.reviewed_at ?? null, bulkApproved: !!r.bulk_approved })),
         counts, total: status ? counts[status] : STATUSES.reduce((a, k) => a + counts[k], 0), limit, offset });
     } catch (err) { fail(res, err); }
   });

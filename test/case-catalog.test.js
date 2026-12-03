@@ -96,9 +96,9 @@ test('a section is capped at 2000 rows with a note', async () => {
   assert.ok(r.notes.some(n => /Only the first 2000 problem rows are listed; more exist\./.test(n)));
 });
 
-test('V3/V5 and unknown modes are refused, and no mode means V2', async () => {
+test('V3/V5 are not offered by an analytic that did not roll them, unknown modes are BAD_MODE, and no mode means V2', async () => {
   const s = stub({ p: [{ patient_id: 'p1', gender: 'f', age_years: 1 }] });
-  for (const [mode, status, code] of [['v3', 400, 'BAD_MODE'], ['v5', 400, 'BAD_MODE'], ['v9', 400, 'BAD_MODE']])
+  for (const [mode, status, code] of [['v3', 400, 'MODE_NOT_OFFERED'], ['v5', 400, 'MODE_NOT_OFFERED'], ['v9', 400, 'BAD_MODE']])
     await assert.rejects(s.eng.run(req({ analyticId: 'encounter-history', mode, patientIds: ['p1'] })), e => e.status === status && e.code === code, mode);
   assert.strictEqual(snapQueries(s).length, 0, 'nothing was read');
   assert.strictEqual((await s.eng.run(req({ mode: undefined, patientIds: ['p1'] }))).mode, 'v2', 'no mode means V2');
@@ -123,7 +123,7 @@ test('the server registers the snapshot at start and the run route returns its R
     assert.strictEqual(b.status, 200, JSON.stringify(b.json));
     assert.deepStrictEqual([b.json.result.mode, b.json.result.sections[0].rows, b.json.result.cached], ['v1', [['p1', 30, 'female', 0, 0, 0, 0, 0]], false]); assert.ok(E.validateResult(b.json.result).ok);
     const c = await call('POST', '/api/case-analytics/run', { id: 'encounter-history', cases: ['batch:demo/p1'], mode: 'v3' });
-    assert.deepStrictEqual([c.status, c.json.code], [400, 'BAD_MODE']);
+    assert.deepStrictEqual([c.status, c.json.code], [400, 'MODE_NOT_OFFERED']);
   } finally { await new Promise(r => srv.close(r)); }
 });
 
