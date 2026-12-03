@@ -1,5 +1,5 @@
 'use strict';
-// Checks for rows G2b4a and G2b4b: the code review box in the LLM panel (the list, then Propose, Approve, Edit, Reject). The page script runs against a tiny fake DOM; the server is a stub.
+// Checks for rows G2b4a to G2b4c: the code review box in the LLM panel (the list, Propose, Approve, Edit, Reject, bulk approve, stored decisions). The page script runs against a tiny fake DOM; the server is a stub.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['llmRev', 'llmRvDom', 'llmRvLoad', 'llmRvMsg', 'llmRvOut', 'llmRvProp', 'llmRvEdit', 'llmRvEditFor', 'llmRvSys', 'llmRvCode', 'llmRvDisp', 'llmRvEditSave', 'llmRvEditCancel'];
+const IDS = ['llmRev', 'llmRvDom', 'llmRvLoad', 'llmRvMsg', 'llmRvOut', 'llmRvProp', 'llmRvEdit', 'llmRvEditFor', 'llmRvSys', 'llmRvCode', 'llmRvDisp', 'llmRvEditSave', 'llmRvEditCancel', 'llmRvConf', 'llmRvTick', 'llmRvBulk', 'llmRvSt', 'llmRvShow', 'llmRvPrev', 'llmRvNext', 'llmRvSMsg', 'llmRvSOut'];
 const mine = () => scripts.find(x => x.includes('llmRvLoad') && x.includes('DOMContentLoaded'));
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
 const COV = { success: true, domain: 'dx', coverage: { cases: [], totals: { cases: 2, records: 9, codedBySource: 3, codedByEnrichment: 1, stillUncoded: 4, uncodedWithoutText: 1 },
@@ -20,7 +20,7 @@ async function boot(responder, basket = ['batch:demo/p1', 'batch:demo/p2']) {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, hidden: false, children: [], listeners: {},
     appendChild(c) { this.children.push(c); }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); }, get firstChild() { return this.children[0] || null; },
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, async fire(t) { for (const f of this.listeners[t] || []) await f({}); } });
-  const els = {}; for (const id of IDS) els[id] = mk(); els.llmRvDom.value = 'dx'; els.llmRvEdit.hidden = true;
+  const els = {}; for (const id of IDS) els[id] = mk(); els.llmRvDom.value = 'dx'; els.llmRvEdit.hidden = true; els.llmRvConf.value = '0.9'; els.llmRvSt.value = ''; els.llmRvPrev.disabled = els.llmRvNext.disabled = true;
   const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
   const calls = [], sb = { document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
     fetch: async (p, init = {}) => { calls.push({ path: p, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : undefined }); return responder(p, init.method || 'GET'); } };
@@ -119,6 +119,45 @@ test('when the basket changes during a write the list is not redrawn', async () 
   assert.strictEqual(b.out(), ''); assert.strictEqual(b.calls.filter(c => c.method === 'GET').length, 1); assert.match(b.els.llmRvMsg.textContent, /basket or domain changed/);
 });
 
-test('the script uses no innerHTML, no browser storage, no model route and no bulk route', () => {
-  const src = mine(); assert.doesNotMatch(src, /innerHTML|localStorage|sessionStorage|\/api\/llm\/|bulk-approve/);
+const row = (text, o = {}) => ({ domain: 'dx', text, status: 'proposed', assertion: 'confirmed', system: 'S', code: '1', display: 'd', confidence: 0.9, model: 'm/x', promptVersion: 'enrich-v1', reviewedBy: null, reviewedAt: null, bulkApproved: false, ...o });
+const stored = (rows, total = rows.length) => ({ success: true, rows, counts: { proposed: 2, approved: 1, edited: 0, rejected: 1 }, total, limit: 20, offset: 0 });
+const tickOn = b => { b.els.llmRvTick.checked = true; return b.els.llmRvTick.fire('change'); };
+
+test('Bulk approve needs a loaded AI proposal and the tick; it sends the domain, the confidence and only the proposed, confirmed strings with a code', async () => {
+  const b = await boot(ok({ 'POST /api/enrichment/bulk-approve': () => reply(200, { success: true, domain: 'dx', minConfidence: 0.8, approved: 1 }) }));
+  assert.strictEqual(b.els.llmRvBulk.disabled, true); await b.click(); assert.strictEqual(b.els.llmRvBulk.disabled, true);   // loaded, but not ticked
+  await tickOn(b); assert.strictEqual(b.els.llmRvBulk.disabled, false);
+  b.els.llmRvConf.value = '0.8'; await b.els.llmRvBulk.fire('click'); await b.tick(); await b.tick();
+  assert.deepStrictEqual(writes(b).map(c => [c.method, c.path, c.body]), [['POST', '/api/enrichment/bulk-approve', { domain: 'dx', minConfidence: 0.8, texts: ['htn'] }]]);
+  assert.match(b.els.llmRvMsg.textContent, /^Approved 1 proposal\(s\) at confidence 0\.8 or more \(bulk approved\)\. Loaded/);
+});
+
+test('Bulk approve refuses a confidence outside 0.5 to 1 without calling the server, and is off when the list has no AI proposal', async () => {
+  const b = await boot(ok()); await b.click(); await tickOn(b);
+  for (const v of ['0.4', '1.1', '', 'x']) { b.els.llmRvConf.value = v; await b.els.llmRvBulk.fire('click'); await b.tick(); assert.strictEqual(writes(b).length, 0, v); assert.strictEqual(b.els.llmRvMsg.className, 'chip bad'); }
+  const none = await boot((p, m) => reply(200, m === 'GET' ? { ...COV, coverage: { ...COV.coverage, strings: [COV.coverage.strings[0]] } } : { success: true })); await none.click(); await tickOn(none); assert.strictEqual(none.els.llmRvBulk.disabled, true);
+});
+
+test('Stored decisions: domain and status in the query, rows shown as text with AI marking, counts and paging', async () => {
+  const b = await boot(ok({ 'GET /api/enrichment/proposals': () => reply(200, stored([row('<i>a</i>', { bulkApproved: true, status: 'approved', reviewedBy: 'me@x.org' }), row('b')], 45)) }));
+  b.els.llmRvDom.value = 'rx'; b.els.llmRvSt.value = 'proposed'; await b.els.llmRvShow.fire('click'); await b.tick();
+  assert.strictEqual(b.calls[0].path, '/api/enrichment/proposals?domain=rx&limit=20&offset=0&status=proposed');
+  const o = (n => { const all = []; const w = x => { for (const c of x.children) { if (c.textContent) all.push(c.textContent); w(c); } }; w(n); return all.join('\n'); })(b.els.llmRvSOut);
+  assert.ok(o.includes('<i>a</i>')); assert.match(o, /approved, bulk approved, S 1, confidence 0\.9, by me@x\.org/); assert.match(o, /proposed \(AI proposal, not reviewed\)/); assert.match(o, /Proposed 2, approved 1, edited 0, rejected 1\./);
+  assert.strictEqual(b.els.llmRvSMsg.textContent, 'Showing 1 to 2 of 45.'); assert.deepStrictEqual([b.els.llmRvPrev.disabled, b.els.llmRvNext.disabled], [true, false]);
+  await b.els.llmRvNext.fire('click'); await b.tick(); assert.match(b.calls[1].path, /offset=20/); assert.strictEqual(b.els.llmRvPrev.disabled, false);
+  await b.els.llmRvPrev.fire('click'); await b.tick(); assert.match(b.calls[2].path, /offset=0/); assert.strictEqual(writes(b).length, 0);
+});
+
+test('Stored decisions: an error is shown; a domain or basket change clears the view and drops a late reply', async () => {
+  const e = await boot(ok({ 'GET /api/enrichment/proposals': () => reply(400, { success: false, error: 'domain must be one of dx, rx.' }) })); await e.els.llmRvShow.fire('click'); await e.tick();
+  assert.strictEqual(e.els.llmRvSMsg.textContent, 'domain must be one of dx, rx.'); assert.strictEqual(e.els.llmRvSMsg.className, 'chip bad');
+  let release; const gate = new Promise(r => { release = r; }), b = await boot(async (p, m) => { if (p.startsWith('/api/enrichment/proposals')) { await gate; return reply(200, stored([row('late')])); } return reply(200, COV); });
+  const pending = b.els.llmRvShow.fire('click'); await b.tick(); await b.els.llmRvDom.fire('change'); release(); await pending; await b.tick();
+  assert.strictEqual(b.els.llmRvSOut.children.length, 0);
+});
+
+test('the script uses no innerHTML, no browser storage and no model route; writes go only to the propose, decision and bulk-approve routes', () => {
+  const src = mine(); assert.doesNotMatch(src, /innerHTML|localStorage|sessionStorage|\/api\/llm\//);
+  const paths = [...src.matchAll(/api\('(\/api\/[a-z\/-]+)/g)].map(m => m[1]); assert.deepStrictEqual([...new Set(paths)].sort(), ['/api/enrichment/', '/api/enrichment/bulk-approve', '/api/enrichment/coverage', '/api/enrichment/propose', '/api/enrichment/proposals'].sort());
 });
