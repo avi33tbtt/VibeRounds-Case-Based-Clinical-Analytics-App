@@ -74,3 +74,23 @@ test('the route refuses bad requests, passes engine errors on and hides other ca
     assert.strictEqual(r.status, 500); assert.ok(!/hunter2/.test(JSON.stringify(r.json)));
   } finally { await s.close(); await f.close(); }
 });
+
+test('on the real server the route is mounted and audited as case.run_multi without patient ids', async () => {
+  const S = require('../server'), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const client = { async query(sql, params) {
+    if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+    if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: params[0].map(patient_id => ({ patient_id })) };
+    return { rows: [] };
+  }, release() {} };
+  const pool = { query: async (sql, params) => client.query(sql, params), connect: async () => client };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp' }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  app.locals.caseAnalytics.register({ id: 'one', title: 'One', v3: async (p, ctx) => ({ sections: [{ id: 'overview', title: 'o', kind: 'table', cols: ['Case'], rows: ctx.cases.map(id => [id]) }] }) });
+  const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/case-analytics/multi`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'one', cases: ['batch:demo/SECRET-1', 'batch:demo/SECRET-2'] }) });
+    const j = await res.json(); assert.strictEqual(res.status, 200, JSON.stringify(j));
+    assert.deepStrictEqual(j.result.cases.map(c => c.sections[0].rows), [[['CASE-1']], [['CASE-2']]]);
+    for (let i = 0; i < 40 && !audit.some(a => a.action === 'case.run_multi'); i++) await new Promise(r => setTimeout(r, 25));
+    const rec = audit.find(a => a.action === 'case.run_multi'); assert.ok(rec); assert.ok(!/SECRET/.test(JSON.stringify(rec)));
+  } finally { srv.close(); }
+});

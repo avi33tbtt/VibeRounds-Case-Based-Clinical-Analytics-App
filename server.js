@@ -556,6 +556,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Case analytic catalog (row D1c3): puts the analytics (today Case snapshot, V2) into the engine created just above
   require('./case-catalog').registerAll(app.locals.caseAnalytics);
 
+  // Multi-case run (rows H1b, H1c): the same engine, one run over the basket, split per case; audited as case.run_multi
+  require('./case-multi').register(app, { pool });
+
   // Templates (rows E4a2a, E4a2b): list and suggest routes, on the same case engine; audit rules in security.js
   require('./template-routes').register(app, { engine: app.locals.caseAnalytics, pool });
 
