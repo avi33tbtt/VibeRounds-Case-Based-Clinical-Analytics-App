@@ -13,7 +13,7 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | B Data in and database | 16 | 16 | (phase done) |
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
-| E Templates | 10 | 5 | E3b |
+| E Templates | 10 | 6 | E4a |
 | F LLM | 19 | 0 | F0 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
@@ -21,12 +21,13 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-E3a-2026-12-03.zip`. Repo HEAD when cloned: `c3d42c3` (E2b is present; earlier snapshot said `ef7ec7f`). Cohort pin: `1589e5c`.
+Last delivered zip: `case-E3b-2026-12-03.zip`. Repo HEAD when cloned: `221a87a` (E3a is present; earlier snapshot said `c3d42c3`). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | E3b | case-E3b-2026-12-03.zip | `templates/ckd.json`, `medication-safety.json`, `post-admission.json`, `data-quality.json` (new), `test/templates-starter.test.js` (all 7 starters). Found: the context UI sets no `window`, and `indexEvent` is free text | Not run yet (zip first); E3a tests and D9b also not run | |
 | 2026-12-03 | E3a | case-E3a-2026-12-03.zip | `templates/generic.json`, `templates/diabetes.json`, `templates/hypertension.json` (new), `test/templates-starter.test.js` (5 tests) | Not run yet (zip first); D9b still not run | |
 | 2026-12-03 | E2b | case-E2b-2026-12-03.zip | `template-runner.js` (`assembleResult`, `runTemplateResult`; selftest extended), `test/template-result.test.js` (9 tests) | Template tests (E1a, E1b, E2a, E2b): 33 tests, 33 pass, 0 fail, Node 22; selftests pass; 11 breakage checks seen (10 caught, 1 survived, test added and caught). Not wired to a route; full suite not run; D9b still not run | |
 | 2026-12-03 | E2a | case-E2a-2026-12-03.zip | `template-runner.js` (new, `--selftest`), `test/template-runner.test.js` (8 tests) | `test/template-runner.test.js`: 8 of 8 pass, selftest passes, Node 22; 8 breakage checks seen, all caught. Engine is a stub; not wired to a route yet. Full suite not run; D9b still not run | |
@@ -290,7 +291,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | E2a | E1a, D2a | Template runner part 1: resolve params from case context, readiness check, run steps for the mode. | DONE | 2026-12-03 | §7.1 | `template-runner.js`: `resolveParams` ({asOf}, {indexEvent}, {window.NAME}), `planSteps` (readiness, skip codes), `runPlan`, `runTemplate`; drafts refused; engine injected. E2b builds the Result. |
 | E2b | E2a | Template runner part 2: skip-and-list steps not offered, assemble `Result` with fixed narrative placeholders. | DONE | 2026-12-03 | §7.1 | `template-runner.js`: `assembleResult`, `runTemplateResult`: fixed narrative, layout order, `steps-not-run` table, banner by status, merged notes, evidence, egress; checked by `validateResult`. |
 | E3a | E2b | Starter templates 1 to 3 (Generic, Diabetes, Hypertension) in `templates/*.json`, `status:starter`, demo banner; validation test. | DONE | 2026-12-03 | §7.1, §2 CD-8 | `templates/{generic,diabetes,hypertension}.json` (status starter, no thresholds on), `test/templates-starter.test.js`. Tests not run yet. |
-| E3b | E3a | Starter templates 4 to 7 (CKD, Medication and allergy safety, Post-admission, Data quality). | TODO |  | §7.1 |  |
+| E3b | E3a | Starter templates 4 to 7 (CKD, Medication and allergy safety, Post-admission, Data quality). | DONE | 2026-12-03 | §7.1 | `templates/{ckd,medication-safety,post-admission,data-quality}.json` (starter, no thresholds on); starter test covers all 7. Tests not run yet. |
 | E4a | E2b, E1b, C4c, D8a | Templates panel UI part 1: Case workspace tab, suggestions, run, show in Output. | TODO |  | §8.2 |  |
 | E4b | E4a | Templates panel UI part 2: edit params, save as user template (`case_templates` API), disabled Marketplace tab placeholder text. | TODO |  | §7.3, §8 |  |
 | E5a | E2b | `report.js`: assemble case report from template layout and skipped-step notes; JSON and HTML export; test. | TODO |  | §10 |  |
