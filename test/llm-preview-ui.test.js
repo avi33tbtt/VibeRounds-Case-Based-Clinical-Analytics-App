@@ -106,3 +106,23 @@ test('errors: no consent or switch off shows the server message, no preview is s
     assert.strictEqual(b.d.els.llmPrevMsg.textContent, error); assert.match(b.d.els.llmPrevMsg.className, /bad/); assert.strictEqual(b.d.els.llmPrevOut.children.length, 0); assert.strictEqual(b.state(), null);
   }
 });
+
+// ---- row I6b2b: mobile and accessibility, disclaimer, preview, ask and summary ----
+test('I6b2b static: visible labels name the controls, status lines can take focus, long outputs are not live regions', () => {
+  const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
+  const tag = id => block.match(new RegExp(`id="${id}"[^>]*>`))[0];
+  for (const id of ['llmCase', 'llmFeat', 'llmMode', 'llmAskQ']) assert.doesNotMatch(tag(id), /aria-label/, id);
+  for (const id of ['llmState', 'llmPrevMsg', 'llmAskMsg', 'llmSumMsg']) { assert.match(tag(id), /role="status"/, id); assert.match(tag(id), /tabindex="-1"/, id); }
+  for (const id of ['llmPrevOut', 'llmAskOut', 'llmSumOut']) assert.doesNotMatch(tag(id), /aria-live/, id);
+  for (const id of ['llmNarr', 'llmShift']) assert.match(block, new RegExp(`<label class="llmtick"><input id="${id}"`), id);
+});
+
+test('I6b2b: the exact payload can be reached and named by keyboard users', async () => {
+  const b = await boot(() => reply(200, PREVIEW), [KEY]);
+  const make = b.d.doc.createElement;
+  b.d.doc.createElement = tag => { const e = make(tag); e.tag = tag; e.attrs = {}; e.setAttribute = (k, v) => { e.attrs[k] = v; }; return e; };
+  await b.d.els.llmPreviewBtn.fire('click'); await b.tick();
+  const pre = b.d.els.llmPrevOut.children.find(c => c.tag === 'pre');
+  assert.strictEqual(pre.attrs.tabindex, '0'); assert.strictEqual(pre.attrs.role, 'region'); assert.match(pre.attrs['aria-label'], /payload/);
+});
+

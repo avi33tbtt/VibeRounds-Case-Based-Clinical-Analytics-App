@@ -661,7 +661,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <div id="tpEditor" role="group" aria-label="Template step settings"></div>
 <div id="llmPanel" class="llmpanel" hidden>
   <h3 class="bkh">AI (LLM) panel</h3>
-  <p id="llmState" class="muted" role="status">Checking the AI settings...</p>
+  <p id="llmState" class="muted" role="status" tabindex="-1">Checking the AI settings...</p>
   <div id="llmDisc" class="llmdisc" hidden>
     <p><strong>Data leaves this app when you use the AI features in this section.</strong></p>
     <p>The Query-tier features send only your question and the names of tables and columns. The <strong>case-data features</strong> (case summary, ask about this case, result insights, AI case explorer) send <strong>clinical data of the selected case</strong> to an external large-language-model service, through OpenRouter and the model provider you chose in settings. What is sent depends on the mode you picked (V1 text only, V2 codes without dates, V4 codes with dates) and on the de-identification options below. You can see the exact payload before it is sent.</p>
@@ -676,32 +676,32 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <h4 class="bkh">Preview what will be sent</h4>
     <p class="muted">Pick one case from the basket and what to prepare. The preview shows the exact JSON that a send would use. Previewing sends nothing.</p>
     <div class="exrow">
-      <label>Case <select id="llmCase" aria-label="Case to preview"></select></label>
-      <label>Feature <select id="llmFeat" aria-label="Feature"><option value="case-summary">Case summary</option><option value="case-ask">Ask about this case</option></select></label>
-      <label>Mode <select id="llmMode" aria-label="Mode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
+      <label>Case <select id="llmCase"></select></label>
+      <label>Feature <select id="llmFeat"><option value="case-summary">Case summary</option><option value="case-ask">Ask about this case</option></select></label>
+      <label>Mode <select id="llmMode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
     </div>
     <div class="exrow">
-      <label><input id="llmNarr" type="checkbox" disabled> Include free-text narratives (V1 only; may hold identifying details)</label>
-      <label><input id="llmShift" type="checkbox" disabled> Shift dates by one random offset (V4 only; intervals kept)</label>
+      <label class="llmtick"><input id="llmNarr" type="checkbox" disabled> Include free-text narratives (V1 only; may hold identifying details)</label>
+      <label class="llmtick"><input id="llmShift" type="checkbox" disabled> Shift dates by one random offset (V4 only; intervals kept)</label>
     </div>
     <div class="exrow"><button id="llmPreviewBtn" type="button" disabled>Preview what will be sent</button></div>
-    <p id="llmPrevMsg" class="muted" role="status">Add a case to the basket to preview.</p>
-    <div id="llmPrevOut" aria-live="polite"></div>
+    <p id="llmPrevMsg" class="muted" role="status" tabindex="-1">Add a case to the basket to preview.</p>
+    <div id="llmPrevOut"></div>
   </div>
   <div id="llmAsk" hidden>
     <h4 class="bkh">Ask about this case</h4>
     <p class="muted">First preview with the feature "Ask about this case". Send then sends exactly that preview and your question to the AI model. Your question is sent as you type it: no names, ids or other identifying details. AI answers can be wrong; check them against the record.</p>
-    <label>Question <textarea id="llmAskQ" rows="2" maxlength="600" aria-label="Question about this case"></textarea></label>
+    <label class="llmq">Question about this case (at least 5 characters) <textarea id="llmAskQ" rows="2" maxlength="600"></textarea></label>
     <div class="exrow"><button id="llmAskBtn" type="button" disabled>Send preview and question</button></div>
-    <p id="llmAskMsg" class="muted" role="status">Preview with "Ask about this case" first.</p>
-    <div id="llmAskOut" aria-live="polite"></div>
+    <p id="llmAskMsg" class="muted" role="status" tabindex="-1">Preview with "Ask about this case" first.</p>
+    <div id="llmAskOut"></div>
   </div>
   <div id="llmSum" hidden>
     <h4 class="bkh">Case summary</h4>
     <p class="muted">First preview with the feature "Case summary". Send then sends exactly that preview, with fixed instructions, to the AI model. AI answers can be wrong; check them against the record.</p>
     <div class="exrow"><button id="llmSumBtn" type="button" disabled>Send preview for a summary</button></div>
-    <p id="llmSumMsg" class="muted" role="status">Preview with "Case summary" first.</p>
-    <div id="llmSumOut" aria-live="polite"></div>
+    <p id="llmSumMsg" class="muted" role="status" tabindex="-1">Preview with "Case summary" first.</p>
+    <div id="llmSumOut"></div>
   </div>
   <div id="llmQuery" hidden>
     <h4 class="bkh">Ask for a query</h4>
@@ -1235,13 +1235,19 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   });
 })();
 </script>
-<style>.llmpanel{border:1px solid var(--warn);border-radius:6px;padding:4px 12px 10px;margin:10px 0;background:var(--panel)} .llmdisc{border-left:4px solid var(--warn);padding-left:10px} .llmtick{display:flex;gap:8px;align-items:flex-start;margin:8px 0}</style>
+<style>.llmpanel{border:1px solid var(--warn);border-radius:6px;padding:4px 12px 10px;margin:10px 0;background:var(--panel)} .llmdisc{border-left:4px solid var(--warn);padding-left:10px} .llmtick{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
+/* row I6b2b: disclaimer, preview, ask and summary */
+.llmtick input{flex:none} .llmq{display:block} .llmq textarea{display:block;width:100%;box-sizing:border-box}
+#llmPrevOut,#llmAskOut,#llmSumOut{overflow-wrap:anywhere} #llmPanel .chip{white-space:normal} #llmAskOut li,#llmSumOut li{margin-bottom:8px}
+#llmPrevOut pre{max-height:50vh;overflow:auto;white-space:pre-wrap;border:1px solid var(--muted);border-radius:6px;padding:8px}
+@media (max-width: 600px), (pointer: coarse) { #llmPanel .llmtick{min-height:44px;align-items:center} }</style>
 <script>
   // LLM panel (row F2b). Shows the DISC-1 disclaimer and the attestation gate; the server (GET /api/llm/status, POST /api/llm/consent) decides whether
   // this session has accepted. The header badge is on only while the server says the session consented. No case data is sent here and nothing is stored in the browser.
 (function () {
   const lm = { token: 0, st: null };
   const DISC = 'DISC-1';
+  const focus = n => { if (n && n.focus) n.focus(); };
   const say = (t, bad) => { const m = $('llmState'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   function render() {
     const st = lm.st, disc = $('llmDisc'), accept = $('llmAccept'), tick = $('llmAttest');
@@ -1271,8 +1277,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   async function accept() {
     if (!$('llmAttest').checked) { say('Tick the confirmation box first.', true); return; }
     const t = ++lm.token; $('llmAccept').disabled = true;
-    try { const j = await api('/api/llm/consent', { method: 'POST', body: { attested: true, version: lm.st && lm.st.disclaimerVersion || DISC } }); if (t !== lm.token) return; lm.st = j; $('llmAttest').checked = false; render(); }
-    catch (e) { if (t !== lm.token) return; render(); say(e.message, true); }
+    // The pressed button is disabled and then hidden, so focus is moved on: to the status line, or back to the button after an error (row I6b2b).
+    try { const j = await api('/api/llm/consent', { method: 'POST', body: { attested: true, version: lm.st && lm.st.disclaimerVersion || DISC } }); if (t !== lm.token) return; lm.st = j; $('llmAttest').checked = false; render(); focus($('llmState')); }
+    catch (e) { if (t !== lm.token) return; render(); say(e.message, true); focus($('llmAccept')); }
   }
   function toggle() {
     const b = $('llmToggle'), p = $('llmPanel'), open = p.hidden;
@@ -1313,7 +1320,9 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     out.appendChild(el('p', `Preview only, nothing has been sent. ${j.feature}, mode ${String(j.mode).toUpperCase()}, ${j.cases} case, alias ${j.alias}; ${j.bytes} bytes; SHA-256 ${j.payloadHash}.`, 'chip llm'));
     out.appendChild(el('p', 'Categories of data: ' + (j.categories.length ? j.categories.join(', ') : 'none') + '.'));
     if (j.notes && j.notes.length) { const ul = el('ul'); for (const n of j.notes) ul.appendChild(el('li', n)); out.appendChild(ul); }
-    out.appendChild(el('pre', JSON.stringify(j.payload, null, 2)));
+    const pre = el('pre', JSON.stringify(j.payload, null, 2));
+    if (pre.setAttribute) { pre.setAttribute('tabindex', '0'); pre.setAttribute('role', 'region'); pre.setAttribute('aria-label', 'Exact payload that a send would use'); }   // reachable and scrollable by keyboard
+    out.appendChild(pre);
     out.appendChild(el('p', (j.feature === 'case-ask' ? 'Send it with your question below.' : 'Send it with the Case summary button below.') + ' The preview is kept on the server for a short time and can be used once.', 'muted'));
   }
   async function preview() {
@@ -1889,7 +1898,13 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       if (t !== a.token) return;
       if (e.data && e.data.sent && e.data.egress) $('llmAskOut').appendChild(badge(e.data.egress, p));
       say(e.message, true);
-    } finally { if (t === a.token) { a.sending = false; gates(); } }
+    } finally {
+      if (t === a.token) {
+        a.sending = false; gates();
+        const f = document.activeElement, m = $('llmAskMsg');   // the used-up Send button is disabled: keep focus on the outcome unless the person moved
+        if ((!f || f === document.body || f === $('llmAskBtn')) && m.focus) m.focus();
+      }
+    }
   }
   function reset() {   // the preview changed or went away: an answer on screen, or still coming, belongs to the old one
     const was = a.sending; a.token++; a.sending = false; wipe($('llmAskOut')); gates();
@@ -1938,7 +1953,13 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       if (t !== s.token) return;
       if (e.data && e.data.sent && e.data.egress) $('llmSumOut').appendChild(badge(e.data.egress, p));
       say(e.message, true);
-    } finally { if (t === s.token) { s.sending = false; gates(); } }
+    } finally {
+      if (t === s.token) {
+        s.sending = false; gates();
+        const f = document.activeElement, m = $('llmSumMsg');   // the used-up Send button is disabled: keep focus on the outcome unless the person moved
+        if ((!f || f === document.body || f === $('llmSumBtn')) && m.focus) m.focus();
+      }
+    }
   }
   function reset() {   // the preview changed or went away: a summary on screen, or still coming, belongs to the old one
     const was = s.sending; s.token++; s.sending = false; wipe($('llmSumOut')); gates();
