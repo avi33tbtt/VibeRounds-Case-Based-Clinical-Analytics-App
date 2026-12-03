@@ -599,10 +599,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label class="llmtick"><input id="llmAttest" type="checkbox"> I confirm the loaded data is de-identified and its use here is ethically approved and legally permitted, I understand that case data will be sent to an external AI service, and I accept this for this session.</label>
     <div class="exrow"><button id="llmAccept" type="button" disabled>Accept for this session</button></div>
   </div>
-  <p id="llmNext" class="muted" hidden>Ask for a query below. Case summary and questions about a case arrive in later steps.</p>
+  <p id="llmNext" class="muted" hidden>Ask about a case or ask for a query below. Case summary arrives in a later step.</p>
   <div id="llmPrev" hidden>
     <h4 class="bkh">Preview what will be sent</h4>
-    <p class="muted">Pick one case from the basket and what to prepare. The preview shows the exact JSON that a send would use. It is not sent from here.</p>
+    <p class="muted">Pick one case from the basket and what to prepare. The preview shows the exact JSON that a send would use. Previewing sends nothing.</p>
     <div class="exrow">
       <label>Case <select id="llmCase" aria-label="Case to preview"></select></label>
       <label>Feature <select id="llmFeat" aria-label="Feature"><option value="case-summary">Case summary</option><option value="case-ask">Ask about this case</option></select></label>
@@ -615,6 +615,14 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <div class="exrow"><button id="llmPreviewBtn" type="button" disabled>Preview what will be sent</button></div>
     <p id="llmPrevMsg" class="muted" role="status">Add a case to the basket to preview.</p>
     <div id="llmPrevOut" aria-live="polite"></div>
+  </div>
+  <div id="llmAsk" hidden>
+    <h4 class="bkh">Ask about this case</h4>
+    <p class="muted">First preview with the feature "Ask about this case". Send then sends exactly that preview and your question to the AI model. Your question is sent as you type it: no names, ids or other identifying details. AI answers can be wrong; check them against the record.</p>
+    <label>Question <textarea id="llmAskQ" rows="2" maxlength="600" aria-label="Question about this case"></textarea></label>
+    <div class="exrow"><button id="llmAskBtn" type="button" disabled>Send preview and question</button></div>
+    <p id="llmAskMsg" class="muted" role="status">Preview with "Ask about this case" first.</p>
+    <div id="llmAskOut" aria-live="polite"></div>
   </div>
   <div id="llmQuery" hidden>
     <h4 class="bkh">Ask for a query</h4>
@@ -1058,6 +1066,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const on = !!(st && st.caseDataEnabled && st.consented);
     setLlmBadge(on);
     $('llmNext').hidden = !on; const pv = $('llmPrev'); if (pv) pv.hidden = !on;   // part 2 (row F2c5) lives in llmPrev
+    const ab = $('llmAsk'); if (ab) ab.hidden = !on;   // the ask box (row F4b2)
     const qb = $('llmQuery'); if (qb) qb.hidden = !on;   // the query box (row F3b5)
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
@@ -1098,7 +1107,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const say = (t, bad) => { const m = $('llmPrevMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
-  function clearOut(msg) { pv.token++; wipe($('llmPrevOut')); S.llmPreview = null; if (msg) say(msg); }
+  const cleared = () => document.dispatchEvent(new CustomEvent('llm-preview-cleared'));   // the ask box (row F4b2) listens
+  function clearOut(msg) { pv.token++; wipe($('llmPrevOut')); S.llmPreview = null; cleared(); if (msg) say(msg); }
   function gates() {
     const mode = $('llmMode').value, hasCase = !!$('llmCase').value;
     $('llmNarr').disabled = mode !== 'v1'; if (mode !== 'v1') $('llmNarr').checked = false;
@@ -1117,12 +1127,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     out.appendChild(el('p', 'Categories of data: ' + (j.categories.length ? j.categories.join(', ') : 'none') + '.'));
     if (j.notes && j.notes.length) { const ul = el('ul'); for (const n of j.notes) ul.appendChild(el('li', n)); out.appendChild(ul); }
     out.appendChild(el('pre', JSON.stringify(j.payload, null, 2)));
-    out.appendChild(el('p', 'Send is not available yet: it arrives with the AI feature rows. The preview is kept on the server for a short time and can be used once.', 'muted'));
+    out.appendChild(el('p', (j.feature === 'case-ask' ? 'Send it with your question below.' : 'Send is not available yet: it arrives with the AI feature rows.') + ' The preview is kept on the server for a short time and can be used once.', 'muted'));
   }
   async function preview() {
     const key = $('llmCase').value; if (!key) { say('Add a case to the basket to preview.', true); return; }
     const t = ++pv.token, body = { case: key, feature: $('llmFeat').value, mode: $('llmMode').value, narratives: $('llmNarr').checked, dateShift: $('llmShift').checked };
-    wipe($('llmPrevOut')); S.llmPreview = null; say('Preparing the preview...');
+    wipe($('llmPrevOut')); S.llmPreview = null; cleared(); say('Preparing the preview...');
     try {
       const j = await api('/api/llm/case/preview', { method: 'POST', body });
       if (t !== pv.token) return;
@@ -1185,6 +1195,55 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     $('llmQMode').addEventListener('change', () => drop('The mode changed: plan again.'));
     $('llmQSql').addEventListener('input', () => { q.run++; q.running = false; gates(); });
     document.addEventListener('basket-changed', () => { q.run++; q.running = false; gates(); if (q.mode) say(basket().length ? 'The basket changed. Run again for these cases.' : 'Add a case to the basket to run the query.'); });
+    gates();
+  });
+})();
+</script>
+<script>
+  // LLM panel part 4 (row F4b2): ask about this case. Sends the held `case-ask` preview id and the question (POST /api/llm/case/ask); the server sends
+  // exactly the previewed payload. Findings are shown with textContent only; a finding whose cited rows were not all sent is marked Unverified.
+(function () {
+  const a = { token: 0, sending: false };
+  const say = (t, bad) => { const m = $('llmAskMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const held = () => (S.llmPreview && S.llmPreview.feature === 'case-ask' ? S.llmPreview : null);
+  const gates = () => { $('llmAskBtn').disabled = a.sending || !held() || $('llmAskQ').value.trim().length < 5; };
+  const badge = (e, p) => el('p', `Case data was sent to ${e.model} at ${e.sentAt} (disclaimer ${e.disclaimerVersion})${p ? `; case ${p.case}, mode ${String(p.mode).toUpperCase()}` : ''}.`, 'chip llm');
+  function show(j, p) {
+    const out = $('llmAskOut'); out.appendChild(badge(j.egress, p));
+    const ul = el('ul');
+    for (const f of j.findings) {
+      const li = el('li'); li.appendChild(el('span', f.verified ? 'References found' : 'Unverified', f.verified ? 'chip' : 'chip bad')); li.appendChild(el('span', ' ' + f.text));
+      li.appendChild(el('div', f.evidence.length ? 'Cites: ' + f.evidence.map(e => `${e.resource} ${e.id}${e.found ? '' : ' (not in what was sent)'}`).join('; ') : 'Cites nothing.', 'muted'));
+      ul.appendChild(li);
+    }
+    out.appendChild(ul);
+    for (const n of j.notes) out.appendChild(el('p', n, 'muted'));
+  }
+  async function send() {
+    const p = held(), question = $('llmAskQ').value.trim(); if (a.sending || !p || question.length < 5) return;
+    const t = ++a.token; a.sending = true; gates(); wipe($('llmAskOut')); say('Sending...');
+    const used = () => { if (S.llmPreview === p) S.llmPreview = null; };
+    try {
+      const j = await api('/api/llm/case/ask', { method: 'POST', body: { previewId: p.previewId, question } });
+      used(); if (t !== a.token) return;
+      show(j, p); say(`${j.counts.total} finding(s), ${j.counts.unverified} unverified. The preview is used up: preview again to ask more.`);
+    } catch (e) {
+      if (e.status !== 400) used();   // a 400 is refused before the preview is taken
+      if (t !== a.token) return;
+      if (e.data && e.data.sent && e.data.egress) $('llmAskOut').appendChild(badge(e.data.egress, p));
+      say(e.message, true);
+    } finally { if (t === a.token) { a.sending = false; gates(); } }
+  }
+  function reset() {   // the preview changed or went away: an answer on screen, or still coming, belongs to the old one
+    const was = a.sending; a.token++; a.sending = false; wipe($('llmAskOut')); gates();
+    say(was ? 'The earlier question was already being sent; its answer is not shown.' : 'Preview with "Ask about this case" first.');
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('llmAskBtn').addEventListener('click', send); $('llmAskQ').addEventListener('input', gates);
+    document.addEventListener('llm-preview-cleared', reset);
+    document.addEventListener('llm-preview-ready', () => { gates(); if (held()) say('Preview ready. Write a question, then send.'); });
     gates();
   });
 })();
