@@ -15,18 +15,19 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
 | F LLM | 47 | 39 | (phase done) |
-| G V3 / V5 enrichment | 7 | 1 | G1b |
+| G V3 / V5 enrichment | 7 | 2 | G2a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-G1a-2026-12-03.zip`. Repo HEAD when cloned: `8aeff96` (it holds F7b). WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
+Last delivered zip: `case-G1b-2026-12-03.zip`. Repo HEAD when cloned: `02cfa89` (it holds G1a). WARNING: `llm-recommend.js` and `test/llm-recommend.test.js` (F7a1) are NOT in the repo, yet `llm-routes.js` requires `./llm-recommend`; add them before starting the server. Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | G1b | case-G1b-2026-12-03.zip | `enrichment.js` (`candidates`, `withCandidates`; selftest extended), `test/enrichment.test.js` (6 more stub tests). Matching is the vendored `knowledge.js` `enrichCandidates.lookup`, so no new matching code and no vendor change. `withCandidates` skips strings a person already approved, edited or rejected. No row builds a candidates route | Only `node --check` and `node enrichment.js --selftest` (passed, real run of the vendored lookup on the demo dictionary); tests not run (zip first) | |
 | 2026-12-03 | G1a | case-G1a-2026-12-03.zip | `enrichment.js` (new, `--selftest`: `coverage`, `normText`, `normSql`, `DOMAINS`), `test/enrichment.test.js` (8 stub tests, 1 real-DB test written blind). Found: `code_enrichment` already exists since B1; the `im` view has no text column, so immunizations are refused (a views change needs your OK); no row builds a coverage route; text key names a record by `display`, the cohort tries text first | Only `node --check` and `node enrichment.js --selftest` (passed); tests not run (zip first). F7a1 files still missing from repo unless you added them | |
 | 2026-12-03 | F7b | case-F7b-2026-12-03.zip | `user-templates.js` (`source:'ai'` on POST, `review:true` on PUT, `statusOf`), `template-routes.js` (saved AI rows read with their real status; run route 409 `DRAFT_TEMPLATE`), `test/user-templates.test.js` (4 tests, 2 expectations updated), `test/template-routes.test.js` (2 tests, 1 expectation updated). No new route, so no permission or audit change. No row builds an AI-draft UI | Only `node --check` and the selftests of `user-templates.js` and `template-routes.js` (passed); tests not run (zip first). F7a1 files missing from repo (see snapshot) | |
 | 2026-12-03 | F7a3 | case-F7a3-2026-12-03.zip | `index.html` (workspace: AI suggestions box in the Templates panel, one line in the F2b `render`, own script), `test/templates-ai-ui.test.js` (5 vm tests) | Only syntax checks of the page scripts and the test file; tests not run (zip first) | |
@@ -436,7 +437,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | G1a | D1c3, B3b | `enrichment.js` part 1: `code_enrichment` table (cohort-compatible), per-case coverage of uncoded strings. | DONE | 2026-12-03 | | `enrichment.js` `coverage`: read-only, per case counts (source, enrichment, uncoded, no text) and distinct uncoded strings. Table already in B1. `im` not covered (no text column). No route. Tests not run yet. |
-| G1b | G1a | `enrichment.js` part 2: candidate lookup from reference tables; strings and counts only. | TODO |  |  |  |
+| G1b | G1a | `enrichment.js` part 2: candidate lookup from reference tables; strings and counts only. | DONE | 2026-12-03 | | `candidates` and `withCandidates` wrap the vendored cohort lookup (`knowledge.js`): strings in, up to 8 real codes each, none = `unverified`; decided strings skipped. No route. Tests not run yet. |
 | G2a | G1b, F1a | Propose codes with the LLM (strings plus candidates only, model picks); audit `ai.request`. Test with stub. | TODO |  | §7.2 |  |
 | G2b | G2a | Inline review UI: approve, edit, reject, bulk approve at confidence; audit `enrichment.review`. | TODO |  |  |  |
 | G3a | G1a, D2a | V3 and V5: join approved rows to records without source code (`code_source`), `enrich` domains, source codes win. One analytic proves the pattern. | TODO |  | §5 |  |

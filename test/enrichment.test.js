@@ -112,3 +112,61 @@ test('on a real database coverage of the text-only demo case matches plain count
     }
   } finally { await new Promise(r => srv.close(r)); await pool_.end(); }
 });
+
+// ---- G1b: candidate codes for strings (reference data only; the matching is the vendored cohort code) ----
+const { candidates, withCandidates, MAX_STRINGS } = require('../enrichment');
+const T = require('../terminology');
+const mkPool = (rows = [], fail = null) => { const seen = []; return { seen, query: async (sql, p) => { seen.push({ sql, p }); if (fail) throw fail; return { rows }; } }; };
+const SNOMED_ROWS = [{ code: '44054006', display: 'Diabetes mellitus type 2', code_system: T.SYSTEMS.snomed, patients: 40, in_data: true, src: 'dictionary' }];
+
+test('candidates: real codes from the demo dictionary, repeats collapse, no database call outside dx and pr', async () => {
+  const pool = mkPool(), r = await candidates({ pool, domain: 'rx', strings: ['Amox 500mg', 'xyzzy', '  AMOX   500mg '] });
+  assert.deepStrictEqual(r.counts, { strings: 2, withCandidates: 1, unverified: 1 });
+  assert.deepStrictEqual(r.results.map(x => [x.text, x.status]), [['amox 500mg', 'candidates'], ['xyzzy', 'unverified']]);
+  assert.deepStrictEqual([r.results[0].candidates[0].code, r.results[0].candidates[0].system], [T.MEDICATIONS.amoxicillin.code, T.SYSTEMS.rxnorm]); assert.deepStrictEqual(r.results[1].candidates, []);
+  assert.strictEqual(pool.seen.length, 0); assert.strictEqual(r.sources.snomed, false);
+  for (const [d, s, code] of [['ob', 'glycated hemoglobin', T.LABS.hba1c.code], ['al', 'penicillin allergy', T.ALLERGENS.penicillin.code], ['im', 'flu shot', T.IMMUNIZATIONS.influenza.code]])
+    assert.strictEqual((await candidates({ pool, domain: d, strings: [s] })).results[0].candidates[0].code, code, d);
+});
+
+test('candidates: dx also reads the SNOMED reference tables with the string as a bound parameter; a missing table means dictionary only', async () => {
+  const pool = mkPool(SNOMED_ROWS), r = await candidates({ pool, domain: 'dx', strings: ['sugar diabetes'] });
+  assert.ok(r.results[0].candidates.some(c => c.code === '44054006') && r.sources.snomed === true);
+  assert.ok(pool.seen.length > 0 && pool.seen.every(q => Array.isArray(q.p) && !/sugar/i.test(q.sql) && /^\s*SELECT/i.test(q.sql)), 'reads only, string never in the SQL text');
+  const none = await candidates({ pool: mkPool([], Object.assign(new Error('relation "snomed_dictionary" does not exist'), { code: '42P01' })), domain: 'dx', strings: ['sugar diabetes'] });
+  assert.strictEqual(none.sources.snomed, false); assert.strictEqual(none.counts.strings, 1);
+});
+
+test('candidates: accepts coverage entries; at most 8 candidates, each with system, code, display, score and source only', async () => {
+  const r = await candidates({ pool: mkPool(SNOMED_ROWS), domain: 'dx', strings: [{ text: 'diabetes', records: 3, cases: 1, enrichment: null }] });
+  for (const c of r.results[0].candidates) { assert.ok(c.system && c.code && c.display && typeof c.score === 'number' && c.source); assert.deepStrictEqual(Object.keys(c).filter(k => !['system', 'code', 'display', 'score', 'source', 'in_data'].includes(k)), []); }
+  assert.ok(r.results[0].candidates.length <= 8); assert.doesNotMatch(JSON.stringify(r), /records|cases/);
+});
+
+test('candidates: bad input is 400 before any query; a failing database is a plain 500 without its text', async () => {
+  const bad = async o => { const pool = mkPool(); await assert.rejects(candidates({ pool, domain: 'dx', strings: ['a'], ...o }), e => e instanceof EngineError && e.status === 400, JSON.stringify(o).slice(0, 60)); assert.strictEqual(pool.seen.length, 0); };
+  await bad({ domain: 'xx' }); await bad({ domain: undefined }); await bad({ domain: '__proto__' }); await bad({ strings: [] }); await bad({ strings: 'a' }); await bad({ strings: [5] }); await bad({ strings: [{}] });
+  await bad({ strings: ['   '] }); await bad({ strings: ['x'.repeat(501)] }); await bad({ strings: Array.from({ length: MAX_STRINGS + 1 }, (_, i) => 's' + i) });
+  await assert.rejects(candidates({ domain: 'dx', strings: ['a'] }), e => e.status === 500);
+  await assert.rejects(candidates({ pool: mkPool([], new Error('secret: Alice')), domain: 'dx', strings: ['sugar diabetes'] }), e => e instanceof EngineError && e.status === 500 && !/Alice/.test(e.message));
+  assert.strictEqual((await candidates({ pool: mkPool(), domain: 'rx', strings: Array.from({ length: MAX_STRINGS }, (_, i) => 'drug' + i) })).counts.strings, MAX_STRINGS);
+});
+
+test('withCandidates: only strings still waiting (no decision or a proposal) get candidates; decided ones are counted and left alone', async () => {
+  const cov = { domain: 'rx', strings: [
+    { text: 'amox 500mg', records: 5, cases: 2, enrichment: null }, { text: 'xyzzy', records: 4, cases: 1, enrichment: { status: 'proposed', assertion: 'confirmed', system: null, code: null, confidence: null } },
+    { text: 'lipitor', records: 3, cases: 1, enrichment: { status: 'approved', assertion: 'confirmed', system: 'S', code: 'C', confidence: 1 } }, { text: 'junk', records: 2, cases: 1, enrichment: { status: 'rejected', assertion: 'confirmed', system: null, code: null, confidence: null } }] };
+  const r = await withCandidates({ pool: mkPool(), coverage: cov });
+  assert.deepStrictEqual(r.strings.map(s => [s.text, s.records, s.status]), [['amox 500mg', 5, 'candidates'], ['xyzzy', 4, 'unverified']]);
+  assert.deepStrictEqual(r.counts, { strings: 2, withCandidates: 1, unverified: 1, decidedSkipped: 2, notListed: 0 }); assert.doesNotMatch(JSON.stringify(r), /"p1"|"p2"/);
+  const cut = await withCandidates({ pool: mkPool(), coverage: cov, max: 1 }); assert.deepStrictEqual([cut.strings.length, cut.counts.notListed], [1, 1]);
+  const all = await withCandidates({ pool: mkPool(), coverage: { domain: 'rx', strings: [cov.strings[2]] } }); assert.deepStrictEqual([all.strings, all.counts.decidedSkipped], [[], 1]);
+  for (const bad of [null, {}, { domain: 'rx' }]) await assert.rejects(withCandidates({ pool: mkPool(), coverage: bad }), e => e.status === 400);
+  await assert.rejects(withCandidates({ pool: mkPool(), coverage: cov, max: 0 }), e => e.status === 400);
+});
+
+test('coverage then candidates: the strings that coverage lists go straight into the lookup (stub pool)', async () => {
+  const pl = pool({ rows: [{ patient_id: 'p1', text_key: 'amox 500mg', has_src: false, n: 2 }, { patient_id: 'p2', text_key: null, has_src: true, n: 1 }] });
+  const cov = await run(pl, { domain: 'rx' }), r = await withCandidates({ pool: mkPool(), coverage: cov });
+  assert.strictEqual(r.strings[0].candidates[0].code, T.MEDICATIONS.amoxicillin.code); assert.strictEqual(r.strings[0].records, 2);
+});
