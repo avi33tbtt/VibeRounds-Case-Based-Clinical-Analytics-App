@@ -14,19 +14,20 @@ Plan background (decisions, architecture, API, LLM policy): `docs/PLAN_REFERENCE
 | C Explorer and case basket | 15 | 15 | (phase done) |
 | D Case engine and analytics | 60 | 49 | (phase done) |
 | E Templates | 20 | 20 | (phase done) |
-| F LLM | 30 | 15 | F3b2 |
+| F LLM | 30 | 16 | F3b3 |
 | G V3 / V5 enrichment | 7 | 0 | G1a |
 | H Multi-case | 4 | 0 | H1 |
 | I Hardening and docs | 8 | 0 | I1 |
 | J Marketplace / CCIS library | 5 | 0 (LOCKED) |  |
 | K Cohort-app links | 2 | 0 (LOCKED) |  |
 
-Last delivered zip: `case-fix-full-suite-2026-12-03.zip`. Repo HEAD when cloned: `0a51cea` (the tracker said `4be9b69`; that commit is in its history and the F2c1 to F2c5 files are present; commits are all named "5th commit", so rows cannot be matched). Cohort pin: `1589e5c`.
+Last delivered zip: `case-F3b2-2026-12-03.zip`. Repo HEAD when cloned: `0a51cea` (the tracker said `4be9b69`; that commit is in its history and the F2c1 to F2c5 files are present; commits are all named "5th commit", so rows cannot be matched). Cohort pin: `1589e5c`.
 
 ## PROGRESS LOG (newest first; one line per delivered row)
 
 | Date | Row | Zip | Result | Tests seen | Pushed commit (YOU fill) |
 |------|-----|-----|--------|------------|--------------------------|
+| 2026-12-03 | F3b2 | case-F3b2-2026-12-03.zip | `query-runner.js` (new, `--selftest`: `runQuery`, `cell`), `llm-query.js` (`checkQuery` refuses `$`, so the SQL cannot read the `$1` id list), `test/query-runner.test.js` (9 tests, 8 stub plus 1 real-DB), `test/llm-query.test.js` (2 more refusals). Result provider `case-query`, egress none; cells JSON-safe; duplicate column names refused | Not run as asked, except the two selftests (`query-runner`, `llm-query`), which passed, and `node --check` on the test files. Real-DB test written blind | |
 | 2026-12-03 | (fix) | case-fix-full-suite-2026-12-03.zip | `index.html` (REAL BUG in E5b2: Report build sent `rp.result`, which is null until a build ends, so the first build posted `result:null`; `post` now takes the result; 2 comments no longer say `innerHTML`), tests only: `templates-ui` (fake DOM lacked `tpEdit`, E4b5), `ui-shell` (header select only), `user-templates` (userId null), `llm-preview-route` (404 is HTML), `llm-preview-ui` (vm prototype), `templates-ui` (start text is in the page) | Full suite, PostgreSQL 16, cohort checkout at pin 1589e5c, Node 22: first run 659 tests, 600 pass, 28 fail, 31 skip; after fixes 659 pass, 0 fail, 0 skip. `synthetic-routes` same-seed test failed once in one full run, then passed 3 times alone and in a full run (timing flake, not fixed). `npm run smoke`: 52 ok, 0 failed. Selftests of the 6 LLM modules pass. This covers all rows D, E, F up to F3b1 | |
 | 2026-12-03 | F3b1 | case-F3b1-2026-12-03.zip | `llm-query.js` (`planQuery`), `test/llm-query.test.js` (4 new tests, F0 stub). One repair at most; second refusal gives `ok:false` with the error only | `test/llm-query.test.js`: 18 tests, 18 pass, 0 fail, Node 22 (after fixes, see F3a line); selftest passes; llm, permissions, scaffold, vendor tests: 32, 31 pass, 1 skip. No PostgreSQL | |
 | 2026-12-03 | (split) | case-F3b-split-2026-12-03.zip | F3b split into F3b1 (one repair), F3b2 (read-only runner), F3b3 (plan route), F3b4 (run route, audit, matrix), F3b5 (UI); F6a now needs F3b4 (tracker only). Found: the engine runs catalog analytics only, so no custom-SQL runner exists; `llm.query_request` audit rule exists, no run rule | n/a | |
@@ -372,7 +373,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | F3a | F1a, D1c3 | Query tier part 1: question to one read-only SELECT over case-scoped views; prompt plus validator enforcing mode rules; no patient data sent. | DONE | 2026-12-03 | §7.2 | `llm-query.js`: prompt without patient data; validator (views and own CTEs only, V1 text, V2 no dates, V4 all); bad query returned for repair. No route. Tests not run yet. |
 | F3b | F3a, F2b | (split 2026-12-03: repair, a read-only runner with a row cap, a plan route, a run route with audit and matrix, and a UI are five concerns; the engine runs only catalog analytics, so no custom-SQL runner exists) | SPLIT | 2026-12-03 | §7.2 | Replaced by F3b1 to F3b5. |
 | F3b1 | F3a | `llm-query.js`: `planQuery({client, cfg, question, mode, asOf})`: `generateQuery`, then at most ONE automatic repair if the validator refused; returns `{ok, title, explanation, sql, repaired}` or `{ok:false, error}`. Test with the F0 stub (second call carries the error). | DONE | 2026-12-03 | §7.2 | `planQuery`: one repair at most, reply text never returned; bad reply or model failure on call 1 is an error, no repair. 4 tests added. Not run. |
-| F3b2 | F3b1 | `llm-query.js` (or `query-runner.js`): `runQuery({getPool, scope, suffixes, patientIds, mode, sql, maxRows, timeoutMs})`: re-check with `checkQuery`, build views with `{aliases: QUERY_ALIASES, text: true}`, one READ ONLY transaction, always ROLLBACK, 60 s, row cap 500, result as a `table` section. Test with a stub pool plus one real-DB check. | TODO |  | §4, §7.2 |  |
+| F3b2 | F3b1 | `query-runner.js` (new): `runQuery({getPool, scope, patientIds, mode, sql, maxRows, timeoutMs})`: re-check with `checkQuery`, build views with `{aliases: QUERY_ALIASES, text: true}`, one READ ONLY transaction, always ROLLBACK, 60 s, row cap 500, result as a `table` section. Test with a stub pool plus one real-DB check. | DONE | 2026-12-03 | §4, §7.2 | `query-runner.js`: wraps the SQL as a subquery with LIMIT, cases must exist, DB errors give the code only. `llm-query.js` now refuses `$`. No route. Tests not run yet. |
 | F3b3 | F3b1, F2a2 | `llm-routes.js`: `POST /api/llm/query/plan` (audit rule `llm.query_request` exists): body `{question, mode, asOf?}`; behind the consent gate only (no case data sent); returns the checked SQL for review; mount, permission-matrix entry, real-server test. | TODO |  | §7.2, §10 |  |
 | F3b4 | F3b2, F3b3 | `POST /api/llm/query/run`: body `{cases, mode, sql}` (the edited SQL is re-checked, never trusted); owner/scope checks as `case-analytics`; audit rule in `security.js` (accept-local, pin update) without the SQL result; matrix entry; real-server test. | TODO |  | §10 |  |
 | F3b5 | F3b4, F2b | Query box UI in the LLM panel: question, plan, editable SQL review box, Run, result to Output (`result-ready`). vm test. | TODO |  | §8 |  |
