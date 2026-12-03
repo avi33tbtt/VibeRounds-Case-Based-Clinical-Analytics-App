@@ -1,0 +1,37 @@
+{
+  "key": "dm2-comprehensive",
+  "title": "Type 2 diabetes comprehensive review",
+  "status": "starter",
+  "appliesWhen": {"conditions": ["diabetes", "t2dm", "dm2", "type 2 dm", "type 2 diabetes", "diabetic"], "minData": ["problems"]},
+  "steps": [
+    {"analytic": "case-snapshot", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "problem-list", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "dm2-hba1c-control", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "dm2-treatment", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "dm2-screening", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "dm2-safety", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "dm2-complications", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "lab-trends", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "medication-history", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "care-gaps", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
+    {"analytic": "what-changed", "params": {"since": "{window.sinceDate}"}, "modes": ["v4"], "optional": true}
+  ],
+  "layout": [
+    {"step": 0, "title": "Snapshot"},
+    {"step": 1, "title": "Problems"},
+    {"step": 2, "title": "Glycaemic control (HbA1c)"},
+    {"step": 3, "title": "Treatment and therapeutic inertia"},
+    {"step": 4, "title": "Monitoring and annual screening"},
+    {"step": 5, "title": "Medication safety"},
+    {"step": 6, "title": "Complications and cardiovascular protection"},
+    {"step": 7, "title": "Labs and vitals"},
+    {"step": 8, "title": "Medications"},
+    {"step": 9, "title": "Care gaps"},
+    {"step": 10, "title": "What changed"}
+  ],
+  "narrative": [
+    "Demo starter template, not clinician reviewed. Thresholds and judgements stay switched off until the content owner reviews this template (CD-8). Not for clinical use.",
+    "{stepsRun} step(s) ran and {stepsSkipped} did not, for {caseCount} case(s) as of {asOf} in {mode}.",
+    "Where coded data is missing, a step says so instead of guessing."
+  ]
+}

@@ -25,10 +25,10 @@ async function setup(t, opts) {
   return { app, log, call, suggest: body => call('POST', '/api/templates/suggest', body) };
 }
 
-test('list returns the seven starter templates and no errors', async t => {
+test('list returns the eight starter templates and no errors', async t => {
   const s = await setup(t, { engine: stub() }), r = await s.call('GET', '/api/templates');
   assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.errors, []);
-  assert.strictEqual(r.json.templates.length, 7); assert.ok(r.json.templates.every(x => x.status === 'starter'));
+  assert.strictEqual(r.json.templates.length, 8); assert.ok(r.json.templates.every(x => x.status === 'starter'));
 });
 
 test('suggest answers per case, passes scope and as-of date to the engine, and uses the app engine when none is given', async t => {
@@ -38,7 +38,7 @@ test('suggest answers per case, passes scope and as-of date to the engine, and u
   assert.strictEqual(r.json.asOf, '2026-01-31');
   assert.ok(calls.length === 3 && calls.every(c => c.scope === 'batch:demo' && c.asOf === '2026-01-31' && c.requireCases === true));
   const [a, b] = r.json.cases;
-  assert.deepStrictEqual(a.suggestions.map(x => x.key), ['diabetes', 'data-quality', 'generic']);
+  assert.deepStrictEqual(a.suggestions.map(x => x.key), ['diabetes', 'dm2-comprehensive', 'data-quality', 'generic']);
   assert.deepStrictEqual(b.suggestions.map(x => x.key), ['data-quality', 'generic']);
   assert.strictEqual(a.data.problems, 1); assert.ok(b.notSuggested.some(x => x.key === 'diabetes'));
 });
@@ -79,7 +79,7 @@ test('real server: both routes are mounted, run on the real catalog and are audi
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   t.after(() => new Promise(r => srv.close(r)));
   const base = `http://127.0.0.1:${srv.address().port}/api/templates`;
-  assert.strictEqual((await (await fetch(base)).json()).templates.length, 7);
+  assert.strictEqual((await (await fetch(base)).json()).templates.length, 8);
   const res = await fetch(base + '/suggest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cases: ['batch:demo/secretpatient'] }) });
   const json = await res.json();
   assert.strictEqual(res.status, 200, JSON.stringify(json));
@@ -148,9 +148,9 @@ async function setupUser(t, rows, extra = {}) {
   return s;
 }
 
-test('saved: list adds the caller\'s templates as user:<key>, reads only that owner\'s user rows, and leaves the 7 starters alone', async t => {
+test('saved: list adds the caller\'s templates as user:<key>, reads only that owner\'s user rows, and leaves the 8 starters alone', async t => {
   const s = await setupUser(t, [saved('generic'), saved('mine')]), r = await s.call('GET', '/api/templates');
-  assert.strictEqual(r.status, 200); assert.strictEqual(r.json.templates.length, 7); assert.deepStrictEqual(r.json.errors, []);
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.json.templates.length, 8); assert.deepStrictEqual(r.json.errors, []);
   assert.deepStrictEqual(r.json.userTemplates, [{ key: 'user:generic', title: 'Saved generic', status: 'user' }, { key: 'user:mine', title: 'Saved mine', status: 'user' }]);
   assert.match(s.q[0].sql, /origin IN \('user', 'ai'\) AND owner_id IS NOT DISTINCT FROM \$1/); assert.deepStrictEqual(s.q[0].params, [null]);
 });
@@ -182,14 +182,14 @@ test('saved: run by user:<key> runs the saved template with the user banner; the
 
 test('saved: when the saved templates cannot be read the starters still work and the error is listed without the cause', async t => {
   const s = await setupUser(t, new Error('secret detail: password=hunter2')), r = await s.call('GET', '/api/templates');
-  assert.strictEqual(r.status, 200); assert.strictEqual(r.json.templates.length, 7); assert.deepStrictEqual(r.json.userTemplates, []);
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.json.templates.length, 8); assert.deepStrictEqual(r.json.userTemplates, []);
   assert.deepStrictEqual(r.json.errors, [{ file: 'saved templates', error: 'could not be read' }]); assert.doesNotMatch(JSON.stringify(r.json), /hunter2/);
   assert.match(s.log.join(' '), /hunter2/); assert.strictEqual((await s.run({ id: 'generic' })).status, 200);
 });
 
 test('saved: without a pool nothing changes (no user templates, no query)', async t => {
   const s = await setup(t, { engine: stub() }), r = await s.call('GET', '/api/templates');
-  assert.deepStrictEqual(r.json.userTemplates, []); assert.strictEqual(r.json.templates.length, 7);
+  assert.deepStrictEqual(r.json.userTemplates, []); assert.strictEqual(r.json.templates.length, 8);
 });
 
 // ---- F7b: an AI draft is listed as draft, never suggested, and refused by the run route until a person reviews it ----
