@@ -5,6 +5,7 @@
 //   toJson(report)  -> text (pretty JSON of the whole report, every section in full)
 //   toHtml(report)  -> text (text and table sections drawn; series, timeline and graph sections are named and left to the JSON export)
 //   register(app)   -> POST /api/report (row E5b1a; mounted by row E5b1b)
+//   assembleCaseSetReport({ multi, compare? }), caseSetToJson, caseSetToHtml (row H3a): a report for a basket of cases (see the block before `register`).
 // The Result already holds the template's layout order, so the order is kept. The `steps-not-run` table becomes `skipped`, so a report
 // never hides a step that did not run; a skipped REQUIRED step marks the report `incomplete` (shown at the top).
 // Self-test:  node report.js --selftest
@@ -60,6 +61,62 @@ function toHtml(report) {
     + `<section><h2>Data use</h2><p>${eg}</p><p class="note">${esc(report.evidence.length)} evidence reference(s) are listed in the JSON export.</p></section></body></html>`;
 }
 
+// ---- H3a: case-set report (pure; no route yet, row H3b adds it) ----
+//   assembleCaseSetReport({ multi, compare? }) -> { kind:'case-set', title, mode, cases, shared, comparison, notes, aliasNote, prototypeNote }
+//   multi    a splitByCase result (case-multi.js): { mode, cases:[{ alias, key, ready, readiness, sections, notes }], shared:{ sections, notes }, differences }
+//   compare  optional compare-cases result: { mode, a, b, tables:[{ id, title, cols, onlyA, onlyB, changed, same }], notes, differences }
+//   Every case is listed, with its data fit for the mode (fits, does not fit, unknown), even when it has no rows: nothing is dropped. The comparison section says so when no
+//   comparison was given. Aliases are labels for lining cases up, not de-identification (said in the report). A bad shape throws TypeError.
+const ALIAS_NOTE = 'CASE-n labels only line the cases up. They are not de-identification: case keys and other cells can still identify a case.';
+const FIT = v => (v === true ? 'data fits this mode' : v === false ? 'data does not fit this mode' : 'data fit unknown');
+const isArr = Array.isArray;
+const okSections = l => isArr(l) && l.every(x => isObj(x) && typeof x.kind === 'string' && typeof x.title === 'string' && (x.kind !== 'table' || (isArr(x.cols) && isArr(x.rows))) && (x.kind !== 'text' || typeof x.text === 'string'));
+
+function assembleCaseSetReport({ multi, compare } = {}) {
+  const bad = m => { throw new TypeError('multi is not valid: ' + m); };
+  if (!isObj(multi) || typeof multi.mode !== 'string' || !isArr(multi.cases) || !multi.cases.length) bad('it needs a mode and a list of cases.');
+  if (!isObj(multi.shared) || !okSections(multi.shared.sections) || !isArr(multi.shared.notes)) bad('shared needs sections and notes.');
+  const cases = multi.cases.map(c => {
+    if (!isObj(c) || typeof c.alias !== 'string' || typeof c.key !== 'string' || !okSections(c.sections) || !isArr(c.notes)) bad('a case needs alias, key, sections and notes.');
+    return { alias: c.alias, key: c.key, fit: FIT(c.ready), ready: c.ready === true ? true : c.ready === false ? false : null, sections: c.sections.map(x => ({ ...x })), notes: c.notes.map(String) };
+  });
+  let comparison = { given: false, note: 'No comparison was made: it is made for exactly two cases.', differences: [], tables: [], notes: [] };
+  if (compare !== undefined && compare !== null) {
+    if (!isObj(compare) || typeof compare.a !== 'string' || typeof compare.b !== 'string' || !isArr(compare.tables)) throw new TypeError('compare is not valid: it needs a, b and tables.');
+    if (compare.mode !== multi.mode) throw new TypeError('compare is not valid: its mode differs from the case set mode.');
+    if (!cases.some(c => c.alias === compare.a) || !cases.some(c => c.alias === compare.b)) throw new TypeError('compare is not valid: a or b is not a case of the set.');
+    comparison = { given: true, a: compare.a, b: compare.b, note: '', differences: (isArr(compare.differences) ? compare.differences : []).map(d => ({ mode: String(d.mode), ready: (d.ready || []).map(String), notReady: (d.notReady || []).map(String) })),
+      tables: compare.tables.map(t => ({ id: String(t.id), title: String(t.title === undefined ? t.id : t.title), cols: isArr(t.cols) ? t.cols.map(String) : [], same: Number(t.same) || 0, onlyA: isArr(t.onlyA) ? t.onlyA : [], onlyB: isArr(t.onlyB) ? t.onlyB : [], changed: isArr(t.changed) ? t.changed : [] })),
+      notes: (isArr(compare.notes) ? compare.notes : []).map(String) };
+  }
+  return { kind: 'case-set', title: `Case set report (${cases.length} case${cases.length === 1 ? '' : 's'})`, mode: multi.mode, cases, shared: { sections: multi.shared.sections.map(x => ({ ...x })), notes: multi.shared.notes.map(String) },
+    differences: (isArr(multi.differences) ? multi.differences : []).map(d => ({ mode: String(d.mode), ready: (d.ready || []).map(String), notReady: (d.notReady || []).map(String) })),
+    comparison, notes: [], aliasNote: ALIAS_NOTE, prototypeNote: PROTOTYPE };
+}
+const caseSetToJson = report => JSON.stringify(report, null, 2);
+
+function caseSetToHtml(r) {
+  const li = a => a.map(x => `<li>${esc(x)}</li>`).join(''), cap = (rows, f) => rows.slice(0, HTML_ROWS).map(f).join('');
+  const cellsOf = k => k.cells.map(c => `<tr><td>${esc((k.key || []).join(' / '))}</td><td>${esc(c.col)}</td><td>${esc(c.a)}</td><td>${esc(c.b)}</td></tr>`).join('');
+  const diffs = d => d.map(x => `<li>In ${esc(String(x.mode).toUpperCase())} data fits ${esc(x.ready.join(', ') || 'neither case')}; it does not fit ${esc(x.notReady.join(', ') || 'neither case')}.</li>`).join('');
+  const cs = r.cases.map(c => `<section><h2>${esc(c.alias)}</h2><p class="meta">${esc(c.key)}; ${esc(c.fit)}.</p>${c.sections.map(sectionHtml).join('') || '<p class="note">No section for this case.</p>'}${c.notes.length ? `<ul>${li(c.notes)}</ul>` : ''}</section>`).join('');
+  const cmp = r.comparison, cmpHtml = !cmp.given ? `<section><h2>Comparison</h2><p class="note">${esc(cmp.note)}</p></section>` : `<section><h2>Comparison: ${esc(cmp.a)} and ${esc(cmp.b)}</h2><p class="note">A difference is in what was recorded or computed, not a clinical finding.</p>`
+    + (cmp.differences.length ? `<ul>${diffs(cmp.differences)}</ul>` : '') + cmp.tables.map(t => `<h3>${esc(t.title)}: ${esc(t.same)} the same, ${esc(t.onlyA.length)} only in ${esc(cmp.a)}, ${esc(t.onlyB.length)} only in ${esc(cmp.b)}, ${esc(t.changed.length)} changed</h3>`
+      + (t.onlyA.length ? `<p>Only in ${esc(cmp.a)}</p><table><thead><tr>${t.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${cap(t.onlyA, row => `<tr>${row.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`)}</tbody></table>` : '')
+      + (t.onlyB.length ? `<p>Only in ${esc(cmp.b)}</p><table><thead><tr>${t.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${cap(t.onlyB, row => `<tr>${row.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`)}</tbody></table>` : '')
+      + (t.changed.length ? `<p>Changed</p><table><thead><tr><th>Key</th><th>Column</th><th>${esc(cmp.a)}</th><th>${esc(cmp.b)}</th></tr></thead><tbody>${cap(t.changed, cellsOf)}</tbody></table>` : '')
+      + (Math.max(t.onlyA.length, t.onlyB.length, t.changed.length) > HTML_ROWS ? `<p class="note">Rows beyond ${HTML_ROWS} are in the JSON export.</p>` : '')).join('')
+    + (cmp.notes.length ? `<ul>${li(cmp.notes)}</ul>` : '') + '</section>';
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+    + `<title>${esc(r.title)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}h1{font-size:22px}h2{font-size:17px;margin-top:22px}h3{font-size:15px}`
+    + 'table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}.warn{border:2px solid #b00;padding:6px 10px}.note,.meta{color:#555}'
+    + '@media print{body{max-width:none;margin:0}section{break-inside:avoid}}</style></head><body>'
+    + `<h1>${esc(r.title)}</h1><p class="meta">Mode ${esc(String(r.mode).toUpperCase())}; ${esc(r.cases.length)} case(s): ${r.cases.map(c => esc(c.alias)).join(', ')}.</p><p class="warn">${esc(r.prototypeNote)}</p><p class="note">${esc(r.aliasNote)}</p>`
+    + (r.differences.length ? `<section><h2>Data fit differs between cases</h2><ul>${diffs(r.differences)}</ul></section>` : '') + cs
+    + (r.shared.sections.length || r.shared.notes.length ? `<section><h2>Shared by all cases</h2>${r.shared.sections.map(sectionHtml).join('')}${r.shared.notes.length ? `<ul>${li(r.shared.notes)}</ul>` : ''}</section>` : '')
+    + cmpHtml + '</body></html>';
+}
+
 // ---- E5b1a: the route handler (not mounted yet; row E5b1b mounts it, with audit and permission rules) ----
 //   POST /api/report   { result, template?: { title, status }, format?: 'report' | 'html' | 'json' }   (default 'report')
 //   'report' -> { success: true, report }    'html' -> the HTML text, as a download    'json' -> the JSON text, as a download
@@ -91,7 +148,7 @@ function register(app) {
   });
 }
 
-module.exports = { assembleReport, toJson, toHtml, esc, PROTOTYPE, register };
+module.exports = { assembleReport, toJson, toHtml, esc, PROTOTYPE, register, assembleCaseSetReport, caseSetToJson, caseSetToHtml };
 
 module.exports.selftest = () => {
   const assert = require('assert');
@@ -103,6 +160,9 @@ module.exports.selftest = () => {
   const h = toHtml(r); assert.ok(!h.includes('<b>') && !h.includes('<i>') && h.includes('&lt;i&gt;') && !h.includes('<script'));
   assert.strictEqual(JSON.parse(toJson(r)).title, 'My T');
   assert.throws(() => assembleReport({}), /not valid/);
+  const multi = { mode: 'v2', cases: [{ alias: 'CASE-1', key: 'batch:b/p1', ready: true, readiness: null, sections: [{ id: 't', title: 'T', kind: 'table', cols: ['Case', 'A'], rows: [['CASE-1', '<i>']] }], notes: [] }, { alias: 'CASE-2', key: 'batch:b/p2', ready: false, readiness: null, sections: [], notes: ['CASE-2: n'] }], shared: { sections: [], notes: [] }, differences: [] };
+  const cs = assembleCaseSetReport({ multi }); assert.strictEqual(cs.cases.length, 2); assert.strictEqual(cs.comparison.given, false);
+  const ch = caseSetToHtml(cs); assert.ok(ch.includes('data does not fit this mode') && !ch.includes('<i>') && !ch.includes('<script'));
   console.log('report.js selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();
