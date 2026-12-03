@@ -135,3 +135,59 @@ test('run: bad input, unknown template, unknown scope and missing case are refus
   }
   assert.strictEqual(calls.length, 0);
 });
+
+// ---- E4b4: the caller's saved templates ----
+const fsx = require('node:fs'), pathx = require('node:path');
+const generic = JSON.parse(fsx.readFileSync(pathx.join(__dirname, '..', 'templates', 'generic.json'), 'utf8'));
+const saved = (key, over = {}) => ({ body: { ...generic, key, title: 'Saved ' + key, status: 'user', ...over } });
+function userPool(rows, q = []) { return { query: async (sql, params) => { q.push({ sql, params }); if (rows instanceof Error) throw rows; return { rows }; } }; }
+async function setupUser(t, rows, extra = {}) {
+  const q = [], calls = [], s = await setup(t, { engine: runEngine(calls), pool: userPool(rows, q), ...extra });
+  s.app.locals.readonly = { pool: runDb([rich('p1')]) }; s.q = q; s.calls = calls;
+  s.run = o => s.call('POST', '/api/templates/run', { cases: ['batch:demo/p1'], ...o });
+  return s;
+}
+
+test('saved: list adds the caller\'s templates as user:<key>, reads only that owner\'s user rows, and leaves the 7 starters alone', async t => {
+  const s = await setupUser(t, [saved('generic'), saved('mine')]), r = await s.call('GET', '/api/templates');
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.json.templates.length, 7); assert.deepStrictEqual(r.json.errors, []);
+  assert.deepStrictEqual(r.json.userTemplates, [{ key: 'user:generic', title: 'Saved generic', status: 'user' }, { key: 'user:mine', title: 'Saved mine', status: 'user' }]);
+  assert.match(s.q[0].sql, /origin = 'user' AND owner_id IS NOT DISTINCT FROM \$1/); assert.deepStrictEqual(s.q[0].params, [null]);
+});
+
+test('saved: a bad or duplicate saved row is reported and left out; a stored status cannot make it a starter', async t => {
+  const s = await setupUser(t, [saved('mine', { status: 'starter' }), saved('mine'), { body: { key: 'bad' } }, { body: null }]), r = await s.call('GET', '/api/templates');
+  assert.deepStrictEqual(r.json.userTemplates.map(x => [x.key, x.status]), [['user:mine', 'user']]);
+  assert.deepStrictEqual(r.json.errors.map(e => e.file), ['saved template mine', 'saved template bad', 'saved template (no key)']);
+  assert.match(r.json.errors[0].error, /same key/);
+});
+
+test('saved: suggest lists them after the starters with the user: key, and a user key equal to a starter key does not collide', async t => {
+  const s = await setupUser(t, [saved('generic')], { engine: stub() });   // the suggest route needs the facts engine, not the run engine
+  const r = await s.call('POST', '/api/templates/suggest', { cases: ['batch:demo/p1'] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  const keys = r.json.cases[0].suggestions.map(x => x.key); assert.ok(keys.includes('generic') && keys.includes('user:generic'), keys.join());
+  assert.ok(keys.indexOf('generic') < keys.indexOf('user:generic'));
+  assert.strictEqual(r.json.cases[0].suggestions.find(x => x.key === 'user:generic').status, 'user');
+});
+
+test('saved: run by user:<key> runs the saved template with the user banner; the bare key does not find it', async t => {
+  const s = await setupUser(t, [saved('mine')]);
+  const r = await s.run({ id: 'user:mine' }); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.ok(r.json.result.notes.some(n => /User template: saved by a person, not reviewed/.test(n))); assert.ok(s.calls.length > 0);
+  const n = s.calls.length; assert.strictEqual((await s.run({ id: 'mine' })).status, 404); assert.strictEqual((await s.run({ id: 'user:other' })).status, 404);
+  assert.strictEqual(s.calls.length, n, 'nothing ran for an unknown id');
+  assert.strictEqual((await s.run({ id: 'generic' })).status, 200, 'starters still run by their own key');
+});
+
+test('saved: when the saved templates cannot be read the starters still work and the error is listed without the cause', async t => {
+  const s = await setupUser(t, new Error('secret detail: password=hunter2')), r = await s.call('GET', '/api/templates');
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.json.templates.length, 7); assert.deepStrictEqual(r.json.userTemplates, []);
+  assert.deepStrictEqual(r.json.errors, [{ file: 'saved templates', error: 'could not be read' }]); assert.doesNotMatch(JSON.stringify(r.json), /hunter2/);
+  assert.match(s.log.join(' '), /hunter2/); assert.strictEqual((await s.run({ id: 'generic' })).status, 200);
+});
+
+test('saved: without a pool nothing changes (no user templates, no query)', async t => {
+  const s = await setup(t, { engine: stub() }), r = await s.call('GET', '/api/templates');
+  assert.deepStrictEqual(r.json.userTemplates, []); assert.strictEqual(r.json.templates.length, 7);
+});
