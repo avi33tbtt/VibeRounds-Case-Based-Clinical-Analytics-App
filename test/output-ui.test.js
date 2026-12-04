@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['outFile', 'outFileMsg', 'outDownload', 'outMsg', 'outHead', 'outMeta', 'outEgress', 'outToggleAll', 'outNotes', 'outSections'];
+const IDS = ['outFile', 'outFileMsg', 'outDownload', 'outMsg', 'outHead', 'outMeta', 'outEgress', 'outToggleAll', 'outView', 'outNotes', 'outSections'];
 
 function makeDom() {
   const mk = (tag, ns) => {
@@ -315,3 +315,46 @@ test('I6b4: chart values are also listed as text', async () => {
   assert.ok(walk(d.els.outSections).some(x => x.tag === 'li' && x.textContent === 'HbA1c: 2026-01-01, 7.1'));
 });
 
+
+// Row IR5a: Tables / Charts / Both.
+const paired = () => result({ mode: 'v4', sections: [
+  { id: 'detail', title: 'Detail', kind: 'table', cols: ['Case', 'Day', 'HbA1c'], rows: [['p1', '2024-01-01', 9]] },
+  { id: 'detail-chart', title: 'HbA1c by day (chart)', kind: 'series', chart: 'line', pairedWith: 'detail', series: [{ name: 'p1', points: [{ x: '2024-01-01', y: 9 }] }] },
+  { id: 'lonely', title: 'Table without a chart', kind: 'table', cols: ['A'], rows: [['1']] },
+  { id: 'tl', title: 'Chart without a table', kind: 'timeline', lanes: [{ name: 'a', events: [{ date: '2024-01-01', label: 'x' }] }] },
+  { id: 'orphan', title: 'Chart whose table is not here', kind: 'series', chart: 'bar', pairedWith: 'gone', series: [{ name: 'n', points: [{ x: 1, y: 1 }] }] },
+  { id: 'n', title: 'Note', kind: 'text', text: 'hello' }] });
+const boxes = d => d.els.outSections.children;
+const shown = d => boxes(d).map(b => !b.cls.has('outviewhide'));
+
+test('view: the select is in the markup with Both, Tables and Charts; Both is the default and shows everything', async () => {
+  assert.match(index, /<select id="outView"[^>]*>\s*<option value="both">Both<\/option><option value="tables">Tables<\/option><option value="charts">Charts<\/option>/);
+  const { d, show } = await boot(); show(paired());
+  assert.deepStrictEqual(shown(d), [true, true, true, true, true, true]);
+});
+
+test('view: Tables hides a chart that has its table here; Charts hides a table that has its chart; single-form sections always stay', async () => {
+  const { d, sb, show } = await boot(); show(paired());
+  assert.strictEqual(sb.window.applyOutputView('tables'), 'tables');
+  assert.deepStrictEqual(shown(d), [true, false, true, true, true, true]);
+  assert.strictEqual(sb.window.applyOutputView('charts'), 'charts');
+  assert.deepStrictEqual(shown(d), [false, true, true, true, true, true]);
+  assert.strictEqual(sb.window.applyOutputView('nonsense'), 'charts', 'a bad value changes nothing');
+  assert.strictEqual(sb.window.applyOutputView('both'), 'both'); assert.deepStrictEqual(shown(d), Array(6).fill(true));
+});
+
+test('view: the select drives it, the choice stays for the next result, and it is independent of Hide / Show', async () => {
+  const { d, show } = await boot(); show(paired());
+  d.els.outView.value = 'charts'; for (const f of d.els.outView.listeners.change) f({});
+  assert.deepStrictEqual(shown(d), [false, true, true, true, true, true]);
+  show(paired()); assert.deepStrictEqual(shown(d), [false, true, true, true, true, true], 'kept for a new result');
+  boxes(d)[1].children[0].children[1].click();   // Hide the chart: the view class is untouched
+  assert.deepStrictEqual(shown(d), [false, true, true, true, true, true]);
+});
+
+test('view: a result with no sections or without charts is not changed by the switch; no storage', async () => {
+  const { d, sb, show } = await boot(); show(result()); sb.window.applyOutputView('charts');
+  assert.deepStrictEqual(shown(d), [true, true]);
+  const block = index.slice(index.indexOf('<!-- BEGIN:output -->'), index.indexOf('<!-- END:output -->'));
+  assert.doesNotMatch(block.slice(block.indexOf('applyOutputView')), /localStorage|sessionStorage/);
+});
