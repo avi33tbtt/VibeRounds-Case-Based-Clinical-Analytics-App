@@ -18,7 +18,14 @@ header h1 { font-size:16px; margin:0 auto 0 0; }
 .hidden { display:none !important; }
 label.mode { font-size:12px; color:var(--muted); }
 select, button, input, textarea { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); padding:var(--space-1) var(--space-2); }
-button { cursor:pointer; } button:hover { border-color:var(--accent); background:var(--accent-tint); }
+button, select, input:not([type="checkbox"]):not([type="radio"]) { min-height:36px; }
+button { cursor:pointer; padding:var(--space-1) var(--space-3); } button:hover:not(:disabled) { border-color:var(--accent); background:var(--accent-tint); }
+button.btn-primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
+button.btn-primary:hover:not(:disabled) { background:var(--accent-hover); border-color:var(--accent-hover); }
+button.btn-danger { color:var(--bad); border-color:var(--bad); }
+button.btn-danger:hover:not(:disabled) { background:var(--bad); border-color:var(--bad); color:var(--panel); }
+button:disabled { opacity:.5; cursor:default; }
+#tab-output button.btn-primary { border-color:var(--accent); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 nav.tabs { display:flex; flex-wrap:wrap; gap:2px; padding:6px 16px 0; background:var(--panel); border-bottom:1px solid var(--line); }
 nav.tabs button { border:0; border-bottom:3px solid transparent; border-radius:0; background:none; padding:8px 12px; color:var(--muted); }
@@ -28,6 +35,7 @@ section.tab { background:var(--panel); border:1px solid var(--line); border-radi
 section.tab h2 { margin:0 0 8px; font-size:16px; }
 .muted { color:var(--muted); }
 .note { background:var(--bg); border:1px dashed var(--line); border-radius:var(--radius-sm); padding:10px var(--space-3); color:var(--muted); }
+@media (max-width: 600px), (pointer: coarse) { button, select, input:not([type="checkbox"]):not([type="radio"]) { min-height:44px; } }
 @media (max-width: 600px) { header, main { padding-left:10px; padding-right:10px; } nav.tabs button { padding:10px 8px; } }
 </style>
 </head>
@@ -71,7 +79,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <h3>Initialize schema</h3>
   <p class="muted">Creates the tables and locks the read-only role. Needs the import password, which stays in this page only.</p>
   <label>Import password <input id="connPw" type="password" autocomplete="off"></label>
-  <button id="connInit" type="button">Initialize schema</button>
+  <button id="connInit" class="btn-primary" type="button">Initialize schema</button>
   <span id="connMsg" role="status" class="muted"></span>
   <h3>Contents</h3>
   <button id="connRefresh" type="button">Refresh</button>
@@ -176,7 +184,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <p><label>File <input type="file" id="impFile" accept=".json,.ndjson,.jsonl,application/json"></label></p>
   <p><label>Batch name <input id="impBatch" maxlength="30" placeholder="letters, digits, underscore (max 30)"></label></p>
   <p><label>Import password <input id="impPw" type="password" autocomplete="off"></label></p>
-  <button id="impGo" type="button" disabled>Import</button>
+  <button id="impGo" class="btn-primary" type="button" disabled>Import</button>
   <span id="impMsg" role="status" class="muted"></span>
   <p id="impResult" class="muted"></p>
   <h3>Synthetic data</h3>
@@ -391,7 +399,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label>Has dates <select id="exHasDates"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
     <label>Has codes <select id="exHasCodes"><option value="">Any</option><option value="true">Yes</option><option value="false">No</option></select></label>
     <label>Sort <select id="exSort"><option value="">Patient id</option><option value="richness">Richness (most records first)</option></select></label>
-    <button id="exSearch" type="button">Search</button>
+    <button id="exSearch" class="btn-primary" type="button">Search</button>
   </div>
   <p id="exMsg" class="muted" role="status">Choose a scope to list patients.</p>
   <p id="exHint" class="muted">Select a patient row (click, tap, Enter or Space) to preview the record. Escape closes the preview.</p>
@@ -421,7 +429,6 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 .exdrawer button[aria-selected="true"] { border-color:var(--accent); font-weight:600; }
 #exBody tr { cursor:pointer; } #exBody tr:hover { background:var(--bg); }
 #tab-explorer input, #tab-explorer select, #tab-explorer button { border-color:var(--muted); }
-#tab-explorer button:disabled { border-style:dashed; cursor:default; }
 @media (prefers-color-scheme: dark) { .tl-condition { fill:#f85149; } .tl-medication { fill:#58a6ff; } .tl-lab { fill:#3fb950; } .tl-procedure { fill:#e3b341; } .tl-encounter { fill:#bc8cff; } .tl-immunization { fill:#39c5cf; } }
 @media (max-width: 600px), (pointer: coarse) { #tab-explorer input, #tab-explorer select, #tab-explorer button { min-height:44px; min-width:44px; } #exTable th, #exTable td { padding:12px 8px; } }
 @media (max-width: 600px) { #tab-explorer { padding:10px; } #tab-explorer .exrow label { flex:1 1 140px; } #tab-explorer .exrow input, #tab-explorer .exrow select { width:100%; font-size:16px; } #exTimeline svg { min-width:560px; } }
@@ -603,7 +610,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label>Case set name <input id="bkName" maxlength="255" placeholder="for example Diabetes review"></label>
     <button id="bkSave" type="button" disabled>Save as new</button>
     <button id="bkUpdate" type="button" disabled>Save changes to loaded set</button>
-    <button id="bkClear" type="button" disabled>Clear basket</button>
+    <button id="bkClear" class="btn-danger" type="button" disabled>Clear basket</button>
   </div>
   <p id="bkMsg" class="muted" role="status"></p>
   <h3 class="bkh">Saved case sets</h3>
@@ -625,7 +632,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label>As-of date <input id="ctxAsOf" type="date"></label>
     <span id="ctxMode" class="chip" role="status">Mode: V2 Codes</span>
     <button id="ctxSave" type="button" disabled>Save context</button>
-    <button id="ctxClear" type="button" disabled>Clear saved context</button>
+    <button id="ctxClear" class="btn-danger" type="button" disabled>Clear saved context</button>
   </div>
   <p id="ctxMsg" class="muted" role="status">Load or save a case set to keep its context. The form still applies to this session.</p>
   <h3 class="bkh">Readiness</h3>
@@ -643,7 +650,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <div class="exrow">
     <button id="tpSuggest" type="button" disabled>Suggest templates</button>
     <label>Template <select id="tpSelect" disabled></select></label>
-    <button id="tpRun" type="button" disabled>Run template</button>
+    <button id="tpRun" class="btn-primary" type="button" disabled>Run template</button>
     <button id="tpRunV4" type="button" hidden>Run again in V4</button>
   </div>
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
@@ -812,7 +819,6 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 #llmRev, #llmEnr { overflow-wrap:anywhere; } #llmRvOut li, #llmRvSOut li, #llmEnOut li, #llmCmpOut li { margin-bottom:8px; } #llmRvOut li button { margin:4px 6px 0 0; } #llmRev [aria-invalid="true"] { border-color:var(--bad); border-width:2px; } #llmRev select, #llmEnr select { max-width:100%; }
 /* row I6b1: contrast, state and touch targets for the whole workspace tab */
 #tab-workspace input, #tab-workspace select, #tab-workspace textarea, #tab-workspace button { border-color:var(--muted); }
-#tab-workspace button:disabled { border-style:dashed; cursor:default; }
 #tab-workspace button[aria-pressed="true"], #tab-workspace button[aria-expanded="true"] { border-color:var(--accent); border-width:2px; font-weight:600; }
 .snitem, .bklist li, #bkLoaded { overflow-wrap:anywhere; }
 @media (max-width: 600px), (pointer: coarse) { #tab-workspace button, #tab-workspace select, #tab-workspace textarea, #tab-workspace input:not([type="checkbox"]), #basketChip { min-height:44px; min-width:44px; } #tab-workspace input[type="checkbox"] { width:24px; height:24px; } #basketChip { display:inline-flex; align-items:center; justify-content:center; } #bkTable th, #bkTable td { padding:10px 8px; } #bkTable td button { margin-bottom:4px; } }
@@ -2014,14 +2020,14 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <span id="outMeta" class="muted"></span> <span id="outEgress" class="chip" title="Whether any case data left this server for this result"></span>
     <label class="muted">View <select id="outView" aria-label="Show tables, charts or both"><option value="both">Both</option><option value="tables">Tables</option><option value="charts">Charts</option></select></label>
     <button id="outToggleAll" type="button">Hide all</button>
-    <button id="outDownload" type="button" disabled>Download JSON</button>
+    <button id="outDownload" class="btn-primary" type="button" disabled>Download JSON</button>
   </div>
   <div id="outNotes" class="note hidden"></div>
   <div id="outSections"></div>
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}
 /* row I6b4: mobile and accessibility, Output */
 #tab-output{overflow-wrap:anywhere} .outbody th,.outbody td{overflow-wrap:normal} .outhead strong{min-width:0} .outbody svg{display:block;min-width:480px} .outvals summary{cursor:pointer;padding:6px 0} .outsec.outviewhide{display:none}
-#tab-output button,#tab-output input{border-color:var(--muted)} #tab-output button:disabled{border-style:dashed;cursor:default}
+#tab-output button,#tab-output input{border-color:var(--muted)}
 @media (max-width:600px),(pointer:coarse){#tab-output button,#tab-output input[type="file"],.outvals summary{min-height:44px;min-width:44px}}
 @media (max-width:600px){#tab-output{padding:10px} #tab-output .exrow label{flex:1 1 100%;min-width:0} #tab-output input[type="file"]{width:100%;max-width:100%;min-width:0;font-size:16px}}</style>
 <script>
@@ -2333,7 +2339,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <label>Second case <select id="ccB" aria-label="Second case"></select></label>
     <label>Analytic <select id="ccId" aria-label="Analytic to compare"></select></label>
     <label>Mode <select id="ccMode" aria-label="Mode"></select></label>
-    <button id="ccRun" type="button" disabled>Compare the two cases</button>
+    <button id="ccRun" class="btn-primary" type="button" disabled>Compare the two cases</button>
   </div>
   <p id="ccMsg" class="muted" role="status">Add two cases to the basket to compare them.</p>
   <div id="ccOut" aria-live="polite"></div>
@@ -2344,7 +2350,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   <h2>Report</h2>
   <p class="muted noprint">The report is built from the result currently shown in the Output tab (run a template, or load an output file). Building it sends that result to this server only; nothing is stored.</p>
   <div class="exrow noprint">
-    <button id="repBuild" type="button">Build report from Output</button>
+    <button id="repBuild" class="btn-primary" type="button">Build report from Output</button>
     <button id="repPrint" type="button" disabled>Print</button>
     <button id="repHtml" type="button" disabled>Download HTML</button>
     <button id="repJson" type="button" disabled>Download JSON</button>
