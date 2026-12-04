@@ -5,7 +5,7 @@ Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Cli
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
 
 ## SNAPSHOT (update on every delivery)
-Done: 8 / 22 (built, untested). Next task: **U09**. Last zip: `ui-U08.zip`.
+Done: 9 / 22 (built, untested). Next task: **U10**. Last zip: `ui-U09.zip`.
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
@@ -60,7 +60,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [x] (built, untested) **U08 Next-step buttons.** After success show one button: import -> Explorer; add to basket -> Workspace; run -> Output; output -> Report. No automatic tab jumps unless one exists today. Test: `npm test`.
 
 ### Feedback while working
-- [ ] **U09 Busy bar.** In `api()`: for requests over 700 ms show a bottom bar with spinner, label by URL and elapsed time. Ref: `#vrBusy`, `#vr-ux-js`. Test: new `test/ui-busy.test.js`.
+- [x] (built, untested) **U09 Busy bar.** In `api()`: for requests over 700 ms show a bottom bar with spinner, label by URL and elapsed time. Ref: `#vrBusy`, `#vr-ux-js`. Test: new `test/ui-busy.test.js`.
 - [ ] **U10 Cancel and messages.** Cancel button using `AbortController` (not for imports or other writes); shared success/error message style for `role="status"` lines. Needs U09. Test: `node --test test/ui-busy.test.js`.
 
 ### Screens
@@ -80,6 +80,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [ ] **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
 
 ## LOG (newest first)
+- 2026-12-05 U09 built, untested: bottom busy bar for `api()` requests over 700 ms (`<script id="ui-busy">`, `test/ui-busy.test.js`). Direct `fetch` calls (report downloads) do not use it.
 - 2026-12-05 U08 built, untested: next-step buttons after import, add to basket, run and output (`<script id="ui-next">`). Existing automatic jump to Output after a template run is unchanged.
 - 2026-12-05 U07 built, untested: guide marks done and next steps from `/api/db-overview` patient count, `S.basket`, `S.result` and the report views; tests extended.
 - 2026-12-05 U06 built, untested: getting started card (`<script id="ui-guide">`) and `test/ui-guide.test.js`. Hiding is not remembered after reload because `ui-shell.test.js` forbids browser storage in `index.html`.
