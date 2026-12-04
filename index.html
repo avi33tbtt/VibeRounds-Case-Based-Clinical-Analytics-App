@@ -52,6 +52,10 @@ section.tab.page { background:none; border:0; border-radius:0; box-shadow:none; 
 .steps li.is-done strong::before { content:"\2713  "; color:var(--ok); }
 .steps li.is-next { border-color:var(--accent); background:var(--accent-tint); box-shadow:inset 0 0 0 1px var(--accent); }
 #guideCount { margin-left:auto; color:var(--muted); font-size:12px; }
+.busybar { position:fixed; left:0; right:0; bottom:0; z-index:50; display:flex; gap:var(--space-3); align-items:center; justify-content:center; padding:10px var(--space-4); background:var(--panel); border-top:2px solid var(--accent); box-shadow:var(--shadow-md); }
+.spinner { width:16px; height:16px; flex:none; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
 table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:var(--space-2) var(--space-3); border-bottom:1px solid var(--line); }
 .tbl th { font-size:12px; color:var(--muted); background:var(--bg); } .tbl tbody tr:last-child td { border-bottom:0; }
 .muted { color:var(--muted); }
@@ -197,6 +201,37 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
     document.addEventListener('result-ready', e => { show('nextOutput', !!e.detail); show('nextReport', !!e.detail); });
     watch('outFileMsg', n => { if (n.textContent && S.result) show('nextReport', true); });   // a saved output file was loaded
   });
+})();
+</script>
+<div id="busyBar" class="busybar noprint hidden"><span class="spinner" aria-hidden="true"></span><span id="busyLabel" role="status"></span><span id="busyTime" class="muted"></span></div>
+<script id="ui-busy">
+  // Busy bar: api() calls uiBusy(path) and then the returned function when the request ends. Shown only after 700 ms. The label comes from the path alone.
+var uiBusy = (function () {
+  const LABELS = [['/api/import-fhir', 'Importing data'], ['/api/init-schema', 'Initializing the database'], ['/api/ehr/', 'Working with the FHIR server'],
+    ['/api/synthetic/', 'Generating synthetic data'], ['/api/explorer/', 'Searching patients'], ['/api/case-analytics/', 'Running analytics'],
+    ['/api/templates', 'Working on templates'], ['/api/llm/', 'Waiting for the AI service'], ['/api/enrichment/', 'Working on enrichment'],
+    ['/api/case-drill', 'Reading source records'], ['/api/cases', 'Working with cases'], ['/api/db-', 'Reading the database']];
+  const label = path => (LABELS.find(l => String(path).startsWith(l[0])) || [0, 'Working'])[1];
+  const pending = new Set();
+  let tick = null;
+  function draw() {
+    const el = id => document.getElementById(id), bar = el('busyBar');
+    if (!bar || !bar.classList) return;
+    const r = [...pending].find(x => x.slow);   // the oldest slow request
+    bar.classList.toggle('hidden', !r);
+    if (!r) { if (tick !== null) { clearInterval(tick); tick = null; } el('busyLabel').textContent = ''; return; }
+    const text = label(r.path) + '...';
+    if (el('busyLabel').textContent !== text) el('busyLabel').textContent = text;
+    el('busyTime').textContent = Math.floor((Date.now() - r.start) / 1000) + ' s';
+    if (tick === null) tick = setInterval(draw, 1000);
+  }
+  return function (path) {
+    if (typeof setTimeout !== 'function') return () => {};
+    const r = { path, start: Date.now(), slow: false };
+    pending.add(r);
+    const wait = setTimeout(() => { r.slow = true; draw(); }, 700);
+    return () => { clearTimeout(wait); pending.delete(r); if (r.slow) draw(); };
+  };
 })();
 </script>
 <!-- BEGIN:connect -->
@@ -2813,12 +2848,15 @@ const $ = id => document.getElementById(id);
 async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { ...(opts.headers || {}) } };
   if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body); }
-  const res = await fetch(path, init);
-  let data = null; try { data = await res.json(); } catch (e) { /* not JSON */ }
-  // Only the sign-in gate's 401 (AUTH_REQUIRED) goes to /login; a wrong import password is also a 401 and must stay on the page.
-  if (res.status === 401 && data && data.code === 'AUTH_REQUIRED') { location.assign('/login'); throw new Error('Not signed in'); }
-  if (!res.ok) { const err = new Error((data && (data.error || data.message)) || `HTTP ${res.status}`); err.status = res.status; err.data = data; throw err; }
-  return data;
+  const stop = typeof uiBusy === 'function' ? uiBusy(path) : null;   // busy bar for slow requests
+  try {
+    const res = await fetch(path, init);
+    let data = null; try { data = await res.json(); } catch (e) { /* not JSON */ }
+    // Only the sign-in gate's 401 (AUTH_REQUIRED) goes to /login; a wrong import password is also a 401 and must stay on the page.
+    if (res.status === 401 && data && data.code === 'AUTH_REQUIRED') { location.assign('/login'); throw new Error('Not signed in'); }
+    if (!res.ok) { const err = new Error((data && (data.error || data.message)) || `HTTP ${res.status}`); err.status = res.status; err.data = data; throw err; }
+    return data;
+  } finally { if (stop) stop(); }
 }
 
 function showTab(name) {
