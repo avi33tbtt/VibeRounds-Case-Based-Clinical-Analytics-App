@@ -1,7 +1,10 @@
 'use strict';
 // Disease profile (tracker row IR12a; docs/REPORT-V2.md section 7). Pure data check: a profile says which template runs for a disease and which
 // latest values its report summary lists. It holds no thresholds, goals or code: any field not named here is refused (CD-8).
-//   profile = { key, title, template, summary: [{ name, when: [analytic], from: [{ analytic, values: [column], day: column | null }] }] }
+//   profile = { key, title, template, summary: [{ name, when: [analytic], from: [{ analytic, values: [column], day: column | null }] }],
+//               charts: [{ id, analytic, mode: 'V2' | 'V4', chart: 'line' | 'bar', value, unit, pairedWith }] }   (charts: row IR12c)
+// `charts`: the chart section `id` an analytic returns in that mode, with its drawn value and unit; a line needs V4 (dates), a bar V2 (no dates);
+// V1 draws nothing; the chart sits beside its table `pairedWith`, and its id starts with `<pairedWith>-chart` (docs/REPORT-V2.md sections 2 and 3).
 // `when`: the item is listed when one of these steps is planned. `from`: where the value is read, best source first.
 //   validateProfile(p, { templates })  -> { ok, errors }      loadProfiles()  -> [profile] (throws on an invalid file)
 // Self-test:  node disease-profile.js --selftest
@@ -21,7 +24,7 @@ function validateProfile(p, { templates = allTemplates() } = {}) {
   const errors = [], bad = m => errors.push(m);
   const only = (o, fields, where) => { for (const k of Object.keys(o)) if (!fields.includes(k)) bad(`${where} has a field that is not allowed: ${k}`); };
   if (!isObj(p)) return { ok: false, errors: ['a profile must be an object'] };
-  only(p, ['key', 'title', 'template', 'summary'], 'profile');
+  only(p, ['key', 'title', 'template', 'summary', 'charts'], 'profile');
   if (typeof p.key !== 'string' || !KEY.test(p.key)) bad('key must be lower case letters, digits and hyphens');
   if (!isText(p.title)) bad('title is required');
   const t = templates.get(p.template);
@@ -46,6 +49,26 @@ function validateProfile(p, { templates = allTemplates() } = {}) {
         if (!isList(s.values, 4) || !s.values.every(isText)) bad(`${src}.values must list 1 to 4 column names`);
         if (s.day !== null && !isText(s.day)) bad(`${src}.day must be a column name or null`);
       });
+    });
+  }
+  if (!isList(p.charts, 30)) bad('charts must be a list of 1 to 30 items');
+  else {
+    const seen = new Set();
+    p.charts.forEach((c, i) => {
+      const at = `charts[${i}]`;
+      if (!isObj(c)) return bad(`${at} must be an object`);
+      only(c, ['id', 'analytic', 'mode', 'chart', 'value', 'unit', 'pairedWith'], at);
+      if (!isText(c.id) || !KEY.test(c.id)) bad(`${at}.id must be lower case letters, digits and hyphens`);
+      if (!isText(c.analytic)) bad(`${at}.analytic is required`); else inTemplate(c.analytic, at);
+      if (c.mode !== 'V2' && c.mode !== 'V4') bad(`${at}.mode must be V2 or V4 (V1 draws no chart)`);
+      if (c.chart !== 'line' && c.chart !== 'bar') bad(`${at}.chart must be line or bar`);
+      else if ((c.chart === 'line') !== (c.mode === 'V4')) bad(`${at}: a line chart needs V4 (dates) and a bar chart V2 (no dates)`);
+      if (!isText(c.value)) bad(`${at}.value is required`);
+      if (!isText(c.unit)) bad(`${at}.unit is required`);
+      if (!isText(c.pairedWith) || !KEY.test(c.pairedWith)) bad(`${at}.pairedWith must name a table section`);
+      else if (typeof c.id === 'string' && !c.id.startsWith(`${c.pairedWith}-chart`)) bad(`${at}.id must start with ${c.pairedWith}-chart`);
+      const k = `${c.analytic}|${c.mode}|${c.id}`;
+      if (seen.has(k)) bad(`${at} repeats`); else seen.add(k);
     });
   }
   return { ok: errors.length === 0, errors };

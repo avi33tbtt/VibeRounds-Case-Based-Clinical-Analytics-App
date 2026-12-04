@@ -8,5 +8,18 @@
     {"name":"eGFR","when":["dm2-hba1c-control","htn-bp-control","dm2-htn-bundle"],"from":[{"analytic":"dm2-complications","values":["Latest eGFR"],"day":"eGFR date"},{"analytic":"dm2-safety","values":["Latest eGFR"],"day":"eGFR date"},{"analytic":"dm2-htn-bundle","values":["Latest eGFR"],"day":null},{"analytic":"htn-risk-followup","values":["Latest eGFR"],"day":null}]},
     {"name":"UACR (mg/g)","when":["dm2-hba1c-control","htn-bp-control","dm2-htn-bundle"],"from":[{"analytic":"dm2-complications","values":["Latest UACR (mg/g)"],"day":"UACR date"},{"analytic":"dm2-htn-bundle","values":["Latest UACR (mg/g)"],"day":null},{"analytic":"htn-risk-followup","values":["Latest UACR (mg/g)"],"day":null}]},
     {"name":"LDL (mg/dL)","when":["dm2-htn-bundle","htn-bp-control"],"from":[{"analytic":"dm2-htn-bundle","values":["Latest LDL (mg/dL)"],"day":null},{"analytic":"htn-risk-followup","values":["Latest LDL (mg/dL)"],"day":null}]}
+  ],
+  "charts": [
+    {"id":"detail-chart","analytic":"dm2-hba1c-control","mode":"V4","chart":"line","value":"HbA1c","unit":"%","pairedWith":"detail"},
+    {"id":"detail-chart","analytic":"dm2-hba1c-control","mode":"V2","chart":"bar","value":"HbA1c","unit":"%","pairedWith":"detail"},
+    {"id":"detail-chart-systolic","analytic":"htn-bp-control","mode":"V4","chart":"line","value":"systolic","unit":"mmHg","pairedWith":"detail"},
+    {"id":"detail-chart-diastolic","analytic":"htn-bp-control","mode":"V4","chart":"line","value":"diastolic","unit":"mmHg","pairedWith":"detail"},
+    {"id":"detail-chart-systolic","analytic":"htn-bp-control","mode":"V2","chart":"bar","value":"systolic","unit":"mmHg","pairedWith":"detail"},
+    {"id":"detail-chart-diastolic","analytic":"htn-bp-control","mode":"V2","chart":"bar","value":"diastolic","unit":"mmHg","pairedWith":"detail"},
+    {"id":"trend-chart-egfr","analytic":"dm2-htn-bundle","mode":"V4","chart":"line","value":"eGFR","unit":"mL/min/{1.73_m2}","pairedWith":"trend"},
+    {"id":"trend-chart-uacr","analytic":"dm2-htn-bundle","mode":"V4","chart":"line","value":"UACR","unit":"mg/g","pairedWith":"trend"},
+    {"id":"trend-chart-potassium","analytic":"dm2-htn-bundle","mode":"V4","chart":"line","value":"Potassium","unit":"mmol/L","pairedWith":"trend"},
+    {"id":"trend-chart-bmi","analytic":"dm2-htn-bundle","mode":"V4","chart":"line","value":"BMI","unit":"kg/m2","pairedWith":"trend"},
+    {"id":"trend-chart-weight","analytic":"dm2-htn-bundle","mode":"V4","chart":"line","value":"Body weight","unit":"kg","pairedWith":"trend"}
   ]
 }
