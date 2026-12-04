@@ -75,6 +75,14 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
 @media (max-width: 600px) { nav.tabs { flex-wrap:nowrap; overflow-x:auto; } nav.tabs button { flex:none; white-space:nowrap; } }
 @media (max-width: 600px) { header, main { padding-left:10px; padding-right:10px; } nav.tabs button { padding:10px 8px; } }
 </style>
+<style id="ui-fixes">
+/* U22 repeat: phone overflow and cramped controls found with real data. */
+#repView, #csView, #ccOut { overflow-x:auto; }
+#tab-compare label, #tab-report label { min-width:0; max-width:100%; } #ccId, #csId { max-width:100%; min-width:0; }
+.bklist button { white-space:nowrap; }
+#auTable td:last-child { min-width:240px; }
+@media (max-width: 600px), (pointer: coarse) { #repView summary, #csView summary { min-height:44px; line-height:44px; } }
+</style>
 </head>
 <body>
 <div class="banner">Prototype. Synthetic or de-identified, ethically approved and legally permitted data only. Not for clinical use.</div>
