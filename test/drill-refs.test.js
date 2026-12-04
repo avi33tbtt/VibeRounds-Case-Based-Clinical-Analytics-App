@@ -95,3 +95,29 @@ test('dm2-treatment V4 without ids gives no drill and no event ref; the SQL read
   assert.strictEqual(r.sections.find(s => s.kind === 'timeline').lanes[0].events[0].ref, undefined);
   assert.match(D.SQL.rx4, /array_agg\(fhir_resource_id ORDER BY prescribed_date, fhir_resource_id\)\)\[1:50\] AS ids FROM rx WHERE/);
 });
+
+// ---- IR6b3: dm2-screening V4 ----
+const scr = (code, last, ids, o = {}) => ({ patient_id: 'p1', code, n: (ids || []).length || 1, last, n_undated: 0, ...(ids ? { ids } : {}), ...o });
+const runS = rows => stub(rows).run({ analyticId: 'dm2-screening', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2024-07-01' });
+
+test('dm2-screening V4: item rows and last-recorded events carry the lab and procedure ids; the result validates', async () => {
+  const r = await runS({ sob4: [scr('9318-7', '2024-03-01', ['u1', 'u2']), scr('other', '2024-01-01', ['x1'])], spr4: [scr('274795007', '2024-02-01', ['pr1'])] });
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const detail = r.sections.find(s => s.id === 'detail'), tl = r.sections.find(s => s.kind === 'timeline');
+  assert.strictEqual(detail.rows.length, detail.drill.length);
+  const at = item => detail.drill[detail.rows.findIndex(x => x[0] === 'p1' && x[1] === item)];
+  assert.deepStrictEqual(at('UACR'), [{ resource: 'Observation', id: 'u1' }, { resource: 'Observation', id: 'u2' }]);
+  assert.deepStrictEqual(at('Retinal exam'), [{ resource: 'Procedure', id: 'pr1' }]);
+  assert.deepStrictEqual(at('eGFR'), []);
+  assert.ok(!JSON.stringify(r).includes('"x1"'), 'a record of another code is not referenced');
+  assert.deepStrictEqual(tl.lanes.map(l => [l.name, l.events[0].ref.map(x => x.id)]), [['UACR', ['u1', 'u2']], ['Retinal exam', ['pr1']]]);
+});
+
+test('dm2-screening V4 without ids, and V2, give no drill and no ref; the SQL reads ids from the scoped views, dated and cut at as-of', async () => {
+  let r = await runS({ sob4: [scr('9318-7', '2024-03-01', null)], spr4: [scr('274795007', '2024-02-01', null)] });
+  assert.strictEqual(r.sections.find(s => s.id === 'detail').drill, undefined);
+  assert.strictEqual(r.sections.find(s => s.kind === 'timeline').lanes[0].events[0].ref, undefined);
+  r = await stub({ sob2: [{ patient_id: 'p1', code: '9318-7', n: 1 }] }).run({ analyticId: 'dm2-screening', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2' });
+  assert.strictEqual(r.sections.find(s => s.id === 'detail').drill, undefined);
+  for (const k of ['sob4', 'spr4']) assert.match(D.SQL[k], /array_agg\(fhir_resource_id ORDER BY \w+, fhir_resource_id\) FILTER \(WHERE \w+ IS NOT NULL AND \(\$2::date IS NULL OR \w+::date <= \$2::date\)\)\)\[1:50\] AS ids FROM/);
+});
