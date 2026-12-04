@@ -711,6 +711,7 @@ const RULES = [
   ['DELETE', /^\/api\/cases\/([^/]+)$/, 'case.delete', 'case'],
   ['GET',    /^\/api\/cases\/([^/]+)$/, 'phi.case_view', 'phi', { query: true }],
   ['GET',    /^\/api\/cases\/([^/]+)\/readiness$/, 'case.readiness', 'access', { throttle: 30000 }],
+  ['POST',   /^\/api\/case-drill$/, 'phi.view', 'phi', { capture: 'drill' }],   // IR6a2: source records of a basket; the audit keeps counts only, never ref ids or case keys
   ['POST',   /^\/api\/case-analytics\/run$/, 'case.run', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/case-analytics\/compare$/, 'case.compare', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/case-analytics\/(?:multi|compare-cases)$/, 'case.run_multi', 'analytics', { capture: 'caserun' }],
@@ -752,6 +753,7 @@ const sqlInfo = (t, prefix) => typeof t === 'string' ? { [prefix]: clean(t.repla
 const CAPTURE = {
   analytic: b => ({ analytic: clean(b.id, 60), mode: clean(b.mode, 10), params: scalars(b.args), enrich: Array.isArray(b.enrich) ? b.enrich.slice(0, 8).map(x => clean(x, 10)).join(',') : undefined }),
   research: b => ({ params: scalars(b.spec) }),
+  drill: b => ({ mode: clean(b.mode, 10), cases: Array.isArray(b.cases) ? b.cases.length : undefined, refs: Array.isArray(b.refs) ? b.refs.length : undefined }),
   caserun: b => ({ analytic: clean(b.id, 60), mode: clean(b.mode, 10), params: scalars(b.args), cases: Array.isArray(b.cases) ? b.cases.length : undefined, enrich: Array.isArray(b.enrich) ? b.enrich.slice(0, 8).map(x => clean(x, 10)).join(',') : undefined }),
   sql: b => ({ mode: clean(b.mode, 10), ...sqlInfo(b.sql, 'sql'), question: clean(b.question, 200) }),
   explorev: b => ({ decision: clean(b.decision, 10), cases: Array.isArray(b.cases) ? b.cases.length : undefined, ...sqlInfo(b.sql, 'sql') }),
