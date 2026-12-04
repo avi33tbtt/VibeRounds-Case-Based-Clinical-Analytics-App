@@ -1,12 +1,13 @@
 'use strict';
 // Report charts (tracker row IR4a). Pure: no database, no network, no clock. Draws a Result `series` section as inline SVG for the exported
 // HTML (docs/REPORT-V2.md section 2). No script, no external file, every text escaped, a text alternative with the values.
-//   seriesHtml(section) -> text  (a <figure> with the SVG, or null when the section has nothing drawable)
+//   seriesHtml(section)   -> text  (a <figure> with the SVG, or null when the section has nothing drawable)
+//   timelineHtml(section) -> text  (row IR4b: lanes of dated events as inline SVG; at most 8 lanes and 500 events; null when nothing is drawable)
 // Limits as in the Output tab: at most 6 series, 2000 points per series. A point without a number y, or with an x that is neither a real
 // date nor a number (line chart), is counted, not drawn. A chart states no judgement: no band, target or colour means good or bad.
 // Self-test:  node report-charts.js --selftest
 
-const MAX_SERIES = 6, MAX_POINTS = 2000, MAX_BARS = 60, MAX_TEXT = 200;
+const MAX_SERIES = 6, MAX_POINTS = 2000, MAX_BARS = 60, MAX_TEXT = 200, MAX_LANES = 8, MAX_EVENTS = 500;
 const COLORS = ['#1f77b4', '#d95f02', '#1b9e77', '#7570b3', '#a6761d', '#666666'];
 const W = 640, H = 300, L = 56, R = 16, T = 16, B = 48;
 const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -75,13 +76,51 @@ function seriesHtml(sec) {
   return `<figure>${svg}${legend}${notes.length ? `<p class="note">${notes.map(esc).join(' ')}</p>` : ''}${text}</figure>`;
 }
 
-module.exports = { seriesHtml, MAX_SERIES, MAX_POINTS };
+// Row IR4b. Lanes of { name, events:[{ date, label }] }: one row per lane, one mark per event on a shared date axis. Events without a real date
+// are counted, not drawn. Marks carry no colour meaning; a timeline states no judgement (no early, late or overdue).
+function timelineHtml(sec) {
+  if (!sec || sec.kind !== 'timeline') return null;
+  const raw = Array.isArray(sec.lanes) ? sec.lanes.filter(l => l && Array.isArray(l.events)) : [];
+  let skipped = 0, left = MAX_EVENTS, cutEvents = 0;
+  const lanes = raw.slice(0, MAX_LANES).map(l => {
+    const ev = [];
+    for (const e of l.events) {
+      const d = e ? dayOf(e.date) : null;
+      if (d === null || typeof e.date !== 'string') { skipped++; continue; }
+      if (left <= 0) { cutEvents++; continue; }
+      left--; ev.push({ d, date: e.date, label: String(e.label ?? '') });
+    }
+    return { name: String(l.name ?? ''), ev };
+  }).filter(l => l.ev.length);
+  if (!lanes.length) return null;
+  const all = lanes.flatMap(l => l.ev), asOf = typeof sec.asOf === 'string' ? dayOf(sec.asOf) : null, ds = all.map(e => e.d).concat(asOf === null ? [] : [asOf]);   // the as-of date is always on the axis
+  let x0 = Math.min(...ds), x1 = Math.max(...ds); if (x0 === x1) { x0 -= 1; x1 += 1; }
+  const LL = 130, rowH = 30, w = W, h = T + lanes.length * rowH + 40, pw = w - LL - R, sx = d => LL + (d - x0) / (x1 - x0) * pw;
+  const rows = lanes.map((l, i) => {
+    const y = T + i * rowH + rowH / 2;
+    return `<line x1="${LL}" x2="${w - R}" y1="${y}" y2="${y}" stroke="#ddd"/><text x="${LL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="#222">${esc(l.name.slice(0, 22))}</text>`
+      + l.ev.map(e => `<circle cx="${sx(e.d).toFixed(1)}" cy="${y}" r="4" fill="#1f77b4"><title>${esc(`${l.name}: ${e.label}, ${e.date}`)}</title></circle>`).join('');
+  }).join('');
+  const base = T + lanes.length * rowH;
+  const mark = asOf !== null ? `<line x1="${sx(asOf).toFixed(1)}" x2="${sx(asOf).toFixed(1)}" y1="${T}" y2="${base}" stroke="#888" stroke-dasharray="4 3"/><text x="${sx(asOf).toFixed(1)}" y="${base + 28}" text-anchor="middle" font-size="11" fill="#444">as of ${esc(sec.asOf)}</text>` : '';
+  const label = `Timeline: ${sec.title}. ${lanes.length} lane(s), ${all.length} event(s).`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>${rows}<line x1="${LL}" x2="${w - R}" y1="${base}" y2="${base}" stroke="#888"/>`
+    + [x0, x1].map((d, i) => `<text x="${i ? w - R : LL}" y="${base + 14}" text-anchor="${i ? 'end' : 'start'}" font-size="11" fill="#444">${esc(dayText(d))}</text>`).join('') + `${mark}</svg>`;
+  const vals = all.length <= MAX_TEXT ? lanes.flatMap(l => l.ev.map(e => `${l.name}: ${e.label}, ${e.date}`)) : null;
+  const text = `<details><summary>Events as text</summary>${vals ? `<ul>${vals.map(v => `<li>${esc(v)}</li>`).join('')}</ul>` : `<p class="note">${esc(all.length)} events: too many to list here; they are in the JSON export.</p>`}</details>`;
+  const notes = [skipped ? `${skipped} event(s) without a real date were not drawn.` : '', raw.length > MAX_LANES ? `Only the first ${MAX_LANES} lanes are drawn.` : '', cutEvents ? `Only the first ${MAX_EVENTS} events are drawn.` : '',
+    sec.pairedWith ? 'The same dates are in the table of this section\'s pair.' : ''].filter(Boolean);
+  return `<figure>${svg}${notes.length ? `<p class="note">${notes.map(esc).join(' ')}</p>` : ''}${text}</figure>`;
+}
+
+module.exports = { seriesHtml, timelineHtml, MAX_SERIES, MAX_POINTS, MAX_LANES, MAX_EVENTS };
 
 if (require.main === module && process.argv.includes('--selftest')) {
   const assert = require('node:assert');
   const h = seriesHtml({ id: 'c', title: 'HbA1c <b>', kind: 'series', chart: 'line', unit: '%', series: [{ name: 'p1', points: [{ x: '2024-01-01', y: 9 }, { x: '2024-06-01', y: 8 }, { x: 'bad', y: 7 }] }] });
   assert.ok(h.includes('<svg') && h.includes('<polyline') && !h.includes('<script') && !h.includes('<b>') && h.includes('&lt;b&gt;'));
   assert.ok(h.includes('1 point(s) without')); assert.strictEqual(seriesHtml({ kind: 'series', series: [] }), null);
+  assert.ok(timelineHtml({ kind: 'timeline', title: 'T', lanes: [{ name: 'a', events: [{ date: '2024-01-01', label: 'x' }, { date: '2024-02-30', label: 'y' }] }] }).includes('1 event(s) without'));
   assert.ok(seriesHtml({ id: 'b', title: 'B', kind: 'series', chart: 'bar', series: [{ name: 'n', points: [{ x: '7', y: 2 }, { x: '8', y: 3 }] }] }).includes('<rect'));
   console.log('report-charts self-test: all checks passed');
 }

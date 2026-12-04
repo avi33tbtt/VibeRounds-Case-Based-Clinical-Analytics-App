@@ -3,7 +3,7 @@
 // into a report object, a JSON export and a self-contained HTML export (no scripts, no external files, every value escaped).
 //   assembleReport(result, { template? })  -> { title, status, mode, modeName, modeNote, asOf, cases, incomplete, summary, sections, skipped, notes, evidence, egress, prototypeNote }
 //   toJson(report)  -> text (pretty JSON of the whole report, every section in full)
-//   toHtml(report)  -> text (text, table and series sections drawn, series by `report-charts.js` (row IR4a); timeline and graph sections are named and left to the JSON export)
+//   toHtml(report)  -> text (text, table, series and timeline sections drawn, the last two by `report-charts.js` (rows IR4a, IR4b); graph sections are named and left to the JSON export)
 //   register(app)   -> POST /api/report (row E5b1a; mounted by row E5b1b) and POST /api/report/case-set (row H3b)
 //   assembleCaseSetReport({ multi, compare? }), caseSetToJson, caseSetToHtml (row H3a): a report for a basket of cases (see the block before `register`).
 // The Result already holds the template's layout order, so the order is kept. The `steps-not-run` table becomes `skipped`, so a report
@@ -36,7 +36,7 @@ function assembleReport(result, { template } = {}) {
 
 const toJson = report => JSON.stringify(report, null, 2);
 
-const { seriesHtml } = require('./report-charts');
+const { seriesHtml, timelineHtml } = require('./report-charts');
 const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const para = t => String(t).split('\n').map(l => `<p>${esc(l)}</p>`).join('');
 
@@ -47,7 +47,7 @@ function sectionHtml(s) {
     const rows = s.rows.slice(0, HTML_ROWS), more = s.rows.length - rows.length;
     return `<section>${head}<table><thead><tr>${s.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${more > 0 ? `<p class="note">${more} more row(s) are in the JSON export.</p>` : ''}</section>`;
   }
-  if (s.kind === 'series') { const fig = seriesHtml(s); if (fig) return `<section>${head}${fig}</section>`; }
+  if (s.kind === 'series' || s.kind === 'timeline') { const fig = s.kind === 'series' ? seriesHtml(s) : timelineHtml(s); if (fig) return `<section>${head}${fig}</section>`; }
   return `<section>${head}<p class="note">This ${esc(s.kind)} section is drawn in the Output tab and is in the JSON export; it is not drawn here.</p></section>`;
 }
 
