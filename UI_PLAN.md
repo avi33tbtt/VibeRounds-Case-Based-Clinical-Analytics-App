@@ -5,7 +5,7 @@ Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Cli
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
 
 ## SNAPSHOT (update on every delivery)
-Done: 12 / 22 (built, untested). Next task: **U13**. Last zip: `ui-U12.zip`.
+Done: 13 / 22 (built, untested). Next task: **U14**. Last zip: `ui-U13.zip`.
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
@@ -66,7 +66,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 ### Screens
 - [x] (built, untested) **U11 Connect tab.** Status card ("Connected", database, table count); "Initialize schema" folded under "Manage database"; hide zero-row table behind an empty state with "Import data" button; AI settings in a folded section. Needs U03. Test: `node --test test/connect-login.test.js`.
 - [x] (built, untested) **U12 Import layout.** Data notice and checkbox in one highlighted card; three folded sources (Demo data open, FHIR file, FHIR server); one shared batch name and password block above them. Test: `npm test`.
-- [ ] **U13 One-click demo.** "Load demo cases" button: generate the demo pack then import it, using the same checkbox and password checks; say what is missing next to the button. Needs U12. Test: new `test/ui-demo.test.js`.
+- [x] (built, untested) **U13 One-click demo.** "Load demo cases" button: generate the demo pack then import it, using the same checkbox and password checks; say what is missing next to the button. Needs U12. Test: new `test/ui-demo.test.js`.
 - [ ] **U14 Explorer auto-load.** Select the scope automatically when only one exists, search on scope or filter change and on Enter; put filters other than Scope and Search under "More filters". Test: `npm test`.
 - [ ] **U15 Explorer rows and empty states.** "Add" button in each row, visible selected state, loading and no-results messages, hide pager when one page. Keep the audit behaviour unchanged. Test: `npm test`.
 - [ ] **U16 Workspace sub-navigation.** Sticky links to Snapshot, Basket, Context, Run, AI; scroll to section. Test: `npm test`.
@@ -80,6 +80,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [ ] **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
 
 ## LOG (newest first)
+- 2026-12-05 U13 built, untested: "Load demo cases" button with missing-item message; `test/ui-demo.test.js`.
 - 2026-12-05 U12 built, untested: Import tab uses the page layout, one highlighted notice and checkbox card, shared batch and password card, three folded sources (Demo data open). Import result and next button sit below the sources.
 - 2026-12-05 U11 built, untested: Connect status chip, folded "Manage database" and AI settings, empty state with "Import data"; one test added to `connect-login.test.js`.
 - 2026-12-05 U10 built, untested: Cancel for slow reads only; shared success/error style for status lines, success style applied to Connect, AI settings and import messages.
