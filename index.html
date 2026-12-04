@@ -925,13 +925,16 @@ var uiBusy = (function () {
     <button id="bkClear" class="btn-danger" type="button" disabled>Clear basket</button>
   </div>
   <p id="bkMsg" class="muted" role="status"></p>
-  <h3 class="bkh">Saved case sets</h3>
+  <details id="wsSaved" class="wsfold">
+  <summary><h3 class="bkh">Saved case sets</h3></summary>
   <p id="bkSetsMsg" class="muted" role="status"></p>
   <div class="extable"><table id="bkTable">
     <thead><tr><th scope="col">Name</th><th scope="col">Scope</th><th scope="col">Cases</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
     <tbody id="bkBody"></tbody>
   </table></div>
-  <h3 id="wsContext" class="bkh" tabindex="-1">Case context</h3>
+  </details>
+  <details id="wsContext" class="wsfold">
+  <summary><h3 class="bkh">Case context</h3></summary>
   <p class="muted">Why you are looking at this case and which part of its history matters. Only filled fields are kept. The context is saved with the loaded case set; the analysis mode is the one chosen in the header.</p>
   <div class="exrow">
     <label>Reason for review <textarea id="ctxReason" rows="2" maxlength="1000"></textarea></label>
@@ -947,6 +950,7 @@ var uiBusy = (function () {
     <button id="ctxClear" class="btn-danger" type="button" disabled>Clear saved context</button>
   </div>
   <p id="ctxMsg" class="muted" role="status">Load or save a case set to keep its context. The form still applies to this session.</p>
+  </details>
   <h3 class="bkh">Readiness</h3>
   <div class="exrow"><button id="rdRefresh" type="button" disabled>Refresh readiness</button></div>
   <p id="rdMsg" class="muted" role="status">Load or save a case set to see which analyses can run.</p>
@@ -969,12 +973,14 @@ var uiBusy = (function () {
   <button id="nextOutput" class="hidden" type="button" data-go="output">Next: view Output</button>
   <div id="tpList" aria-live="polite"></div>
   <div id="tpAi" hidden>
-    <h4 class="bkh">AI template suggestions</h4>
+    <details id="tpAiFold" class="wsfold">
+    <summary><h4 class="bkh">AI template suggestions</h4></summary>
     <p class="muted">Only the words you type below, and the titles, conditions and analytic names of the templates, go to the AI model; no case data is sent. Do not type names, ids or other identifying details. A suggestion is a lead, not reviewed, and selects nothing until you click Use.</p>
     <label>Concepts (separate with commas, up to 10) <input id="tpAiConcepts" type="text" maxlength="400"></label>
     <div class="exrow"><button id="tpAiBtn" type="button" disabled>Recommend with AI</button></div>
     <p id="tpAiMsg" class="muted" role="status">Type a few concepts, for example: type 2 diabetes, hypertension.</p>
     <div id="tpAiOut" aria-live="polite"></div>
+  </details>
   </div>
   <div class="exrow">
     <button id="tpEdit" type="button" aria-expanded="false" aria-controls="tpEditor" disabled>Edit step settings of the selected template</button>
@@ -1042,7 +1048,8 @@ var uiBusy = (function () {
     </div>
   </div>
   <div id="llmExp" hidden>
-    <h4 class="bkh">AI case explorer</h4>
+    <details id="llmExpFold" class="wsfold">
+    <summary><h4 class="bkh">AI case explorer</h4></summary>
     <p class="muted">Rounds, one at a time. Each round starts from the latest result in the Output tab: you preview exactly what would be sent, then send that round. Consent applies to every round; nothing is sent without your click on Send round. AI answers can be wrong; check them against the record. A proposed next step runs only when you click it (a query is checked again on the server and runs read-only); its result goes to the Output tab and starts the next round's preview.</p>
     <div class="exrow">
       <label>Explorer mode <select id="llmXMode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
@@ -1060,9 +1067,11 @@ var uiBusy = (function () {
         <div class="exrow"><button id="llmXApprove" type="button" disabled>Approve and run on the basket</button><button id="llmXReject" type="button" disabled>Reject</button></div>
       </div>
     </div>
+  </details>
   </div>
   <div id="llmRev" hidden>
-    <h3 class="bkh">Code review: uncoded strings of the basket</h3>
+    <details id="llmRevFold" class="wsfold">
+    <summary><h3 class="bkh">Code review: uncoded strings of the basket</h3></summary>
     <p class="muted">Reads the basket on the server (no model, nothing sent): the record names that have no source code, with candidate codes from the reference data. Candidates are suggestions, not decisions.</p>
     <div class="exrow">
       <label>Domain <select id="llmRvDom"><option value="dx">Conditions</option><option value="rx">Medications</option><option value="ob">Observations</option><option value="pr">Procedures</option><option value="al">Allergies</option></select></label>
@@ -1095,9 +1104,11 @@ var uiBusy = (function () {
     </div>
     <p id="llmRvSMsg" class="muted" role="status" tabindex="-1">Stored decisions are shared by everyone who uses this database.</p>
     <div id="llmRvSOut"></div>
+  </details>
   </div>
   <div id="llmEnr" hidden>
-    <h3 class="bkh">Enrichment view: what V3 and V5 added</h3>
+    <details id="llmEnrFold" class="wsfold">
+    <summary><h3 class="bkh">Enrichment view: what V3 and V5 added</h3></summary>
     <p class="muted">Runs the problem list in V3 (no dates) or V5 (record dates) on the basket on the server (no model, nothing sent) and shows only the problems that were coded by approved enrichment. They are not source data; the source-coded problems stay in the normal views.</p>
     <div class="exrow">
       <label>Mode <select id="llmEnMode"><option value="v3">V3 (codes, no dates)</option><option value="v5">V5 (codes with record dates)</option></select></label>
@@ -1114,6 +1125,7 @@ var uiBusy = (function () {
     </div>
     <p id="llmCmpMsg" class="muted" role="status" tabindex="-1">Add a case to the basket to compare.</p>
     <div id="llmCmpOut"></div>
+  </details>
   </div>
 </div>
 </section>
@@ -1270,6 +1282,7 @@ var uiBusy = (function () {
   function setMode(m) { if (!MODES[m] || S.mode === m) return; S.mode = m; $('modeSelect').value = m; document.dispatchEvent(new CustomEvent('mode-changed', { detail: m })); }
   function fill(c) {
     c = c || {}; const w = c.window || {};
+    const fold = $('wsContext'); if (fold && Object.keys(c).some(k => k !== 'mode' && c[k] !== undefined && c[k] !== null && String(c[k]) !== '')) fold.open = true;   // a saved context is never hidden
     $('ctxReason').value = c.reason || ''; $('ctxIndex').value = c.indexEvent || ''; $('ctxConcepts').value = (c.focusConcepts || []).join(', ');
     $('ctxBefore').value = w.daysBefore === undefined ? '' : String(w.daysBefore); $('ctxAfter').value = w.daysAfter === undefined ? '' : String(w.daysAfter); $('ctxAsOf').value = c.asOf || '';
     if (c.mode) setMode(c.mode);
@@ -2323,8 +2336,11 @@ var uiBusy = (function () {
 <style>
 .wsnav { position:sticky; top:0; z-index:5; display:flex; gap:var(--space-2); overflow-x:auto; margin:0 0 var(--space-2); padding:var(--space-2) 0; background:var(--panel); border-bottom:1px solid var(--line); }
 .wsnav button { flex:none; }
+.wsfold > summary { cursor:pointer; min-height:36px; display:flex; align-items:center; gap:var(--space-2); }
+.wsfold > summary::before { content:"\25B8"; color:var(--accent); } .wsfold[open] > summary::before { content:"\25BE"; }
+.wsfold > summary h3, .wsfold > summary h4 { margin:0; }
 #wsSnapshot, #wsBasket, #wsContext, #wsRun, #llmPanel, #llmToggle { scroll-margin-top:64px; }
-@media (max-width: 600px), (pointer: coarse) { .wsnav button { min-height:44px; min-width:44px; } }
+@media (max-width: 600px), (pointer: coarse) { .wsnav button { min-height:44px; min-width:44px; } .wsfold > summary { min-height:44px; } }
 </style>
 <script id="ui-wsnav">
   // Workspace section links. They only scroll and move focus: the AI panel is never opened from here.
@@ -2338,7 +2354,9 @@ var uiBusy = (function () {
         if (b.dataset.ws === 'llmPanel' && (!to || to.hidden)) to = el('llmToggle');   // closed: go to its button
         if (!to) return;
         const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (to.focus) to.focus({ preventScroll: true });
+        if (to.tagName === 'DETAILS') to.open = true;
+        const f = to.tagName === 'DETAILS' ? to.querySelector('summary') : to;
+        if (f && f.focus) f.focus({ preventScroll: true });
         if (to.scrollIntoView) to.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
       });
     }
