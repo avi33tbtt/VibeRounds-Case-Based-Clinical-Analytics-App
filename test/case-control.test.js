@@ -53,7 +53,7 @@ test('V2 with thresholds off (default): counts and lowest/highest only, no goal 
   assert.strictEqual(r.sections[1].rows.find(x => x[0] === 'p1' && /systolic/.test(x[1])).at(-1), 'condition, no result');
   assert.strictEqual(r.sections[1].rows.find(x => x[0] === 'p2').at(-1), 'result, no condition');
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 1, 1, 0, 2], ['p2', 0, 0, 1, 0]]);
-  assert.match(r.notes[0], /^V2 uses codes only.*no "last" result.*OFF \(CD-8\).*demoThresholds/); assert.ok(r.notes.includes('p1: 2 result record(s) are in another unit or have none, so they are counted but not read.'));
+  assert.match(r.notes[0], /^V2 uses codes only.*no "last" result.*OFF \(CD-8\).*demo thresholds setting on/); assert.ok(r.notes.includes('p1: 2 result record(s) are in another unit or have none, so they are counted but not read.'));
   assert.ok(!JSON.stringify(r).includes('outsider') && !/goal met|poor/.test(JSON.stringify(r.sections)), 'no status without the switch');
 });
 
