@@ -826,7 +826,7 @@ Object.assign(THRESHOLDS, {
 const SBP = T.LABS.sbp, DBP = T.LABS.dbp, BP_IN = `code IN ('${SBP.code}', '${DBP.code}')`;   // dictionary constants only
 Object.assign(SQL, {
   bp2: `SELECT patient_id, code, code_system, unit, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${BP_IN} GROUP BY patient_id, code, code_system, unit, value ORDER BY patient_id, code, value ${LIMIT}`,
-  bp4: `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${BP_IN} GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, effective_date::date, code, value ${LIMIT}`
+  bp4: `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, (array_agg(fhir_resource_id ORDER BY fhir_resource_id))[1:50] AS ids FROM ob WHERE value IS NOT NULL AND ${BP_IN} GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, effective_date::date, code, value ${LIMIT}`
 });
 const BP_TITLE = 'Hypertension: blood pressure control';
 const round1 = v => Math.round(v * 10) / 10;
@@ -845,8 +845,8 @@ function bpStage(s, d) {
 }
 // Days that have both a systolic and a diastolic result (each day's results are already one mean per day), oldest first.
 function pairDays(rows, asOf) {
-  const s = seriesOf(rows, SBP, asOf), d = seriesOf(rows, DBP, asOf), dm = new Map(d.points.map(p => [p.d, p.v]));
-  const pairs = s.points.filter(p => dm.has(p.d)).map(p => ({ d: p.d, s: p.v, dd: dm.get(p.d) }));
+  const s = seriesOf(rows, SBP, asOf), d = seriesOf(rows, DBP, asOf), dm = new Map(d.points.map(p => [p.d, p.v])), dids = new Map(d.points.map(p => [p.d, p.ids]));
+  const pairs = s.points.filter(p => dm.has(p.d)).map(p => ({ d: p.d, s: p.v, dd: dm.get(p.d), ids: [...(p.ids || []), ...(dids.get(p.d) || [])] }));   // row IR6b6: ids of both records
   return { pairs, single: s.points.length + d.points.length - 2 * pairs.length, after: s.after + d.after, undated: s.undated + d.undated, otherUnit: s.otherUnit + d.otherUnit };
 }
 function bpTrend(pairs) {
@@ -929,11 +929,14 @@ async function bpV4(params, ctx) {
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem'));
   const obRows = await ctx.query(SQL.bp4), cut = obRows.length > MAX_ROWS, ob = group(capRows(obRows, notes, 'lab'));
   const complete = new Set([...ob.keys()].slice(0, -1));     // when the rows are cut off, only cases before the last patient are complete
-  const overview = [], detail = [], lineS = [], lineD = [];
+  const overview = [], detail = [], lineS = [], lineD = [], drill = [], ovDrill = [];
+  const pairRefs = p => refsOf('Observation', p.ids);   // row IR6b6: a pair names both records
   for (const id of ctx.cases) {
     const skipped = cut && !complete.has(id) && ob.has(id), P = skipped ? pairDays([], asOf) : pairDays(ob.get(id) || [], asOf), pr = P.pairs, l = pr[pr.length - 1] || null, last = pr.slice(-THRESHOLDS.bpMeanN);
-    for (const p of pr) detail.push([id, p.d, p.s, p.dd, ...(on ? [bpStage(p.s, p.dd), yn(atBpGoal(p.s, p.dd, goal))] : [])]);
-    if (pr.length) { lineS.push({ name: id, points: pr.map(p => ({ x: p.d, y: p.s })) }); lineD.push({ name: id, points: pr.map(p => ({ x: p.d, y: p.dd })) }); }
+    for (const p of pr) { detail.push([id, p.d, p.s, p.dd, ...(on ? [bpStage(p.s, p.dd), yn(atBpGoal(p.s, p.dd, goal))] : [])]); drill.push(pairRefs(p)); }
+    ovDrill.push(l ? pairRefs(l) : []);
+    const pt = (p, y) => ({ x: p.d, y, ...(p.ids.length ? { ref: pairRefs(p) } : {}) });
+    if (pr.length) { lineS.push({ name: id, points: pr.map(p => pt(p, p.s)) }); lineD.push({ name: id, points: pr.map(p => pt(p, p.dd)) }); }
     const row = [id, countHtn(codedRows(dx.get(id) || [])), pr.length, l ? l.d : null, l ? l.s : null, l ? l.dd : null,
       last.length ? round1(last.reduce((a, p) => a + p.s, 0) / last.length) : null, last.length ? round1(last.reduce((a, p) => a + p.dd, 0) / last.length) : null,
       bpTrend(pr), l && asOf ? daysBetween(l.d, asOf) : null, P.single, P.after, P.undated, P.otherUnit];
@@ -953,6 +956,8 @@ async function bpV4(params, ctx) {
     section('detail', 'Blood pressure by day', ['Case', 'Day', 'Systolic', 'Diastolic', ...(on ? ['Stage (demo)', 'At goal (demo)'] : [])], detail)
   ];
   if (lineS.length) sections.push(bpChart('systolic', 'line', lineS), bpChart('diastolic', 'line', lineD));
+  if (ovDrill.some(l => l.length)) sections[0].drill = ovDrill;   // IR6b6: one list of source records per row
+  if (drill.some(l => l.length)) sections[1].drill = drill;
   return { sections, notes };
 }
 
