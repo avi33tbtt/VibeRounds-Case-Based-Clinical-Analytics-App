@@ -570,6 +570,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       say(ex.total ? `${ex.total} patient(s) match.` : 'No patients match these filters.');
     } catch (e) { say(e.message, true); }
   }
+  // IR6c: the source-record panel opens a case here (the record preview of that patient).
+  window.openExplorerRecord = key => { const i = key.indexOf('/'); showTab('explorer'); return openPatient({ patientId: key.slice(i + 1) }, key.slice(0, i), null); };
   const search = () => { ex.offset = 0; ex.scope = $('exScope').value; return load(); };
   document.addEventListener('DOMContentLoaded', () => {
     $('exSearch').addEventListener('click', search);
@@ -2034,6 +2036,16 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const hash = typeof g.payloadHash === 'string' ? ' \u00b7 ' + g.payloadHash.slice(0, 12) : '';
     return `egress: case data sent (${(g.categories || []).join(', ')}; ${g.bytes} bytes${hash})`;
   }
+  // IR6c: rows, points and events that carry source references can be opened (click, Enter or Space). This part only announces the choice; the
+  // panel (PANEL:drill) asks the server. `opening` is set only while a run result is drawn, never for a loaded file or the Compare and Report drawers.
+  let opening = null;
+  function openable(node, ref, label) {
+    const refs = (Array.isArray(ref) ? ref : ref ? [ref] : []).filter(r => r && r.resource && r.id);
+    if (!opening || !refs.length) return;
+    const result = opening, open = () => document.dispatchEvent(new CustomEvent('drill-open', { detail: { refs, label, result, from: node } }));
+    node.setAttribute('tabindex', '0'); node.setAttribute('class', 'outopen'); node.setAttribute('aria-label', `${label}: show source records`);
+    node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  }
   // Series section (D8b): { kind:'series', chart:'line'|'bar', xLabel, yLabel, series:[{ name, points:[{ x, y }] }] }. Plain SVG, no library.
   const SVGNS = 'http://www.w3.org/2000/svg', PALETTE = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#0891b2'], DASH = ['', '6 3', '2 3', '8 3 2 3', '', '6 3'], MAXPTS = 2000;
   const sv = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs || {}) e.setAttribute(k, String(attrs[k])); if (text !== undefined) e.textContent = String(text); return e; };
@@ -2052,7 +2064,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     let skipped = 0, cut = 0;
     const data = list.slice(0, PALETTE.length).map((x, i) => {
       const pts = [];
-      for (const p of x.points) { if (!p || !num(p.y)) { skipped++; continue; } if (pts.length >= MAXPTS) { cut++; continue; } pts.push({ x: p.x, y: p.y }); }
+      for (const p of x.points) { if (!p || !num(p.y)) { skipped++; continue; } if (pts.length >= MAXPTS) { cut++; continue; } pts.push({ x: p.x, y: p.y, ref: p.ref }); }
       return { name: String(x.name === undefined ? 'Series ' + (i + 1) : x.name), pts, i };
     });
     const all = data.flatMap(d => d.pts);
@@ -2068,7 +2080,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const yp = v => T + ph - (v - y0) / (y1 - y0) * ph;
     let x0 = 0, x1 = 1; if (numeric) { x0 = Math.min(...all.map(xv)); x1 = Math.max(...all.map(xv)); if (x0 === x1) { x0 -= 1; x1 += 1; } }
     const xp = p => numeric ? L + (xv(p) - x0) / (x1 - x0) * pw : L + (cats.indexOf(String(p.x)) + 0.5) / cats.length * pw;
-    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': String(sec.title) + ' (' + kind + ' chart)' });
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: opening && data.some(d => d.pts.some(p => p.ref)) ? 'group' : 'img', 'aria-label': String(sec.title) + ' (' + kind + ' chart)' });
     svg.appendChild(sv('line', { x1: L, y1: T, x2: L, y2: T + ph, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
     svg.appendChild(sv('line', { x1: L, y1: T + ph, x2: L + pw, y2: T + ph, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
     for (let k = 0; k <= 4; k++) { const v = y0 + (y1 - y0) * k / 4, y = yp(v); svg.appendChild(sv('line', { x1: L, y1: y, x2: L + pw, y2: y, stroke: 'currentColor', 'stroke-opacity': 0.12 })); svg.appendChild(sv('text', { x: L - 4, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, fmt(v))); }
@@ -2081,11 +2093,11 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       const col = PALETTE[d.i], pts = kind === 'line' && numeric ? d.pts.slice().sort((a, c) => xv(a) - xv(c)) : d.pts;
       if (kind === 'line') {
         if (pts.length > 1) svg.appendChild(sv('polyline', { points: pts.map(p => xp(p).toFixed(1) + ',' + yp(p.y).toFixed(1)).join(' '), fill: 'none', stroke: col, 'stroke-width': 2, 'stroke-dasharray': DASH[d.i] }));
-        for (const p of pts) { const c = sv('circle', { cx: xp(p).toFixed(1), cy: yp(p.y).toFixed(1), r: 3, fill: col }); c.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); svg.appendChild(c); }
+        for (const p of pts) { const c = sv('circle', { cx: xp(p).toFixed(1), cy: yp(p.y).toFixed(1), r: 3, fill: col }); c.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); openable(c, p.ref, `${d.name}: ${p.x}, ${p.y}`); svg.appendChild(c); }
       } else {
         const bw = Math.max(2, pw / cats.length / (data.length + 1)), zero = yp(0);
         for (const p of pts) { const cx = L + (cats.indexOf(String(p.x)) + 0.5) / cats.length * pw, x = cx - bw * data.length / 2 + d.i * bw, y = yp(p.y);
-          const r = sv('rect', { x: x.toFixed(1), y: Math.min(y, zero).toFixed(1), width: bw.toFixed(1), height: Math.abs(zero - y).toFixed(1), fill: col }); r.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); svg.appendChild(r); }
+          const r = sv('rect', { x: x.toFixed(1), y: Math.min(y, zero).toFixed(1), width: bw.toFixed(1), height: Math.abs(zero - y).toFixed(1), fill: col }); r.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); openable(r, p.ref, `${d.name}: ${p.x}, ${p.y}`); svg.appendChild(r); }
       }
     }
     b.appendChild(svg);
@@ -2101,7 +2113,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     let undated = 0, cut = 0;
     const L = raw.slice(0, MAXLANES).map((l, i) => {
       const ev = [];
-      for (const e of l.events) { const d = e && typeof e.date === 'string' ? dayOf(e.date) : null; if (d === null) { undated++; continue; } if (ev.length >= MAXEV) { cut++; continue; } ev.push({ d, date: e.date, label: String(e.label === undefined ? '' : e.label) }); }
+      for (const e of l.events) { const d = e && typeof e.date === 'string' ? dayOf(e.date) : null; if (d === null) { undated++; continue; } if (ev.length >= MAXEV) { cut++; continue; } ev.push({ d, date: e.date, label: String(e.label === undefined ? '' : e.label), ref: e.ref }); }
       return { name: String(l.name === undefined ? 'Lane ' + (i + 1) : l.name), ev, i };
     });
     if (raw.length > MAXLANES) b.appendChild(el('p', `Only the first ${MAXLANES} lanes are drawn.`, 'muted'));
@@ -2112,12 +2124,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       const days = all.map(e => e.d).concat(asOf === null ? [] : [asOf]);
       let d0 = Math.min(...days), d1 = Math.max(...days); if (d0 === d1) { d0 -= 1; d1 += 1; }
       const W = 640, LM = 120, RM = 14, TM = 10, ROW = 30, H = TM + L.length * ROW + 30, pw = W - LM - RM, xp = d => LM + (d - d0) / (d1 - d0) * pw;
-      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': String(sec.title) + (L.length > 1 ? ' (swimlane)' : ' (timeline)') });
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: opening && all.some(e => e.ref) ? 'group' : 'img', 'aria-label': String(sec.title) + (L.length > 1 ? ' (swimlane)' : ' (timeline)') });
       for (const l of L) {
         const y = TM + l.i * ROW + ROW / 2, col = PALETTE[l.i];
         svg.appendChild(sv('line', { x1: LM, y1: y, x2: LM + pw, y2: y, stroke: 'currentColor', 'stroke-opacity': 0.15 }));
         svg.appendChild(sv('text', { x: LM - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, l.name.length > 18 ? l.name.slice(0, 17) + '\u2026' : l.name));
-        for (const e of l.ev) { const c = sv('circle', { cx: xp(e.d).toFixed(1), cy: y, r: 5, fill: col }); c.appendChild(sv('title', {}, `${l.name}: ${e.date}${e.label ? ': ' + e.label : ''}`)); svg.appendChild(c); }
+        for (const e of l.ev) { const c = sv('circle', { cx: xp(e.d).toFixed(1), cy: y, r: 5, fill: col }); c.appendChild(sv('title', {}, `${l.name}: ${e.date}${e.label ? ': ' + e.label : ''}`)); openable(c, e.ref, `${l.name}: ${e.date}`); svg.appendChild(c); }
       }
       const ay = TM + L.length * ROW;
       svg.appendChild(sv('line', { x1: LM, y1: ay, x2: LM + pw, y2: ay, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
@@ -2138,7 +2150,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       for (const c of sec.cols) { const h = el('th', c); h.setAttribute('scope', 'col'); hr.appendChild(h); }
       th.appendChild(hr); t.appendChild(th);
       const tb = el('tbody');
-      for (const row of sec.rows || []) { const tr = el('tr'); for (const v of row) tr.appendChild(el('td', cell(v))); tb.appendChild(tr); }
+      (sec.rows || []).forEach((row, i) => { const tr = el('tr'); for (const v of row) tr.appendChild(el('td', cell(v))); openable(tr, Array.isArray(sec.drill) ? sec.drill[i] : null, `${sec.title}, row ${i + 1}`); tb.appendChild(tr); });
       t.appendChild(tb); b.appendChild(t);
       b.setAttribute('tabindex', '0'); b.setAttribute('role', 'region'); b.setAttribute('aria-label', `Table: ${sec.title}`);   // a wide table can be scrolled by keyboard
       if (!(sec.rows || []).length) b.appendChild(el('p', 'No rows.', 'muted'));
@@ -2185,6 +2197,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const notes = Array.isArray(result.notes) ? result.notes : [];
     for (const n of notes) $('outNotes').appendChild(el('div', n));
     $('outNotes').classList.toggle('hidden', notes.length === 0);
+    if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('drill-close'));
+    opening = source === 'file' || !['v1', 'v2', 'v4'].includes(result.mode) ? null : result;
     for (const s of result.sections) {
       const box = el('div', undefined, 'outsec'), head = el('div', undefined, 'outhead'), btn = el('button', 'Hide');
       const name = el('strong', s.title); name.setAttribute('role', 'heading'); name.setAttribute('aria-level', '3');
@@ -2193,6 +2207,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       const rec = { btn, b, box, shown: true, title: s.title, id: s.id, kind: s.kind, pairedWith: s.pairedWith }; current.push(rec);
       btn.addEventListener('click', () => { rec.shown = !rec.shown; setShown(rec, b, rec.shown); });
     }
+    opening = null;
     $('outToggleAll').textContent = 'Hide all'; $('outToggleAll').disabled = current.length === 0; $('outDownload').disabled = false;
     window.applyOutputView();
     return true;
@@ -2256,6 +2271,59 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </script>
 </section>
 <!-- END:output -->
+<!-- PANEL:drill -->
+<aside id="drPanel" class="drpanel" aria-label="Source records" hidden>
+  <div class="exrow"><strong id="drTitle">Source records</strong><button id="drClose" type="button">Close</button></div>
+  <p id="drMsg" class="muted" role="status"></p>
+  <div class="extable"><table aria-label="Source records"><thead><tr id="drHead"></tr></thead><tbody id="drBody"></tbody></table></div>
+  <div id="drNotes" class="muted"></div>
+</aside>
+<style>
+.drpanel { position:fixed; right:8px; bottom:8px; width:min(640px, calc(100vw - 16px)); max-height:70vh; overflow:auto; z-index:20; border:1px solid var(--muted); border-radius:8px; padding:10px 12px; background:var(--panel); }
+.drpanel th, .drpanel td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); } .drpanel button { min-height:44px; min-width:44px; } .outopen { cursor:pointer; }
+</style>
+<script>
+(() => {
+  'use strict';
+  // IR6c: opens the source records of a row or point (POST /api/case-drill, audited as a patient-data read). Text only; nothing is stored.
+  const st = { token: 0, from: null };
+  const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); return e; };
+  const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const wipe = () => { clear($('drHead')); clear($('drBody')); clear($('drNotes')); };
+  function close(back) {
+    st.token++; wipe(); $('drMsg').textContent = ''; $('drPanel').hidden = true;
+    const f = st.from; st.from = null; if (back && f && f.focus) f.focus();
+  }
+  async function open(d) {
+    const t = ++st.token, keys = S.basket.slice(), idOf = k => k.slice(k.indexOf('/') + 1), sc = (d.result && d.result.scope) || {}, cases = sc.cases || [];
+    wipe(); st.from = d.from || null; $('drPanel').hidden = false; $('drTitle').textContent = 'Source records: ' + d.label; if ($('drClose').focus) $('drClose').focus();
+    if (!cases.length || cases.some(c => !keys.some(k => idOf(k) === c))) { $('drMsg').textContent = 'The basket no longer holds the cases of this result. Run it again to open source records.'; return; }
+    $('drMsg').textContent = 'Loading...';
+    try {
+      const body = { cases: keys, mode: d.result.mode, refs: d.refs.slice(0, 200) }; if (sc.asOf) body.context = { asOf: sc.asOf };
+      const r = (await api('/api/case-drill', { method: 'POST', body })).result;
+      if (t !== st.token) return;                 // stale reply: closed, replaced or the basket changed
+      const head = $('drHead'); for (const c of r.cols.concat('Explorer')) { const th = el('th', c); th.setAttribute('scope', 'col'); head.appendChild(th); }
+      for (const row of r.rows) {
+        const tr = el('tr'), m = /^CASE-(\d+)$/.exec(row[0]), key = m ? keys[Number(m[1]) - 1] : undefined;
+        row.forEach((v, i) => tr.appendChild(el('td', i === 0 && key ? `${v} (${idOf(key)})` : v === null || v === undefined ? '' : v)));
+        const td = el('td'); if (key) { const b = el('button', 'Open record'); b.type = 'button'; b.addEventListener('click', () => { close(false); return window.openExplorerRecord(key); }); td.appendChild(b); }
+        tr.appendChild(td); $('drBody').appendChild(tr);
+      }
+      for (const n of r.notes || []) $('drNotes').appendChild(el('div', n));
+      $('drMsg').textContent = r.rows.length ? `${r.rows.length} record(s).` : 'No source records found.';
+    } catch (e) { if (t === st.token) $('drMsg').textContent = e.message; }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('drClose').addEventListener('click', () => close(true));
+    $('drPanel').addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
+    $('tabBar').addEventListener('click', () => close(false));
+    document.addEventListener('drill-open', e => open(e.detail));
+    for (const name of ['drill-close', 'result-ready', 'basket-changed']) document.addEventListener(name, () => close(false));
+  });
+})();
+</script>
+<!-- /PANEL:drill -->
 <!-- BEGIN:compare -->
 <section class="tab" id="tab-compare" role="tabpanel" hidden>
   <h2>Compare</h2>
