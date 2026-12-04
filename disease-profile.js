@@ -2,7 +2,10 @@
 // Disease profile (tracker row IR12a; docs/REPORT-V2.md section 7). Pure data check: a profile says which template runs for a disease and which
 // latest values its report summary lists. It holds no thresholds, goals or code: any field not named here is refused (CD-8).
 //   profile = { key, title, template, summary: [{ name, when: [analytic], from: [{ analytic, values: [column], day: column | null }] }],
+//               drillCodes: [{ analytic, resource, system, code, source }],
 //               charts: [{ id, analytic, mode: 'V2' | 'V4', chart: 'line' | 'bar', value, unit, pairedWith }] }   (charts: row IR12c)
+// `drillCodes` (row IR12d): the codes a drill shows for the analytic, with where the app defines them: `terminology:LABS.<key>` or `sql:<key>` (a query in
+// case-dm-htn.js). No name or display field: names are added only after the repo owner confirms them (docs/IR9-NAMES.md, none confirmed yet).
 // `charts`: the chart section `id` an analytic returns in that mode, with its drawn value and unit; a line needs V4 (dates), a bar V2 (no dates);
 // V1 draws nothing; the chart sits beside its table `pairedWith`, and its id starts with `<pairedWith>-chart` (docs/REPORT-V2.md sections 2 and 3).
 // `when`: the item is listed when one of these steps is planned. `from`: where the value is read, best source first.
@@ -24,7 +27,7 @@ function validateProfile(p, { templates = allTemplates() } = {}) {
   const errors = [], bad = m => errors.push(m);
   const only = (o, fields, where) => { for (const k of Object.keys(o)) if (!fields.includes(k)) bad(`${where} has a field that is not allowed: ${k}`); };
   if (!isObj(p)) return { ok: false, errors: ['a profile must be an object'] };
-  only(p, ['key', 'title', 'template', 'summary', 'charts'], 'profile');
+  only(p, ['key', 'title', 'template', 'summary', 'charts', 'drillCodes'], 'profile');
   if (typeof p.key !== 'string' || !KEY.test(p.key)) bad('key must be lower case letters, digits and hyphens');
   if (!isText(p.title)) bad('title is required');
   const t = templates.get(p.template);
@@ -68,6 +71,22 @@ function validateProfile(p, { templates = allTemplates() } = {}) {
       if (!isText(c.pairedWith) || !KEY.test(c.pairedWith)) bad(`${at}.pairedWith must name a table section`);
       else if (typeof c.id === 'string' && !c.id.startsWith(`${c.pairedWith}-chart`)) bad(`${at}.id must start with ${c.pairedWith}-chart`);
       const k = `${c.analytic}|${c.mode}|${c.id}`;
+      if (seen.has(k)) bad(`${at} repeats`); else seen.add(k);
+    });
+  }
+  if (!isList(p.drillCodes, 60)) bad('drillCodes must be a list of 1 to 60 items');
+  else {
+    const seen = new Set();
+    p.drillCodes.forEach((c, i) => {
+      const at = `drillCodes[${i}]`;
+      if (!isObj(c)) return bad(`${at} must be an object`);
+      only(c, ['analytic', 'resource', 'system', 'code', 'source'], at);
+      if (!isText(c.analytic)) bad(`${at}.analytic is required`); else inTemplate(c.analytic, at);
+      if (!['Observation', 'Condition', 'MedicationRequest', 'Procedure'].includes(c.resource)) bad(`${at}.resource is not a known record type`);
+      if (!['LOINC', 'SNOMED CT', 'RxNorm'].includes(c.system)) bad(`${at}.system must be LOINC, SNOMED CT or RxNorm`);
+      if (typeof c.code !== 'string' || !/^[0-9]{1,10}(-[0-9])?$/.test(c.code)) bad(`${at}.code must be digits (a LOINC code has one check digit)`);
+      if (typeof c.source !== 'string' || !/^(terminology:[A-Z_]+\.[a-z0-9_]+|sql:[a-z0-9]+)$/.test(c.source)) bad(`${at}.source must be terminology:<TABLE>.<key> or sql:<key>`);
+      const k = `${c.analytic}|${c.code}`;
       if (seen.has(k)) bad(`${at} repeats`); else seen.add(k);
     });
   }

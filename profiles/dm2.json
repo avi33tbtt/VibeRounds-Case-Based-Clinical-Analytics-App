@@ -10,5 +10,10 @@
   "charts": [
     {"id":"detail-chart","analytic":"dm2-hba1c-control","mode":"V4","chart":"line","value":"HbA1c","unit":"%","pairedWith":"detail"},
     {"id":"detail-chart","analytic":"dm2-hba1c-control","mode":"V2","chart":"bar","value":"HbA1c","unit":"%","pairedWith":"detail"}
+  ],
+  "drillCodes": [
+    {"analytic":"dm2-hba1c-control","resource":"Observation","system":"LOINC","code":"4548-4","source":"terminology:LABS.hba1c"},
+    {"analytic":"dm2-complications","resource":"Observation","system":"LOINC","code":"33914-3","source":"terminology:LABS.egfr"},
+    {"analytic":"dm2-complications","resource":"Observation","system":"LOINC","code":"9318-7","source":"sql:uc4"}
   ]
 }
