@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['tpSuggest', 'tpSelect', 'tpRun', 'tpMsg', 'tpList', 'tpEdit', 'tpEditor'];
+const IDS = ['tpSuggest', 'tpSelect', 'tpRun', 'tpMsg', 'tpList', 'tpEdit', 'tpEditor', 'tpRunV4'];
 
 function makeDom() {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], attrs: {}, listeners: {}, setAttribute(k, x) { this.attrs[k] = x; },
