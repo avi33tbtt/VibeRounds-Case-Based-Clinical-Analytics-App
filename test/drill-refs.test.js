@@ -121,3 +121,44 @@ test('dm2-screening V4 without ids, and V2, give no drill and no ref; the SQL re
   assert.strictEqual(r.sections.find(s => s.id === 'detail').drill, undefined);
   for (const k of ['sob4', 'spr4']) assert.match(D.SQL[k], /array_agg\(fhir_resource_id ORDER BY \w+, fhir_resource_id\) FILTER \(WHERE \w+ IS NOT NULL AND \(\$2::date IS NULL OR \w+::date <= \$2::date\)\)\)\[1:50\] AS ids FROM/);
 });
+
+// ---- IR6b4: dm2-safety V4 ----
+const runSafe = (rows, params) => stub(rows).run({ analyticId: 'dm2-safety', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2024-07-01', params });
+const SAFE = () => ({
+  rx4: [rxRow(T.MEDICATIONS.metformin.code, '2023-01-01', '2024-06-20', ['m1', 'm2']), rxRow(T.MEDICATIONS.insulin_glargine.code, '2024-01-01', '2024-06-25', ['i1'])],
+  egd4: [{ patient_id: 'p1', v: 55, d: '2024-05-01', id: 'e1' }],
+  ob4: [ob(7, { d: '2024-06-01', ids: ['h1'] }), ob(9, { d: '2023-01-01', ids: ['hold'] })],
+  pt4: [{ patient_id: 'p1', birth: '1940-01-01' }]
+});
+
+test('dm2-safety V4: drug rows carry prescription ids; each check names the records it read; the result validates', async () => {
+  const r = await runSafe(SAFE(), { demoThresholds: true });
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const detail = r.sections.find(s => s.id === 'detail'), checks = r.sections.find(s => s.id === 'checks');
+  assert.strictEqual(detail.rows.length, detail.drill.length);
+  const dr = cls => detail.drill[detail.rows.findIndex(x => x[0] === 'p1' && x[1] === cls)].map(x => x.id);
+  assert.deepStrictEqual(dr('metformin'), ['m1', 'm2']); assert.deepStrictEqual(dr('insulin'), ['i1']);
+  assert.strictEqual(checks.rows.length, checks.drill.length);
+  const ck = name => checks.drill[checks.rows.findIndex(x => x[0] === 'p1' && x[1] === name)].map(x => x.id);
+  assert.deepStrictEqual(ck('Metformin and eGFR'), ['m1', 'm2', 'e1']);
+  assert.deepStrictEqual(ck('Hypoglycaemia risk'), ['i1', 'h1']);
+  assert.deepStrictEqual(ck('Sulfonylurea with CKD'), [], 'no sulfonylurea recorded, so no record was read');
+});
+
+test('dm2-safety V4 with thresholds off has drill on the drug rows only; without ids there is none; eGFR query reads the id from the scoped view', async () => {
+  const off = await runSafe(SAFE());
+  assert.ok(off.sections.find(s => s.id === 'detail').drill && !off.sections.some(s => s.id === 'checks'));
+  const bare = await runSafe({ rx4: [{ patient_id: 'p1', code: T.MEDICATIONS.metformin.code, first: '2023-01-01', last: '2024-06-20', n: 1 }] });
+  assert.strictEqual(bare.sections.find(s => s.id === 'detail').drill, undefined);
+  assert.match(D.SQL.egd4, /AS d, fhir_resource_id AS id FROM ob /);
+});
+
+test('dm2-safety V4: a check that stopped before reading a record names none (old drug records only)', async () => {
+  const rows = { ...SAFE(), rx4: [rxRow(T.MEDICATIONS.metformin.code, '2021-01-01', '2021-02-01', ['old1'])] };
+  const r = await runSafe(rows, { demoThresholds: true });
+  const checks = r.sections.find(s => s.id === 'checks');
+  assert.ok(checks.rows.length >= 3);
+  assert.ok(checks.rows.some(x => /not recorded recently/.test(x[3])), 'metformin not recent');
+  assert.ok(checks.drill ? checks.drill.every(l => l.length === 0) : true, 'no check reads a record');
+  assert.deepStrictEqual(r.sections.find(s => s.id === 'detail').drill[0].map(x => x.id), ['old1'], 'the drug row still names its own record');
+});
