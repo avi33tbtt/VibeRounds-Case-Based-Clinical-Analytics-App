@@ -99,6 +99,7 @@ function assembleResult(t, steps, { mode, ctx = {}, cases, runId } = {}, known =
   const done = steps.filter(s => s.status === 'done'), off = steps.filter(s => s.status !== 'done');
   const fill = { caseCount: String(cases.length), asOf: ctx.asOf || 'not set', mode: UP(mode), stepsRun: String(done.length), stepsSkipped: String(off.length) };
   const sections = [{ id: 'summary', title: t.title.slice(0, 200), kind: 'text', text: t.narrative.map(s => s.replace(/\{(\w+)\}/g, (_, k) => fill[k] ?? '')).join('\n') }];
+  sections.push(...require('./case-summary').glanceSections(steps, { mode, cases }));   // IR7: diabetes / hypertension reports only
   const order = [...t.layout.map(l => l.step), ...steps.map(s => s.index)].filter((x, i, a) => a.indexOf(x) === i), heading = new Map(t.layout.filter(l => l.title).map(l => [l.step, l.title]));
   for (const i of order) {
     const s = steps[i]; if (s.status !== 'done') continue;
