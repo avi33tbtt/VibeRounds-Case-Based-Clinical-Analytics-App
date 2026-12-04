@@ -639,9 +639,12 @@ var uiBusy = (function () {
 </script>
 <!-- END:import -->
 <!-- BEGIN:explorer -->
-<section class="tab" id="tab-explorer" role="tabpanel" hidden>
-  <h2>Patient Data Explorer</h2>
-  <p class="muted">Find and choose cases. Every list is recorded in the audit log as a patient-data read.</p>
+<section class="tab page" id="tab-explorer" role="tabpanel" hidden>
+  <div class="page-head">
+    <h2>Patient Data Explorer</h2>
+    <p>Find and choose cases. Every list is recorded in the audit log as a patient-data read.</p>
+  </div>
+  <div class="card">
   <div class="exrow">
     <label>Scope <select id="exScope"><option value="">Choose a batch or group</option></select></label>
     <label>Search <input id="exQ" type="search" maxlength="64" placeholder="id or text"></label>
@@ -659,6 +662,8 @@ var uiBusy = (function () {
     <label>Sort <select id="exSort"><option value="">Patient id</option><option value="richness">Richness (most records first)</option></select></label>
   </div>
   </details>
+  </div>
+  <div class="card">
   <p id="exMsg" class="muted" role="status">Choose a scope to list patients.</p>
   <p id="exHint" class="muted">Select a patient row (click, tap, Enter or Space) to preview the record. Escape closes the preview.</p>
   <p class="exrow"><span id="exListMsg" class="muted" role="status"></span><button id="listWorkspace" class="hidden" type="button" data-go="workspace">Next: open Case workspace</button></p>
@@ -668,6 +673,7 @@ var uiBusy = (function () {
     <tbody id="exBody"></tbody>
   </table></div>
   <div id="exPager" class="exrow hidden"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted" role="status"></span><button id="exNext" type="button" disabled>Next</button></div>
+  </div>
   <aside id="exDrawer" class="exdrawer" aria-label="Patient record preview" hidden>
     <div class="exrow"><strong id="exDrawerTitle">Patient</strong><button id="exClose" type="button">Close</button></div>
     <div class="exrow"><button id="exAdd" type="button" disabled>Add to basket</button><button id="exOpen" type="button" disabled>Open as single case</button><span id="exBasketMsg" class="muted" role="status"></span><button id="nextWorkspace" class="hidden" type="button" data-go="workspace">Next: open Case workspace</button></div>
@@ -909,8 +915,11 @@ var uiBusy = (function () {
 </script>
 <!-- END:explorer -->
 <!-- BEGIN:workspace -->
-<section class="tab" id="tab-workspace" role="tabpanel" hidden>
-  <h2>Case workspace</h2>
+<section class="tab page" id="tab-workspace" role="tabpanel" hidden>
+  <div class="page-head">
+    <h2>Case workspace</h2>
+    <p>Review the cases in your basket, set the context, and run analytics.</p>
+  </div>
   <nav id="wsNav" class="wsnav noprint" aria-label="Workspace sections">
     <button class="needcase" type="button" data-ws="wsSnapshot">Snapshot</button>
     <button class="needcase" type="button" data-ws="wsBasket">Basket</button>
@@ -923,13 +932,13 @@ var uiBusy = (function () {
     <p class="muted">Add cases in the Patient Data Explorer, or load a saved case set below.</p>
     <button id="wsGoExplorer" class="btn-primary" type="button">Open Patient Data Explorer</button>
   </div>
-<div class="needcase">
+<div class="needcase card">
   <h3 id="wsSnapshot" class="bkh" tabindex="-1">Case snapshot</h3>
   <div class="exrow"><label>Case shown <select id="snPick" disabled></select></label><button id="snRefresh" type="button" disabled>Refresh</button></div>
   <p id="snMsg" class="muted" role="status">Add a case to the basket to see its snapshot.</p>
   <div id="snBody" class="snbody" role="group" aria-label="Case snapshot"></div>
   </div>
-<div class="needcase">
+<div class="needcase card">
   <h3 id="wsBasket" class="bkh" tabindex="-1">Case basket</h3>
   <p class="muted">The cases you picked in the Patient Data Explorer. A basket holds 1 to 20 cases from one batch or group. Saved case sets keep patient ids, so they are yours alone.</p>
   <p id="bkLoaded" class="muted" role="status">No saved case set loaded.</p>
@@ -952,7 +961,7 @@ var uiBusy = (function () {
   </table></div>
   </details>
   <div class="needcase">
-<details id="wsContext" class="wsfold">
+<details id="wsContext" class="wsfold card">
   <summary><h3 class="bkh">Case context</h3></summary>
   <p class="muted">Why you are looking at this case and which part of its history matters. Only filled fields are kept. The context is saved with the loaded case set; the analysis mode is the one chosen in the header.</p>
   <div class="exrow">
@@ -982,7 +991,7 @@ var uiBusy = (function () {
     <button id="llmToggle" type="button" aria-pressed="false" aria-controls="llmPanel">AI (LLM)</button>
     <button type="button" disabled title="The Marketplace is locked until phase J.">Marketplace (later)</button>
   </div>
-<div class="needcase">
+<div class="needcase card">
   <p class="muted">Templates are fixed sequences of the built-in analytics. They run on the cases in the basket, in the mode chosen in the header, with the context above. Nothing leaves this server.</p>
   <div class="exrow">
     <button id="tpSuggest" type="button" disabled>Suggest templates</button>
@@ -1004,7 +1013,7 @@ var uiBusy = (function () {
     <div id="tpAiOut" aria-live="polite"></div>
   </details>
   </div>
-<div class="needcase">
+<div class="needcase card">
   <div class="exrow">
     <button id="tpEdit" type="button" aria-expanded="false" aria-controls="tpEditor" disabled>Edit step settings of the selected template</button>
     <button id="tpMkt" type="button" disabled title="The Marketplace is locked until phase J.">Marketplace templates (later)</button>
@@ -2406,16 +2415,21 @@ var uiBusy = (function () {
 </script>
 <!-- END:workspace -->
 <!-- BEGIN:output -->
-<section class="tab" id="tab-output" role="tabpanel" hidden>
-  <h2>Output</h2>
+<section class="tab page" id="tab-output" role="tabpanel" hidden>
+  <div class="page-head">
+    <h2>Output</h2>
+    <p>The result of the analytic you ran, as tables and charts.</p>
+  </div>
   <p class="muted" id="outMsg">No result yet. Run an analytic from the Case workspace; the result is shown here.</p>
   <div id="outEmpty" class="card uiempty noprint hidden"><p class="muted">Run a template or analytic on your cases, or load a saved output file below.</p><button class="btn-primary" type="button" data-empty="workspace">Open Case workspace</button></div>
   <button id="nextReport" class="hidden" type="button" data-go="report">Next: build a report</button>
+  <div class="card">
   <div class="exrow">
     <label>Load a saved output (.json) <input id="outFile" type="file" accept=".json,application/json"></label> <span id="outFileMsg" class="muted" role="status"></span>
   </div>
   <p class="muted">An output file can hold patient-level data. Store and share it only as your data-use rules allow. A loaded file is shown as written; it is not re-run or re-checked against the database.</p>
-  <div id="outHead" class="hidden">
+  </div>
+  <div id="outHead" class="card hidden">
     <span id="outMeta" class="muted"></span> <span id="outEgress" class="chip" title="Whether any case data left this server for this result"></span>
     <label class="muted">View <select id="outView" aria-label="Show tables, charts or both"><option value="both">Both</option><option value="tables">Tables</option><option value="charts">Charts</option></select></label>
     <button id="outToggleAll" type="button">Hide all</button>
@@ -2730,11 +2744,14 @@ var uiBusy = (function () {
 </script>
 <!-- /PANEL:drill -->
 <!-- BEGIN:compare -->
-<section class="tab" id="tab-compare" role="tabpanel" hidden>
-  <h2>Compare</h2>
+<section class="tab page" id="tab-compare" role="tabpanel" hidden>
+  <div class="page-head">
+    <h2>Compare</h2>
+    <p>See what differs between two cases of the basket.</p>
+  </div>
   <p class="note">Runs one analytic on two cases of the basket on the server (no model, nothing sent) and lists what differs: rows only in one case, changed cells and how many rows are the same. A difference is in what was recorded or computed, not a clinical finding. CASE-1 is the first case chosen, CASE-2 the second; the labels are not de-identification.</p>
   <div id="ccEmpty" class="card uiempty noprint hidden"><p class="muted">Comparing needs two cases in the basket.</p><button class="btn-primary" type="button" data-empty="explorer">Open Patient Data Explorer</button></div>
-  <div id="ccBar">
+  <div id="ccBar" class="card">
   <div class="exrow">
     <label>First case <select id="ccA" aria-label="First case"></select></label>
     <label>Second case <select id="ccB" aria-label="Second case"></select></label>
@@ -2748,11 +2765,14 @@ var uiBusy = (function () {
 </section>
 <!-- END:compare -->
 <!-- BEGIN:report -->
-<section class="tab" id="tab-report" role="tabpanel" hidden>
-  <h2>Report</h2>
+<section class="tab page" id="tab-report" role="tabpanel" hidden>
+  <div class="page-head noprint">
+    <h2>Report</h2>
+    <p>Build a printable report from a result or from the cases in the basket.</p>
+  </div>
   <p class="muted noprint">The report is built from the result currently shown in the Output tab (run a template, or load an output file). Building it sends that result to this server only; nothing is stored.</p>
   <div id="repEmpty" class="card uiempty noprint hidden"><p class="muted">A report needs a result in Output. Run a template, or load a saved output file in the Output tab.</p><button class="btn-primary" type="button" data-empty="workspace">Open Case workspace</button></div>
-  <div id="repBar">
+  <div id="repBar" class="card">
   <div class="exrow noprint">
     <button id="repBuild" class="btn-primary" type="button">Build report from Output</button>
     <button id="repPrint" type="button" disabled>Print</button>
@@ -2768,7 +2788,7 @@ var uiBusy = (function () {
   <h3 class="noprint">Case-set report</h3>
   <p class="muted noprint">Built from the cases in the basket (2 to 20), one analytic and the header mode. The cases are run together on the server (no model, nothing sent); with exactly two cases they are also compared. CASE-n labels are not de-identification. Nothing is stored.</p>
   <div id="csEmpty" class="card uiempty noprint hidden"><p class="muted">A case-set report needs at least two cases in the basket.</p><button class="btn-primary" type="button" data-empty="explorer">Open Patient Data Explorer</button></div>
-  <div id="csBar">
+  <div id="csBar" class="card">
   <div class="exrow noprint">
     <label>Analytic <select id="csId" aria-label="Analytic for the case-set report"></select></label>
     <button id="csBuild" type="button" disabled>Build case-set report</button>
