@@ -21,5 +21,16 @@
     {"id":"trend-chart-potassium","analytic":"dm2-htn-bundle","mode":"V4","chart":"line","value":"Potassium","unit":"mmol/L","pairedWith":"trend"},
     {"id":"trend-chart-bmi","analytic":"dm2-htn-bundle","mode":"V4","chart":"line","value":"BMI","unit":"kg/m2","pairedWith":"trend"},
     {"id":"trend-chart-weight","analytic":"dm2-htn-bundle","mode":"V4","chart":"line","value":"Body weight","unit":"kg","pairedWith":"trend"}
+  ],
+  "drillCodes": [
+    {"analytic":"dm2-hba1c-control","resource":"Observation","system":"LOINC","code":"4548-4","source":"terminology:LABS.hba1c"},
+    {"analytic":"htn-bp-control","resource":"Observation","system":"LOINC","code":"8480-6","source":"terminology:LABS.sbp"},
+    {"analytic":"htn-bp-control","resource":"Observation","system":"LOINC","code":"8462-4","source":"terminology:LABS.dbp"},
+    {"analytic":"dm2-complications","resource":"Observation","system":"LOINC","code":"33914-3","source":"terminology:LABS.egfr"},
+    {"analytic":"dm2-complications","resource":"Observation","system":"LOINC","code":"9318-7","source":"sql:uc4"},
+    {"analytic":"htn-risk-followup","resource":"Observation","system":"LOINC","code":"18262-6","source":"terminology:LABS.ldl"},
+    {"analytic":"dm2-htn-bundle","resource":"Observation","system":"LOINC","code":"2823-3","source":"sql:bu4"},
+    {"analytic":"dm2-htn-bundle","resource":"Observation","system":"LOINC","code":"39156-5","source":"terminology:LABS.bmi"},
+    {"analytic":"dm2-htn-bundle","resource":"Observation","system":"LOINC","code":"29463-7","source":"terminology:LABS.weight"}
   ]
 }
