@@ -561,6 +561,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Multi-case run (rows H1b, H1c): the same engine, one run over the basket, split per case; audited as case.run_multi
   require('./case-multi').register(app, { pool });
 
+  // Drill-down (rows IR6a1, IR6a2): source records behind a table row or chart point, basket only, read-only pool; audited as phi.view (counts only)
+  require('./case-drill').register(app, { pool });
+
   // Templates (rows E4a2a, E4a2b): list and suggest routes, on the same case engine; audit rules in security.js
   require('./template-routes').register(app, { engine: app.locals.caseAnalytics, pool });
 
