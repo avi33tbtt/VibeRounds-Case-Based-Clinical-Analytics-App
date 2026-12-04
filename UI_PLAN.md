@@ -5,7 +5,7 @@ Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Cli
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
 
 ## SNAPSHOT (update on every delivery)
-Done: 2 / 22 (built, untested). Next task: **U03**. Last zip: `ui-U02.zip`.
+Done: 3 / 22 (built, untested). Next task: **U04**. Last zip: `ui-U03.zip`.
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
@@ -50,7 +50,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 ### Look
 - [x] (built, untested) **U01 Theme tokens.** In the first `<style>`: replace colors with a green accent palette (light: accent `#0d6b50`, hover `#0a553f`, tint `#e7f3ee`, background `#f5f7f8`; add matching dark values), add radius, spacing and shadow variables. Ref: `:root` in reference `index.html`. Test: `npm test`.
 - [x] (built, untested) **U02 Buttons and fields.** Add `.btn-primary`, secondary default, `.btn-danger`; 36px control height; solid faded disabled state (replace dashed look). Mark one primary button per tab. Test: `npm test`.
-- [ ] **U03 Page layout and headings.** Remove the single big box around each tab; add page title plus one-line description; `.card` class for blocks; consistent table style. Apply to Connect only as the pattern. Needs U01. Test: `node --test test/connect-login.test.js`.
+- [x] (built, untested) **U03 Page layout and headings.** Remove the single big box around each tab; add page title plus one-line description; `.card` class for blocks; consistent table style. Apply to Connect only as the pattern. Needs U01. Test: `node --test test/connect-login.test.js`.
 - [ ] **U04 Header.** App mark (own simple inline SVG), shorter title, status dot on the database chip, slim data notice, tidy Mode and basket controls. Test: `npm test`.
 
 ### Navigation and guidance
@@ -80,5 +80,6 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [ ] **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
 
 ## LOG (newest first)
+- 2026-12-05 U03 built, untested: Connect uses `section.tab.page` (no outer box), `.page-head`, `.card`, `table.tbl`. Other tabs keep the old box until they adopt `page`.
 - 2026-12-05 U02 built, untested: primary/danger button styles, 36px controls (44px on touch), faded disabled state. Primary: connInit, impGo, exSearch, tpRun, outDownload, ccRun, repBuild (Audit and guide tabs have no buttons).
 - 2026-12-05 U01 built, untested: green palette and radius/spacing/shadow variables in `index.html`; matching colors in `login.html`.
