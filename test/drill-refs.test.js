@@ -210,3 +210,34 @@ test('dm2-complications V4 with demo thresholds on: the overview row also names 
   const off = await runCompl(rows);
   assert.deepStrictEqual(off.sections.find(s => s.id === 'overview').drill[0].map(x => x.id), ['e1', 'u1'], 'with thresholds off BMI and LDL are not read');
 });
+
+// Row IR6b6: htn-bp-control V4 carries source references: a day's pair names both records.
+const bpRow = (code, v, d, ids, o = {}) => ({ patient_id: 'p1', code, code_system: T.SYSTEMS.loinc, unit: 'mm[Hg]', v, n: ids ? ids.length : 1, d, ...(ids ? { ids } : {}), ...o });
+const SB = T.LABS.systolic ? T.LABS.systolic.code : '8480-6', DB = T.LABS.diastolic ? T.LABS.diastolic.code : '8462-4';
+const runBp = (rows, params) => stub(rows).run({ analyticId: 'htn-bp-control', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2024-07-01', params });
+const BPR = () => ({ bp4: [bpRow(SB, 150, '2024-01-01', ['s1']), bpRow(DB, 95, '2024-01-01', ['d1']), bpRow(SB, 138, '2024-03-01', ['s2', 's3']), bpRow(DB, 84, '2024-03-01', ['d2']), bpRow(SB, 170, '2024-06-01', ['sLone']), bpRow(SB, 99, '2025-01-01', ['sAfter']), bpRow(DB, 60, '2025-01-01', ['dAfter'])] });
+
+test('htn-bp-control V4: each day pair names both records on its row and on the point of both charts; the latest pair is on the overview row', async () => {
+  const r = await runBp(BPR());
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const detail = r.sections.find(s => s.id === 'detail'), ov = r.sections.find(s => s.id === 'overview');
+  assert.strictEqual(detail.rows.length, 2); assert.strictEqual(detail.rows.length, detail.drill.length);
+  assert.deepStrictEqual(detail.drill.map(l => l.map(x => x.id)), [['s1', 'd1'], ['s2', 's3', 'd2']]);
+  assert.ok(detail.drill.every(l => l.every(x => x.resource === 'Observation')));
+  for (const kind of ['systolic', 'diastolic']) {
+    const ch = r.sections.find(s => s.id === `detail-chart-${kind}`);
+    assert.deepStrictEqual(ch.series[0].points.map(p => p.ref.map(x => x.id)), [['s1', 'd1'], ['s2', 's3', 'd2']], kind);
+  }
+  assert.deepStrictEqual(ov.drill[ov.rows.findIndex(x => x[0] === 'p1')].map(x => x.id), ['s2', 's3', 'd2']);
+  const all = JSON.stringify(r); assert.ok(!all.includes('sLone') && !all.includes('sAfter') && !all.includes('dAfter'), 'a lone or later record is not referenced');
+});
+
+test('htn-bp-control V4 without ids gives no drill and no ref; thresholds do not change the refs; the SQL reads ids from the scoped view', async () => {
+  const bare = { bp4: BPR().bp4.map(({ ids, ...x }) => x) };
+  const r = await runBp(bare);
+  assert.ok(r.sections.every(s => s.drill === undefined));
+  assert.ok(r.sections.filter(s => s.kind === 'series').every(s => s.series.every(l => l.points.every(p => p.ref === undefined))));
+  const on = await runBp(BPR(), { demoThresholds: true });
+  assert.deepStrictEqual(on.sections.find(s => s.id === 'detail').drill.map(l => l.length), [2, 3]);
+  assert.match(D.SQL.bp4, /\(array_agg\(fhir_resource_id ORDER BY fhir_resource_id\)\)\[1:50\] AS ids FROM ob /);
+});
