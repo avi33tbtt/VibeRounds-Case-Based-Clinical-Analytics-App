@@ -1,0 +1,82 @@
+# UI and workflow improvement plan: Case Based app
+
+App: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App
+Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App
+Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
+
+## SNAPSHOT (update on every delivery)
+Done: 0 / 22. Next task: **U01**. Last zip: none.
+
+## PROTOCOL (instructions for Claude)
+Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
+
+**`do next`** builds ONE task only:
+1. `git clone --depth 1` the app repo. If the previous task's change is missing, stop and say so. Clone the reference only if the task says "Ref".
+2. Read this file's PROTOCOL, RULES and the one task. Never read `index.html` whole: `grep -n "BEGIN:" index.html`, then `sed -n` only the section needed.
+3. Size guard: at most about 150 changed source lines and 60 test lines, one UI section. If bigger, split into `U07a`, `U07b`, deliver the updated plan only.
+4. Do not run tests yet (saves session limit).
+5. **Deliver the zip first**: `ui-<id>.zip` with only new or changed files (repo-relative paths) plus this file with the task marked `[x]` "built, untested". Show `unzip -l`.
+6. Then ask exactly: "Run tests, or do next?" and stop. Keep the reply to 3 sentences.
+
+**`run test`**: apply the last zip to a fresh clone if not yet pushed, run the task's Test command, fix failures, and if anything changed deliver a new zip first, then ask "Do next?". Mark "tested" only for tests actually seen passing. In a new chat, I attach the zip or push it first.
+
+I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git push`.
+
+## RULES
+- UI only unless the task says otherwise. No new dependency, no external fonts or CDN.
+- Keep every existing element `id`, `data-tab` value and `BEGIN:`/`END:` marker; tests depend on them.
+- Existing tests run the page's plain `<script>` blocks in a fake DOM. Give new shared scripts an `id` attribute (`<script id="ui-...">`), and guard against missing elements.
+- No patient data in `localStorage`. UI preferences (such as "guide hidden") are fine.
+- Never weaken consent, attestation, password, audit, case scoping or the "not for clinical use" notice.
+- Do not edit vendored files listed in `vendor-pin.json`.
+- Keep dark mode, keyboard access and 44px touch targets working.
+
+## WHAT IS DIFFERENT TODAY
+| Area | Reference app | Case app | Tasks |
+|---|---|---|---|
+| Look | One green theme, clear type scale, cards, roomy layout | Default-looking controls, one big white box per tab | U01-U04 |
+| Navigation | Work tabs separated from guide tabs | 11 equal tabs | U05 |
+| Guidance | "Getting started" steps with next action highlighted | No path from data to report | U06-U08 |
+| Waiting | Progress bar with elapsed time and Cancel | Small text only | U09-U10 |
+| Database page | Short status, details folded away | Raw text, empty table, AI settings mixed in | U11 |
+| Import | Prominent data notice, one clear primary action | Long form, 3 sources stacked, password far from some buttons | U12-U13 |
+| Explorer | (own design) | Must pick a scope and press Search; empty table | U14-U15 |
+| Workspace | Folded sections with sub-navigation | Very long scroll; many disabled buttons | U16-U18 |
+| Results | Clear empty states with a next step | "No result yet" text | U19 |
+| Audit tab | Working viewer | Placeholder "Not yet built" | U20-U21 |
+
+## TASKS
+
+### Look
+- [ ] **U01 Theme tokens.** In the first `<style>`: replace colors with a green accent palette (light: accent `#0d6b50`, hover `#0a553f`, tint `#e7f3ee`, background `#f5f7f8`; add matching dark values), add radius, spacing and shadow variables. Ref: `:root` in reference `index.html`. Test: `npm test`.
+- [ ] **U02 Buttons and fields.** Add `.btn-primary`, secondary default, `.btn-danger`; 36px control height; solid faded disabled state (replace dashed look). Mark one primary button per tab. Test: `npm test`.
+- [ ] **U03 Page layout and headings.** Remove the single big box around each tab; add page title plus one-line description; `.card` class for blocks; consistent table style. Apply to Connect only as the pattern. Needs U01. Test: `node --test test/connect-login.test.js`.
+- [ ] **U04 Header.** App mark (own simple inline SVG), shorter title, status dot on the database chip, slim data notice, tidy Mode and basket controls. Test: `npm test`.
+
+### Navigation and guidance
+- [ ] **U05 Tab bar.** Visual divider before Architecture, Capabilities, About; single scrollable row on phones; arrow-key movement between tabs. Test: `npm test`.
+- [ ] **U06 Guide box.** "Getting started" card above the tabs content: 1 Load data, 2 Pick cases, 3 Run analytics, 4 Build report; each button calls `showTab`. Can be hidden. Ref: `#vrGuide`, `.vr-steps`. Test: new `test/ui-guide.test.js`.
+- [ ] **U07 Guide progress.** Mark steps done and highlight the next one from real state (patient count, basket size, output present, report built). Needs U06. Test: `node --test test/ui-guide.test.js`.
+- [ ] **U08 Next-step buttons.** After success show one button: import -> Explorer; add to basket -> Workspace; run -> Output; output -> Report. No automatic tab jumps unless one exists today. Test: `npm test`.
+
+### Feedback while working
+- [ ] **U09 Busy bar.** In `api()`: for requests over 700 ms show a bottom bar with spinner, label by URL and elapsed time. Ref: `#vrBusy`, `#vr-ux-js`. Test: new `test/ui-busy.test.js`.
+- [ ] **U10 Cancel and messages.** Cancel button using `AbortController` (not for imports or other writes); shared success/error message style for `role="status"` lines. Needs U09. Test: `node --test test/ui-busy.test.js`.
+
+### Screens
+- [ ] **U11 Connect tab.** Status card ("Connected", database, table count); "Initialize schema" folded under "Manage database"; hide zero-row table behind an empty state with "Import data" button; AI settings in a folded section. Needs U03. Test: `node --test test/connect-login.test.js`.
+- [ ] **U12 Import layout.** Data notice and checkbox in one highlighted card; three folded sources (Demo data open, FHIR file, FHIR server); one shared batch name and password block above them. Test: `npm test`.
+- [ ] **U13 One-click demo.** "Load demo cases" button: generate the demo pack then import it, using the same checkbox and password checks; say what is missing next to the button. Needs U12. Test: new `test/ui-demo.test.js`.
+- [ ] **U14 Explorer auto-load.** Select the scope automatically when only one exists, search on scope or filter change and on Enter; put filters other than Scope and Search under "More filters". Test: `npm test`.
+- [ ] **U15 Explorer rows and empty states.** "Add" button in each row, visible selected state, loading and no-results messages, hide pager when one page. Keep the audit behaviour unchanged. Test: `npm test`.
+- [ ] **U16 Workspace sub-navigation.** Sticky links to Snapshot, Basket, Context, Run, AI; scroll to section. Test: `npm test`.
+- [ ] **U17 Workspace folding.** Make Saved case sets, Context and AI panels collapsible; keep Snapshot, Basket and Run open. Needs U16. Test: `npm test`.
+- [ ] **U18 Workspace empty state.** With an empty basket show one card with "Open Patient Data Explorer" and hide controls that cannot be used. Needs U17. Test: `npm test`.
+- [ ] **U19 Output, Compare, Report empty states.** Each says what is needed and has a button to get there; hide disabled toolbars until there is a result. Test: `npm test`.
+- [ ] **U20 Audit viewer.** Replace the placeholder: table from `GET /api/audit` (limit 100, "Load more"), admin-only message on 403. Server route should already exist in `security.js`; confirm it is mounted first. Ref: "Audit log tab" script. Test: new `test/ui-audit.test.js`.
+- [ ] **U21 Audit filters.** Date, user and action filters, CSV export, verify button. Needs U20. Test: `node --test test/ui-audit.test.js`.
+
+### Finish
+- [ ] **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
+
+## LOG (newest first)
