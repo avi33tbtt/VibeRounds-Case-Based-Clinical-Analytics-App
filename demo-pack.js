@@ -23,7 +23,7 @@ for (const c of [...DEMO_CASES, DM2_HTN_CASE]) c.seed = `demo-${c.profile}-${c.n
 function buildDemoPack(opts = {}) {
   const entry = [], cases = [];
   for (const c of opts && opts.includeDm2Htn === true ? [...DEMO_CASES, DM2_HTN_CASE] : DEMO_CASES) {
-    const r = generateBundle({ count: 1, seed: c.seed, endDate: END_DATE, profile: c.profile === 'default' ? undefined : c.profile });
+    const r = generateBundle({ count: 1, seed: c.seed, endDate: END_DATE, profile: c.profile === 'default' ? undefined : c.profile, courseStatus: false });   // pinned pack: statuses as first built
     const pat = r.bundle.entry[0].resource;
     pat.name = [{ family: 'Demo', given: [c.alias] }];
     entry.push(...r.bundle.entry);

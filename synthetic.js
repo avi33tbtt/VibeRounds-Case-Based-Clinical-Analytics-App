@@ -539,12 +539,17 @@ function generateBundle(opts = {}) {
     const addMedSeries = (key, at, renew = true) => {
       const d = T.MEDICATIONS[key] || DMX.MEDICATIONS[key];
       if (firstMed[key] === undefined) firstMed[key] = at;
-      let t = at;
+      let t = at, last = at;
+      const course = [];
       do {
-        push({ resourceType: 'MedicationStatement', id: nid('m'), status: 'active', medicationCodeableConcept: cc(RXNORM, d, rnd() < 0.2 ? `${pick(d.terms)} daily` : d.display), subject: { reference: ref }, effectiveDateTime: iso(t), text: div(`${d.display} prescribed`) });
+        last = t;
+        push(course[course.length] = { resourceType: 'MedicationStatement', id: nid('m'), status: 'active', medicationCodeableConcept: cc(RXNORM, d, rnd() < 0.2 ? `${pick(d.terms)} daily` : d.display), subject: { reference: ref }, effectiveDateTime: iso(t), text: div(`${d.display} prescribed`) });
         stats.medications++;
         t += between(160, 200) * DAY;
       } while (renew && t < end && rnd() < 0.93);
+      // Row IR11a (dm2-htn only): a course with no record for over a year (renewals come every 160-200 days) is written as completed.
+      // Uses no random numbers, so nothing else in the output changes. `courseStatus: false` keeps every record active.
+      if (prof && prof.dm2htn && o.courseStatus !== false && end - last > YEAR) for (const m of course) m.status = 'completed';
     };
     const addAllergy = (key, at, severity) => {
       const d = T.ALLERGENS[key];

@@ -9,8 +9,8 @@
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
-      "local": "6854379e62603b359d56486b78acab43e7fd5eb01763d526096d78bd0c152d70",
-      "localEdit": "B3a/B3b: case richness profiles (rich-chronic, sparse, text-only, inpatient, no-dates) via opts.profile; DM2/HTN plan: coding option and dm2-htn profile; output of the earlier profiles unchanged"
+      "local": "4a1dd91a9209c5d7b75e559f39d3299858a8122e87f0e818b38424827e2cd414",
+      "localEdit": "B3a/B3b: case richness profiles (rich-chronic, sparse, text-only, inpatient, no-dates) via opts.profile; DM2/HTN plan: coding option and dm2-htn profile; output of the earlier profiles unchanged; IR11a: dm2-htn writes courses with no record for over a year as completed (opts.courseStatus false keeps them active)"
     },
     "terminology.js": {
       "upstream": "e3ea588e645f304c024d9961357d71e008750adb4788144bf68d1750206a6680",
