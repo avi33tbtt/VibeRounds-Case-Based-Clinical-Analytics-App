@@ -3050,7 +3050,65 @@ var uiBusy = (function () {
 </script>
 <!-- END:report -->
 <!-- BEGIN:audit -->
-<section class="tab" id="tab-audit" role="tabpanel" hidden><h2>Audit log</h2><p class="note">Admin audit view. Not yet built.</p></section>
+<section class="tab page" id="tab-audit" role="tabpanel" hidden>
+  <div class="page-head"><h2>Audit log</h2><p>Who did what and when, newest first. For administrators.</p></div>
+  <div class="card">
+    <p><button id="auRefresh" class="btn-primary" type="button">Refresh</button> <span id="auMsg" class="muted" role="status">Open this tab to load the log.</span></p>
+    <table id="auTable" class="tbl hidden" aria-label="Audit log">
+      <thead><tr><th scope="col">Time (UTC)</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Outcome</th><th scope="col">Details</th></tr></thead>
+      <tbody id="auBody"></tbody>
+    </table>
+    <p><button id="auMore" class="hidden" type="button">Load more</button></p>
+  </div>
+</section>
+<style>
+#auTable td { vertical-align:top; overflow-wrap:anywhere; }
+</style>
+<script id="ui-audit">
+  // Audit viewer: reads GET /api/audit only when the tab is opened. Text only; nothing is stored in the browser.
+(function () {
+  const PAGE = 100;
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = id => document.getElementById(id), body = el('auBody');
+    if (!body || !el('auRefresh')) return;
+    let next = null, token = 0, count = 0;
+    const show = (id, on) => el(id).classList.toggle('hidden', !on);
+    const say = (t, bad) => { el('auMsg').textContent = t; el('auMsg').className = bad ? 'chip bad' : 'muted'; };
+    const text = v => (v === null || v === undefined ? '' : String(v));
+    function addRow(r) {
+      const tr = document.createElement('tr');
+      const details = r.details && typeof r.details === 'object' ? Object.entries(r.details).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ') : text(r.details);
+      for (const v of [text(r.ts).replace('T', ' ').slice(0, 19), text(r.actor_email), text(r.action), text(r.outcome), details]) {
+        const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    }
+    function reset() { while (body.firstChild) body.removeChild(body.firstChild); count = 0; next = null; show('auTable', false); show('auMore', false); }
+    async function load(more) {
+      const t = ++token;
+      if (!more) reset();
+      el('auMore').disabled = true; say('Loading...');
+      try {
+        const r = await api('/api/audit?limit=' + PAGE + (more && next ? '&before=' + encodeURIComponent(next) : ''));
+        if (t !== token) return;                  // a newer load won
+        for (const row of r.rows || []) addRow(row);
+        count += (r.rows || []).length; next = r.nextBefore || null;
+        show('auTable', count > 0); show('auMore', !!next);
+        say(count ? `${count} entr${count === 1 ? 'y' : 'ies'} shown.` : 'No audit entries yet.');
+      } catch (e) {
+        if (t !== token) return;
+        if (e.status === 403) { reset(); say('Only an administrator can view the audit log.', true); } else say(e.message, true);
+      }
+      el('auMore').disabled = false;
+    }
+    el('auRefresh').addEventListener('click', () => load(false));
+    el('auMore').addEventListener('click', () => load(true));
+    const tab = document.querySelector('#tabBar [data-tab="audit"]');
+    if (tab) tab.addEventListener('click', () => load(false));
+    if (S.tab === 'audit') load(false);
+  });
+})();
+</script>
 <!-- END:audit -->
 <!-- BEGIN:architecture -->
 <section class="tab" id="tab-architecture" role="tabpanel" hidden><h2>Architecture</h2>
