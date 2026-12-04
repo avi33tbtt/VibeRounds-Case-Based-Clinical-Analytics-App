@@ -162,3 +162,51 @@ test('dm2-safety V4: a check that stopped before reading a record names none (ol
   assert.ok(checks.drill ? checks.drill.every(l => l.length === 0) : true, 'no check reads a record');
   assert.deepStrictEqual(r.sections.find(s => s.id === 'detail').drill[0].map(x => x.id), ['old1'], 'the drug row still names its own record');
 });
+
+// Row IR6b5: dm2-complications V4 carries source references on the overview row, the detail rows and the timeline events.
+const runCompl = (rows, params) => stub(rows).run({ analyticId: 'dm2-complications', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2024-07-01', params });
+const dxRow = (code, first, ids, o = {}) => ({ patient_id: 'p1', code, code_system: D.ICD10, first, last: first, n_undated: 0, n: ids.length, ids, ...o });
+const COMPL = () => ({
+  dxd4: [dxRow('E11.3', '2019-03-01', ['d1', 'd2']), dxRow('I25.10', '2021-06-01', ['d3']), dxRow('N18.3', null, ['dU'], { n_undated: 1 })],
+  rx4: [rxRow(T.MEDICATIONS.atorvastatin.code, '2022-01-01', '2024-06-01', ['s1', 's2'])],
+  egd4: [{ patient_id: 'p1', v: 55, d: '2024-05-01', id: 'e1' }],
+  uc4: [{ patient_id: 'p1', v: 40, d: '2024-04-01', id: 'u1' }]
+});
+
+test('dm2-complications V4: overview names the latest eGFR and UACR records; detail rows and events name their own; the result validates', async () => {
+  const r = await runCompl(COMPL());
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const ov = r.sections.find(s => s.id === 'overview'), detail = r.sections.find(s => s.id === 'detail'), tl = r.sections.find(s => s.kind === 'timeline');
+  assert.strictEqual(ov.rows.length, ov.drill.length);
+  assert.deepStrictEqual(ov.drill[ov.rows.findIndex(x => x[0] === 'p1')], [{ resource: 'Observation', id: 'e1' }, { resource: 'Observation', id: 'u1' }]);
+  assert.strictEqual(detail.rows.length, detail.drill.length);
+  const dr = name => detail.drill[detail.rows.findIndex(x => x[0] === 'p1' && x[2] === name)];
+  assert.deepStrictEqual(dr('retinopathy'), [{ resource: 'Condition', id: 'd1' }, { resource: 'Condition', id: 'd2' }]);
+  assert.deepStrictEqual(dr('CAD').map(x => x.id), ['d3']);
+  assert.deepStrictEqual(dr('CKD').map(x => x.id), ['dU'], 'an undated complication still names its record');
+  assert.deepStrictEqual(dr('statin'), [{ resource: 'MedicationRequest', id: 's1' }, { resource: 'MedicationRequest', id: 's2' }]);
+  const ev = n => tl.lanes.find(l => l.name === n).events[0].ref.map(x => x.id);
+  assert.deepStrictEqual(ev('retinopathy'), ['d1', 'd2']); assert.deepStrictEqual(ev('CAD'), ['d3']);
+  assert.ok(!tl.lanes.some(l => l.name === 'CKD'), 'the undated complication is not drawn');
+});
+
+test('dm2-complications V4: no ids gives no drill and no event ref; V2 gives none; the SQL reads ids from the scoped views', async () => {
+  const bare = COMPL(); for (const k of ['dxd4', 'rx4']) bare[k] = bare[k].map(({ ids, ...x }) => x); bare.egd4 = [{ patient_id: 'p1', v: 55, d: '2024-05-01' }]; bare.uc4 = [{ patient_id: 'p1', v: 40, d: '2024-04-01' }];
+  const r = await runCompl(bare);
+  assert.ok(r.sections.every(s => s.drill === undefined), 'no drill');
+  assert.ok(r.sections.filter(s => s.kind === 'timeline').every(t => t.lanes.every(l => l.events.every(e => e.ref === undefined))));
+  const v2 = await stub(COMPL()).run({ analyticId: 'dm2-complications', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2' });
+  assert.ok(v2.sections.every(s => s.drill === undefined), 'V2 has no dates and no refs');
+  assert.match(D.SQL.dxd4, /\(array_agg\(fhir_resource_id ORDER BY onset_date, fhir_resource_id\)\)\[1:50\] AS ids FROM dx /);
+  assert.match(D.SQL.uc4, /AS d, fhir_resource_id AS id FROM ob /);
+});
+
+test('dm2-complications V4 with demo thresholds on: the overview row also names the BMI and LDL records it shows', async () => {
+  const rows = { ...COMPL(), bm4: [{ patient_id: 'p1', v: 31, d: '2024-03-01', id: 'b1' }], ld4: [{ patient_id: 'p1', v: 90, d: '2024-02-01', id: 'l1' }], pt4: [{ patient_id: 'p1', birth: '1960-01-01' }] };
+  const r = await runCompl(rows, { demoThresholds: true });
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const ov = r.sections.find(s => s.id === 'overview');
+  assert.deepStrictEqual(ov.drill[ov.rows.findIndex(x => x[0] === 'p1')].map(x => x.id), ['e1', 'u1', 'b1', 'l1']);
+  const off = await runCompl(rows);
+  assert.deepStrictEqual(off.sections.find(s => s.id === 'overview').drill[0].map(x => x.id), ['e1', 'u1'], 'with thresholds off BMI and LDL are not read');
+});
