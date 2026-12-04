@@ -170,6 +170,35 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
   });
 })();
 </script>
+<script id="ui-next">
+  // One "next step" button after a success. It only offers the step; nothing moves until it is pressed.
+(function () {
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = id => document.getElementById(id);
+    const show = (id, on) => { const b = el(id); if (b) b.classList.toggle('hidden', !on); };
+    const on = (id, type, fn) => { const n = el(id); if (n && n.addEventListener) n.addEventListener(type, fn); };
+    const watch = (id, fn) => { const n = el(id); if (n && typeof MutationObserver === 'function') new MutationObserver(() => fn(n)).observe(n, { childList: true }); };
+    for (const id of ['nextExplorer', 'nextWorkspace', 'nextOutput', 'nextReport']) {
+      on(id, 'click', () => {
+        const name = el(id).dataset.go, tab = document.querySelector('#tabBar [data-tab="' + name + '"]');
+        showTab(name);
+        if (tab && tab.click) tab.click();
+      });
+    }
+    watch('impResult', n => show('nextExplorer', !!n.textContent));   // only a successful import writes here
+    for (const id of ['impGo', 'synImp', 'ehrGo']) on(id, 'click', () => show('nextExplorer', false));
+    let size = S.basket.length;
+    document.addEventListener('basket-changed', () => {
+      const n = S.basket.length;
+      if (n > size && S.tab === 'explorer') show('nextWorkspace', true);
+      if (!n) show('nextWorkspace', false);
+      size = n;
+    });
+    document.addEventListener('result-ready', e => { show('nextOutput', !!e.detail); show('nextReport', !!e.detail); });
+    watch('outFileMsg', n => { if (n.textContent && S.result) show('nextReport', true); });   // a saved output file was loaded
+  });
+})();
+</script>
 <!-- BEGIN:connect -->
 <section class="tab page" id="tab-connect" role="tabpanel" hidden>
   <div class="page-head">
@@ -299,6 +328,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
   <button id="impGo" class="btn-primary" type="button" disabled>Import</button>
   <span id="impMsg" role="status" class="muted"></span>
   <p id="impResult" class="muted"></p>
+  <button id="nextExplorer" class="hidden" type="button" data-go="explorer">Next: pick cases in Explorer</button>
   <h3>Synthetic data</h3>
   <p class="muted">Generated on the server, held in this page only, and loaded with the same confirmation box, batch name and import password as a file.</p>
   <p>
@@ -522,7 +552,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
   <div class="exrow"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted" role="status"></span><button id="exNext" type="button" disabled>Next</button></div>
   <aside id="exDrawer" class="exdrawer" aria-label="Patient record preview" hidden>
     <div class="exrow"><strong id="exDrawerTitle">Patient</strong><button id="exClose" type="button">Close</button></div>
-    <div class="exrow"><button id="exAdd" type="button" disabled>Add to basket</button><button id="exOpen" type="button" disabled>Open as single case</button><span id="exBasketMsg" class="muted" role="status"></span></div>
+    <div class="exrow"><button id="exAdd" type="button" disabled>Add to basket</button><button id="exOpen" type="button" disabled>Open as single case</button><span id="exBasketMsg" class="muted" role="status"></span><button id="nextWorkspace" class="hidden" type="button" data-go="workspace">Next: open Case workspace</button></div>
     <div id="exTimeline" class="extable" role="group" aria-label="Timeline of dated records"></div>
     <p id="exTimeNote" class="muted"></p>
     <p id="exRecMsg" class="muted" role="status"></p>
@@ -766,6 +796,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
     <button id="tpRunV4" type="button" hidden>Run again in V4</button>
   </div>
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
+  <button id="nextOutput" class="hidden" type="button" data-go="output">Next: view Output</button>
   <div id="tpList" aria-live="polite"></div>
   <div id="tpAi" hidden>
     <h4 class="bkh">AI template suggestions</h4>
@@ -2124,6 +2155,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
 <section class="tab" id="tab-output" role="tabpanel" hidden>
   <h2>Output</h2>
   <p class="muted" id="outMsg">No result yet. Run an analytic from the Case workspace; the result is shown here.</p>
+  <button id="nextReport" class="hidden" type="button" data-go="report">Next: build a report</button>
   <div class="exrow">
     <label>Load a saved output (.json) <input id="outFile" type="file" accept=".json,application/json"></label> <span id="outFileMsg" class="muted" role="status"></span>
   </div>
