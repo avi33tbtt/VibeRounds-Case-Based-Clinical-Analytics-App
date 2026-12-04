@@ -44,6 +44,11 @@ section.tab.page { background:none; border:0; border-radius:0; box-shadow:none; 
 .page-head p { margin:var(--space-1) 0 0; color:var(--muted); }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-md); box-shadow:var(--shadow-sm); padding:var(--space-4); margin:0 0 var(--space-3); overflow-x:auto; }
 .card > h3 { margin:0 0 var(--space-2); font-size:15px; } .card > :last-child { margin-bottom:0; }
+.guide { margin:0 0 var(--space-4); } .guide-head { display:flex; gap:var(--space-2); align-items:center; justify-content:space-between; }
+.guide-head h2 { margin:0; font-size:15px; }
+.steps { list-style:none; margin:var(--space-3) 0 0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:var(--space-2); }
+.steps li { display:flex; flex-direction:column; gap:var(--space-1); padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-md); background:var(--bg); }
+.steps li span { color:var(--muted); font-size:13px; flex:1; } .steps button { align-self:flex-start; }
 table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:var(--space-2) var(--space-3); border-bottom:1px solid var(--line); }
 .tbl th { font-size:12px; color:var(--muted); background:var(--bg); } .tbl tbody tr:last-child td { border-bottom:0; }
 .muted { color:var(--muted); }
@@ -103,6 +108,38 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
 })();
 </script>
 <main>
+<div id="guideBox" class="card guide noprint" role="region" aria-labelledby="guideTitle">
+  <div class="guide-head"><h2 id="guideTitle">Getting started</h2><button id="guideHide" type="button">Hide guide</button></div>
+  <ol class="steps">
+    <li><strong>1. Load data</strong><span>Import demo, FHIR file or FHIR server data.</span><button type="button" id="guideImport" data-go="import">Open Import data</button></li>
+    <li><strong>2. Pick cases</strong><span>Search patients and add them to the basket.</span><button type="button" id="guideExplorer" data-go="explorer">Open Explorer</button></li>
+    <li><strong>3. Run analytics</strong><span>Choose a template and run it on the basket.</span><button type="button" id="guideWorkspace" data-go="workspace">Open Case workspace</button></li>
+    <li><strong>4. Build report</strong><span>Turn the output into a report.</span><button type="button" id="guideReport" data-go="report">Open Report</button></li>
+  </ol>
+</div>
+<div class="noprint"><button id="guideShow" type="button" class="hidden">Show getting started guide</button></div>
+<script id="ui-guide">
+  // "Getting started" card. Each step opens its tab. Hiding lasts until the page is reloaded; nothing is stored in the browser.
+(function () {
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = id => document.getElementById(id);
+    const box = el('guideBox'), hide = el('guideHide'), show = el('guideShow');
+    if (!box || !hide || !show) return;
+    const setHidden = h => { box.classList.toggle('hidden', h); show.classList.toggle('hidden', !h); const f = h ? show : hide; if (f.focus) f.focus(); };
+    hide.addEventListener('click', () => setHidden(true));
+    show.addEventListener('click', () => setHidden(false));
+    for (const id of ['guideImport', 'guideExplorer', 'guideWorkspace', 'guideReport']) {
+      const b = el(id);
+      if (!b) continue;
+      b.addEventListener('click', () => {
+        const name = b.dataset.go, tab = document.querySelector('#tabBar [data-tab="' + name + '"]');
+        showTab(name);
+        if (tab && tab.click) tab.click();   // runs the tab's own loaders, as a click on the tab does
+      });
+    }
+  });
+})();
+</script>
 <!-- BEGIN:connect -->
 <section class="tab page" id="tab-connect" role="tabpanel" hidden>
   <div class="page-head">
