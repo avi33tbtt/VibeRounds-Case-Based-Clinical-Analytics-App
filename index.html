@@ -2400,6 +2400,7 @@ var uiBusy = (function () {
 <section class="tab" id="tab-output" role="tabpanel" hidden>
   <h2>Output</h2>
   <p class="muted" id="outMsg">No result yet. Run an analytic from the Case workspace; the result is shown here.</p>
+  <div id="outEmpty" class="card uiempty noprint hidden"><p class="muted">Run a template or analytic on your cases, or load a saved output file below.</p><button class="btn-primary" type="button" data-empty="workspace">Open Case workspace</button></div>
   <button id="nextReport" class="hidden" type="button" data-go="report">Next: build a report</button>
   <div class="exrow">
     <label>Load a saved output (.json) <input id="outFile" type="file" accept=".json,application/json"></label> <span id="outFileMsg" class="muted" role="status"></span>
@@ -2723,12 +2724,15 @@ var uiBusy = (function () {
 <section class="tab" id="tab-compare" role="tabpanel" hidden>
   <h2>Compare</h2>
   <p class="note">Runs one analytic on two cases of the basket on the server (no model, nothing sent) and lists what differs: rows only in one case, changed cells and how many rows are the same. A difference is in what was recorded or computed, not a clinical finding. CASE-1 is the first case chosen, CASE-2 the second; the labels are not de-identification.</p>
+  <div id="ccEmpty" class="card uiempty noprint hidden"><p class="muted">Comparing needs two cases in the basket.</p><button class="btn-primary" type="button" data-empty="explorer">Open Patient Data Explorer</button></div>
+  <div id="ccBar">
   <div class="exrow">
     <label>First case <select id="ccA" aria-label="First case"></select></label>
     <label>Second case <select id="ccB" aria-label="Second case"></select></label>
     <label>Analytic <select id="ccId" aria-label="Analytic to compare"></select></label>
     <label>Mode <select id="ccMode" aria-label="Mode"></select></label>
     <button id="ccRun" class="btn-primary" type="button" disabled>Compare the two cases</button>
+  </div>
   </div>
   <p id="ccMsg" class="muted" role="status">Add two cases to the basket to compare them.</p>
   <div id="ccOut" aria-live="polite"></div>
@@ -2738,6 +2742,8 @@ var uiBusy = (function () {
 <section class="tab" id="tab-report" role="tabpanel" hidden>
   <h2>Report</h2>
   <p class="muted noprint">The report is built from the result currently shown in the Output tab (run a template, or load an output file). Building it sends that result to this server only; nothing is stored.</p>
+  <div id="repEmpty" class="card uiempty noprint hidden"><p class="muted">A report needs a result in Output. Run a template, or load a saved output file in the Output tab.</p><button class="btn-primary" type="button" data-empty="workspace">Open Case workspace</button></div>
+  <div id="repBar">
   <div class="exrow noprint">
     <button id="repBuild" class="btn-primary" type="button">Build report from Output</button>
     <button id="repPrint" type="button" disabled>Print</button>
@@ -2747,16 +2753,20 @@ var uiBusy = (function () {
     <label class="muted">View <select id="repViewSel" aria-label="Show tables, charts or both"><option value="both">Both</option><option value="tables">Tables</option><option value="charts">Charts</option></select></label>
   </div>
   <p class="muted noprint">Source records are off by default. Warning: with them on, the downloaded file holds case-level data, and reading the records is audited as a patient-data read.</p>
+  </div>
   <p id="repMsg" class="muted noprint" role="status">Run a template first, then build the report.</p>
   <article id="repView" aria-live="polite"></article>
   <h3 class="noprint">Case-set report</h3>
   <p class="muted noprint">Built from the cases in the basket (2 to 20), one analytic and the header mode. The cases are run together on the server (no model, nothing sent); with exactly two cases they are also compared. CASE-n labels are not de-identification. Nothing is stored.</p>
+  <div id="csEmpty" class="card uiempty noprint hidden"><p class="muted">A case-set report needs at least two cases in the basket.</p><button class="btn-primary" type="button" data-empty="explorer">Open Patient Data Explorer</button></div>
+  <div id="csBar">
   <div class="exrow noprint">
     <label>Analytic <select id="csId" aria-label="Analytic for the case-set report"></select></label>
     <button id="csBuild" type="button" disabled>Build case-set report</button>
     <button id="csPrint" type="button" disabled>Print</button>
     <button id="csHtml" type="button" disabled>Download HTML</button>
     <button id="csJson" type="button" disabled>Download JSON</button>
+  </div>
   </div>
   <p id="csMsg" class="muted noprint" role="status">Add at least two cases to the basket.</p>
   <article id="csView" aria-live="polite"></article>
@@ -3008,6 +3018,33 @@ var uiBusy = (function () {
     document.addEventListener('mode-changed', () => { analytics(); reset(idle()); });
     document.addEventListener('basket-changed', () => { reset(idle()); return load(); });
     gate(); load();
+  });
+})();
+</script>
+<style>
+.uiempty { text-align:center; }
+#repPrint:disabled, #repHtml:disabled, #repJson:disabled, #csPrint:disabled, #csHtml:disabled, #csJson:disabled { display:none; }
+</style>
+<script id="ui-empty">
+  // Empty states for Output, Compare and Report: say what is needed, offer the way there, and hide toolbars that cannot work yet.
+(function () {
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = id => document.getElementById(id);
+    const show = (id, on) => { const n = el(id); if (n && n.classList) n.classList.toggle('hidden', !on); };
+    const result = r => { show('outEmpty', !r); show('repEmpty', !r); show('repBar', !!r); };
+    const basket = () => { const few = S.basket.length < 2; for (const p of ['cc', 'cs']) { show(p + 'Empty', few); show(p + 'Bar', !few); } };
+    document.addEventListener('result-ready', e => result(e.detail));
+    document.addEventListener('basket-changed', basket);
+    const file = el('outFileMsg');   // a saved output file sets S.result without the event
+    if (file && typeof MutationObserver === 'function') new MutationObserver(() => result(S.result)).observe(file, { childList: true });
+    for (const b of (document.querySelectorAll ? document.querySelectorAll('button[data-empty]') : [])) {
+      b.addEventListener('click', () => {
+        const name = b.dataset.empty, tab = document.querySelector('#tabBar [data-tab="' + name + '"]');
+        showTab(name);
+        if (tab && tab.click) tab.click();
+      });
+    }
+    result(S.result); basket();
   });
 })();
 </script>

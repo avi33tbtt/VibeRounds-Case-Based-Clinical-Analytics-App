@@ -5,7 +5,7 @@ Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Cli
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
 
 ## SNAPSHOT (update on every delivery)
-Done: 18 / 22 (built, untested). Next task: **U19**. Last zip: `ui-U18.zip`.
+Done: 19 / 22 (built, untested). Next task: **U20**. Last zip: `ui-U19.zip`.
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
@@ -72,7 +72,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [x] (built, untested) **U16 Workspace sub-navigation.** Sticky links to Snapshot, Basket, Context, Run, AI; scroll to section. Test: `npm test`.
 - [x] (built, untested) **U17 Workspace folding.** Make Saved case sets, Context and AI panels collapsible; keep Snapshot, Basket and Run open. Needs U16. Test: `npm test`.
 - [x] (built, untested) **U18 Workspace empty state.** With an empty basket show one card with "Open Patient Data Explorer" and hide controls that cannot be used. Needs U17. Test: `npm test`.
-- [ ] **U19 Output, Compare, Report empty states.** Each says what is needed and has a button to get there; hide disabled toolbars until there is a result. Test: `npm test`.
+- [x] (built, untested) **U19 Output, Compare, Report empty states.** Each says what is needed and has a button to get there; hide disabled toolbars until there is a result. Test: `npm test`.
 - [ ] **U20 Audit viewer.** Replace the placeholder: table from `GET /api/audit` (limit 100, "Load more"), admin-only message on 403. Server route should already exist in `security.js`; confirm it is mounted first. Ref: "Audit log tab" script. Test: new `test/ui-audit.test.js`.
 - [ ] **U21 Audit filters.** Date, user and action filters, CSV export, verify button. Needs U20. Test: `node --test test/ui-audit.test.js`.
 
@@ -80,6 +80,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [ ] **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
 
 ## LOG (newest first)
+- 2026-12-05 U19 built, untested: empty cards with a button on Output, Compare, Report and Case-set report; their toolbars are hidden until usable, and disabled print/download buttons are hidden (`<script id="ui-empty">`, `test/ui-empty.test.js`).
 - 2026-12-05 U18 built, untested: with an empty basket one card with "Open Patient Data Explorer" replaces snapshot, basket, context, readiness and template controls (`<script id="ui-wsempty">`, `test/ui-wsempty.test.js`). Saved case sets, AI template suggestions and the AI panel stay.
 - 2026-12-05 U17 built, untested: Saved case sets, Case context, AI template suggestions, AI case explorer, Code review and Enrichment view are folded (closed at start). The Context link opens its fold, and so does loading a saved context.
 - 2026-12-05 U16 built, untested: sticky Snapshot / Basket / Context / Run / AI links (`<script id="ui-wsnav">`, `test/ui-wsnav.test.js`). AI does not open the panel; while it is closed the link goes to its button.
