@@ -164,7 +164,7 @@ test('dm2-complications is registered with V1, V2 and V4', () => {
 });
 
 test('dm2-complications V4: stages, categories and gaps are judged only with demo thresholds; a case without data says not enough coded data', async () => {
-  const rows = { dx4: [dxRow('I25.10'), dxRow('I10'), dxRow('E11.3'), dxRow('N18.3')], rx4: [rx('617310', { first: '2023-01-01', last: '2022-01-01' })],
+  const rows = { dxd4: [dxRow('I25.10'), dxRow('I10'), dxRow('E11.3'), dxRow('N18.3')], rx4: [rx('617310', { first: '2023-01-01', last: '2022-01-01' })],
     egd4: [lat(50, '2024-05-01')], uc4: [lat(120, '2024-05-01')], ld4: [lat(85, '2024-05-01')], bm4: [lat(32, '2024-05-01')], pt4: [{ patient_id: 'p1', birth: '1960-01-01' }] };
   const run = (params = { demoThresholds: true }) => stub(rows).run(compl({ mode: 'v4', asOf: '2024-07-01', params }));
   const a = await run(); assert.ok(E.validateResult(a).ok, E.validateResult(a).errors.join('; '));
@@ -177,7 +177,7 @@ test('dm2-complications V4: stages, categories and gaps are judged only with dem
 });
 
 test('dm2-complications V4: a younger case without ASCVD, treated, at goal has no gaps', async () => {
-  const rows = { dx4: [dxRow('E11.9')], rx4: ['617310', '314077', '1545653'].map(c => rx(c, { first: '2023-01-01', last: '2024-06-01' })), egd4: [lat(95, '2024-05-01')], uc4: [lat(10, '2024-05-01')], ld4: [lat(90, '2024-05-01')], pt4: [{ patient_id: 'p1', birth: '1985-01-01' }] };
+  const rows = { dxd4: [dxRow('E11.9')], rx4: ['617310', '314077', '1545653'].map(c => rx(c, { first: '2023-01-01', last: '2024-06-01' })), egd4: [lat(95, '2024-05-01')], uc4: [lat(10, '2024-05-01')], ld4: [lat(90, '2024-05-01')], pt4: [{ patient_id: 'p1', birth: '1985-01-01' }] };
   const r = await stub(rows).run(compl({ mode: 'v4', asOf: '2024-07-01', params: { demoThresholds: true } }));
   assert.deepStrictEqual([col4(r, 'CKD stage by eGFR (demo)'), col4(r, 'Albuminuria category (demo)'), col4(r, 'Statin (demo)'), col4(r, 'ACEi / ARB (demo)'), col4(r, 'LDL goal (demo)'), col4(r, 'Aspirin (demo)'), col4(r, 'Gaps to review (demo)')],
     ['G1', 'A1', 'recorded', 'recorded', 'at goal (below 100)', 'no flag', 0]);
