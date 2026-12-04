@@ -2369,6 +2369,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 <style>
 #repView table, #csView table { border-collapse:collapse; width:100%; margin:6px 0; } #csView th, #csView td, #repView th, #repView td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; } #repView .repwarn, #csView .repwarn { border:2px solid #b00; padding:6px 10px; }
 #repView .repviewhide { display:none; }
+#repView .repnotesprint { display:none; }
+@media print { #repView .repnotes { display:none; } #repView .repnotesprint { display:block; } }
 @media print { header, nav.tabs, .noprint { display:none !important; } }
 </style>
 <script>
@@ -2400,6 +2402,15 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     const sel = $('repViewSel'); if (sel && sel.value !== rp.view) sel.value = rp.view;
     return rp.view;
   }
+  const list = items => { const ul = el('ul'); for (const n of items) ul.appendChild(el('li', n)); return ul; };
+  // Row IR8b: the same rule as report.js `foldNotes`. Closed on screen; print gets a plain copy because a closed block may not print.
+  function stepNotes(v, s, notes, taken) {
+    const m = s.stepNotes; if (!Array.isArray(m) || m.length !== 2 || !m.every(Number.isInteger) || m[0] < 0 || m[1] < 1 || m[0] + m[1] > notes.length) return;
+    const at = Array.from({ length: m[1] }, (_, i) => m[0] + i); if (at.some(i => taken.has(i))) return;
+    for (const i of at) taken.add(i); const mine = at.map(i => notes[i]);
+    const d = el('details', undefined, 'repnotes'); d.appendChild(el('summary', `Notes for this step (${mine.length})`)); d.appendChild(list(mine)); v.appendChild(d);
+    const p = el('div', undefined, 'repnotesprint'); p.appendChild(el('p', 'Notes for this step:')); p.appendChild(list(mine)); v.appendChild(p);
+  }
   function show(r) {
     const v = $('repView'); wipe(v);
     v.appendChild(el('h3', r.title));
@@ -2414,6 +2425,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     if (r.incomplete) v.appendChild(el('p', 'Incomplete: at least one required step did not run.', 'repwarn'));
     if (r.summary) paragraphs(v, r.summary);
     rp.marks = [];
+    const taken = new Set();   // row IR8b: notes shown under their section
     for (const s of r.sections) {
       const h = el('h4', s.title); v.appendChild(h); const nodes = [h]; let drawn = false;
       if (s.kind === 'text') paragraphs(v, s.text);
@@ -2427,10 +2439,12 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
         if (drawn) { v.appendChild(host); nodes.push(host); } else { const m = el('p', `This ${s.kind} section is drawn in the Output tab and is in the JSON download; it is not drawn here.`, 'muted'); v.appendChild(m); nodes.push(m); }
       }
       rp.marks.push({ id: s.id, kind: s.kind, pairedWith: s.pairedWith, drawn, nodes });
+      stepNotes(v, s, r.notes, taken);   // not in the mark, so the view switch never hides notes
     }
     applyView();
     if (r.skipped.length) { v.appendChild(el('h4', 'Steps that did not run')); const ul = el('ul'); for (const k of r.skipped) ul.appendChild(el('li', `Step ${k.Step} (${k.Analytic}), ${k.Required === 'yes' ? 'required' : 'optional'}: ${k.Outcome}. ${k.Reason}`)); v.appendChild(ul); }
-    if (r.notes.length) { v.appendChild(el('h4', 'Notes')); const ul = el('ul'); for (const n of r.notes) ul.appendChild(el('li', n)); v.appendChild(ul); }
+    const rest = r.notes.filter((_, i) => !taken.has(i));
+    if (rest.length) { v.appendChild(el('h4', 'Notes')); v.appendChild(list(rest)); }
     v.appendChild(el('h4', 'Data use'));
     v.appendChild(el('p', r.egress.sent ? `Data was sent out (${r.egress.categories.join(', ')}; ${r.egress.bytes} bytes).` : 'No data left this server to make this report.'));
   }
