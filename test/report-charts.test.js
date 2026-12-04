@@ -2,7 +2,7 @@
 // Checks for row IR4a: report-charts.js draws `series` sections as inline SVG in the exported HTML; escaped, no script, text alternative.
 const test = require('node:test');
 const assert = require('node:assert');
-const { seriesHtml } = require('../report-charts');
+const { seriesHtml, timelineHtml } = require('../report-charts');
 const R = require('../report');
 
 const line = (o = {}) => ({ id: 'detail-chart', title: 'HbA1c by day (chart)', kind: 'series', chart: 'line', unit: '%', xLabel: 'Day', yLabel: 'HbA1c (%)', pairedWith: 'detail',
@@ -61,4 +61,43 @@ test('toHtml draws a series section as a chart, and still names a timeline secti
   const html = R.toHtml(R.assembleReport(result, {}));
   assert.match(html, /<svg/); assert.ok(!/<script/i.test(html)); assert.match(html, /This timeline section is drawn in the Output tab/);
   assert.ok(html.indexOf('<table') < html.indexOf('<svg'), 'the table stays before its chart');
+});
+
+// Row IR4b: timeline sections.
+const tl = (o = {}) => ({ id: 'detail-timeline-1', title: 'Drug starts and changes: p1 (timeline)', kind: 'timeline', pairedWith: 'detail', asOf: '2024-07-01',
+  lanes: [{ name: 'metformin', events: [{ date: '2022-01-01', label: 'new class (861007)' }] }, { name: 'SGLT2 inhibitor', events: [{ date: '2023-06-01', label: 'new class (1545653)' }, { date: '2024-02-01', label: 'drug or dose change (2)' }] }], ...o });
+
+test('timeline: one row per lane, one mark per event, a label, an as-of line, events as text, no script', () => {
+  const h = timelineHtml(tl());
+  assert.strictEqual(count(h, /<circle/g), 3); assert.match(h, /role="img"/); assert.match(h, /aria-label="Timeline: Drug starts and changes: p1 \(timeline\)\. 2 lane\(s\), 3 event\(s\)\./);
+  assert.match(h, /as of 2024-07-01/); assert.match(h, /<details><summary>Events as text<\/summary>/); assert.match(h, /SGLT2 inhibitor: new class \(1545653\), 2023-06-01/);
+  assert.match(h, />2022-01-01<\/text>/); assert.match(h, /same dates are in the table/);
+  assert.ok(!/<script|onload|onclick|href=|<foreignObject/i.test(h)); assert.strictEqual(timelineHtml(tl()), h);
+});
+
+test('timeline: escaped text; events without a real date are counted, not drawn; nothing drawable gives null', () => {
+  const h = timelineHtml(tl({ lanes: [{ name: '<b>x</b>', events: [{ date: '2024-01-01', label: '<script>1</script>' }, { date: '2024-02-30', label: 'no' }, { date: 5, label: 'no' }, null] }] }));
+  assert.ok(!/<script|<b>/.test(h)); assert.strictEqual(count(h, /<circle/g), 1); assert.match(h, /3 event\(s\) without a real date/);
+  assert.strictEqual(timelineHtml(tl({ lanes: [] })), null); assert.strictEqual(timelineHtml(tl({ lanes: [{ name: 'a', events: [{ date: 'x', label: 'y' }] }] })), null);
+  assert.strictEqual(timelineHtml({ kind: 'series' }), null); assert.strictEqual(timelineHtml(null), null);
+});
+
+test('timeline: limits of 8 lanes and 500 events; one event still draws and the as-of date is always on the axis', () => {
+  const lanes = Array.from({ length: 10 }, (_, i) => ({ name: 'l' + i, events: [{ date: '2024-01-01', label: 'e' }] }));
+  const h = timelineHtml(tl({ lanes })); assert.strictEqual(count(h, /<circle/g), 8); assert.match(h, /Only the first 8 lanes/);
+  const ev = Array.from({ length: 600 }, (_, i) => ({ date: '2024-01-01', label: 'e' + i }));
+  const g = timelineHtml(tl({ lanes: [{ name: 'a', events: ev }] })); assert.strictEqual(count(g, /<circle/g), 500); assert.match(g, /Only the first 500 events/); assert.match(g, /too many to list here/);
+  const one = timelineHtml(tl({ asOf: '2030-01-01', lanes: [{ name: 'a', events: [{ date: '2024-01-01', label: 'e' }] }] }));
+  assert.strictEqual(count(one, /<circle/g), 1); assert.ok(!/NaN|Infinity/.test(one)); assert.match(one, /as of 2030-01-01/);
+});
+
+test('no judgement in a timeline drawing', () => {
+  assert.ok(!/overdue|late|early|target|goal|good|bad/i.test(timelineHtml(tl()).replace(/aria-label="[^"]*"/g, '').replace(/<title>[^<]*<\/title>/g, '').replace(/<li>[^<]*<\/li>/g, '')));
+});
+
+test('toHtml draws a timeline section after its table; a case-set report draws it too', () => {
+  const result = { provider: 'p', runId: 'r', mode: 'v4', scope: { cases: ['p1'], asOf: '2024-07-01' }, notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null },
+    sections: [{ id: 'detail', title: 'T', kind: 'table', cols: ['Case', 'Day'], rows: [['p1', '2022-01-01']] }, tl()] };
+  const html = R.toHtml(R.assembleReport(result, {}));
+  assert.match(html, /<svg/); assert.ok(!/<script/i.test(html)); assert.ok(!/This timeline section is drawn in the Output tab/.test(html)); assert.ok(html.indexOf('<table') < html.indexOf('<svg'));
 });
