@@ -313,7 +313,7 @@ test('htn-risk-followup is registered with V1, V2 and V4', () => {
 });
 
 test('htn-risk-followup V4: findings, latest values, BP at encounters and missed follow-up; no judgement unless asked', async () => {
-  const rows = { dx4: [dxRow('I51.7'), dxRow('I48.91'), dxRow('N18.3')], bp4: [sbp(150, '2024-01-01'), dbp(95, '2024-01-01')], egd4: [{ patient_id: 'p1', v: 55, d: '2024-01-01' }], uc4: [{ patient_id: 'p1', v: 350, d: '2024-01-01' }],
+  const rows = { dxd4: [dxRow('I51.7'), dxRow('I48.91'), dxRow('N18.3')], bp4: [sbp(150, '2024-01-01'), dbp(95, '2024-01-01')], egd4: [{ patient_id: 'p1', v: 55, d: '2024-01-01' }], uc4: [{ patient_id: 'p1', v: 350, d: '2024-01-01' }],
     ld4: [{ patient_id: 'p1', v: 118, d: '2024-01-01' }], bm4: [{ patient_id: 'p1', v: 31, d: '2024-01-01' }], sm4: [{ patient_id: 'p1', n: 2, d: '2023-06-01' }],
     en4: [{ patient_id: 'p1', d: '2024-05-01', bp: false }, { patient_id: 'p1', d: '2024-03-01', bp: true }, { patient_id: 'p1', d: '2024-01-01', bp: true }] };
   const run = (params = { demoThresholds: true }) => stub(rows).run(rfReq({ mode: 'v4', asOf: '2024-07-01', params }));

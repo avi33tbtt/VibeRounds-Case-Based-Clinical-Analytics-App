@@ -1186,9 +1186,9 @@ const TARGET = [
 const tNamed = dxRows => TARGET.filter(x => dxRows.some(r => hasCondition(r, x.c))).map(x => x.name);
 Object.assign(SQL, {
   sm2: `SELECT patient_id, COUNT(*)::int AS n FROM ob WHERE code = '${SMOKING.code}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
-  sm4: `SELECT patient_id, COUNT(*)::int AS n, to_char(MAX(effective_date::date) FILTER (WHERE $2::date IS NULL OR effective_date::date <= $2::date), 'YYYY-MM-DD') AS d FROM ob WHERE code = '${SMOKING.code}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
+  sm4: `SELECT patient_id, COUNT(*)::int AS n, to_char(MAX(effective_date::date) FILTER (WHERE $2::date IS NULL OR effective_date::date <= $2::date), 'YYYY-MM-DD') AS d, (array_agg(fhir_resource_id ORDER BY effective_date DESC, fhir_resource_id) FILTER (WHERE effective_date IS NULL OR $2::date IS NULL OR effective_date::date <= $2::date))[1:50] AS ids FROM ob WHERE code = '${SMOKING.code}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
   en2: `SELECT patient_id, COUNT(*)::int AS n FROM en GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
-  en4: `SELECT patient_id, d, bp FROM (SELECT e.patient_id, to_char(e.start_date::date, 'YYYY-MM-DD') AS d, EXISTS (SELECT 1 FROM ob o WHERE o.patient_id = e.patient_id AND o.value IS NOT NULL AND o.code IN ('${SBP.code}', '${DBP.code}') AND o.effective_date::date = e.start_date::date) AS bp, ROW_NUMBER() OVER (PARTITION BY e.patient_id ORDER BY e.start_date::date DESC) AS rn FROM en e WHERE e.start_date IS NOT NULL AND ($2::date IS NULL OR e.start_date::date <= $2::date)) t WHERE rn <= ${THRESHOLDS.encountersLookedAt} ORDER BY patient_id, rn ${LIMIT}`
+  en4: `SELECT patient_id, d, bp, id FROM (SELECT e.patient_id, e.fhir_resource_id AS id, to_char(e.start_date::date, 'YYYY-MM-DD') AS d, EXISTS (SELECT 1 FROM ob o WHERE o.patient_id = e.patient_id AND o.value IS NOT NULL AND o.code IN ('${SBP.code}', '${DBP.code}') AND o.effective_date::date = e.start_date::date) AS bp, ROW_NUMBER() OVER (PARTITION BY e.patient_id ORDER BY e.start_date::date DESC) AS rn FROM en e WHERE e.start_date IS NOT NULL AND ($2::date IS NULL OR e.start_date::date <= $2::date)) t WHERE rn <= ${THRESHOLDS.encountersLookedAt} ORDER BY patient_id, rn ${LIMIT}`
 });
 const RF_TITLE = 'Hypertension: target organ, risk factors and follow-up';
 const RF_ITEMS = 'Items: CKD, LVH, HF, stroke, CAD, AF; eGFR and UACR; latest LDL and BMI; smoking-status records (the category is not available in the case view, only that a record exists); follow-up. No risk score is computed.';
@@ -1234,12 +1234,13 @@ async function rfV2(params, ctx) {
 
 async function rfV4(params, ctx) {
   const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
-  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem'));
+  const dx = group(capRows(await ctx.query(SQL.dxd4, [asOf]), notes, 'problem'));
   const bpRows = await ctx.query(SQL.bp4), cut = bpRows.length > MAX_ROWS, bp = group(capRows(bpRows, notes, 'lab')), done = new Set([...bp.keys()].slice(0, -1));
-  const latest = async sql => new Map((await ctx.query(sql, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d) }]));
+  const latest = async sql => new Map((await ctx.query(sql, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d), id: r.id }]));
   const egfr = await latest(SQL.egd4), uacr = await latest(SQL.uc4), ldl = await latest(SQL.ld4), bmi = await latest(SQL.bm4);
   const smoke = new Map((await ctx.query(SQL.sm4, [asOf])).map(r => [r.patient_id, r])), enc = group(capRows(await ctx.query(SQL.en4, [asOf]), notes, 'encounter'));
-  const overview = [];
+  const overview = [], drill = [];
+  let cutRefs = 0;
   for (const id of ctx.cases) {
     const skipped = cut && !done.has(id) && bp.has(id), P = pairDays(skipped ? [] : bp.get(id) || [], asOf), l = P.pairs[P.pairs.length - 1] || null;
     const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, named = tNamed(dxRows), e = egfr.get(id), u = uacr.get(id), b = bmi.get(id), ld = ldl.get(id), sm = smoke.get(id), en = enc.get(id) || [];
@@ -1254,11 +1255,23 @@ async function rfV4(params, ctx) {
     }
     row.push(skipped ? 'not read (row limit reached)' : has || e || u || l ? 'coded data found' : NOT_ENOUGH);
     overview.push(row);
+    // IR6b9: the records the row shows, ids only. Single results and encounters come first, so the 50 cap drops older findings or smoking records.
+    const refs = [
+      ...[e, u, ld, b].flatMap(x => (x && x.id !== null && x.id !== undefined ? refsOf('Observation', [x.id]) : [])),
+      ...refsOf('Observation', l ? l.ids : []),
+      ...refsOf('Encounter', en.map(r => r.id).filter(x => x !== null && x !== undefined)),
+      ...refsOf('Condition', dxRows.filter(r => TARGET.some(x => hasCondition(r, x.c))).flatMap(r => (Array.isArray(r.ids) ? r.ids : []))),
+      ...refsOf('Observation', sm ? sm.ids : [])];
+    if (refs.length > 50) cutRefs++;
+    drill.push(refs.slice(0, 50));
   }
   notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}; the eGFR, UACR, LDL and BMI are the latest on or before that date.` : 'V4 uses codes and record dates. No as-of date was given: days since the last BP and missed follow-up cannot be given.')
     + ` ${RF_ITEMS} "BP at the last ${THRESHOLDS.encountersLookedAt} encounters" counts encounters with a systolic or diastolic result on the same date as the encounter start; encounters without a start date are not used.`, rfNote(on, goal));
-  return { sections: [section('overview', RF_TITLE, ['Case', 'Target-organ findings coded', 'Latest eGFR', 'Latest UACR (mg/g)', 'Latest LDL (mg/dL)', 'Latest BMI', 'Smoking-status records', 'Latest smoking-status record', 'Latest BP day', 'Days since latest BP', `Encounters looked at (last ${THRESHOLDS.encountersLookedAt})`, 'Of these with a BP on the day',
+  if (cutRefs) notes.push(`Source references are limited to 50 per row; ${cutRefs} row(s) list only the first 50.`);
+  const out = { sections: [section('overview', RF_TITLE, ['Case', 'Target-organ findings coded', 'Latest eGFR', 'Latest UACR (mg/g)', 'Latest LDL (mg/dL)', 'Latest BMI', 'Smoking-status records', 'Latest smoking-status record', 'Latest BP day', 'Days since latest BP', `Encounters looked at (last ${THRESHOLDS.encountersLookedAt})`, 'Of these with a BP on the day',
     ...(on ? ['CKD stage by eGFR (demo)', 'Albuminuria category (demo)', 'Obesity (demo)', 'Expected BP interval (days, demo)', 'Missed follow-up (demo)'] : []), 'Data status'], overview)], notes };
+  if (drill.some(x => x.length)) out.sections[0].drill = drill;
+  return out;
 }
 
 // ---- Analytic: dm2-htn-bundle ----

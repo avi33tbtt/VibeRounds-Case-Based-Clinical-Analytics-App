@@ -321,3 +321,34 @@ test('htn-safety V4: a drug class recorded only long ago is listed on its drug r
   assert.deepStrictEqual(checks.drill[checks.rows.findIndex(x => x[1] === 'Beta blocker with asthma / COPD')], []);
   assert.deepStrictEqual(detail.drill[detail.rows.findIndex(x => x[1] === 'beta blocker')].map(x => x.id), ['bOld']);
 });
+
+const runRf = (rows, params) => stub(rows).run({ analyticId: 'htn-risk-followup', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2023-06-01', params });
+const one = (id, v = 50) => [{ patient_id: 'p1', v, d: '2023-01-01', id }];
+const dxd = (code, ids) => ({ patient_id: 'p1', code, code_system: D.ICD10, n: ids.length, ids });
+const RF = () => ({ dxd4: [dxd('I51.7', ['lvh1']), dxd('J45.909', ['notTarget'])], egd4: one('eg1'), uc4: one('ua1'), ld4: one('ld1'), bm4: one('bm1'),
+  bp4: [{ patient_id: 'p1', code: '8480-6', code_system: T.SYSTEMS.loinc, unit: 'mm[Hg]', d: '2023-05-01', v: 150, n: 1, ids: ['s1'] }, { patient_id: 'p1', code: '8462-4', code_system: T.SYSTEMS.loinc, unit: 'mm[Hg]', d: '2023-05-01', v: 95, n: 1, ids: ['d1'] }],
+  sm4: [{ patient_id: 'p1', n: 1, d: '2023-01-01', ids: ['sm1'] }], en4: [{ patient_id: 'p1', d: '2023-05-01', bp: true, id: 'en1' }] });
+const want = ['Observation:eg1', 'Observation:ua1', 'Observation:ld1', 'Observation:bm1', 'Observation:s1', 'Observation:d1', 'Encounter:en1', 'Condition:lvh1', 'Observation:sm1'];
+
+test('htn-risk-followup V4: each row carries the ids of the records it shows; the result validates', async () => {
+  const r = await runRf(RF());
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const s = r.sections[0];
+  assert.strictEqual(s.drill.length, s.rows.length);
+  assert.deepStrictEqual(s.drill[0].map(x => `${x.resource}:${x.id}`), want);
+  assert.deepStrictEqual(s.drill[1], []);
+});
+
+test('htn-risk-followup V4: a row is capped at 50 references with a note; no ids gives no drill', async () => {
+  const r = await runRf({ ...RF(), sm4: [{ patient_id: 'p1', n: 60, d: '2023-01-01', ids: Array.from({ length: 60 }, (_, i) => 'sm' + i) }] });
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  assert.strictEqual(r.sections[0].drill[0].length, 50);
+  assert.ok(r.notes.some(n => /limited to 50 per row; 1 row/.test(n)));
+  const bare = await runRf({ dxd4: [{ ...dxd('I51.7', []), ids: undefined, n: 1 }] });
+  assert.strictEqual(bare.sections[0].drill, undefined);
+});
+
+test('htn-risk-followup SQL reads record ids from the scoped views, and no smoking record after the as-of date', () => {
+  assert.match(D.SQL.sm4, /FILTER \(WHERE effective_date IS NULL OR \$2::date IS NULL OR effective_date::date <= \$2::date\)\)\[1:50\] AS ids FROM ob /);
+  assert.match(D.SQL.en4, /e\.fhir_resource_id AS id, .* FROM en e /);
+});
