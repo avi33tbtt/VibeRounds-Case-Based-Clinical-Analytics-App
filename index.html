@@ -34,6 +34,8 @@ button:disabled { opacity:.5; cursor:default; }
 nav.tabs { display:flex; flex-wrap:wrap; gap:2px; padding:6px 16px 0; background:var(--panel); border-bottom:1px solid var(--line); }
 nav.tabs button { border:0; border-bottom:3px solid transparent; border-radius:0; background:none; padding:8px 12px; color:var(--muted); }
 nav.tabs button[aria-selected="true"] { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
+nav.tabs { position:relative; } nav.tabs button:focus-visible { outline-offset:-2px; }
+.tabsep { width:1px; align-self:stretch; margin:8px var(--space-2); background:var(--line); flex:none; }
 main { padding:var(--space-4); max-width:1200px; margin:0 auto; }
 section.tab { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-4); box-shadow:var(--shadow-sm); }
 section.tab h2 { margin:0 0 8px; font-size:16px; }
@@ -48,6 +50,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
 .note { background:var(--bg); border:1px dashed var(--line); border-radius:var(--radius-sm); padding:10px var(--space-3); color:var(--muted); }
 @media (max-width: 600px), (pointer: coarse) { button, select, input:not([type="checkbox"]):not([type="radio"]) { min-height:44px; } }
 @media (max-width: 600px), (pointer: coarse) { header #basketChip { min-height:44px; } }
+@media (max-width: 600px) { nav.tabs { flex-wrap:nowrap; overflow-x:auto; } nav.tabs button { flex:none; white-space:nowrap; } }
 @media (max-width: 600px) { header, main { padding-left:10px; padding-right:10px; } nav.tabs button { padding:10px 8px; } }
 </style>
 </head>
@@ -78,10 +81,27 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
   <button role="tab" data-tab="compare">Compare</button>
   <button role="tab" data-tab="report">Report</button>
   <button role="tab" data-tab="audit">Audit log</button>
+  <span class="tabsep" aria-hidden="true"></span>
   <button role="tab" data-tab="architecture">Architecture</button>
   <button role="tab" data-tab="capabilities">Capabilities</button>
   <button role="tab" data-tab="about">About</button>
 </nav>
+<script id="ui-tabs">
+  // Arrow keys, Home and End move between tabs. The tab is clicked so that its own loaders run as they do with a mouse.
+(function () {
+  document.addEventListener('DOMContentLoaded', () => {
+    const bar = document.getElementById('tabBar');
+    if (!bar || !bar.addEventListener) return;
+    bar.addEventListener('keydown', e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const tabs = [...bar.querySelectorAll('[data-tab]')], i = tabs.indexOf(e.target), n = tabs.length;
+      const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+      if (i < 0 || to === undefined) return;
+      e.preventDefault(); tabs[to].focus(); tabs[to].click();
+    });
+  });
+})();
+</script>
 <main>
 <!-- BEGIN:connect -->
 <section class="tab page" id="tab-connect" role="tabpanel" hidden>
@@ -2706,7 +2726,9 @@ function showTab(name) {
   const tabs = [...document.querySelectorAll('#tabBar [data-tab]')];
   if (!tabs.some(b => b.dataset.tab === name)) name = 'connect';
   S.tab = name;
-  for (const b of tabs) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  for (const b of tabs) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); b.tabIndex = b.dataset.tab === name ? 0 : -1; }
+  const cur = tabs.find(b => b.dataset.tab === name), bar = cur && cur.parentNode;
+  if (bar && bar.clientWidth) bar.scrollLeft = cur.offsetLeft - (bar.clientWidth - cur.offsetWidth) / 2;   // keeps the tab in view on phones
   for (const s of document.querySelectorAll('section.tab')) s.hidden = s.id !== 'tab-' + name;
   if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
 }

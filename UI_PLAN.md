@@ -5,7 +5,7 @@ Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Cli
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
 
 ## SNAPSHOT (update on every delivery)
-Done: 4 / 22 (built, untested). Next task: **U05**. Last zip: `ui-U04.zip`.
+Done: 5 / 22 (built, untested). Next task: **U06**. Last zip: `ui-U05.zip`.
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
@@ -54,7 +54,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [x] (built, untested) **U04 Header.** App mark (own simple inline SVG), shorter title, status dot on the database chip, slim data notice, tidy Mode and basket controls. Test: `npm test`.
 
 ### Navigation and guidance
-- [ ] **U05 Tab bar.** Visual divider before Architecture, Capabilities, About; single scrollable row on phones; arrow-key movement between tabs. Test: `npm test`.
+- [x] (built, untested) **U05 Tab bar.** Visual divider before Architecture, Capabilities, About; single scrollable row on phones; arrow-key movement between tabs. Test: `npm test`.
 - [ ] **U06 Guide box.** "Getting started" card above the tabs content: 1 Load data, 2 Pick cases, 3 Run analytics, 4 Build report; each button calls `showTab`. Can be hidden. Ref: `#vrGuide`, `.vr-steps`. Test: new `test/ui-guide.test.js`.
 - [ ] **U07 Guide progress.** Mark steps done and highlight the next one from real state (patient count, basket size, output present, report built). Needs U06. Test: `node --test test/ui-guide.test.js`.
 - [ ] **U08 Next-step buttons.** After success show one button: import -> Explorer; add to basket -> Workspace; run -> Output; output -> Report. No automatic tab jumps unless one exists today. Test: `npm test`.
@@ -80,6 +80,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [ ] **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
 
 ## LOG (newest first)
+- 2026-12-05 U05 built, untested: divider before the guide tabs, one scrollable tab row on phones, Left/Right/Home/End keys with roving tabindex (`<script id="ui-tabs">`).
 - 2026-12-05 U04 built, untested: inline SVG app mark, title "VibeRounds Cases" (page `<title>` unchanged), database status dot, slimmer data notice (same wording), aligned Mode and basket controls.
 - 2026-12-05 U03 built, untested: Connect uses `section.tab.page` (no outer box), `.page-head`, `.card`, `table.tbl`. Other tabs keep the old box until they adopt `page`.
 - 2026-12-05 U02 built, untested: primary/danger button styles, 36px controls (44px on touch), faded disabled state. Primary: connInit, impGo, exSearch, tpRun, outDownload, ccRun, repBuild (Audit and guide tabs have no buttons).
