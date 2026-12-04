@@ -2348,8 +2348,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <button id="repPrint" type="button" disabled>Print</button>
     <button id="repHtml" type="button" disabled>Download HTML</button>
     <button id="repJson" type="button" disabled>Download JSON</button>
+    <label class="muted"><input id="repSrc" type="checkbox"> Add source records to downloads</label>
     <label class="muted">View <select id="repViewSel" aria-label="Show tables, charts or both"><option value="both">Both</option><option value="tables">Tables</option><option value="charts">Charts</option></select></label>
   </div>
+  <p class="muted noprint">Source records are off by default. Warning: with them on, the downloaded file holds case-level data, and reading the records is audited as a patient-data read.</p>
   <p id="repMsg" class="muted noprint" role="status">Run a template first, then build the report.</p>
   <article id="repView" aria-live="polite"></article>
   <h3 class="noprint">Case-set report</h3>
@@ -2379,8 +2381,8 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
   const ROWS = 500;
   function enable() { for (const id of ['repPrint', 'repHtml', 'repJson']) $(id).disabled = !rp.report; }
-  async function post(format, result) {
-    const res = await fetch('/api/report', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ result, format }) });
+  async function post(format, result, appendix) {
+    const res = await fetch('/api/report', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ result, format, appendix }) });
     if (!res.ok) { let m = 'HTTP ' + res.status; try { const j = await res.json(); m = j.error || m; } catch (e) { /* not JSON */ } throw new Error(m); }
     return res;
   }
@@ -2447,20 +2449,51 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
       rp.result = result; rp.report = j.report; show(j.report); enable(); say('Report built from the result in Output. Print it or download it.');
     } catch (e) { if (t === rp.token) say(e.message, true); }
   }
+  // Row IR6d: the source records behind the result, read through POST /api/case-drill (200 references a call, 5 calls at most). Any failure stops the
+  // download: a file is never saved with the appendix silently missing.
+  const REFS_CALL = 200, REFS_MAX = 1000;
+  async function sourceRecords(result) {
+    const sc = result.scope || {}, cases = sc.cases || [], keys = (Array.isArray(S.basket) ? S.basket : []).slice(), idOf = k => k.slice(k.indexOf('/') + 1);
+    const caseOf = k => cases.find(c => c === k || c === idOf(k));
+    if (!['v1', 'v2', 'v4'].includes(result.mode)) throw new Error('Source records are offered for V1, V2 and V4 results only. Untick the box to download without them.');
+    if (!cases.length || cases.some(c => !keys.some(k => caseOf(k) === c))) throw new Error('The basket no longer holds the cases of this result. Run it again, or untick the source records box.');
+    const seen = new Map(), take = x => { for (const r of Array.isArray(x) ? x : x ? [x] : []) if (r && r.resource && r.id) seen.set(r.resource + '/' + r.id, { resource: r.resource, id: String(r.id) }); };
+    for (const s of result.sections || []) {
+      for (const l of s.drill || []) take(l);
+      for (const g of s.series || []) for (const p of g.points || []) take(p.ref);
+      for (const g of s.lanes || []) for (const e of g.events || []) take(e.ref);
+    }
+    const refs = [...seen.values()]; if (!refs.length) throw new Error('This result has no source references. Untick the source records box to download.');
+    let cols = null; const rows = [], notes = new Set();
+    for (let i = 0; i < Math.min(refs.length, REFS_MAX); i += REFS_CALL) {
+      const body = { cases: keys, mode: result.mode, refs: refs.slice(i, i + REFS_CALL) }; if (sc.asOf) body.context = { asOf: sc.asOf };
+      const d = (await api('/api/case-drill', { method: 'POST', body })).result; cols = d.cols;
+      for (const row of d.rows) { const m = /^CASE-(\d+)$/.exec(row[0]), c = m && keys[Number(m[1]) - 1] ? caseOf(keys[Number(m[1]) - 1]) : undefined; if (c !== undefined) rows.push([c, ...row.slice(1)]); }
+      for (const n of d.notes || []) notes.add(n);
+    }
+    if (refs.length > REFS_MAX) notes.add(`Only the first ${REFS_MAX} of ${refs.length} references were read.`);
+    if (rows.length > REFS_MAX) notes.add(`Only the first ${REFS_MAX} rows are listed.`);
+    return { cols, rows: rows.slice(0, REFS_MAX), notes: [...notes].slice(0, 50) };
+  }
   async function download(fmt) {
     if (!rp.report || !rp.result) return;
+    const t = rp.token, result = rp.result, box = $('repSrc'), withSrc = !!(box && box.checked);
     try {
-      const text = await (await post(fmt, rp.result)).text();
+      const appendix = withSrc ? await sourceRecords(result) : undefined;
+      if (t !== rp.token) return;
+      const text = await (await post(fmt, result, appendix)).text();
+      if (t !== rp.token) return;
       const url = URL.createObjectURL(new Blob([text], { type: fmt === 'html' ? 'text/html' : 'application/json' }));
       const a = document.createElement('a'); a.href = url; a.download = 'case-report-' + String(rp.result.runId).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) + '.' + fmt; a.click(); URL.revokeObjectURL(url);
-      say('Downloaded the report as ' + fmt.toUpperCase() + '.');
+      say('Downloaded the report as ' + fmt.toUpperCase() + (withSrc ? ' with source records (case-level data).' : '.'));
     } catch (e) { say(e.message, true); }
   }
   document.addEventListener('DOMContentLoaded', () => {
     const vs = $('repViewSel'); if (vs) vs.addEventListener('change', () => applyView(vs.value));
     $('repBuild').addEventListener('click', build); $('repPrint').addEventListener('click', () => window.print());
     $('repHtml').addEventListener('click', () => download('html')); $('repJson').addEventListener('click', () => download('json'));
-    document.addEventListener('result-ready', () => { rp.token++; rp.report = null; rp.result = null; rp.marks = []; wipe($('repView')); enable(); say('A new result is in Output. Build the report again.'); });
+    document.addEventListener('basket-changed', () => { const box = $('repSrc'); if (box) box.checked = false; });
+    document.addEventListener('result-ready', () => { const box = $('repSrc'); if (box) box.checked = false; rp.token++; rp.report = null; rp.result = null; rp.marks = []; wipe($('repView')); enable(); say('A new result is in Output. Build the report again.'); });
     enable();
   });
 })();
