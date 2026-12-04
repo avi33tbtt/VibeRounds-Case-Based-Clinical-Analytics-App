@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['outFile', 'outFileMsg', 'outDownload', 'outMsg', 'outHead', 'outMeta', 'outEgress', 'outToggleAll', 'outView', 'outNotes', 'outSections'];
+const IDS = ['outFile', 'outFileMsg', 'outDownload', 'outMsg', 'outHead', 'outMeta', 'outEgress', 'outToggleAll', 'outView', 'outNotes', 'outNotesFold', 'outNotesSum', 'outSections'];
 
 function makeDom() {
   const mk = (tag, ns) => {
@@ -357,4 +357,20 @@ test('view: a result with no sections or without charts is not changed by the sw
   assert.deepStrictEqual(shown(d), [true, true]);
   const block = index.slice(index.indexOf('<!-- BEGIN:output -->'), index.indexOf('<!-- END:output -->'));
   assert.doesNotMatch(block.slice(block.indexOf('applyOutputView')), /localStorage|sessionStorage/);
+});
+
+test('U26: notes sit in a closed fold with a count, hidden when there are none', async () => {
+  const { d, show } = await boot();
+  show(result({ notes: ['One', 'Two', 'Three'] }));
+  assert.strictEqual(d.els.outNotesSum.textContent, 'Notes (3)');
+  assert.strictEqual(d.els.outNotesFold.cls.has('hidden'), false);
+  assert.strictEqual(d.els.outNotesFold.open, false);
+  assert.strictEqual(d.els.outNotes.children.length, 3);
+  show(result({ notes: [] }));
+  assert.strictEqual(d.els.outNotesFold.cls.has('hidden'), true);
+  assert.strictEqual(d.els.outNotesSum.textContent, 'Notes (0)');
+  show(null);
+  assert.strictEqual(d.els.outNotesFold.cls.has('hidden'), true);
+  assert.match(index, /<details id="outNotesFold"[^>]*>\s*<summary id="outNotesSum">/);
+  assert.doesNotMatch(index.match(/<details id="outNotesFold"[^>]*>/)[0], /\bopen\b/);
 });
