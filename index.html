@@ -903,16 +903,24 @@ var uiBusy = (function () {
 <section class="tab" id="tab-workspace" role="tabpanel" hidden>
   <h2>Case workspace</h2>
   <nav id="wsNav" class="wsnav noprint" aria-label="Workspace sections">
-    <button type="button" data-ws="wsSnapshot">Snapshot</button>
-    <button type="button" data-ws="wsBasket">Basket</button>
-    <button type="button" data-ws="wsContext">Context</button>
+    <button class="needcase" type="button" data-ws="wsSnapshot">Snapshot</button>
+    <button class="needcase" type="button" data-ws="wsBasket">Basket</button>
+    <button class="needcase" type="button" data-ws="wsContext">Context</button>
     <button type="button" data-ws="wsRun">Run</button>
     <button type="button" data-ws="llmPanel">AI</button>
   </nav>
+<div id="wsEmpty" class="card wsempty hidden">
+    <h3 class="bkh">No cases in the basket</h3>
+    <p class="muted">Add cases in the Patient Data Explorer, or load a saved case set below.</p>
+    <button id="wsGoExplorer" class="btn-primary" type="button">Open Patient Data Explorer</button>
+  </div>
+<div class="needcase">
   <h3 id="wsSnapshot" class="bkh" tabindex="-1">Case snapshot</h3>
   <div class="exrow"><label>Case shown <select id="snPick" disabled></select></label><button id="snRefresh" type="button" disabled>Refresh</button></div>
   <p id="snMsg" class="muted" role="status">Add a case to the basket to see its snapshot.</p>
   <div id="snBody" class="snbody" role="group" aria-label="Case snapshot"></div>
+  </div>
+<div class="needcase">
   <h3 id="wsBasket" class="bkh" tabindex="-1">Case basket</h3>
   <p class="muted">The cases you picked in the Patient Data Explorer. A basket holds 1 to 20 cases from one batch or group. Saved case sets keep patient ids, so they are yours alone.</p>
   <p id="bkLoaded" class="muted" role="status">No saved case set loaded.</p>
@@ -924,6 +932,7 @@ var uiBusy = (function () {
     <button id="bkUpdate" type="button" disabled>Save changes to loaded set</button>
     <button id="bkClear" class="btn-danger" type="button" disabled>Clear basket</button>
   </div>
+  </div>
   <p id="bkMsg" class="muted" role="status"></p>
   <details id="wsSaved" class="wsfold">
   <summary><h3 class="bkh">Saved case sets</h3></summary>
@@ -933,7 +942,8 @@ var uiBusy = (function () {
     <tbody id="bkBody"></tbody>
   </table></div>
   </details>
-  <details id="wsContext" class="wsfold">
+  <div class="needcase">
+<details id="wsContext" class="wsfold">
   <summary><h3 class="bkh">Case context</h3></summary>
   <p class="muted">Why you are looking at this case and which part of its history matters. Only filled fields are kept. The context is saved with the loaded case set; the analysis mode is the one chosen in the header.</p>
   <div class="exrow">
@@ -956,12 +966,14 @@ var uiBusy = (function () {
   <p id="rdMsg" class="muted" role="status">Load or save a case set to see which analyses can run.</p>
   <div id="rdStrip" class="rdstrip" role="group" aria-label="Readiness by analysis mode"></div>
   <div id="rdDetail" class="rddetail" aria-live="polite"></div>
+  </div>
   <h3 id="wsRun" class="bkh" tabindex="-1">Intelligence panels</h3>
   <div class="exrow" role="group" aria-label="Intelligence panels">
     <span class="chip">Templates: always shown</span>
     <button id="llmToggle" type="button" aria-pressed="false" aria-controls="llmPanel">AI (LLM)</button>
     <button type="button" disabled title="The Marketplace is locked until phase J.">Marketplace (later)</button>
   </div>
+<div class="needcase">
   <p class="muted">Templates are fixed sequences of the built-in analytics. They run on the cases in the basket, in the mode chosen in the header, with the context above. Nothing leaves this server.</p>
   <div class="exrow">
     <button id="tpSuggest" type="button" disabled>Suggest templates</button>
@@ -972,6 +984,7 @@ var uiBusy = (function () {
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
   <button id="nextOutput" class="hidden" type="button" data-go="output">Next: view Output</button>
   <div id="tpList" aria-live="polite"></div>
+  </div>
   <div id="tpAi" hidden>
     <details id="tpAiFold" class="wsfold">
     <summary><h4 class="bkh">AI template suggestions</h4></summary>
@@ -982,12 +995,14 @@ var uiBusy = (function () {
     <div id="tpAiOut" aria-live="polite"></div>
   </details>
   </div>
+<div class="needcase">
   <div class="exrow">
     <button id="tpEdit" type="button" aria-expanded="false" aria-controls="tpEditor" disabled>Edit step settings of the selected template</button>
     <button id="tpMkt" type="button" disabled title="The Marketplace is locked until phase J.">Marketplace templates (later)</button>
   </div>
   <p class="muted">Marketplace templates are not available yet. A template you save here is private to you, is marked "not reviewed" when it runs, and cannot contain code: only the JSON settings of its steps can be changed.</p>
   <div id="tpEditor" role="group" aria-label="Template step settings"></div>
+  </div>
 <div id="llmPanel" class="llmpanel" tabindex="-1" hidden>
   <h3 class="bkh">AI (LLM) panel</h3>
   <p id="llmState" class="muted" role="status" tabindex="-1">Checking the AI settings...</p>
@@ -2336,6 +2351,7 @@ var uiBusy = (function () {
 <style>
 .wsnav { position:sticky; top:0; z-index:5; display:flex; gap:var(--space-2); overflow-x:auto; margin:0 0 var(--space-2); padding:var(--space-2) 0; background:var(--panel); border-bottom:1px solid var(--line); }
 .wsnav button { flex:none; }
+#tab-workspace.ws-empty .needcase { display:none; } .wsempty { text-align:center; }
 .wsfold > summary { cursor:pointer; min-height:36px; display:flex; align-items:center; gap:var(--space-2); }
 .wsfold > summary::before { content:"\25B8"; color:var(--accent); } .wsfold[open] > summary::before { content:"\25BE"; }
 .wsfold > summary h3, .wsfold > summary h4 { margin:0; }
@@ -2360,6 +2376,22 @@ var uiBusy = (function () {
         if (to.scrollIntoView) to.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
       });
     }
+  });
+})();
+</script>
+<script id="ui-wsempty">
+  // With an empty basket one card replaces the parts that need a case. Saved case sets and the AI panel stay.
+(function () {
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = id => document.getElementById(id), tab = el('tab-workspace'), card = el('wsEmpty');
+    if (!tab || !card || !tab.classList) return;
+    const update = () => { const empty = !S.basket.length; tab.classList.toggle('ws-empty', empty); card.classList.toggle('hidden', !empty); };
+    el('wsGoExplorer').addEventListener('click', () => {
+      showTab('explorer');
+      const b = document.querySelector('#tabBar [data-tab="explorer"]'); if (b && b.click) b.click();
+    });
+    document.addEventListener('basket-changed', update);
+    update();
   });
 })();
 </script>
