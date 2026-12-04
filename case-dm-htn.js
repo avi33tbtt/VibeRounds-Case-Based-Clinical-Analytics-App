@@ -518,7 +518,7 @@ const HYPO = { snomed: '302866003', icd10: /^(E16\.[012]|E11\.64)/, terms: ['hyp
 const CKD = INDICATIONS.CKD;
 Object.assign(SQL, {
   eg2: `SELECT patient_id, MIN(value)::float8 AS v FROM ob WHERE value IS NOT NULL AND code = '${EGFR.code}' AND unit = '${EGFR.unit}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
-  egd4: `SELECT DISTINCT ON (patient_id) patient_id, value::float8 AS v, to_char(effective_date::date, 'YYYY-MM-DD') AS d FROM ob WHERE value IS NOT NULL AND code = '${EGFR.code}' AND unit = '${EGFR.unit}' AND effective_date IS NOT NULL AND ($2::date IS NULL OR effective_date::date <= $2::date) ORDER BY patient_id, effective_date DESC, value`
+  egd4: `SELECT DISTINCT ON (patient_id) patient_id, value::float8 AS v, to_char(effective_date::date, 'YYYY-MM-DD') AS d, fhir_resource_id AS id FROM ob WHERE value IS NOT NULL AND code = '${EGFR.code}' AND unit = '${EGFR.unit}' AND effective_date IS NOT NULL AND ($2::date IS NULL OR effective_date::date <= $2::date) ORDER BY patient_id, effective_date DESC, value`
 });
 const SAFETY_TITLE = 'Type 2 diabetes: medication safety';
 const yn = v => (v ? 'yes' : 'no');
@@ -586,21 +586,21 @@ async function safetyV2(params, ctx) {
 async function safetyV4(params, ctx) {
   const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
-  const egfr = new Map((await ctx.query(SQL.egd4, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d) }]));
+  const egfr = new Map((await ctx.query(SQL.egd4, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d), id: r.id }]));
   let ob = new Map(), complete = new Set(), cut = false, birth = new Map();
   if (on) {
     const labRows = await ctx.query(SQL.ob4); cut = labRows.length > MAX_ROWS; ob = group(capRows(labRows, notes, 'lab'));
     complete = new Set([...ob.keys()].slice(0, -1));                       // when the lab rows are cut off, only cases before the last patient are complete
     birth = new Map((await ctx.query(SQL.pt4)).map(r => [r.patient_id, r.birth]));
   }
-  const overview = [], detail = [], checks = [];
+  const overview = [], detail = [], checks = [], drill = [], checksDrill = [];
   for (const id of ctx.cases) {
     const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0;
-    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last), n: r.n })).filter(d => SAFETY_CLASSES.includes(d.cls));
+    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last), n: r.n, ids: r.ids })).filter(d => SAFETY_CLASSES.includes(d.cls));
     const recent = new Set(drugs.filter(d => !asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays)).map(d => d.cls));
     const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id);
     const advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim())), ckdCoded = dxRows.some(r => hasCondition(r, CKD));
-    for (const d of drugs) detail.push([id, CLASS_NAMES[d.cls], d.code, d.first, d.last, d.n]);
+    for (const d of drugs) { detail.push([id, CLASS_NAMES[d.cls], d.code, d.first, d.last, d.n]); drill.push(refsOf('MedicationRequest', d.ids)); }
     const row = [id, records(coded), records(meds) - records(coded), ...SAFETY_CLASSES.map(c => (ok ? yn(recent.has(c)) : null)),
       e ? e.v : null, e ? e.d : null, has ? yn(ckdCoded) : null, has ? countWhere(dxRows, r => hasCondition(r, HYPO)) : null];
     if (on) {
@@ -620,7 +620,13 @@ async function safetyV4(params, ctx) {
         else if (ckdLike) su = 'flag: sulfonylurea with CKD';
         else su = !has && e === undefined ? 'cannot judge (no CKD code or eGFR)' : 'no flag';
         const inputs = { met: `metformin ${yn(recent.has('metformin'))}; eGFR ${e ? e.v + ' on ' + e.d : 'none'}`, hypo: `HbA1c ${a1c ?? 'none'}; age ${age ?? 'unknown'}; CKD ${yn(ckdLike)}`, su: `sulfonylurea ${yn(recent.has('sulfonylurea'))}; CKD ${yn(ckdLike)}` };
+        // IR6b4: the records each check read (recent drug records, the latest eGFR, the latest HbA1c day), at most 50 per check
+        const cls = c => (recent.has(c) ? drugs.filter(d => d.cls === c).flatMap(d => refsOf('MedicationRequest', d.ids)) : []);
+        const egfrRef = e && e.id !== undefined && e.id !== null ? [{ resource: 'Observation', id: String(e.id) }] : [];
+        const a1cRef = points.length ? refsOf('Observation', points[points.length - 1].ids) : [];
         checks.push([id, 'Metformin and eGFR', inputs.met, met], [id, 'Hypoglycaemia risk', inputs.hypo, hypo], [id, 'Sulfonylurea with CKD', inputs.su, su]);
+        const hypoRead = recent.has('insulin') || recent.has('sulfonylurea');   // a check that stopped before reading a record names none
+        checksDrill.push(recent.has('metformin') ? [...cls('metformin'), ...egfrRef].slice(0, 50) : [], hypoRead ? [...cls('insulin'), ...cls('sulfonylurea'), ...a1cRef].slice(0, 50) : [], recent.has('sulfonylurea') ? [...cls('sulfonylurea'), ...egfrRef].slice(0, 50) : []);
       }
       row.push(a1c, met, hypo, su, ok ? [met, hypo, su].filter(isFlag).length : null);
     }
@@ -635,7 +641,8 @@ async function safetyV4(params, ctx) {
       ...(on ? ['Latest HbA1c (%)', 'Metformin and eGFR (demo)', 'Hypoglycaemia risk (demo)', 'Sulfonylurea with CKD (demo)', 'Safety flags (demo)'] : []), 'Data status'], overview),
     section('detail', 'Metformin, sulfonylurea and insulin records', ['Case', 'Class', 'RxNorm code', 'First record', 'Last record', 'Records'], detail)
   ];
-  if (on) sections.push(section('checks', 'Safety checks and their inputs (demo)', ['Case', 'Check', 'Inputs', 'Result'], checks));
+  if (drill.some(l => l.length)) sections[1].drill = drill;   // IR6b4: one list of source records per row
+  if (on) { sections.push(section('checks', 'Safety checks and their inputs (demo)', ['Case', 'Check', 'Inputs', 'Result'], checks)); if (checksDrill.some(l => l.length)) sections[2].drill = checksDrill; }
   return { sections, notes };
 }
 
