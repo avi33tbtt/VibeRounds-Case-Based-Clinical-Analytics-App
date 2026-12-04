@@ -814,12 +814,12 @@ var uiBusy = (function () {
     setBasket([...S.basket, key]); mark(); bmsg(`Added. ${S.basket.length} in the basket.`); return true;
   }
   function openSingle() { const key = keyOf(); if (!key) { bmsg('This patient cannot be opened as a case (id not usable as a case key).'); return; } setBasket([key]); mark(); bmsg('Opened as a single case.'); showTab('workspace'); }
-  function closeDrawer() { dr.token++; ex.openRow = null; mark(); $('exDrawer').hidden = true; const f = dr.from; dr.from = null; if (f && f.focus) f.focus(); }
+  function closeDrawer() { dr.token++; ex.openRow = null; mark(); $('exDrawer').hidden = true; const f = dr.from; dr.from = null; if (f && f.focus) { f.focus({ preventScroll: true }); if (f.scrollIntoView) f.scrollIntoView({ block: 'nearest' }); } }
   async function openPatient(p, scope, from) {
     const t = ++dr.token, i = scope.indexOf(':'), q = new URLSearchParams();
     q.set('id', p.patientId); q.set(scope.slice(0, i) === 'group' ? 'batchGroup' : 'batchId', scope.slice(i + 1));
     if (scope.slice(0, i) === 'group' && p.batch) q.set('batch', p.batch);
-    dr.from = from || null; ex.openRow = dr.from; mark(); $('exDrawer').hidden = false; if ($('exClose').focus) $('exClose').focus(); $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; $('exAdd').disabled = true; $('exOpen').disabled = true;
+    dr.from = from || null; ex.openRow = dr.from; mark(); $('exDrawer').hidden = false; if ($('exClose').focus) $('exClose').focus({ preventScroll: true }); if ($('exDrawer').scrollIntoView) $('exDrawer').scrollIntoView({ block: 'start' }); $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; $('exAdd').disabled = true; $('exOpen').disabled = true;
     try {
       const r = await api('/api/explorer/patient?' + q.toString());
       if (t !== dr.token) return;                 // a newer click won
@@ -2447,7 +2447,9 @@ var uiBusy = (function () {
     <button id="outToggleAll" type="button">Hide all</button>
     <button id="outDownload" class="btn-primary" type="button" disabled>Download JSON</button>
   </div>
-  <div id="outNotes" class="note hidden"></div>
+  <details id="outNotesFold" class="note fold hidden"><summary id="outNotesSum">Notes (0)</summary>
+  <div id="outNotes" class="hidden"></div>
+  </details>
   <div id="outSections"></div>
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}
 /* row I6b4: mobile and accessibility, Output */
@@ -2616,10 +2618,12 @@ var uiBusy = (function () {
     return view;
   };
   let current = [];
+  // U26: the notes sit in a closed fold with a count, so the results start near the top.
+  const noteFold = n => { const f = $('outNotesFold'), t = $('outNotesSum'); if (f) { f.classList.toggle('hidden', n === 0); f.open = false; } if (t) t.textContent = 'Notes (' + n + ')'; };
   window.showOutput = function (result, source) {
     const list = $('outSections'); clear(list); clear($('outNotes')); current = [];
     if (!result || !Array.isArray(result.sections)) {
-      $('outMsg').classList.remove('hidden'); $('outHead').classList.add('hidden'); $('outNotes').classList.add('hidden'); $('outDownload').disabled = true; return false;
+      $('outMsg').classList.remove('hidden'); $('outHead').classList.add('hidden'); $('outNotes').classList.add('hidden'); noteFold(0); $('outDownload').disabled = true; return false;
     }
     $('outMsg').classList.add('hidden'); $('outHead').classList.remove('hidden');
     const sc = result.scope || {};
@@ -2627,7 +2631,7 @@ var uiBusy = (function () {
     setBadge($('outEgress'), egressText(result.egress) + (source === 'file' ? ' (as stated in the file)' : ''), result.egress && result.egress.sent === true ? 'bad' : 'ok');
     const notes = Array.isArray(result.notes) ? result.notes : [];
     for (const n of notes) $('outNotes').appendChild(el('div', n));
-    $('outNotes').classList.toggle('hidden', notes.length === 0);
+    $('outNotes').classList.toggle('hidden', notes.length === 0); noteFold(notes.length);
     if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('drill-close'));
     opening = source === 'file' || !['v1', 'v2', 'v4'].includes(result.mode) ? null : result;
     for (const s of result.sections) {

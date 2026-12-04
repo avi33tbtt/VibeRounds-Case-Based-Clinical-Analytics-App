@@ -396,3 +396,22 @@ test('U15: no results shows an empty state, and the pager shows only for more th
   total = 60; await d.els.exSearch.fire('click');
   assert.strictEqual(d.els.exPager.className, 'exrow');
 });
+
+test('U27: opening a row scrolls the preview into view, closing scrolls back to the row', async () => {
+  const { d } = await withList(DETAIL);
+  const log = [], tr = d.els.exBody.children[0];
+  d.els.exDrawer.scrollIntoView = o => log.push(['drawer', o.block]);
+  tr.scrollIntoView = o => log.push(['row', o.block]); tr.focus = () => {};
+  await tr.fire('click');
+  assert.deepStrictEqual(log, [['drawer', 'start']]);
+  await d.els.exClose.fire('click');
+  assert.deepStrictEqual(log, [['drawer', 'start'], ['row', 'nearest']]);
+});
+
+test('U27: scrolling is skipped quietly where the elements cannot scroll', async () => {
+  const { d } = await withList(DETAIL);
+  await d.els.exBody.children[0].fire('click');
+  assert.strictEqual(d.els.exDrawer.hidden, false);
+  await d.els.exClose.fire('click');
+  assert.strictEqual(d.els.exDrawer.hidden, true);
+});
