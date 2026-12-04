@@ -1,0 +1,10 @@
+{
+  "key": "dm2",
+  "title": "Type 2 diabetes",
+  "template": "dm2-comprehensive",
+  "summary": [
+    {"name":"HbA1c (%)","when":["dm2-hba1c-control"],"from":[{"analytic":"dm2-hba1c-control","values":["Latest HbA1c (%)"],"day":"Latest result day"}]},
+    {"name":"eGFR","when":["dm2-hba1c-control"],"from":[{"analytic":"dm2-complications","values":["Latest eGFR"],"day":"eGFR date"},{"analytic":"dm2-safety","values":["Latest eGFR"],"day":"eGFR date"}]},
+    {"name":"UACR (mg/g)","when":["dm2-hba1c-control"],"from":[{"analytic":"dm2-complications","values":["Latest UACR (mg/g)"],"day":"UACR date"}]}
+  ]
+}

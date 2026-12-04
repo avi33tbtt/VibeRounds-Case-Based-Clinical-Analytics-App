@@ -1,0 +1,11 @@
+{
+  "key": "htn",
+  "title": "Hypertension",
+  "template": "htn-comprehensive",
+  "summary": [
+    {"name":"Blood pressure (mmHg)","when":["htn-bp-control"],"from":[{"analytic":"htn-bp-control","values":["Latest systolic","Latest diastolic"],"day":"Latest day"}]},
+    {"name":"eGFR","when":["htn-bp-control"],"from":[{"analytic":"htn-risk-followup","values":["Latest eGFR"],"day":null}]},
+    {"name":"UACR (mg/g)","when":["htn-bp-control"],"from":[{"analytic":"htn-risk-followup","values":["Latest UACR (mg/g)"],"day":null}]},
+    {"name":"LDL (mg/dL)","when":["htn-bp-control"],"from":[{"analytic":"htn-risk-followup","values":["Latest LDL (mg/dL)"],"day":null}]}
+  ]
+}
