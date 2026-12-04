@@ -653,6 +653,22 @@ const COMPL = [                                   // complications named in the 
   { name: 'stroke', c: INDICATIONS.ASCVD[1] },
   { name: 'obesity', c: snomed('obesity', /^E66(\.|$)/) }
 ];
+// Row IR3d3: first and last onset date per coded diagnosis (up to the as-of date); records without an onset date are counted apart.
+Object.assign(SQL, { dxd4: `SELECT patient_id, code, code_system, to_char(MIN(onset_date::date), 'YYYY-MM-DD') AS first, to_char(MAX(onset_date::date), 'YYYY-MM-DD') AS last, COUNT(*) FILTER (WHERE onset_date IS NULL)::int AS n_undated, COUNT(*)::int AS n FROM dx WHERE onset_date IS NULL OR $2::date IS NULL OR onset_date::date <= $2::date GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 ${LIMIT}` });
+// One timeline per case (first TIMELINE_CASES cases with a dated complication), one lane per complication at its first recorded date, from the `detail` rows
+// (case, kind, name, first record, last record). Complications with no onset date are counted in a note, not drawn.
+function complTimelines(detail, cases, notes) {
+  const out = []; let undated = 0;
+  for (const id of cases) {
+    const rows = detail.filter(r => r[0] === id && r[1] === 'complication');
+    undated += rows.filter(r => !realDate(r[3])).length;
+    const dated = rows.filter(r => realDate(r[3])); if (!dated.length) continue;
+    if (out.length >= TIMELINE_CASES) { notes.push(`Complication timelines are drawn for the first ${TIMELINE_CASES} cases that have a dated complication; the table lists every case.`); break; }
+    out.push({ id: `detail-timeline-${out.length + 1}`, title: `Complications, first recorded: ${id} (timeline)`, kind: 'timeline', pairedWith: 'detail', lanes: dated.map(r => ({ name: r[2], events: [{ date: r[3], label: 'first recorded' }] })) });
+  }
+  if (undated) notes.push(`${undated} coded complication(s) have no onset date and are not drawn; the table lists them without a date.`);
+  return out;
+}
 const latestSql = (code, unit) => `SELECT DISTINCT ON (patient_id) patient_id, value::float8 AS v, to_char(effective_date::date, 'YYYY-MM-DD') AS d FROM ob WHERE value IS NOT NULL AND code = '${code}' AND unit = '${unit}' AND effective_date IS NOT NULL AND ($2::date IS NULL OR effective_date::date <= $2::date) ORDER BY patient_id, effective_date DESC, value`;   // dictionary constants only
 Object.assign(SQL, {
   uc2: `SELECT patient_id, MAX(value)::float8 AS v FROM ob WHERE value IS NOT NULL AND code = '${UACR.code}' AND unit = '${UACR.unit}' GROUP BY patient_id ORDER BY patient_id ${LIMIT}`,
@@ -741,7 +757,7 @@ async function complV2(params, ctx) {
 
 async function complV4(params, ctx) {
   const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
-  const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
+  const dx = group(capRows(await ctx.query(SQL.dxd4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
   const latest = async sql => new Map((await ctx.query(sql, [asOf])).map(r => [r.patient_id, { v: Number(r.v), d: realDate(r.d) }]));
   const egfr = await latest(SQL.egd4), uacr = await latest(SQL.uc4);
   const ldl = on ? await latest(SQL.ld4) : new Map(), bmi = on ? await latest(SQL.bm4) : new Map();
@@ -752,7 +768,11 @@ async function complV4(params, ctx) {
     const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last) })).filter(d => CV_CLASSES.includes(d.cls));
     const recent = new Set(drugs.filter(d => !asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays)).map(d => d.cls));
     const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id), u = uacr.get(id), named = complNamed(dxRows);
-    for (const n of named) detail.push([id, 'complication', n, null, null]);
+    for (const x of COMPL) {
+      const hits = dxRows.filter(r => hasCondition(r, x.c)); if (!hits.length) continue;
+      const days = hits.flatMap(r => [realDate(r.first), realDate(r.last)]).filter(Boolean).sort();
+      detail.push([id, 'complication', x.name, days[0] || null, days.length ? days[days.length - 1] : null]);
+    }
     for (const d of drugs) detail.push([id, 'drug', CLASS_NAMES[d.cls], d.first, d.last]);
     const row = [id, has ? named.join(', ') || 'none coded' : null, ok ? CV_CLASSES.filter(c => recent.has(c)).map(c => CLASS_NAMES[c]).join(', ') || 'none recently' : null, e ? e.v : null, e ? e.d : null, u ? u.v : null, u ? u.d : null];
     if (on) {
@@ -769,7 +789,7 @@ async function complV4(params, ctx) {
     + ` ${COMPL_ITEMS} Medication records have no stop date, so \"recent\" is not proof of current use. Demo codes only. A case with no coded diagnosis, medication or result is \"${NOT_ENOUGH}\".`, complNote(on));
   return { sections: [section('overview', COMPL_TITLE, ['Case', 'Complications coded', `Cardiovascular drugs (last ${THRESHOLDS.recentRxDays} days)`, 'Latest eGFR', 'eGFR date', 'Latest UACR (mg/g)', 'UACR date',
     ...(on ? ['CKD stage by eGFR (demo)', 'Albuminuria category (demo)', 'Latest BMI', 'Obesity (demo)', 'Latest LDL (mg/dL)', ...CV_COLS] : []), 'Data status'], overview),
-  section('detail', 'Complications and cardiovascular drug records', ['Case', 'Kind', 'Name', 'First record', 'Last record'], detail)], notes };
+  section('detail', 'Complications and cardiovascular drug records', ['Case', 'Kind', 'Name', 'First record', 'Last record'], detail), ...complTimelines(detail, ctx.cases, notes)], notes };
 }
 
 // ---- Analytic: htn-bp-control ----

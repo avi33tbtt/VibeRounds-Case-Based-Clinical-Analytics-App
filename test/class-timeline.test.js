@@ -107,3 +107,33 @@ test('dm2-screening V4: only the first 6 cases with a dated item are drawn and a
   const r = await screenRun({ sob4: ids.map(i => hit('9318-7', { patient_id: i, last: '2024-06-01' })) }, {}, ids);
   assert.strictEqual(tl(r).length, 6); assert.ok(r.notes.some(n => /first 6 cases/.test(n))); assert.ok(E.validateResult(r).ok);
 });
+
+// Row IR3d3: dm2-complications V4 reads the first onset date per coded diagnosis and draws each complication at it.
+const dxd = (code, o = {}) => ({ patient_id: 'p1', code, code_system: D.ICD10, first: null, last: null, n_undated: 0, n: 1, ...o });
+const complRun = (rows, o = {}, ids) => run(stub(rows, ids), 'dm2-complications', null, ids, { asOf: '2024-07-01', ...o });
+
+test('dm2-complications V4: a lane per dated complication at its first date, same dates as the table, paired with it; validates', async () => {
+  const r = await complRun({ dxd4: [dxd('E11.3', { first: '2019-03-01', last: '2023-01-01' }), dxd('I25.10', { first: '2021-06-01', last: '2021-06-01' }), dxd('N18.3', { n_undated: 1 }), dxd('E11.9', { first: '2018-01-01' })] });
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  const t = tl(r); assert.strictEqual(t.length, 1); assert.strictEqual(t[0].pairedWith, 'detail'); assert.match(t[0].title, /p1/);
+  assert.deepStrictEqual(t[0].lanes.map(l => [l.name, l.events[0].date, l.events[0].label]), [['retinopathy', '2019-03-01', 'first recorded'], ['CAD', '2021-06-01', 'first recorded']]);
+  const table = r.sections.find(x => x.id === 'detail');
+  assert.deepStrictEqual(table.rows.filter(x => x[1] === 'complication').map(x => [x[2], x[3], x[4]]), [['CKD', null, null], ['retinopathy', '2019-03-01', '2023-01-01'], ['CAD', '2021-06-01', '2021-06-01']]);
+  assert.ok(r.notes.some(n => /1 coded complication\(s\) have no onset date/.test(n)));
+});
+
+test('dm2-complications V4: no dated complication gives no timeline; the query is cut at the as-of date; V2 draws none', async () => {
+  assert.strictEqual(tl(await complRun({ dxd4: [dxd('E11.3', { n_undated: 1 })] })).length, 0);
+  const seen = [];
+  const client = { async query(sql, v) { if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] }; if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: [{ patient_id: 'p1' }] }; if (sql.endsWith(D.SQL.dxd4)) seen.push(v); return { rows: [] }; }, release() {} };
+  const eng = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(eng);
+  await run(eng, 'dm2-complications', null, ['p1'], { asOf: '2024-07-01' });
+  assert.deepStrictEqual(seen[0][1], '2024-07-01'); assert.match(D.SQL.dxd4, /onset_date::date <= \$2::date/);
+  assert.strictEqual(tl(await run(stub({ dx2: [{ patient_id: 'p1', code: 'E11.3', code_system: D.ICD10, n: 1 }] }), 'dm2-complications', null, null, { mode: 'v2' })).length, 0);
+});
+
+test('dm2-complications V4: only the first 6 cases with a dated complication are drawn and a note says so', async () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const r = await complRun({ dxd4: ids.map(i => dxd('E11.3', { patient_id: i, first: '2020-01-01' })) }, {}, ids);
+  assert.strictEqual(tl(r).length, 6); assert.ok(r.notes.some(n => /first 6 cases/.test(n))); assert.ok(E.validateResult(r).ok);
+});
