@@ -52,6 +52,7 @@ section.tab.page { background:none; border:0; border-radius:0; box-shadow:none; 
 .steps li.is-done strong::before { content:"\2713  "; color:var(--ok); }
 .steps li.is-next { border-color:var(--accent); background:var(--accent-tint); box-shadow:inset 0 0 0 1px var(--accent); }
 #guideCount { margin-left:auto; color:var(--muted); font-size:12px; }
+@media (max-width: 600px) { .steps { grid-template-columns:1fr 1fr; } .steps li span { display:none; } .steps button { align-self:stretch; } }
 .busybar { position:fixed; left:0; right:0; bottom:0; z-index:50; display:flex; gap:var(--space-3); align-items:center; justify-content:center; padding:10px var(--space-4); background:var(--panel); border-top:2px solid var(--accent); box-shadow:var(--shadow-md); }
 .spinner { width:16px; height:16px; flex:none; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
@@ -352,23 +353,6 @@ var uiBusy = (function () {
   const from = s => (s === 'saved' ? 'saved here' : s === 'env' ? 'from .env' : 'not set');
   function show(j) {
     $('aiSetNow').textContent = `API key: ${j.hasKey ? (j.keyLast4 ? 'ends in ' + j.keyLast4 : 'set') : 'none'} (${from(j.keySource)}). Model: ${j.model || 'none'} (${from(j.modelSource)}).`;
-  }
-  // What stands where the table would be: loading, or nothing found. With rows on screen the table stays.
-  function listState(emptyText, canClear) {
-    el('exEmpty').className = emptyText ? 'card exempty' : 'card exempty hidden';
-    el('exEmptyText').textContent = emptyText;
-    el('exClear').className = canClear ? '' : 'hidden';
-    el('exWrap').className = !emptyText && ex.rows.length ? 'extable' : 'extable hidden';
-  }
-  function addRowButton(tr, p) {
-    const td = document.createElement('td'), btn = document.createElement('button');
-    btn.type = 'button'; btn.setAttribute('aria-label', `Add patient ${p.patientId} to the basket`);
-    if (!p.caseKey) btn.title = 'This id cannot be used as a case key.';
-    // The button must not also open the preview: that would record a patient view in the audit log.
-    btn.addEventListener('click', e => { if (e.stopPropagation) e.stopPropagation(); addToBasket(p.caseKey, t => { el('exListMsg').textContent = t; }); });
-    btn.addEventListener('keydown', e => { if (e.stopPropagation) e.stopPropagation(); });
-    td.appendChild(btn); tr.appendChild(td);
-    ex.rows.push({ tr, btn, key: p.caseKey || null });
   }
   async function load() {
     try { show(await api('/api/llm/settings')); }
@@ -844,6 +828,23 @@ var uiBusy = (function () {
   }
   // What a search asks for, apart from the page: used to skip a repeat of the list already shown or on its way.
   const asked = scope => scope + '|' + FILTERS.map(id => String($(id).value || '').trim()).join('|');
+  // What stands where the table would be: loading, or nothing found. With rows on screen the table stays.
+  function listState(emptyText, canClear) {
+    el('exEmpty').className = emptyText ? 'card exempty' : 'card exempty hidden';
+    el('exEmptyText').textContent = emptyText;
+    el('exClear').className = canClear ? '' : 'hidden';
+    el('exWrap').className = !emptyText && ex.rows.length ? 'extable' : 'extable hidden';
+  }
+  function addRowButton(tr, p) {
+    const td = document.createElement('td'), btn = document.createElement('button');
+    btn.type = 'button'; btn.setAttribute('aria-label', `Add patient ${p.patientId} to the basket`);
+    if (!p.caseKey) btn.title = 'This id cannot be used as a case key.';
+    // The button must not also open the preview: that would record a patient view in the audit log.
+    btn.addEventListener('click', e => { if (e.stopPropagation) e.stopPropagation(); addToBasket(p.caseKey, t => { el('exListMsg').textContent = t; }); });
+    btn.addEventListener('keydown', e => { if (e.stopPropagation) e.stopPropagation(); });
+    td.appendChild(btn); tr.appendChild(td);
+    ex.rows.push({ tr, btn, key: p.caseKey || null });
+  }
   async function load() {
     const body = $('exBody');
     if (!ex.scope) { say('Choose a scope to list patients.'); return; }
@@ -3069,7 +3070,7 @@ var uiBusy = (function () {
   </div>
 </section>
 <style>
-#auTable td { vertical-align:top; overflow-wrap:anywhere; }
+#auTable td { vertical-align:top; } #auTable td:last-child { overflow-wrap:anywhere; }
 </style>
 <script id="ui-audit">
   // Audit viewer: reads GET /api/audit only when the tab is opened. Text only; nothing is stored in the browser.
