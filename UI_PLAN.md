@@ -5,7 +5,7 @@ Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Cli
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
 
 ## SNAPSHOT (update on every delivery)
-Done: 14 / 22 (built, untested). Next task: **U15**. Last zip: `ui-U14.zip`.
+Done: 15 / 22 (built, untested). Next task: **U16**. Last zip: `ui-U15.zip`.
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
@@ -68,7 +68,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [x] (built, untested) **U12 Import layout.** Data notice and checkbox in one highlighted card; three folded sources (Demo data open, FHIR file, FHIR server); one shared batch name and password block above them. Test: `npm test`.
 - [x] (built, untested) **U13 One-click demo.** "Load demo cases" button: generate the demo pack then import it, using the same checkbox and password checks; say what is missing next to the button. Needs U12. Test: new `test/ui-demo.test.js`.
 - [x] (built, untested) **U14 Explorer auto-load.** Select the scope automatically when only one exists, search on scope or filter change and on Enter; put filters other than Scope and Search under "More filters". Test: `npm test`.
-- [ ] **U15 Explorer rows and empty states.** "Add" button in each row, visible selected state, loading and no-results messages, hide pager when one page. Keep the audit behaviour unchanged. Test: `npm test`.
+- [x] (built, untested) **U15 Explorer rows and empty states.** "Add" button in each row, visible selected state, loading and no-results messages, hide pager when one page. Keep the audit behaviour unchanged. Test: `npm test`.
 - [ ] **U16 Workspace sub-navigation.** Sticky links to Snapshot, Basket, Context, Run, AI; scroll to section. Test: `npm test`.
 - [ ] **U17 Workspace folding.** Make Saved case sets, Context and AI panels collapsible; keep Snapshot, Basket and Run open. Needs U16. Test: `npm test`.
 - [ ] **U18 Workspace empty state.** With an empty basket show one card with "Open Patient Data Explorer" and hide controls that cannot be used. Needs U17. Test: `npm test`.
@@ -80,6 +80,7 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [ ] **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
 
 ## LOG (newest first)
+- 2026-12-05 U15 built, untested: "Add" button per row (does not open the preview, so no extra audited view), previewed and added rows highlighted, loading and no-results states with "Clear search and filters", pager hidden for one page; second next-step button above the list; three tests added.
 - 2026-12-05 U14 built, untested: only scope preselected, search on filter change and Enter, "More filters" fold, stale replies ignored. Automatic listing happens only while the Explorer tab is open, so no extra audited reads at page load; two tests added.
 - 2026-12-05 U13 built, untested: "Load demo cases" button with missing-item message; `test/ui-demo.test.js`.
 - 2026-12-05 U12 built, untested: Import tab uses the page layout, one highlighted notice and checkbox card, shared batch and password card, three folded sources (Demo data open). Import result and next button sit below the sources.

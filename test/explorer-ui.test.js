@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['exScope', 'exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort', 'exDrawer', 'exDrawerTitle', 'exClose', 'exRecMsg', 'exAdd', 'exOpen', 'exBasketMsg', 'exTimeline', 'exTimeNote', 'basketChip', 'exTabs', 'exRecHead', 'exRecBody', 'exSearch', 'exMsg', 'exBody', 'exPrev', 'exNext', 'exPage'];
+const IDS = ['exScope', 'exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort', 'exDrawer', 'exDrawerTitle', 'exClose', 'exRecMsg', 'exAdd', 'exOpen', 'exBasketMsg', 'exTimeline', 'exTimeNote', 'basketChip', 'exTabs', 'exRecHead', 'exRecBody', 'exSearch', 'exMsg', 'exBody', 'exPrev', 'exNext', 'exPage', 'exPager', 'exWrap', 'exEmpty', 'exEmptyText', 'exClear', 'exListMsg'];
 
 function makeDom() {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], style: {}, title: '', hidden: false, attrs: {}, setAttribute(k, x) { this.attrs[k] = x; }, listeners: {}, classList: { toggle() {}, add() {}, remove() {} },
@@ -363,4 +363,36 @@ test('U14: a filter change searches once, and an unchanged value does not search
   await d.els.exGender.fire('change'); await d.els.exGender.fire('change');
   assert.strictEqual(lists(calls), 1);
   assert.match(calls.at(-1), /gender=female/);
+});
+
+test('U15: the row button adds the case without opening the preview, and shows it as added', async () => {
+  const { d, calls, S } = await boot(p => p.startsWith('/api/explorer/patients') ? reply(200, { total: 1, patients: [row('p1', { caseKey: 'batch:demo_1/p1' })] }) : reply(200, OVERVIEW));
+  d.els.exScope.value = 'batch:demo_1'; await d.els.exSearch.fire('click');
+  const tr = d.els.exBody.children[0], btn = tr.children[7].children[0];
+  assert.strictEqual(btn.textContent, 'Add');
+  let stopped = 0;
+  for (const f of btn.listeners.click) f({ stopPropagation() { stopped++; } });
+  assert.strictEqual(stopped, 1);
+  assert.deepStrictEqual([...S().basket], ['batch:demo_1/p1']);
+  assert.strictEqual(btn.textContent, 'Added'); assert.strictEqual(btn.disabled, true);
+  assert.match(tr.className, /is-picked/);
+  assert.ok(!calls.some(c => c.startsWith('/api/explorer/patient?')), 'no patient view is requested');
+});
+
+test('U15: a row without a case key cannot be added', async () => {
+  const { d } = await boot(p => p.startsWith('/api/explorer/patients') ? reply(200, { total: 1, patients: [row('p1', { caseKey: null })] }) : reply(200, OVERVIEW));
+  d.els.exScope.value = 'batch:demo_1'; await d.els.exSearch.fire('click');
+  assert.strictEqual(d.els.exBody.children[0].children[7].children[0].disabled, true);
+});
+
+test('U15: no results shows an empty state, and the pager shows only for more than one page', async () => {
+  let total = 0;
+  const { d } = await boot(p => p.startsWith('/api/explorer/patients') ? reply(200, { total, patients: total ? [row('p')] : [] }) : reply(200, OVERVIEW));
+  d.els.exScope.value = 'batch:demo_1'; d.els.exQ.value = 'zz'; await d.els.exSearch.fire('click');
+  assert.match(d.els.exEmptyText.textContent, /No patients match/);
+  assert.match(d.els.exWrap.className, /hidden/); assert.strictEqual(d.els.exClear.className, '');
+  total = 1; await d.els.exClear.fire('click');
+  assert.strictEqual(d.els.exQ.value, ''); assert.match(d.els.exEmpty.className, /hidden/); assert.match(d.els.exPager.className, /hidden/);
+  total = 60; await d.els.exSearch.fire('click');
+  assert.strictEqual(d.els.exPager.className, 'exrow');
 });
