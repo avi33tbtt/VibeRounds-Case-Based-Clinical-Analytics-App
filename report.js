@@ -20,14 +20,34 @@ const MODE_NAMES = { v1: 'V1 Text', v2: 'V2 Codes', v3: 'V3 Enriched codes', v4:
 const NO_TIME = { v1: 'text only', v2: 'codes, no dates' };
 const modeNote = m => NO_TIME[m] ? `This report was run in ${MODE_NAMES[m]} (${NO_TIME[m]}). Dates and trends need V4: run the template again in V4 to see them.` : null;
 
-function assembleReport(result, { template } = {}) {
+// Row IR6d: optional source-record appendix, off unless the caller sends it. The page reads the records through POST /api/case-drill (permission and
+// patient-data audit there) and posts them back; this module only checks the shape and prints them under a warning.
+const APPENDIX_WARNING = 'This appendix holds case-level source records. Share and store this file only as your data-use rules allow. It is not de-identification.';
+const APPENDIX_COLS = ['Case', 'Record type', 'Record id', 'Code', 'System', 'Value', 'Unit', 'Date'];
+const APPENDIX_ROWS = 1000;
+function checkAppendix(a, result) {
+  const bad = m => { throw new TypeError('appendix is not valid: ' + m); }, text = (v, max) => typeof v === 'string' && v.length <= max;
+  if (a === null || typeof a !== 'object' || !Array.isArray(a.cols) || !Array.isArray(a.rows) || !Array.isArray(a.notes)) bad('send cols, rows and notes.');
+  if (a.cols[0] !== 'Case' || a.cols.some(c => !APPENDIX_COLS.includes(c)) || new Set(a.cols).size !== a.cols.length) bad('unknown columns.');
+  if (a.cols.includes('Date') && result.mode !== 'v4') bad('dates belong to V4 only.');
+  if (result.mode === 'v1' && a.cols.some(c => !APPENDIX_COLS.slice(0, 3).includes(c))) bad('V1 shows case, record type and record id only.');
+  if (a.rows.length > APPENDIX_ROWS) bad(`at most ${APPENDIX_ROWS} rows.`);
+  const cellOk = v => v === null || text(v, 200) || (typeof v === 'number' && Number.isFinite(v));
+  if (a.rows.some(r => !Array.isArray(r) || r.length !== a.cols.length || !r.every(cellOk) || !result.scope.cases.includes(r[0]))) bad('each row fits the columns and names a case of this result.');
+  if (a.notes.length > 50 || !a.notes.every(n => text(n, 500))) bad('notes is a short list of text.');
+  return { warning: APPENDIX_WARNING, cols: a.cols.slice(), rows: a.rows.map(r => r.slice()), notes: a.notes.slice() };
+}
+
+function assembleReport(result, { template, appendix } = {}) {
   const v = validateResult(result); if (!v.ok) throw new TypeError('result is not valid: ' + v.errors[0]);
   const summary = result.sections.find(s => s.id === SUMMARY_ID && s.kind === 'text');
   const skip = result.sections.find(s => s.id === SKIP_ID && s.kind === 'table');
   const skipped = skip ? skip.rows.map(r => Object.fromEntries(skip.cols.map((c, i) => [c, r[i]]))) : [];
   const sections = result.sections.filter(s => s !== summary && s !== skip).map(s => ({ ...s }));
   const title = (template && typeof template.title === 'string' && template.title) || (summary && summary.title) || 'Case report';
+  const extra = appendix === undefined ? {} : { appendix: checkAppendix(appendix, result) };
   return {
+    ...extra,
     title: title.slice(0, 200), status: template && template.status ? template.status : null, mode: result.mode, modeName: MODE_NAMES[result.mode] || String(result.mode).toUpperCase(), modeNote: modeNote(result.mode), asOf: result.scope.asOf || null,
     cases: result.scope.cases.slice(), incomplete: skipped.some(s => s.Required === 'yes'), summary: summary ? summary.text : '',
     sections, skipped, notes: result.notes.slice(), evidence: result.evidence.map(e => ({ resource: e.resource, id: String(e.id) })),
@@ -71,6 +91,11 @@ function sectionsHtml(sections) {
   return charts.size ? `<div class="vw" role="radiogroup" aria-label="Show tables, charts or both">${VIEW_SWITCH}<div class="rpt">${body}</div></div>` : body;
 }
 
+function appendixHtml(a) {
+  if (!a) return '';
+  return `<section><h2>Appendix: source records</h2><p class="warn">${esc(a.warning)}</p><table><thead><tr>${a.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${a.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${a.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}</section>`;
+}
+
 function toHtml(report) {
   const eg = report.egress.sent ? `Data was sent out (${report.egress.categories.map(esc).join(', ')}; ${esc(report.egress.bytes)} bytes).` : 'No data left this server to make this report.';
   const skipped = report.skipped.length ? `<section><h2>Steps that did not run</h2><ul>${report.skipped.map(s => `<li>Step ${esc(s.Step)} (${esc(s.Analytic)}), ${s.Required === 'yes' ? 'required' : 'optional'}: ${esc(s.Outcome)}. ${esc(s.Reason)}</li>`).join('')}</ul></section>` : '';
@@ -86,7 +111,7 @@ function toHtml(report) {
     + (report.summary ? `<section>${para(report.summary)}</section>` : '')
     + sectionsHtml(report.sections) + skipped
     + (report.notes.length ? `<section><h2>Notes</h2><ul>${report.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>` : '')
-    + `<section><h2>Data use</h2><p>${eg}</p><p class="note">${esc(report.evidence.length)} evidence reference(s) are listed in the JSON export.</p></section></body></html>`;
+    + `<section><h2>Data use</h2><p>${eg}</p><p class="note">${esc(report.evidence.length)} evidence reference(s) are listed in the JSON export.</p></section>${appendixHtml(report.appendix)}</body></html>`;
 }
 
 // ---- H3a: case-set report (pure; no route yet, row H3b adds it) ----
@@ -169,7 +194,8 @@ function register(app) {
       template = { title: t.title, status: t.status };
     }
     let report;
-    try { report = assembleReport(b.result, { template }); } catch (e) { return bad(res, e instanceof TypeError ? e.message : 'The report could not be made.'); }
+    if (b.appendix !== undefined) { let n; try { n = JSON.stringify(b.appendix).length; } catch { n = Infinity; } if (n > MAX_RESULT) return bad(res, 'The appendix is larger than 5 MB.'); }
+    try { report = assembleReport(b.result, { template, appendix: b.appendix }); } catch (e) { return bad(res, e instanceof TypeError ? e.message : 'The report could not be made.'); }
     if (format === 'report') return res.json({ success: true, report });
     res.setHeader('Content-Disposition', `attachment; filename="case-report.${format}"`);
     res.type(format === 'html' ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8').send(format === 'html' ? toHtml(report) : toJson(report));
