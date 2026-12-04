@@ -6,5 +6,9 @@
     {"name":"HbA1c (%)","when":["dm2-hba1c-control"],"from":[{"analytic":"dm2-hba1c-control","values":["Latest HbA1c (%)"],"day":"Latest result day"}]},
     {"name":"eGFR","when":["dm2-hba1c-control"],"from":[{"analytic":"dm2-complications","values":["Latest eGFR"],"day":"eGFR date"},{"analytic":"dm2-safety","values":["Latest eGFR"],"day":"eGFR date"}]},
     {"name":"UACR (mg/g)","when":["dm2-hba1c-control"],"from":[{"analytic":"dm2-complications","values":["Latest UACR (mg/g)"],"day":"UACR date"}]}
+  ],
+  "charts": [
+    {"id":"detail-chart","analytic":"dm2-hba1c-control","mode":"V4","chart":"line","value":"HbA1c","unit":"%","pairedWith":"detail"},
+    {"id":"detail-chart","analytic":"dm2-hba1c-control","mode":"V2","chart":"bar","value":"HbA1c","unit":"%","pairedWith":"detail"}
   ]
 }
