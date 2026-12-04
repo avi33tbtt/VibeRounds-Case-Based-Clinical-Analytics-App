@@ -3053,6 +3053,13 @@ var uiBusy = (function () {
 <section class="tab page" id="tab-audit" role="tabpanel" hidden>
   <div class="page-head"><h2>Audit log</h2><p>Who did what and when, newest first. For administrators.</p></div>
   <div class="card">
+    <div class="exrow">
+      <label>From (UTC date) <input id="auFrom" type="date"></label>
+      <label>To (UTC date) <input id="auTo" type="date"></label>
+      <label>User <input id="auUser" type="search" maxlength="100" placeholder="email or part of it"></label>
+      <label>Action starts with <input id="auAction" type="search" maxlength="80" placeholder="for example phi."></label>
+    </div>
+    <div class="exrow"><button id="auCsv" class="hidden" type="button">Export CSV</button><button id="auVerify" type="button">Verify log integrity</button><span id="auVerifyMsg" class="muted" role="status"></span></div>
     <p><button id="auRefresh" class="btn-primary" type="button">Refresh</button> <span id="auMsg" class="muted" role="status">Open this tab to load the log.</span></p>
     <table id="auTable" class="tbl hidden" aria-label="Audit log">
       <thead><tr><th scope="col">Time (UTC)</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Outcome</th><th scope="col">Details</th></tr></thead>
@@ -3071,7 +3078,28 @@ var uiBusy = (function () {
   document.addEventListener('DOMContentLoaded', () => {
     const el = id => document.getElementById(id), body = el('auBody');
     if (!body || !el('auRefresh')) return;
-    let next = null, token = 0, count = 0;
+    let next = null, token = 0, count = 0, query = '';
+    const val = id => String((el(id) && el(id).value) || '').trim();
+    function filters() {
+      const p = new URLSearchParams();
+      if (val('auFrom')) p.set('from', val('auFrom') + 'T00:00:00.000Z');
+      if (val('auTo')) p.set('to', val('auTo') + 'T23:59:59.999Z');      // the whole "to" day
+      if (val('auUser')) p.set('actor', val('auUser'));
+      if (val('auAction')) p.set('action', val('auAction'));
+      return p.toString();
+    }
+    function exportCsv() {
+      const a = document.createElement('a'); a.href = '/api/audit/export.csv' + (query ? '?' + query : ''); a.download = ''; a.click();
+    }
+    async function verify() {
+      const m = el('auVerifyMsg'), b = el('auVerify'); b.disabled = true; m.textContent = 'Checking...'; m.className = 'muted';
+      try {
+        const r = await api('/api/audit/verify');
+        m.textContent = r.ok ? `Log chain is intact (${r.checked} entries checked).` : `Check failed at entry ${r.firstBad.id}: ${r.firstBad.reason}.`;
+        m.className = r.ok ? 'chip ok' : 'chip bad';
+      } catch (e) { m.textContent = e.status === 403 ? 'Only an administrator can verify the audit log.' : e.message; m.className = 'chip bad'; }
+      b.disabled = false;
+    }
     const show = (id, on) => el(id).classList.toggle('hidden', !on);
     const say = (t, bad) => { el('auMsg').textContent = t; el('auMsg').className = bad ? 'chip bad' : 'muted'; };
     const text = v => (v === null || v === undefined ? '' : String(v));
@@ -3086,15 +3114,15 @@ var uiBusy = (function () {
     function reset() { while (body.firstChild) body.removeChild(body.firstChild); count = 0; next = null; show('auTable', false); show('auMore', false); }
     async function load(more) {
       const t = ++token;
-      if (!more) reset();
+      if (!more) { reset(); query = filters(); show('auCsv', false); }   // Load more and export keep the filters of this list
       el('auMore').disabled = true; say('Loading...');
       try {
-        const r = await api('/api/audit?limit=' + PAGE + (more && next ? '&before=' + encodeURIComponent(next) : ''));
+        const r = await api('/api/audit?limit=' + PAGE + (query ? '&' + query : '') + (more && next ? '&before=' + encodeURIComponent(next) : ''));
         if (t !== token) return;                  // a newer load won
         for (const row of r.rows || []) addRow(row);
         count += (r.rows || []).length; next = r.nextBefore || null;
-        show('auTable', count > 0); show('auMore', !!next);
-        say(count ? `${count} entr${count === 1 ? 'y' : 'ies'} shown.` : 'No audit entries yet.');
+        show('auTable', count > 0); show('auMore', !!next); show('auCsv', count > 0);
+        say(count ? `${count} entr${count === 1 ? 'y' : 'ies'} shown.` : query ? 'No entries match these filters.' : 'No audit entries yet.');
       } catch (e) {
         if (t !== token) return;
         if (e.status === 403) { reset(); say('Only an administrator can view the audit log.', true); } else say(e.message, true);
@@ -3102,6 +3130,10 @@ var uiBusy = (function () {
       el('auMore').disabled = false;
     }
     el('auRefresh').addEventListener('click', () => load(false));
+    el('auCsv').addEventListener('click', exportCsv); el('auVerify').addEventListener('click', verify);
+    for (const id of ['auFrom', 'auTo', 'auUser', 'auAction']) {
+      el(id).addEventListener('change', () => load(false));
+    }
     el('auMore').addEventListener('click', () => load(true));
     const tab = document.querySelector('#tabBar [data-tab="audit"]');
     if (tab) tab.addEventListener('click', () => load(false));
