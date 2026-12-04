@@ -56,6 +56,9 @@ section.tab.page { background:none; border:0; border-radius:0; box-shadow:none; 
 .spinner { width:16px; height:16px; flex:none; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
+.busybar button { min-height:36px; }
+/* shared success and error lines */
+[role="status"].chip.ok, [role="status"].chip.bad { display:inline-block; max-width:100%; padding:var(--space-2) var(--space-3); border-radius:var(--radius-sm); border-left-width:4px; border-color:currentColor; background:var(--panel); font-size:13px; overflow-wrap:anywhere; }
 table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:var(--space-2) var(--space-3); border-bottom:1px solid var(--line); }
 .tbl th { font-size:12px; color:var(--muted); background:var(--bg); } .tbl tbody tr:last-child td { border-bottom:0; }
 .muted { color:var(--muted); }
@@ -203,7 +206,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
   });
 })();
 </script>
-<div id="busyBar" class="busybar noprint hidden"><span class="spinner" aria-hidden="true"></span><span id="busyLabel" role="status"></span><span id="busyTime" class="muted"></span></div>
+<div id="busyBar" class="busybar noprint hidden"><span class="spinner" aria-hidden="true"></span><span id="busyLabel" role="status"></span><span id="busyTime" class="muted"></span><button id="busyCancel" class="hidden" type="button">Cancel</button></div>
 <script id="ui-busy">
   // Busy bar: api() calls uiBusy(path) and then the returned function when the request ends. Shown only after 700 ms. The label comes from the path alone.
 var uiBusy = (function () {
@@ -213,24 +216,35 @@ var uiBusy = (function () {
     ['/api/case-drill', 'Reading source records'], ['/api/cases', 'Working with cases'], ['/api/db-', 'Reading the database']];
   const label = path => (LABELS.find(l => String(path).startsWith(l[0])) || [0, 'Working'])[1];
   const pending = new Set();
-  let tick = null;
+  let tick = null, shownReq = null, bound = false;
+  // Cancel is offered for reads only: GET, and the POSTs that search or compute. Imports, other writes, AI calls and FHIR server jobs never get it.
+  const READ_POSTS = ['/api/explorer/', '/api/case-analytics/', '/api/case-drill'];
+  const canCancel = (path, method) => !String(path).startsWith('/api/ehr/') && (!method || method === 'GET' || READ_POSTS.some(p => String(path).startsWith(p)));
   function draw() {
     const el = id => document.getElementById(id), bar = el('busyBar');
     if (!bar || !bar.classList) return;
     const r = [...pending].find(x => x.slow);   // the oldest slow request
     bar.classList.toggle('hidden', !r);
+    shownReq = r || null;
+    const cancel = el('busyCancel');
+    if (cancel) {
+      cancel.classList.toggle('hidden', !(r && r.ctl));
+      if (!bound) { bound = true; cancel.addEventListener('click', () => { if (shownReq && shownReq.ctl) shownReq.ctl.abort(); }); }
+    }
     if (!r) { if (tick !== null) { clearInterval(tick); tick = null; } el('busyLabel').textContent = ''; return; }
     const text = label(r.path) + '...';
     if (el('busyLabel').textContent !== text) el('busyLabel').textContent = text;
     el('busyTime').textContent = Math.floor((Date.now() - r.start) / 1000) + ' s';
     if (tick === null) tick = setInterval(draw, 1000);
   }
-  return function (path) {
+  return function (path, method) {
     if (typeof setTimeout !== 'function') return () => {};
-    const r = { path, start: Date.now(), slow: false };
+    const r = { path, start: Date.now(), slow: false, ctl: typeof AbortController === 'function' && canCancel(path, method) ? new AbortController() : null };
     pending.add(r);
     const wait = setTimeout(() => { r.slow = true; draw(); }, 700);
-    return () => { clearTimeout(wait); pending.delete(r); if (r.slow) draw(); };
+    const stop = () => { clearTimeout(wait); pending.delete(r); if (r.slow) draw(); };
+    if (r.ctl) stop.signal = r.ctl.signal;
+    return stop;
   };
 })();
 </script>
@@ -275,7 +289,7 @@ var uiBusy = (function () {
 </section>
 <script>
 (() => {
-  const say = (t, bad) => { const m = $('connMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const say = (t, bad, good) => { const m = $('connMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
   const h = (tag, text, align) => { const e = document.createElement(tag); e.textContent = text; if (align) e.align = align; return e; };
   async function loadConnect() {
     try {
@@ -293,7 +307,7 @@ var uiBusy = (function () {
     const pw = $('connPw').value;
     if (!pw) { say('Enter the import password first.', true); return; }
     say('Initializing...');
-    try { const r = await api('/api/init-schema', { method: 'POST', body: {}, headers: { 'x-import-password': pw } }); say(r.message || 'Schema initialized.'); await loadConnect(); }
+    try { const r = await api('/api/init-schema', { method: 'POST', body: {}, headers: { 'x-import-password': pw } }); say(r.message || 'Schema initialized.', false, true); await loadConnect(); }
     catch (e) { say(e.message, true); }
     $('connPw').value = '';
   }
@@ -315,7 +329,7 @@ var uiBusy = (function () {
   // characters, and the field is cleared as soon as it is sent. Text only. Nothing is stored in the browser.
 (function () {
   let busy = false;
-  const say = (t, bad) => { const m = $('aiSetMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const say = (t, bad, good) => { const m = $('aiSetMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
   const from = s => (s === 'saved' ? 'saved here' : s === 'env' ? 'from .env' : 'not set');
   function show(j) {
     $('aiSetNow').textContent = `API key: ${j.hasKey ? (j.keyLast4 ? 'ends in ' + j.keyLast4 : 'set') : 'none'} (${from(j.keySource)}). Model: ${j.model || 'none'} (${from(j.modelSource)}).`;
@@ -335,12 +349,12 @@ var uiBusy = (function () {
     if (model) body.model = model;
     if (!apiKey && !model) { say('Enter a model slug, an API key, or both.', true); return; }
     $('aiSetKey').value = ''; say('Saving...');
-    show(await api('/api/llm/settings', { method: 'POST', body })); $('aiSetModel').value = ''; say('Saved.');
+    show(await api('/api/llm/settings', { method: 'POST', body })); $('aiSetModel').value = ''; say('Saved.', false, true);
   });
   const check = () => guard(async () => {
     say('Testing...');
     const j = await api('/api/llm/test', { method: 'POST', body: {} });
-    say(j.ok ? `The model ${j.model} answered in ${j.ms} ms.` : `Test failed: ${j.error}`, !j.ok);
+    say(j.ok ? `The model ${j.model} answered in ${j.ms} ms.` : `Test failed: ${j.error}`, !j.ok, j.ok);
   });
   document.addEventListener('DOMContentLoaded', () => {
     $('aiSetSave').addEventListener('click', save); $('aiSetTest').addEventListener('click', check);
@@ -409,7 +423,7 @@ var uiBusy = (function () {
     return { bundle: out, count: out.length };
   }
   window.parseFhirText = parseFhirText;
-  const say = (t, bad) => { const m = $('impMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const say = (t, bad, good) => { const m = $('impMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
   const gate = () => { $('impGo').disabled = !$('impAttest').checked; };
   async function doImport() {
     if (!$('impAttest').checked) { say('Tick the data-use confirmation first.', true); return; }
@@ -424,7 +438,7 @@ var uiBusy = (function () {
       say(`Importing ${parsed.count} resource(s)...`);
       const r = await api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: parsed.bundle, attested: true } });
       const c = r.imported || {};
-      say(r.message || 'Imported.');
+      say(r.message || 'Imported.', false, true);
       $('impResult').textContent = `Batch ${r.batchSuffix}: ` + Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ');
     } catch (e) { say(e.message, true); }
     $('impPw').value = '';
@@ -439,7 +453,7 @@ var uiBusy = (function () {
 <script>
 (() => {
   let held = null;   // generated bundle waiting to be imported; in memory only, dropped after a successful import
-  const say = (t, bad) => { const m = $('synMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const say = (t, bad, good) => { const m = $('synMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
   const gate = () => { $('synImp').disabled = !(held && $('impAttest').checked); };
   const hold = (bundle, info, msg) => { held = bundle; $('synInfo').textContent = info; say(msg); gate(); };
   const whole = (v, lo, hi) => { const n = Number(v); return v !== '' && Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
@@ -479,7 +493,7 @@ var uiBusy = (function () {
       say('Importing...');
       const r = await api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: held, attested: true } });
       const c = r.imported || {};
-      say(r.message || 'Imported.');
+      say(r.message || 'Imported.', false, true);
       $('impResult').textContent = `Batch ${r.batchSuffix}: ` + Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ');
       held = null; $('synInfo').textContent = '';
     } catch (e) { say(e.message, true); }
@@ -2848,15 +2862,18 @@ const $ = id => document.getElementById(id);
 async function api(path, opts = {}) {
   const init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { ...(opts.headers || {}) } };
   if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body); }
-  const stop = typeof uiBusy === 'function' ? uiBusy(path) : null;   // busy bar for slow requests
+  const stop = typeof uiBusy === 'function' ? uiBusy(path, init.method) : null;   // busy bar for slow requests
+  if (stop && stop.signal) init.signal = stop.signal;   // only requests that are safe to cancel get one
   try {
     const res = await fetch(path, init);
     let data = null; try { data = await res.json(); } catch (e) { /* not JSON */ }
+    if (init.signal && init.signal.aborted) throw new Error('Cancelled.');
     // Only the sign-in gate's 401 (AUTH_REQUIRED) goes to /login; a wrong import password is also a 401 and must stay on the page.
     if (res.status === 401 && data && data.code === 'AUTH_REQUIRED') { location.assign('/login'); throw new Error('Not signed in'); }
     if (!res.ok) { const err = new Error((data && (data.error || data.message)) || `HTTP ${res.status}`); err.status = res.status; err.data = data; throw err; }
     return data;
-  } finally { if (stop) stop(); }
+  } catch (e) { if (init.signal && init.signal.aborted) throw new Error('Cancelled.'); throw e; }
+  finally { if (stop) stop(); }
 }
 
 function showTab(name) {

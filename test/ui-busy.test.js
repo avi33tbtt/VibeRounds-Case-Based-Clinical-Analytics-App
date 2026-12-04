@@ -1,5 +1,5 @@
 'use strict';
-// Checks for UI task U09 (busy bar). Fake timers and a tiny fake DOM; no browser.
+// Checks for UI tasks U09 and U10 (busy bar, cancel). Fake timers and a tiny fake DOM; no browser.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -12,13 +12,15 @@ const script = html.match(/<script id="ui-busy">([\s\S]*?)<\/script>/)[1];
 function run() {
   const hidden = new Set(['hidden']);
   const els = { busyBar: { classList: { toggle(c, on) { if (on) hidden.add(c); else hidden.delete(c); } } }, busyLabel: { textContent: '' }, busyTime: { textContent: '' } };
+  const off = new Set(['hidden']);
+  els.busyCancel = { classList: { toggle(c, on) { if (on) off.add(c); else off.delete(c); } }, addEventListener(type, f) { els.busyCancel.click = f; } };
   const t = { now: 0, id: 0, jobs: new Map() };
   const add = (f, ms, every) => { t.jobs.set(++t.id, { f, at: t.now + ms, ms, every }); return t.id; };
-  const sb = { document: { getElementById: id => els[id] }, Date: { now: () => t.now }, setTimeout: (f, ms) => add(f, ms), setInterval: (f, ms) => add(f, ms, true),
+  const sb = { AbortController, document: { getElementById: id => els[id] }, Date: { now: () => t.now }, setTimeout: (f, ms) => add(f, ms), setInterval: (f, ms) => add(f, ms, true),
     clearTimeout: id => t.jobs.delete(id), clearInterval: id => t.jobs.delete(id) };
   vm.runInNewContext(script, sb);
   const advance = ms => { for (const end = t.now + ms; t.now < end;) { t.now += 100; for (const [id, j] of t.jobs) if (j.at <= t.now) { if (j.every) j.at += j.ms; else t.jobs.delete(id); j.f(); } } };
-  return { busy: sb.uiBusy, els, t, advance, shown: () => !hidden.has('hidden') };
+  return { busy: sb.uiBusy, els, t, advance, shown: () => !hidden.has('hidden'), canShown: () => !off.has('hidden') };
 }
 
 test('a quick request never shows the bar', () => {
@@ -50,6 +52,26 @@ test('the bar stays while another slow request is still open', () => {
 });
 
 test('api() starts and stops the bar, also when the request fails', () => {
-  assert.match(html, /const stop = typeof uiBusy === 'function' \? uiBusy\(path\) : null;/);
+  assert.match(html, /const stop = typeof uiBusy === 'function' \? uiBusy\(path, init\.method\) : null;/);
   assert.match(html, /finally \{ if \(stop\) stop\(\); \}/);
+});
+
+test('Cancel aborts a slow read', () => {
+  const r = run(), stop = r.busy('/api/explorer/patients', 'POST');
+  r.advance(800);
+  assert.strictEqual(r.canShown(), true);
+  r.els.busyCancel.click();
+  assert.strictEqual(stop.signal.aborted, true);
+  stop();
+  assert.strictEqual(r.shown(), false);
+});
+
+test('imports, writes, AI calls and FHIR server jobs get no Cancel', () => {
+  for (const [p, m] of [['/api/import-fhir', 'POST'], ['/api/init-schema', 'POST'], ['/api/cases', 'POST'], ['/api/llm/case/ask', 'POST'], ['/api/ehr/jobs/1', 'GET'], ['/api/templates/user/x', 'DELETE']]) {
+    const r = run(), stop = r.busy(p, m);
+    r.advance(800);
+    assert.strictEqual(stop.signal, undefined, p);
+    assert.strictEqual(r.canShown(), false, p);
+    stop();
+  }
 });
