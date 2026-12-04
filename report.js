@@ -85,9 +85,28 @@ function sectionHtml(s, cls) {
 // file stays script-free, and the hiding rules are not in a print-only block, so printing follows the choice (only the switch itself is hidden when printing).
 const VIEW_CSS = '.vw .vctl{margin:0 4px 0 0}.vw input.vctl{margin-left:10px}.vw input:checked+label.vctl{font-weight:700;text-decoration:underline}#vw-tables:checked~.rpt .vc{display:none}#vw-charts:checked~.rpt .vt{display:none}@media print{.vctl{display:none}}';
 const VIEW_SWITCH = '<span class="vctl">View:</span>' + [['both', 'Both'], ['tables', 'Tables'], ['charts', 'Charts']].map(([v, t]) => `<input class="vctl" type="radio" name="vw" id="vw-${v}"${v === 'both' ? ' checked' : ''}><label class="vctl" for="vw-${v}">${t}</label>`).join('');
-function sectionsHtml(sections) {
+// Row IR8b: a section marked `stepNotes: [first, count]` gets those notes in a closed block under it, and the list at the end leaves them out.
+// A mark that does not fit the notes (or claims a note twice) is ignored, so no note is ever lost. `report.notes` itself is not changed.
+function foldNotes(sections, notes) {
+  const under = new Map(), taken = new Set();
+  for (const s of sections) {
+    const m = s.stepNotes; if (!Array.isArray(m) || m.length !== 2 || !m.every(Number.isInteger)) continue;
+    const [first, count] = m; if (first < 0 || count < 1 || first + count > notes.length) continue;
+    const at = Array.from({ length: count }, (_, i) => first + i); if (at.some(i => taken.has(i))) continue;
+    for (const i of at) taken.add(i); under.set(s, at.map(i => notes[i]));
+  }
+  return { under, rest: notes.filter((_, i) => !taken.has(i)) };
+}
+// A closed block is not printed by every browser, so print gets its own plain copy (`snp`).
+const NOTES_CSS = '.sn{color:#555}.snp{display:none}@media print{.sn{display:none}.snp{display:block;color:#555}}';
+function notesHtml(list) {
+  if (!list) return '';
+  const ul = `<ul>${list.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+  return `<details class="sn"><summary>Notes for this step (${list.length})</summary>${ul}</details><div class="snp"><p>Notes for this step:</p>${ul}</div>`;
+}
+function sectionsHtml(sections, under = new Map()) {
   const { charts, withChart } = viewPairs(sections);
-  const body = sections.map(s => sectionHtml(s, charts.has(s) ? 'vc' : s.kind === 'table' && withChart.has(s.id) ? 'vt' : '')).join('');
+  const body = sections.map(s => sectionHtml(s, charts.has(s) ? 'vc' : s.kind === 'table' && withChart.has(s.id) ? 'vt' : '') + notesHtml(under.get(s))).join('');
   return charts.size ? `<div class="vw" role="radiogroup" aria-label="Show tables, charts or both">${VIEW_SWITCH}<div class="rpt">${body}</div></div>` : body;
 }
 
@@ -97,20 +116,21 @@ function appendixHtml(a) {
 }
 
 function toHtml(report) {
+  const fold = foldNotes(report.sections, report.notes);
   const eg = report.egress.sent ? `Data was sent out (${report.egress.categories.map(esc).join(', ')}; ${esc(report.egress.bytes)} bytes).` : 'No data left this server to make this report.';
   const skipped = report.skipped.length ? `<section><h2>Steps that did not run</h2><ul>${report.skipped.map(s => `<li>Step ${esc(s.Step)} (${esc(s.Analytic)}), ${s.Required === 'yes' ? 'required' : 'optional'}: ${esc(s.Outcome)}. ${esc(s.Reason)}</li>`).join('')}</ul></section>` : '';
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + `<title>${esc(report.title)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}h1{font-size:22px}h2{font-size:17px;margin-top:22px}`
     + 'table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}.warn{border:2px solid #b00;padding:6px 10px}.note,.meta{color:#555}'
-    + VIEW_CSS + '@media print{body{max-width:none;margin:0}section{break-inside:avoid}}</style></head><body>'
+    + VIEW_CSS + NOTES_CSS + '@media print{body{max-width:none;margin:0}section{break-inside:avoid}}</style></head><body>'
     + `<h1>${esc(report.title)}</h1><p class="meta">Mode ${esc(String(report.mode).toUpperCase())}; as of ${esc(report.asOf || 'not set')}; ${esc(report.cases.length)} case(s): ${report.cases.map(esc).join(', ')}.</p>`
     + (report.modeName ? `<p class="meta">Data used: ${esc(report.modeName)}.</p>` : '')
     + (report.modeNote ? `<p class="note">${esc(report.modeNote)}</p>` : '')
     + `<p class="warn">${esc(report.prototypeNote)}</p>`
     + (report.incomplete ? '<p class="warn">Incomplete: at least one required step did not run.</p>' : '')
     + (report.summary ? `<section>${para(report.summary)}</section>` : '')
-    + sectionsHtml(report.sections) + skipped
-    + (report.notes.length ? `<section><h2>Notes</h2><ul>${report.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>` : '')
+    + sectionsHtml(report.sections, fold.under) + skipped
+    + (fold.rest.length ? `<section><h2>Notes</h2><ul>${fold.rest.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>` : '')
     + `<section><h2>Data use</h2><p>${eg}</p><p class="note">${esc(report.evidence.length)} evidence reference(s) are listed in the JSON export.</p></section>${appendixHtml(report.appendix)}</body></html>`;
 }
 

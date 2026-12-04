@@ -109,7 +109,7 @@ function assembleResult(t, steps, { mode, ctx = {}, cases, runId } = {}, known =
   const repeats = repeatsIn(t, done);
   for (const i of order) {
     const s = steps[i]; if (s.status !== 'done') continue;
-    for (const sec of s.result.sections) if (!repeats.some(r => r.from === s.analytic && r.id === sec.id)) sections.push({ ...sec, id: `s${i + 1}-${String(sec.id).slice(0, 55)}`, ...(typeof sec.pairedWith === 'string' ? { pairedWith: `s${i + 1}-${sec.pairedWith.slice(0, 55)}` } : {}), title: (heading.has(i) ? `${heading.get(i)}: ${sec.title}` : sec.title).slice(0, 200) });
+    for (const sec of s.result.sections) if (!repeats.some(r => r.from === s.analytic && r.id === sec.id)) sections.push({ ...sec, stepNotes: undefined, id: `s${i + 1}-${String(sec.id).slice(0, 55)}`, ...(typeof sec.pairedWith === 'string' ? { pairedWith: `s${i + 1}-${sec.pairedWith.slice(0, 55)}` } : {}), title: (heading.has(i) ? `${heading.get(i)}: ${sec.title}` : sec.title).slice(0, 200) });
   }
   const notes = [BANNERS[t.status], `Template "${t.title}" (${t.key}) ran in ${UP(mode)}: ${done.length} of ${steps.length} step(s) ran.`].filter(Boolean);
   if (repeats.length) notes.push(`The ${repeats.map(r => r.what).join(' and ')} table${repeats.length > 1 ? 's are' : ' is'} left out of the snapshot: the ${repeats.map(r => r.shownBy).join(' and ')} step${repeats.length > 1 ? 's show' : ' shows'} the same records.`);
@@ -120,7 +120,11 @@ function assembleResult(t, steps, { mode, ctx = {}, cases, runId } = {}, known =
   }
   const evidence = [], seen = new Set(), eg = { sent: false, categories: [], bytes: 0, payloadHash: null };
   for (const s of done) {
+    const from = notes.length;
     for (const n of s.result.notes || []) if (notes.length < LIMIT.notes) notes.push(`[${s.analytic}] ${n}`);
+    // Row IR8b: the step's last section in the report says which notes are the step's, as [first, count] in `notes`; the notes themselves are not moved.
+    const last = sections.map(x => x.id.startsWith(`s${s.index + 1}-`)).lastIndexOf(true);
+    if (last >= 0 && notes.length > from) sections[last] = { ...sections[last], stepNotes: [from, notes.length - from] };
     for (const e of s.result.evidence || []) { const k = e.resource + '\u0000' + e.id; if (!seen.has(k) && evidence.length < LIMIT.evidence) { seen.add(k); evidence.push(e); } }
     const g = s.result.egress; if (g && g.sent) { eg.sent = true; eg.bytes += g.bytes; eg.categories = [...new Set([...eg.categories, ...g.categories])]; }
   }
