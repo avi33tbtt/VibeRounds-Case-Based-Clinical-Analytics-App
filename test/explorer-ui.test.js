@@ -343,3 +343,24 @@ test('I6a: record tabs are one tab stop and the arrow keys move between them', a
   for (const f of tabs()[0].listeners.keydown) f({ key: 'ArrowLeft', preventDefault() {} });
   assert.strictEqual(tabs()[6].attrs['aria-selected'], 'true'); assert.strictEqual(tabs()[6].tabIndex, 0);
 });
+
+const ONE = { success: true, batches: [{ batchId: 'solo' }], batchGroups: [{ baseName: 'solo', batchCount: 1, batches: ['solo'] }] };
+const lists = calls => calls.filter(c => c.startsWith('/api/explorer/patients')).length;
+const answer = p => p.startsWith('/api/explorer/patients') ? reply(200, { total: 0, patients: [] }) : reply(200, ONE);
+
+test('U14: the only batch is selected, but nothing is listed until the Explorer is open', async () => {
+  const { d, calls, S } = await boot(answer);
+  assert.strictEqual(d.els.exScope.value, 'batch:solo');
+  assert.strictEqual(lists(calls), 0, 'no patient-data read at page load on another tab');
+  S().tab = 'explorer';
+  await d.tabBtn.fire('click'); await d.tabBtn.fire('click');
+  assert.strictEqual(lists(calls), 1, 'opening the tab again does not read again');
+});
+
+test('U14: a filter change searches once, and an unchanged value does not search again', async () => {
+  const { d, calls } = await boot(answer);
+  d.els.exGender.value = 'female';
+  await d.els.exGender.fire('change'); await d.els.exGender.fire('change');
+  assert.strictEqual(lists(calls), 1);
+  assert.match(calls.at(-1), /gender=female/);
+});
