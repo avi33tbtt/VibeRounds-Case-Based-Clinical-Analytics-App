@@ -37,13 +37,14 @@ function splitByCase(result, keys, readiness = []) {
   for (const s of result.sections) {
     const at = s.kind === 'table' ? s.cols.indexOf('Case') : -1;
     if (at < 0) { shared.sections.push(s); continue; }
-    const rows = new Map(ids.map(id => [id, []]));
-    for (const row of s.rows) {
+    const rows = new Map(ids.map(id => [id, []])), drills = new Map(ids.map(id => [id, []]));
+    s.rows.forEach((row, n) => {
       const list = rows.get(String(row[at]));
       if (!list) throw new Error(`Section "${s.id}" has a row for a case that is not in the basket.`);
       list.push(row.map((v, i) => (i === at ? byId.get(String(row[at])).alias : v)));
-    }
-    for (const id of ids) byId.get(id).sections.push({ ...s, cols: s.cols.slice(), rows: rows.get(id) });
+      if (Array.isArray(s.drill)) drills.get(String(row[at])).push(s.drill[n] || []);   // row IR6b1: the references move with their row
+    });
+    for (const id of ids) { const { drill, ...rest } = s; byId.get(id).sections.push({ ...rest, cols: s.cols.slice(), rows: rows.get(id), ...(Array.isArray(drill) ? { drill: drills.get(id) } : {}) }); }
   }
   for (const note of result.notes) {
     const id = ids.find(x => note.startsWith(`${x}: `));

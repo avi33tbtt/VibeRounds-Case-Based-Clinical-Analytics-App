@@ -83,6 +83,10 @@ function validateResult(r) {
   if (!Array.isArray(r.sections)) bad('sections must be a list');
   else {
     const seen = new Set();
+    // row IR6b1 (docs/REPORT-V2.md section 6): a reference names one source record; a row, point or event may carry one or a short list
+    const okRef = e => isObj(e) && isText(e.resource, 64) && isText(String(e.id ?? ''), 64);
+    const okRefs = l => Array.isArray(l) && l.length <= 50 && l.every(okRef);
+    const okOne = e => e === undefined || okRef(e) || okRefs(e);
     r.sections.forEach((s, i) => {
       if (!isObj(s)) return bad(`sections[${i}] must be an object`);
       if (!isText(s.id, 64)) bad(`sections[${i}].id is required`); else if (seen.has(s.id)) bad(`sections[${i}].id repeats "${s.id}"`); else seen.add(s.id);
@@ -92,12 +96,13 @@ function validateResult(r) {
         if (!Array.isArray(s.cols) || s.cols.length === 0 || s.cols.some(c => !isText(c, 100))) bad(`sections[${i}].cols must be a non-empty list of names`);
         else if (!Array.isArray(s.rows) || s.rows.some(row => !Array.isArray(row) || row.length !== s.cols.length)) bad(`sections[${i}].rows must be lists as long as cols`);
       }
+      if (s.kind === 'table' && s.drill !== undefined && !(Array.isArray(s.drill) && Array.isArray(s.rows) && s.drill.length === s.rows.length && s.drill.every(okRefs))) bad(`sections[${i}].drill must be one list of { resource, id } per row (at most 50 each)`);
       if (s.kind === 'text' && typeof s.text !== 'string') bad(`sections[${i}].text must be text`);
       if (s.kind === 'series') {   // row IR3a (docs/REPORT-V2.md section 2); every field is optional, but a given one must have the right shape
         if (s.chart !== undefined && s.chart !== 'line' && s.chart !== 'bar') bad(`sections[${i}].chart must be line or bar`);
         if (s.unit !== undefined && !isText(s.unit, 20)) bad(`sections[${i}].unit must be short text`);
         if (s.series !== undefined) {
-          const okPt = p => isObj(p) && Number.isFinite(p.y) && (typeof p.x === 'string' || Number.isFinite(p.x));
+          const okPt = p => isObj(p) && Number.isFinite(p.y) && (typeof p.x === 'string' || Number.isFinite(p.x)) && okOne(p.ref);
           if (!Array.isArray(s.series) || s.series.some(x => !isObj(x) || !isText(String(x.name ?? ''), 100) || !Array.isArray(x.points) || !x.points.every(okPt))) bad(`sections[${i}].series must be lists of named points { x, y } with a number y`);
         }
         if (s.pairedWith !== undefined && !(isText(s.pairedWith, 64) && r.sections.some(t => isObj(t) && t.kind === 'table' && t.id === s.pairedWith))) bad(`sections[${i}].pairedWith must be the id of a table section of this result`);
@@ -105,7 +110,7 @@ function validateResult(r) {
       if (s.kind === 'timeline') {   // row IR3d1 (docs/REPORT-V2.md section 2): lanes of named events with a real YYYY-MM-DD date
         const realDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
         if (s.asOf !== undefined && s.asOf !== null && !realDay(s.asOf)) bad(`sections[${i}].asOf must be a real YYYY-MM-DD date`);
-        if (s.lanes !== undefined && (!Array.isArray(s.lanes) || s.lanes.some(l => !isObj(l) || !isText(String(l.name ?? ''), 100) || !Array.isArray(l.events) || l.events.some(e => !isObj(e) || !realDay(e.date) || !isText(String(e.label ?? ''), 200)))))
+        if (s.lanes !== undefined && (!Array.isArray(s.lanes) || s.lanes.some(l => !isObj(l) || !isText(String(l.name ?? ''), 100) || !Array.isArray(l.events) || l.events.some(e => !isObj(e) || !realDay(e.date) || !isText(String(e.label ?? ''), 200) || !okOne(e.ref)))))
           bad(`sections[${i}].lanes must be named lanes of events { date, label } with a real YYYY-MM-DD date`);
         if (s.pairedWith !== undefined && !(isText(s.pairedWith, 64) && r.sections.some(t => isObj(t) && t.kind === 'table' && t.id === s.pairedWith))) bad(`sections[${i}].pairedWith must be the id of a table section of this result`);
       }

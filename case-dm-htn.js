@@ -108,11 +108,13 @@ function seriesOf(rows, lab, asOf) {
     if (!sameUnit(r.unit, lab)) left.otherUnit += r.n;
     else if (!d) left.undated += r.n;
     else if (asOf && d > asOf) left.after += r.n;
-    else { const x = days.get(d) || { sum: 0, n: 0 }; x.sum += Number(r.v) * r.n; x.n += r.n; days.set(d, x); }
+    else { const x = days.get(d) || { sum: 0, n: 0, ids: [] }; x.sum += Number(r.v) * r.n; x.n += r.n; if (Array.isArray(r.ids)) x.ids.push(...r.ids.filter(i => i !== null && i !== undefined).map(String)); days.set(d, x); }
   }
-  const points = [...days.keys()].sort().map(d => ({ d, v: Math.round(days.get(d).sum / days.get(d).n * 100) / 100 }));
+  const points = [...days.keys()].sort().map(d => ({ d, v: Math.round(days.get(d).sum / days.get(d).n * 100) / 100, ...(days.get(d).ids.length ? { ids: [...new Set(days.get(d).ids)].slice(0, 50) } : {}) }));
   return { points, latest: points[points.length - 1] || null, ...left };
 }
+// Source references (row IR6b1): { resource, id } per record id, at most 50; ids only, never a name or free text.
+const refsOf = (resource, ids) => (Array.isArray(ids) ? ids.slice(0, 50).map(id => ({ resource, id: String(id) })) : []);
 function trendOf(points) {
   const p = points.slice(-THRESHOLDS.trendPoints);
   if (p.length < 2) return null;
@@ -149,7 +151,7 @@ const SQL = {
   dx2: `SELECT patient_id, code, code_system, COUNT(*)::int AS n FROM dx GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 ${LIMIT}`,
   ob2: `SELECT patient_id, code, code_system, unit, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${HBA1C_IN} GROUP BY patient_id, code, code_system, unit, value ORDER BY patient_id, value, unit ${LIMIT}`,
   dx4: `SELECT patient_id, code, code_system, COUNT(*)::int AS n FROM dx WHERE onset_date IS NULL OR $2::date IS NULL OR onset_date::date <= $2::date GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 ${LIMIT}`,
-  ob4: `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${HBA1C_IN} GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, effective_date::date, value ${LIMIT}`
+  ob4: `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, (array_agg(fhir_resource_id ORDER BY fhir_resource_id))[1:50] AS ids FROM ob WHERE value IS NOT NULL AND ${HBA1C_IN} GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, effective_date::date, value ${LIMIT}`
 };
 const TITLE = 'Type 2 diabetes: HbA1c control';
 const section = (id, title, cols, rows) => ({ id, title, kind: 'table', cols, rows });
@@ -213,11 +215,11 @@ async function hba1cV2(params, ctx) {
 async function hba1cV4(params, ctx) {
   const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob4), notes, 'lab'));
-  const overview = [], detail = [], lines = [];
+  const overview = [], detail = [], lines = [], drill = [];
   for (const id of ctx.cases) {
     const s = seriesOf(ob.get(id) || [], LAB.hba1c, asOf), l = s.latest;
-    for (const p of s.points) detail.push([id, p.d, p.v, ...(on ? [bandOf(p.v)] : [])]);
-    if (s.points.length) lines.push({ name: id, points: s.points.map(p => ({ x: p.d, y: p.v })) });
+    for (const p of s.points) { detail.push([id, p.d, p.v, ...(on ? [bandOf(p.v)] : [])]); drill.push(refsOf('Observation', p.ids)); }
+    if (s.points.length) lines.push({ name: id, points: s.points.map(p => ({ x: p.d, y: p.v, ...(p.ids ? { ref: refsOf('Observation', p.ids) } : {}) })) });
     overview.push([id, countDx(dx.get(id) || []), s.points.length, l ? l.d : null, l ? l.v : null, ...(on ? [l ? bandOf(l.v) : null] : []),
       trendOf(s.points), l && asOf ? daysBetween(l.d, asOf) : null, s.after, s.undated, s.otherUnit, l ? 'dated results found' : NOT_ENOUGH]);
   }
@@ -227,6 +229,7 @@ async function hba1cV4(params, ctx) {
     section('overview', TITLE, ['Case', 'Coded type 2 diabetes records', 'Result days', 'Latest result day', 'Latest HbA1c (%)', ...(on ? ['Latest band (demo)'] : []), 'Trend', 'Days since latest test', 'Results after as-of (left out)', 'Results without a usable date', 'Results in another unit or none (not read)', 'Data status'], overview),
     section('detail', 'HbA1c by day', ['Case', 'Day', 'HbA1c (%)', ...(on ? ['Band (demo)'] : [])], detail)
   ];
+  if (drill.some(l => l.length)) sections[1].drill = drill;   // IR6b1: one list of source records per row
   if (lines.length) sections.push({ id: 'detail-chart', title: 'HbA1c by day (chart)', kind: 'series', chart: 'line', unit: '%', xLabel: 'Day', yLabel: 'HbA1c (%)', pairedWith: 'detail', series: lines });
   return { sections, notes };
 }
