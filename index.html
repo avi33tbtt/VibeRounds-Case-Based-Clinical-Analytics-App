@@ -63,6 +63,8 @@ section.tab.page { background:none; border:0; border-radius:0; box-shadow:none; 
 .fold[open] > summary { margin-bottom:var(--space-3); }
 @media (max-width: 600px), (pointer: coarse) { .fold > summary { min-height:44px; line-height:44px; } }
 #connEmpty p { margin:0 0 var(--space-2); }
+.card.attest { border-color:var(--warn); border-left-width:4px; background:var(--warn-bg); } .attest .note { background:var(--panel); }
+.attest label { display:flex; gap:var(--space-2); align-items:flex-start; font-weight:600; min-height:28px; }
 table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:var(--space-2) var(--space-3); border-bottom:1px solid var(--line); }
 .tbl th { font-size:12px; color:var(--muted); background:var(--bg); } .tbl tbody tr:last-child td { border-bottom:0; }
 .muted { color:var(--muted); }
@@ -382,21 +384,26 @@ var uiBusy = (function () {
 </script>
 <!-- END:connect -->
 <!-- BEGIN:import -->
-<section class="tab" id="tab-import" role="tabpanel" hidden>
-  <h2>Import data</h2>
+<section class="tab page" id="tab-import" role="tabpanel" hidden>
+  <div class="page-head">
+    <h2>Import data</h2>
+    <p>Confirm the data rule, name the batch, then choose one source.</p>
+  </div>
+  <div class="card attest">
   <div class="note" id="impNotice"><strong>Data-use rule.</strong> Only de-identified, ethically approved and legally permitted data may be used here. The app's own de-identification options reduce what is sent to a model; they are data minimisation, not a certification that data is de-identified. You remain responsible for this confirmation.</div>
   <p><label><input type="checkbox" id="impAttest"> I confirm the data I am importing is de-identified, ethically approved and legally permitted to use.</label></p>
-  <h3>FHIR file</h3>
-  <p class="muted">A JSON Bundle, a JSON array of resources, or NDJSON (one resource per line).</p>
-  <p><label>File <input type="file" id="impFile" accept=".json,.ndjson,.jsonl,application/json"></label></p>
-  <p><label>Batch name <input id="impBatch" maxlength="30" placeholder="letters, digits, underscore (max 30)"></label></p>
-  <p><label>Import password <input id="impPw" type="password" autocomplete="off"></label></p>
-  <button id="impGo" class="btn-primary" type="button" disabled>Import</button>
-  <span id="impMsg" role="status" class="muted"></span>
-  <p id="impResult" class="muted"></p>
-  <button id="nextExplorer" class="hidden" type="button" data-go="explorer">Next: pick cases in Explorer</button>
-  <h3>Synthetic data</h3>
-  <p class="muted">Generated on the server, held in this page only, and loaded with the same confirmation box, batch name and import password as a file.</p>
+  </div>
+  <div class="card">
+  <h3>Batch and password</h3>
+  <p class="muted">Used by all three sources below.</p>
+  <div class="exrow">
+  <label>Batch name <input id="impBatch" maxlength="30" placeholder="letters, digits, underscore (max 30)"></label>
+  <label>Import password <input id="impPw" type="password" autocomplete="off"></label>
+  </div>
+  </div>
+  <details class="card fold" open>
+  <summary>Demo data (synthetic)</summary>
+  <p class="muted">Generated on the server, held in this page only, and loaded with the confirmation box, batch name and import password above.</p>
   <p>
     <label>Profile <select id="synProfile"><option value="default">default</option></select></label>
     <label>Patients <input id="synCount" type="number" min="1" max="200" value="20" style="width:5em"></label>
@@ -409,7 +416,16 @@ var uiBusy = (function () {
   <button id="synImp" type="button" disabled>Import generated data</button>
   <span id="synMsg" role="status" class="muted"></span>
   <pre id="synInfo" class="muted"></pre>
-  <h3>FHIR server (HAPI)</h3>
+  </details>
+  <details class="card fold">
+  <summary>FHIR file</summary>
+  <p class="muted">A JSON Bundle, a JSON array of resources, or NDJSON (one resource per line).</p>
+  <p><label>File <input type="file" id="impFile" accept=".json,.ndjson,.jsonl,application/json"></label></p>
+  <button id="impGo" class="btn-primary" type="button" disabled>Import</button>
+  <span id="impMsg" role="status" class="muted"></span>
+  </details>
+  <details class="card fold">
+  <summary>FHIR server (HAPI)</summary>
   <div class="note" id="ehrWarn"><strong>Synthetic data only.</strong> Use this with a public test server such as the HAPI test server, which holds synthetic or test records. Do not point it at a hospital or any system with real patient records. It uses the confirmation box, batch name and import password above.</div>
   <p>
     <label>Server URL <input id="ehrUrl" style="width:24em" placeholder="https://hapi.fhir.org/baseR4"></label>
@@ -420,6 +436,9 @@ var uiBusy = (function () {
   <button id="ehrCancel" type="button" disabled>Cancel</button>
   <span id="ehrMsg" role="status" class="muted"></span>
   <pre id="ehrProgress" class="muted"></pre>
+  </details>
+  <p id="impResult" class="muted"></p>
+  <button id="nextExplorer" class="hidden" type="button" data-go="explorer">Next: pick cases in Explorer</button>
 </section>
 <script>
 (() => {
