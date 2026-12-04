@@ -2280,6 +2280,7 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     <button id="repPrint" type="button" disabled>Print</button>
     <button id="repHtml" type="button" disabled>Download HTML</button>
     <button id="repJson" type="button" disabled>Download JSON</button>
+    <label class="muted">View <select id="repViewSel" aria-label="Show tables, charts or both"><option value="both">Both</option><option value="tables">Tables</option><option value="charts">Charts</option></select></label>
   </div>
   <p id="repMsg" class="muted noprint" role="status">Run a template first, then build the report.</p>
   <article id="repView" aria-live="polite"></article>
@@ -2297,13 +2298,14 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
 </section>
 <style>
 #repView table, #csView table { border-collapse:collapse; width:100%; margin:6px 0; } #csView th, #csView td, #repView th, #repView td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; } #repView .repwarn, #csView .repwarn { border:2px solid #b00; padding:6px 10px; }
+#repView .repviewhide { display:none; }
 @media print { header, nav.tabs, .noprint { display:none !important; } }
 </style>
 <script>
   // Report tab (row E5b2). The report comes from the server (POST /api/report, which checks the Result and builds it with report.js); this page only
   // shows it (text set with textContent, never inner markup), prints it and downloads the server's HTML or JSON text. Nothing is stored in the browser.
 (function () {
-  const rp = { token: 0, result: null, report: null };
+  const rp = { token: 0, result: null, report: null, view: 'both', marks: [] };
   const say = (t, bad) => { const m = $('repMsg'); m.textContent = t; m.className = (bad ? 'chip bad' : 'muted') + ' noprint'; };
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
@@ -2315,6 +2317,19 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     return res;
   }
   function paragraphs(box, text) { for (const l of String(text).split('\n')) box.appendChild(el('p', l)); }
+  // Row IR5b: Tables / Charts / Both (docs/REPORT-V2.md section 4), page state only. Same rule as the Output tab: a table with a drawn chart beside it hides in Charts,
+  // a drawn chart whose table is in the report hides in Tables; a section with one form only is always shown. Printing follows the choice (the select is noprint).
+  function applyView(v) {
+    if (v === 'both' || v === 'tables' || v === 'charts') rp.view = v;
+    const tables = new Set(rp.marks.filter(m => m.kind === 'table').map(m => m.id)), charted = new Set(rp.marks.filter(m => m.drawn && m.pairedWith && tables.has(m.pairedWith)).map(m => m.pairedWith));
+    for (const m of rp.marks) {
+      const chart = m.drawn && !!m.pairedWith && tables.has(m.pairedWith);
+      const hide = (rp.view === 'charts' && m.kind === 'table' && charted.has(m.id)) || (rp.view === 'tables' && chart);
+      for (const n of m.nodes) { const c = String(n.className || '').split(' ').filter(x => x && x !== 'repviewhide'); if (hide) c.push('repviewhide'); n.className = c.join(' '); }
+    }
+    const sel = $('repViewSel'); if (sel && sel.value !== rp.view) sel.value = rp.view;
+    return rp.view;
+  }
   function show(r) {
     const v = $('repView'); wipe(v);
     v.appendChild(el('h3', r.title));
@@ -2328,15 +2343,22 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     v.appendChild(el('p', r.prototypeNote, 'repwarn'));
     if (r.incomplete) v.appendChild(el('p', 'Incomplete: at least one required step did not run.', 'repwarn'));
     if (r.summary) paragraphs(v, r.summary);
+    rp.marks = [];
     for (const s of r.sections) {
-      v.appendChild(el('h4', s.title));
+      const h = el('h4', s.title); v.appendChild(h); const nodes = [h]; let drawn = false;
       if (s.kind === 'text') paragraphs(v, s.text);
       else if (s.kind === 'table') {
-        const t = el('table'), h = el('tr'); for (const c of s.cols) h.appendChild(el('th', c)); t.appendChild(h);
+        const t = el('table'), hr = el('tr'); for (const c of s.cols) hr.appendChild(el('th', c)); t.appendChild(hr);
         for (const row of s.rows.slice(0, ROWS)) { const tr = el('tr'); for (const c of row) tr.appendChild(el('td', c === null || c === undefined ? '' : String(c))); t.appendChild(tr); }
-        v.appendChild(t); if (s.rows.length > ROWS) v.appendChild(el('p', `${s.rows.length - ROWS} more row(s) are in the JSON download.`, 'muted'));
-      } else v.appendChild(el('p', `This ${s.kind} section is drawn in the Output tab and is in the JSON download; it is not drawn here.`, 'muted'));
+        v.appendChild(t); nodes.push(t); if (s.rows.length > ROWS) { const m = el('p', `${s.rows.length - ROWS} more row(s) are in the JSON download.`, 'muted'); v.appendChild(m); nodes.push(m); }
+      } else {
+        // Row IR5b: a series or timeline is drawn with the Output drawers when this page has them; otherwise the old note stays.
+        const host = el('div'); drawn = (s.kind === 'series' || s.kind === 'timeline') && typeof window.drawSection === 'function' && window.drawSection(s, host) === true;
+        if (drawn) { v.appendChild(host); nodes.push(host); } else { const m = el('p', `This ${s.kind} section is drawn in the Output tab and is in the JSON download; it is not drawn here.`, 'muted'); v.appendChild(m); nodes.push(m); }
+      }
+      rp.marks.push({ id: s.id, kind: s.kind, pairedWith: s.pairedWith, drawn, nodes });
     }
+    applyView();
     if (r.skipped.length) { v.appendChild(el('h4', 'Steps that did not run')); const ul = el('ul'); for (const k of r.skipped) ul.appendChild(el('li', `Step ${k.Step} (${k.Analytic}), ${k.Required === 'yes' ? 'required' : 'optional'}: ${k.Outcome}. ${k.Reason}`)); v.appendChild(ul); }
     if (r.notes.length) { v.appendChild(el('h4', 'Notes')); const ul = el('ul'); for (const n of r.notes) ul.appendChild(el('li', n)); v.appendChild(ul); }
     v.appendChild(el('h4', 'Data use'));
@@ -2367,9 +2389,10 @@ section.tab h2 { margin:0 0 8px; font-size:16px; }
     } catch (e) { say(e.message, true); }
   }
   document.addEventListener('DOMContentLoaded', () => {
+    const vs = $('repViewSel'); if (vs) vs.addEventListener('change', () => applyView(vs.value));
     $('repBuild').addEventListener('click', build); $('repPrint').addEventListener('click', () => window.print());
     $('repHtml').addEventListener('click', () => download('html')); $('repJson').addEventListener('click', () => download('json'));
-    document.addEventListener('result-ready', () => { rp.token++; rp.report = null; rp.result = null; wipe($('repView')); enable(); say('A new result is in Output. Build the report again.'); });
+    document.addEventListener('result-ready', () => { rp.token++; rp.report = null; rp.result = null; rp.marks = []; wipe($('repView')); enable(); say('A new result is in Output. Build the report again.'); });
     enable();
   });
 })();

@@ -3,7 +3,8 @@
 // into a report object, a JSON export and a self-contained HTML export (no scripts, no external files, every value escaped).
 //   assembleReport(result, { template? })  -> { title, status, mode, modeName, modeNote, asOf, cases, incomplete, summary, sections, skipped, notes, evidence, egress, prototypeNote }
 //   toJson(report)  -> text (pretty JSON of the whole report, every section in full)
-//   toHtml(report)  -> text (text, table, series and timeline sections drawn, the last two by `report-charts.js` (rows IR4a, IR4b); graph sections are named and left to the JSON export)
+//   toHtml(report)  -> text (text, table, series and timeline sections drawn, the last two by `report-charts.js` (rows IR4a, IR4b); graph sections are named and left to the JSON export;
+//                      with a drawn chart beside its table (`pairedWith`) a style-only Both / Tables / Charts switch is added, row IR5b)
 //   register(app)   -> POST /api/report (row E5b1a; mounted by row E5b1b) and POST /api/report/case-set (row H3b)
 //   assembleCaseSetReport({ multi, compare? }), caseSetToJson, caseSetToHtml (row H3a): a report for a basket of cases (see the block before `register`).
 // The Result already holds the template's layout order, so the order is kept. The `steps-not-run` table becomes `skipped`, so a report
@@ -40,15 +41,34 @@ const { seriesHtml, timelineHtml } = require('./report-charts');
 const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const para = t => String(t).split('\n').map(l => `<p>${esc(l)}</p>`).join('');
 
-function sectionHtml(s) {
-  const head = `<h2>${esc(s.title)}</h2>`;
-  if (s.kind === 'text') return `<section>${head}${para(s.text)}</section>`;
+// Row IR5b: which sections the Tables / Charts / Both switch can hide (docs/REPORT-V2.md section 4). A chart counts only when it is drawn and its
+// `pairedWith` names a table of the same report; the table then counts too. Anything else has one form only and is always shown.
+const figOf = s => (s.kind === 'series' ? seriesHtml(s) : s.kind === 'timeline' ? timelineHtml(s) : '');
+function viewPairs(sections) {
+  const tables = new Set(sections.filter(s => s.kind === 'table').map(s => s.id)), withChart = new Set(), charts = new Set();
+  for (const s of sections) if ((s.kind === 'series' || s.kind === 'timeline') && typeof s.pairedWith === 'string' && tables.has(s.pairedWith) && figOf(s)) { charts.add(s); withChart.add(s.pairedWith); }
+  return { charts, withChart };
+}
+
+function sectionHtml(s, cls) {
+  const head = `<h2>${esc(s.title)}</h2>`, open = cls ? `<section class="${cls}">` : '<section>';
+  if (s.kind === 'text') return `${open}${head}${para(s.text)}</section>`;
   if (s.kind === 'table') {
     const rows = s.rows.slice(0, HTML_ROWS), more = s.rows.length - rows.length;
-    return `<section>${head}<table><thead><tr>${s.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${more > 0 ? `<p class="note">${more} more row(s) are in the JSON export.</p>` : ''}</section>`;
+    return `${open}${head}<table><thead><tr>${s.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${more > 0 ? `<p class=\"note\">${more} more row(s) are in the JSON export.</p>` : ''}</section>`;
   }
-  if (s.kind === 'series' || s.kind === 'timeline') { const fig = s.kind === 'series' ? seriesHtml(s) : timelineHtml(s); if (fig) return `<section>${head}${fig}</section>`; }
-  return `<section>${head}<p class="note">This ${esc(s.kind)} section is drawn in the Output tab and is in the JSON export; it is not drawn here.</p></section>`;
+  if (s.kind === 'series' || s.kind === 'timeline') { const fig = figOf(s); if (fig) return `${open}${head}${fig}</section>`; }
+  return `<section>${head}<p class=\"note\">This ${esc(s.kind)} section is drawn in the Output tab and is in the JSON export; it is not drawn here.</p></section>`;
+}
+
+// Row IR5b: the switch is style-only. Three radio buttons sit before the sections; `:checked ~` rules hide the table or the chart of a pair. Nothing runs, so the
+// file stays script-free, and the hiding rules are not in a print-only block, so printing follows the choice (only the switch itself is hidden when printing).
+const VIEW_CSS = '.vw .vctl{margin:0 4px 0 0}.vw input.vctl{margin-left:10px}.vw input:checked+label.vctl{font-weight:700;text-decoration:underline}#vw-tables:checked~.rpt .vc{display:none}#vw-charts:checked~.rpt .vt{display:none}@media print{.vctl{display:none}}';
+const VIEW_SWITCH = '<span class="vctl">View:</span>' + [['both', 'Both'], ['tables', 'Tables'], ['charts', 'Charts']].map(([v, t]) => `<input class="vctl" type="radio" name="vw" id="vw-${v}"${v === 'both' ? ' checked' : ''}><label class="vctl" for="vw-${v}">${t}</label>`).join('');
+function sectionsHtml(sections) {
+  const { charts, withChart } = viewPairs(sections);
+  const body = sections.map(s => sectionHtml(s, charts.has(s) ? 'vc' : s.kind === 'table' && withChart.has(s.id) ? 'vt' : '')).join('');
+  return charts.size ? `<div class="vw" role="radiogroup" aria-label="Show tables, charts or both">${VIEW_SWITCH}<div class="rpt">${body}</div></div>` : body;
 }
 
 function toHtml(report) {
@@ -57,14 +77,14 @@ function toHtml(report) {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + `<title>${esc(report.title)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}h1{font-size:22px}h2{font-size:17px;margin-top:22px}`
     + 'table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}.warn{border:2px solid #b00;padding:6px 10px}.note,.meta{color:#555}'
-    + '@media print{body{max-width:none;margin:0}section{break-inside:avoid}}</style></head><body>'
+    + VIEW_CSS + '@media print{body{max-width:none;margin:0}section{break-inside:avoid}}</style></head><body>'
     + `<h1>${esc(report.title)}</h1><p class="meta">Mode ${esc(String(report.mode).toUpperCase())}; as of ${esc(report.asOf || 'not set')}; ${esc(report.cases.length)} case(s): ${report.cases.map(esc).join(', ')}.</p>`
     + (report.modeName ? `<p class="meta">Data used: ${esc(report.modeName)}.</p>` : '')
     + (report.modeNote ? `<p class="note">${esc(report.modeNote)}</p>` : '')
     + `<p class="warn">${esc(report.prototypeNote)}</p>`
     + (report.incomplete ? '<p class="warn">Incomplete: at least one required step did not run.</p>' : '')
     + (report.summary ? `<section>${para(report.summary)}</section>` : '')
-    + report.sections.map(sectionHtml).join('') + skipped
+    + sectionsHtml(report.sections) + skipped
     + (report.notes.length ? `<section><h2>Notes</h2><ul>${report.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>` : '')
     + `<section><h2>Data use</h2><p>${eg}</p><p class="note">${esc(report.evidence.length)} evidence reference(s) are listed in the JSON export.</p></section></body></html>`;
 }
