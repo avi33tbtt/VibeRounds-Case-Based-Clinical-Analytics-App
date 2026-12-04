@@ -241,3 +241,30 @@ test('htn-bp-control V4 without ids gives no drill and no ref; thresholds do not
   assert.deepStrictEqual(on.sections.find(s => s.id === 'detail').drill.map(l => l.length), [2, 3]);
   assert.match(D.SQL.bp4, /\(array_agg\(fhir_resource_id ORDER BY fhir_resource_id\)\)\[1:50\] AS ids FROM ob /);
 });
+
+// Row IR6b7: htn-treatment V4 carries prescription references on its drug rows and class lane events.
+const runH = (rows, params) => stub(rows).run({ analyticId: 'htn-treatment', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2024-07-01', params });
+const HX = () => ({ rx4: [rxRow(T.MEDICATIONS.amlodipine.code, '2023-06-01', '2024-05-01', ['a1', 'a2']), rxRow(T.MEDICATIONS.lisinopril.code, '2023-01-05', '2024-06-01', ['l1']), rxRow(T.MEDICATIONS.atorvastatin.code, '2023-01-01', '2024-01-01', ['notHtn'])] });
+
+test('htn-treatment V4: drug rows and class lane events carry the prescription ids; a non-antihypertensive is not referenced; validates', async () => {
+  const r = await runH(HX());
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const detail = r.sections.find(s => s.id === 'detail'), tl = r.sections.find(s => s.kind === 'timeline');
+  assert.strictEqual(detail.rows.length, 2); assert.strictEqual(detail.rows.length, detail.drill.length);
+  assert.deepStrictEqual(detail.drill.map(l => l.map(x => x.id)), [['l1'], ['a1', 'a2']], 'rows are in first-record order');
+  assert.ok(detail.drill.every(l => l.every(x => x.resource === 'MedicationRequest')));
+  assert.deepStrictEqual(tl.lanes.map(l => l.events[0].ref.map(x => x.id)), [['l1'], ['a1', 'a2']]);
+  assert.ok(!JSON.stringify(r).includes('notHtn'));
+});
+
+test('htn-treatment V4 without ids gives no drill and no event ref; thresholds on keep the refs; V2 has none', async () => {
+  const bare = { rx4: HX().rx4.map(({ ids, ...x }) => x) };
+  const r = await runH(bare);
+  assert.strictEqual(r.sections.find(s => s.id === 'detail').drill, undefined);
+  assert.ok(r.sections.filter(s => s.kind === 'timeline').every(t => t.lanes.every(l => l.events.every(e => e.ref === undefined))));
+  const on = await runH(HX(), { demoThresholds: true });
+  assert.deepStrictEqual(E.validateResult(on).errors, []);
+  assert.deepStrictEqual(on.sections.find(s => s.id === 'detail').drill.map(l => l.length), [1, 2]);
+  const v2 = await stub(HX()).run({ analyticId: 'htn-treatment', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2' });
+  assert.ok(v2.sections.every(s => s.drill === undefined));
+});

@@ -1012,12 +1012,12 @@ async function htnTreatV4(params, ctx) {
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
   let ob = new Map(), complete = new Set(), cut = false;
   if (on) { const rows = await ctx.query(SQL.bp4); cut = rows.length > MAX_ROWS; ob = group(capRows(rows, notes, 'lab')); complete = new Set([...ob.keys()].slice(0, -1)); }
-  const overview = [], detail = [], episodes = [];
+  const overview = [], detail = [], episodes = [], drill = [];
   for (const id of ctx.cases) {
     const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0;
-    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last) })).filter(d => HTN_CLASSES.includes(d.cls));
+    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last), ids: r.ids })).filter(d => HTN_CLASSES.includes(d.cls));
     const changes = changesOf(drugs), recent = new Set(drugs.filter(d => !asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays)).map(d => d.cls));
-    for (const c of changes) detail.push([id, c.first, CLASS_NAMES[c.cls], c.code, c.kind, c.last]);
+    for (const c of changes) { detail.push([id, c.first, CLASS_NAMES[c.cls], c.code, c.kind, c.last]); drill.push(refsOf('MedicationRequest', c.ids)); }
     const row = [id, countHtn(codedRows(dx.get(id) || [])), records(coded), records(meds) - records(coded), ok ? classesOf(recent) : null, ok ? recent.size : null];
     if (on) {
       const P = cut && !complete.has(id) && ob.has(id) ? pairDays([], asOf) : pairDays(ob.get(id) || [], asOf), pr = P.pairs, l = pr[pr.length - 1] || null, n = pr.length;
@@ -1038,7 +1038,8 @@ async function htnTreatV4(params, ctx) {
   const sections = [section('overview', HTN_TITLE, ['Case', 'Coded hypertension records', 'Coded medication records', 'Medication records without a code', `Antihypertensive classes (last ${THRESHOLDS.recentRxDays} days)`, 'Number of classes',
     ...(on ? ['Goal used (mmHg)', 'Latest BP at goal (demo)', 'Dual RAAS blockade (demo)', 'Resistant hypertension (demo)', 'Inertia now (demo)', 'Past inertia pairs (demo)'] : []), 'Data status'], overview),
   section('detail', 'Antihypertensive drug starts and changes', ['Case', 'First record', 'Class', 'RxNorm code', 'Kind', 'Last record'], detail)];
-  sections.push(...classTimelines(detail, ctx.cases, notes));
+  if (drill.some(l => l.length)) sections[1].drill = drill;   // IR6b7: one list of source records per row
+  sections.push(...classTimelines(detail, ctx.cases, notes, drill));
   if (on) sections.push(section('inertia', 'Consecutive readings not below goal (demo)', ['Case', 'First day', 'Second day', 'Goal (mmHg)', 'Change on', 'Changed class', 'Status'], episodes));
   return { sections, notes };
 }
