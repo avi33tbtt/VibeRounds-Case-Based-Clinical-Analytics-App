@@ -443,6 +443,20 @@ async function screenV1(params, ctx) {
   ], notes: on ? [...notes, 'V1 judges no interval: demoThresholds has no effect in text mode.'] : notes };
 }
 
+// Row IR3d2: one timeline per case (first TIMELINE_CASES cases with a dated item), one lane per screening item with its last recorded date,
+// from the same `detail` rows as the table (case, item, last recorded, ...). Items with no date are named in one note, not drawn.
+function screenTimelines(detail, cases, notes) {
+  const out = [], undated = new Set();
+  for (const id of cases) {
+    const rows = detail.filter(r => r[0] === id), dated = rows.filter(r => realDate(r[2]));
+    for (const r of rows) if (!realDate(r[2])) undated.add(r[1]);
+    if (!dated.length) continue;
+    if (out.length >= TIMELINE_CASES) { notes.push(`Screening timelines are drawn for the first ${TIMELINE_CASES} cases that have a dated item; the table lists every case.`); break; }
+    out.push({ id: `detail-timeline-${out.length + 1}`, title: `Screening, last recorded: ${id} (timeline)`, kind: 'timeline', pairedWith: 'detail', lanes: dated.map(r => ({ name: r[1], events: [{ date: r[2], label: 'last recorded' }] })) });
+  }
+  if (undated.size) notes.push(`Not drawn (no recorded date for at least one case): ${[...undated].join(', ')}. The table shows their status.`);
+  return out;
+}
 // V2 and V4 share everything but the dates. An item is "never recorded" only when its domain was read in full and holds coded records.
 async function screenCoded(params, ctx, dated) {
   const notes = [], on = thresholdsOn(params), asOf = (dated && ctx.asOf) || null; await checkCases(ctx, notes);
@@ -483,7 +497,8 @@ async function screenCoded(params, ctx, dated) {
     section('overview', SCREEN_TITLE, ['Case', 'Coded type 2 diabetes records', ...SCREENS.map(s => s.name),
       !dated ? 'Items recorded' : on ? 'Items done within interval' : 'Items recorded', !dated ? 'Items not recorded' : on ? 'Items overdue or never' : 'Items never recorded',
       'Items not assessable', 'Lab records without a code', 'Procedure records without a code', 'Data status'], overview),
-    section('detail', 'Screening by item', dated ? ['Case', 'Item', 'Last recorded', 'Days since', 'Next due (demo)', 'Status'] : ['Case', 'Item', 'Records', 'Status'], detail)
+    section('detail', 'Screening by item', dated ? ['Case', 'Item', 'Last recorded', 'Days since', 'Next due (demo)', 'Status'] : ['Case', 'Item', 'Records', 'Status'], detail),
+    ...(dated ? screenTimelines(detail, ctx.cases, notes) : [])
   ], notes };
 }
 const screenV2 = (params, ctx) => screenCoded(params, ctx, false);
