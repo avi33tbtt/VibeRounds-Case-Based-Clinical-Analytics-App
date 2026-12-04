@@ -102,6 +102,13 @@ function validateResult(r) {
         }
         if (s.pairedWith !== undefined && !(isText(s.pairedWith, 64) && r.sections.some(t => isObj(t) && t.kind === 'table' && t.id === s.pairedWith))) bad(`sections[${i}].pairedWith must be the id of a table section of this result`);
       }
+      if (s.kind === 'timeline') {   // row IR3d1 (docs/REPORT-V2.md section 2): lanes of named events with a real YYYY-MM-DD date
+        const realDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
+        if (s.asOf !== undefined && s.asOf !== null && !realDay(s.asOf)) bad(`sections[${i}].asOf must be a real YYYY-MM-DD date`);
+        if (s.lanes !== undefined && (!Array.isArray(s.lanes) || s.lanes.some(l => !isObj(l) || !isText(String(l.name ?? ''), 100) || !Array.isArray(l.events) || l.events.some(e => !isObj(e) || !realDay(e.date) || !isText(String(e.label ?? ''), 200)))))
+          bad(`sections[${i}].lanes must be named lanes of events { date, label } with a real YYYY-MM-DD date`);
+        if (s.pairedWith !== undefined && !(isText(s.pairedWith, 64) && r.sections.some(t => isObj(t) && t.kind === 'table' && t.id === s.pairedWith))) bad(`sections[${i}].pairedWith must be the id of a table section of this result`);
+      }
     });
   }
   if (!Array.isArray(r.notes) || r.notes.some(n => typeof n !== 'string')) bad('notes must be a list of text');

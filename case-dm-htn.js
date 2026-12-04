@@ -256,6 +256,23 @@ function changesOf(drugs) {
     return { ...d, kind };
   });
 }
+// Row IR3d1: one timeline per case (first TIMELINE_CASES cases), one lane per drug class, one event per start or change, drawn from the same
+// `detail` rows as the table (case, first record, class, code, kind, last). Paired with that table; judges nothing.
+const TIMELINE_CASES = 6;
+function classTimelines(detail, cases, notes) {
+  const out = [];
+  for (const id of cases) {
+    const rows = detail.filter(r => r[0] === id && realDate(r[1])); if (!rows.length) continue;
+    if (out.length >= TIMELINE_CASES) { notes.push(`Drug start timelines are drawn for the first ${TIMELINE_CASES} cases that have dated records; the table lists every case.`); break; }
+    const lanes = [];
+    for (const r of rows) {
+      let lane = lanes.find(l => l.name === r[2]); if (!lane) lanes.push(lane = { name: r[2], events: [] });
+      lane.events.push({ date: r[1], label: `${r[4]} (${r[3]})` });
+    }
+    out.push({ id: `detail-timeline-${out.length + 1}`, title: `Drug starts and changes: ${id} (timeline)`, kind: 'timeline', pairedWith: 'detail', lanes });
+  }
+  return out;
+}
 // Every pair of consecutive result days that are both above target. A response is a change dated after the first result of the pair and no
 // later than inertiaMaxDays after the second.
 function inertiaPairs(points, changes, target, asOf) {
@@ -371,6 +388,7 @@ async function treatV4(params, ctx) {
       ...(on ? ['HbA1c target (%, demo)', 'Target basis', 'Latest HbA1c (%)', 'Inertia now (demo)', 'Past inertia pairs (demo)'] : []), 'Data status'], overview),
     section('detail', 'Glucose-lowering drug starts and changes', ['Case', 'First record', 'Class', 'RxNorm code', 'Kind', 'Last record'], detail)
   ];
+  sections.push(...classTimelines(detail, ctx.cases, notes));
   if (on) sections.push(section('inertia', 'Consecutive HbA1c results above target (demo)', ['Case', 'First day', 'First HbA1c (%)', 'Second day', 'Second HbA1c (%)', 'Target (%)', 'Change on', 'Changed class', 'Status'], episodes));
   return { sections, notes };
 }
@@ -960,6 +978,7 @@ async function htnTreatV4(params, ctx) {
   const sections = [section('overview', HTN_TITLE, ['Case', 'Coded hypertension records', 'Coded medication records', 'Medication records without a code', `Antihypertensive classes (last ${THRESHOLDS.recentRxDays} days)`, 'Number of classes',
     ...(on ? ['Goal used (mmHg)', 'Latest BP at goal (demo)', 'Dual RAAS blockade (demo)', 'Resistant hypertension (demo)', 'Inertia now (demo)', 'Past inertia pairs (demo)'] : []), 'Data status'], overview),
   section('detail', 'Antihypertensive drug starts and changes', ['Case', 'First record', 'Class', 'RxNorm code', 'Kind', 'Last record'], detail)];
+  sections.push(...classTimelines(detail, ctx.cases, notes));
   if (on) sections.push(section('inertia', 'Consecutive readings not below goal (demo)', ['Case', 'First day', 'Second day', 'Goal (mmHg)', 'Change on', 'Changed class', 'Status'], episodes));
   return { sections, notes };
 }
