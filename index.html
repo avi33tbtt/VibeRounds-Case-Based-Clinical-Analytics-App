@@ -191,7 +191,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
     const show = (id, on) => { const b = el(id); if (b) b.classList.toggle('hidden', !on); };
     const on = (id, type, fn) => { const n = el(id); if (n && n.addEventListener) n.addEventListener(type, fn); };
     const watch = (id, fn) => { const n = el(id); if (n && typeof MutationObserver === 'function') new MutationObserver(() => fn(n)).observe(n, { childList: true }); };
-    for (const id of ['nextExplorer', 'nextWorkspace', 'nextOutput', 'nextReport']) {
+    for (const id of ['nextExplorer', 'nextWorkspace', 'listWorkspace', 'nextOutput', 'nextReport']) {
       on(id, 'click', () => {
         const name = el(id).dataset.go, tab = document.querySelector('#tabBar [data-tab="' + name + '"]');
         showTab(name);
@@ -203,8 +203,8 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
     let size = S.basket.length;
     document.addEventListener('basket-changed', () => {
       const n = S.basket.length;
-      if (n > size && S.tab === 'explorer') show('nextWorkspace', true);
-      if (!n) show('nextWorkspace', false);
+      if (n > size && S.tab === 'explorer') { show('nextWorkspace', true); show('listWorkspace', true); }
+      if (!n) { show('nextWorkspace', false); show('listWorkspace', false); }
       size = n;
     });
     document.addEventListener('result-ready', e => { show('nextOutput', !!e.detail); show('nextReport', !!e.detail); });
@@ -352,6 +352,23 @@ var uiBusy = (function () {
   const from = s => (s === 'saved' ? 'saved here' : s === 'env' ? 'from .env' : 'not set');
   function show(j) {
     $('aiSetNow').textContent = `API key: ${j.hasKey ? (j.keyLast4 ? 'ends in ' + j.keyLast4 : 'set') : 'none'} (${from(j.keySource)}). Model: ${j.model || 'none'} (${from(j.modelSource)}).`;
+  }
+  // What stands where the table would be: loading, or nothing found. With rows on screen the table stays.
+  function listState(emptyText, canClear) {
+    el('exEmpty').className = emptyText ? 'card exempty' : 'card exempty hidden';
+    el('exEmptyText').textContent = emptyText;
+    el('exClear').className = canClear ? '' : 'hidden';
+    el('exWrap').className = !emptyText && ex.rows.length ? 'extable' : 'extable hidden';
+  }
+  function addRowButton(tr, p) {
+    const td = document.createElement('td'), btn = document.createElement('button');
+    btn.type = 'button'; btn.setAttribute('aria-label', `Add patient ${p.patientId} to the basket`);
+    if (!p.caseKey) btn.title = 'This id cannot be used as a case key.';
+    // The button must not also open the preview: that would record a patient view in the audit log.
+    btn.addEventListener('click', e => { if (e.stopPropagation) e.stopPropagation(); addToBasket(p.caseKey, t => { el('exListMsg').textContent = t; }); });
+    btn.addEventListener('keydown', e => { if (e.stopPropagation) e.stopPropagation(); });
+    td.appendChild(btn); tr.appendChild(td);
+    ex.rows.push({ tr, btn, key: p.caseKey || null });
   }
   async function load() {
     try { show(await api('/api/llm/settings')); }
@@ -652,11 +669,13 @@ var uiBusy = (function () {
   </details>
   <p id="exMsg" class="muted" role="status">Choose a scope to list patients.</p>
   <p id="exHint" class="muted">Select a patient row (click, tap, Enter or Space) to preview the record. Escape closes the preview.</p>
-  <div class="extable"><table id="exTable" aria-label="Patients" aria-describedby="exHint">
-    <thead><tr><th scope="col">Patient</th><th scope="col">Batch</th><th scope="col">Age</th><th scope="col">Sex</th><th scope="col">Records</th><th scope="col">Richness</th><th scope="col">Mode fit</th></tr></thead>
+  <p class="exrow"><span id="exListMsg" class="muted" role="status"></span><button id="listWorkspace" class="hidden" type="button" data-go="workspace">Next: open Case workspace</button></p>
+  <div id="exEmpty" class="card exempty hidden"><p id="exEmptyText" class="muted"></p><button id="exClear" class="hidden" type="button">Clear search and filters</button></div>
+  <div id="exWrap" class="extable hidden"><table id="exTable" aria-label="Patients" aria-describedby="exHint">
+    <thead><tr><th scope="col">Patient</th><th scope="col">Batch</th><th scope="col">Age</th><th scope="col">Sex</th><th scope="col">Records</th><th scope="col">Richness</th><th scope="col">Mode fit</th><th scope="col">Basket</th></tr></thead>
     <tbody id="exBody"></tbody>
   </table></div>
-  <div class="exrow"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted" role="status"></span><button id="exNext" type="button" disabled>Next</button></div>
+  <div id="exPager" class="exrow hidden"><button id="exPrev" type="button" disabled>Previous</button><span id="exPage" class="muted" role="status"></span><button id="exNext" type="button" disabled>Next</button></div>
   <aside id="exDrawer" class="exdrawer" aria-label="Patient record preview" hidden>
     <div class="exrow"><strong id="exDrawerTitle">Patient</strong><button id="exClose" type="button">Close</button></div>
     <div class="exrow"><button id="exAdd" type="button" disabled>Add to basket</button><button id="exOpen" type="button" disabled>Open as single case</button><span id="exBasketMsg" class="muted" role="status"></span><button id="nextWorkspace" class="hidden" type="button" data-go="workspace">Next: open Case workspace</button></div>
@@ -679,6 +698,8 @@ var uiBusy = (function () {
 .tl-condition { fill:#b42318; } .tl-medication { fill:#1f6feb; } .tl-lab { fill:#1a7f37; } .tl-procedure { fill:#9a6700; } .tl-encounter { fill:#8250df; } .tl-immunization { fill:#0a7d8c; }
 .exdrawer button[aria-selected="true"] { border-color:var(--accent); font-weight:600; }
 #exBody tr { cursor:pointer; } #exBody tr:hover { background:var(--bg); }
+#exBody tr.is-picked, #exBody tr.is-open { background:var(--accent-tint); } #exBody tr.is-open { box-shadow:inset 3px 0 0 var(--accent); }
+.exempty { text-align:center; }
 #tab-explorer input, #tab-explorer select, #tab-explorer button { border-color:var(--muted); }
 @media (prefers-color-scheme: dark) { .tl-condition { fill:#f85149; } .tl-medication { fill:#58a6ff; } .tl-lab { fill:#3fb950; } .tl-procedure { fill:#e3b341; } .tl-encounter { fill:#bc8cff; } .tl-immunization { fill:#39c5cf; } }
 @media (max-width: 600px), (pointer: coarse) { #tab-explorer input, #tab-explorer select, #tab-explorer button { min-height:44px; min-width:44px; } #exTable th, #exTable td { padding:12px 8px; } }
@@ -688,7 +709,9 @@ var uiBusy = (function () {
 (() => {
   'use strict';
   const PAGE = 25;
-  const ex = { offset: 0, total: 0, scope: '' };
+  const ex = { offset: 0, total: 0, scope: '', rows: [], openKey: null };
+  const FILTERS = ['exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort'];
+  const el = id => $(id) || { className: '', textContent: '', addEventListener() {} };
   const cell = (tr, text) => { const td = document.createElement('td'); td.textContent = text; tr.appendChild(td); };
   const BARS = [['conditions', 'Conditions'], ['medications', 'Medications'], ['labs', 'Labs'], ['encounters', 'Encounters'], ['allergies', 'Allergies']];
   const FITS = [['v1', 'V1'], ['v2', 'V2'], ['v4', 'V4']];
@@ -765,20 +788,28 @@ var uiBusy = (function () {
   const MAX_BASKET = 20, scopeOf = k => k.slice(0, k.indexOf('/'));
   const keyOf = () => (dr.rec && dr.rec.patient && dr.rec.patient.caseKey) || null;
   const bmsg = t => { $('exBasketMsg').textContent = t; };
-  function addToBasket() {
-    const key = keyOf(); if (!key) { bmsg('This patient cannot be added (id not usable as a case key).'); return false; }
+  // The row being previewed and the rows already in the basket are shown on the list.
+  function mark() {
+    for (const r of ex.rows) {
+      const picked = !!r.key && S.basket.includes(r.key);
+      r.tr.className = [picked ? 'is-picked' : '', r.tr === ex.openRow ? 'is-open' : ''].join(' ').trim();
+      r.btn.textContent = picked ? 'Added' : 'Add'; r.btn.disabled = !r.key || picked;
+    }
+  }
+  function addToBasket(key, bmsg) {
+    if (!key) { bmsg('This patient cannot be added (id not usable as a case key).'); return false; }
     if (S.basket.includes(key)) { bmsg('Already in the basket.'); return true; }
     if (S.basket.length && scopeOf(S.basket[0]) !== scopeOf(key)) { bmsg('All cases in a basket must come from the same batch or group. Clear the basket or open this patient as a single case.'); return false; }
     if (S.basket.length >= MAX_BASKET) { bmsg(`A basket can hold at most ${MAX_BASKET} cases.`); return false; }
-    setBasket([...S.basket, key]); bmsg(`Added. ${S.basket.length} in the basket.`); return true;
+    setBasket([...S.basket, key]); mark(); bmsg(`Added. ${S.basket.length} in the basket.`); return true;
   }
-  function openSingle() { const key = keyOf(); if (!key) { bmsg('This patient cannot be opened as a case (id not usable as a case key).'); return; } setBasket([key]); bmsg('Opened as a single case.'); showTab('workspace'); }
-  function closeDrawer() { dr.token++; $('exDrawer').hidden = true; const f = dr.from; dr.from = null; if (f && f.focus) f.focus(); }
+  function openSingle() { const key = keyOf(); if (!key) { bmsg('This patient cannot be opened as a case (id not usable as a case key).'); return; } setBasket([key]); mark(); bmsg('Opened as a single case.'); showTab('workspace'); }
+  function closeDrawer() { dr.token++; ex.openRow = null; mark(); $('exDrawer').hidden = true; const f = dr.from; dr.from = null; if (f && f.focus) f.focus(); }
   async function openPatient(p, scope, from) {
     const t = ++dr.token, i = scope.indexOf(':'), q = new URLSearchParams();
     q.set('id', p.patientId); q.set(scope.slice(0, i) === 'group' ? 'batchGroup' : 'batchId', scope.slice(i + 1));
     if (scope.slice(0, i) === 'group' && p.batch) q.set('batch', p.batch);
-    dr.from = from || null; $('exDrawer').hidden = false; if ($('exClose').focus) $('exClose').focus(); $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; $('exAdd').disabled = true; $('exOpen').disabled = true;
+    dr.from = from || null; ex.openRow = dr.from; mark(); $('exDrawer').hidden = false; if ($('exClose').focus) $('exClose').focus(); $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; $('exAdd').disabled = true; $('exOpen').disabled = true;
     try {
       const r = await api('/api/explorer/patient?' + q.toString());
       if (t !== dr.token) return;                 // a newer click won
@@ -812,11 +843,12 @@ var uiBusy = (function () {
     return p.toString();
   }
   // What a search asks for, apart from the page: used to skip a repeat of the list already shown or on its way.
-  const asked = scope => scope + '|' + ['exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort'].map(id => String($(id).value || '').trim()).join('|');
+  const asked = scope => scope + '|' + FILTERS.map(id => String($(id).value || '').trim()).join('|');
   async function load() {
     const body = $('exBody');
     if (!ex.scope) { say('Choose a scope to list patients.'); return; }
-    say('Loading...');
+    say('Loading...'); el('exListMsg').textContent = '';
+    listState(ex.rows.length ? '' : 'Loading patients...');
     const t = ex.seq = (ex.seq || 0) + 1;
     ex.asked = asked(ex.scope);
     try {
@@ -824,12 +856,13 @@ var uiBusy = (function () {
       if (t !== ex.seq) return;                   // a newer search won
       ex.loadedScope = scope;
       while (body.firstChild) body.removeChild(body.firstChild);
+      ex.rows = []; ex.openRow = null;
       const max = {}; for (const [k] of BARS) max[k] = Math.max(0, ...(r.patients || []).map(p => (p.counts && p.counts[k]) || 0));
       for (const p of r.patients || []) {
         const tr = document.createElement('tr');
         cell(tr, p.patientId + (p.inMultipleBatches ? ' (several batches)' : '')); cell(tr, p.batch || ''); cell(tr, p.ageYears === null ? '' : String(p.ageYears));
         cell(tr, p.gender || ''); cell(tr, String(p.counts ? p.counts.records : 0));
-        richnessCell(tr, p.counts || {}, max); fitCell(tr, p.modeFit);
+        richnessCell(tr, p.counts || {}, max); fitCell(tr, p.modeFit); addRowButton(tr, p);
         tr.tabIndex = 0; const sc = ex.loadedScope, open = () => openPatient(p, sc, tr); tr.addEventListener('click', open); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
         body.appendChild(tr);
       }
@@ -837,8 +870,12 @@ var uiBusy = (function () {
       const from = ex.total ? ex.offset + 1 : 0, to = ex.offset + (r.patients || []).length;
       $('exPage').textContent = `${from} to ${to} of ${ex.total}`;
       $('exPrev').disabled = ex.offset <= 0; $('exNext').disabled = to >= ex.total;
+      el('exPager').className = ex.total > PAGE || ex.offset > 0 ? 'exrow' : 'exrow hidden';
+      mark();
+      const filtered = FILTERS.some(id => id !== 'exSort' && String($(id).value || '').trim());
+      listState(ex.rows.length ? '' : filtered ? 'No patients match. Change or clear the search and filters.' : 'No patients found in this scope.', !ex.rows.length && filtered);
       say(ex.total ? `${ex.total} patient(s) match.` : 'No patients match these filters.');
-    } catch (e) { if (t === ex.seq) { ex.asked = ''; say(e.message, true); } }
+    } catch (e) { if (t === ex.seq) { ex.asked = ''; listState(''); say(e.message, true); } }
   }
   // IR6c: the source-record panel opens a case here (the record preview of that patient).
   window.openExplorerRecord = key => { const i = key.indexOf('/'); showTab('explorer'); return openPatient({ patientId: key.slice(i + 1) }, key.slice(0, i), null); };
@@ -846,11 +883,13 @@ var uiBusy = (function () {
   const auto = () => { const scope = $('exScope').value; return scope && asked(scope) !== ex.asked ? search() : undefined; };
   document.addEventListener('DOMContentLoaded', () => {
     $('exSearch').addEventListener('click', search);
-    $('exAdd').addEventListener('click', addToBasket); $('exOpen').addEventListener('click', openSingle);
+    $('exAdd').addEventListener('click', () => addToBasket(keyOf(), bmsg));
+    el('exClear').addEventListener('click', () => { for (const id of FILTERS) if (id !== 'exSort') $(id).value = ''; return search(); });
+    document.addEventListener('basket-changed', () => { el('exListMsg').textContent = ''; mark(); }); $('exOpen').addEventListener('click', openSingle);
     $('exClose').addEventListener('click', closeDrawer);
     $('exDrawer').addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
     $('exScope').addEventListener('change', search);
-    for (const id of ['exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort']) $(id).addEventListener('change', auto);
+    for (const id of FILTERS) $(id).addEventListener('change', auto);
     for (const id of ['exQ', 'exConcept', 'exAgeMin', 'exAgeMax']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); return search(); } });
     $('exPrev').addEventListener('click', () => { ex.offset = Math.max(0, ex.offset - PAGE); return load(); });
     $('exNext').addEventListener('click', () => { ex.offset += PAGE; return load(); });
