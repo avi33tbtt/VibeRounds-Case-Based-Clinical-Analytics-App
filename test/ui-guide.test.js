@@ -31,7 +31,8 @@ function run(patients = 0) {
 
 test('the guide sits above the tab sections and lists the four steps in order', () => {
   assert.ok(html.indexOf('id="guideBox"') < html.indexOf('<!-- BEGIN:connect -->'));
-  assert.deepStrictEqual([...html.matchAll(/data-go="([a-z]+)"/g)].map(m => m[1]), Object.values(GO));
+  const box = html.slice(html.indexOf('id="guideBox"'), html.indexOf('id="guideShow"'));
+  assert.deepStrictEqual([...box.matchAll(/data-go="([a-z]+)"/g)].map(m => m[1]), Object.values(GO));
 });
 
 test('each step button opens its tab and runs the tab loaders', () => {

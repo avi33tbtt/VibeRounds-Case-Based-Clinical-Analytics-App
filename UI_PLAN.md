@@ -5,7 +5,7 @@ Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Cli
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
 
 ## SNAPSHOT (update on every delivery)
-Done: 21 / 22 (built, untested). Next task: **U22**. Last zip: `ui-U21.zip`.
+Done: 22 / 24 (tested with `npm test`). Next task: **U23**. Last zip: `ui-U22.zip`.
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
@@ -48,38 +48,42 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 ## TASKS
 
 ### Look
-- [x] (built, untested) **U01 Theme tokens.** In the first `<style>`: replace colors with a green accent palette (light: accent `#0d6b50`, hover `#0a553f`, tint `#e7f3ee`, background `#f5f7f8`; add matching dark values), add radius, spacing and shadow variables. Ref: `:root` in reference `index.html`. Test: `npm test`.
-- [x] (built, untested) **U02 Buttons and fields.** Add `.btn-primary`, secondary default, `.btn-danger`; 36px control height; solid faded disabled state (replace dashed look). Mark one primary button per tab. Test: `npm test`.
-- [x] (built, untested) **U03 Page layout and headings.** Remove the single big box around each tab; add page title plus one-line description; `.card` class for blocks; consistent table style. Apply to Connect only as the pattern. Needs U01. Test: `node --test test/connect-login.test.js`.
-- [x] (built, untested) **U04 Header.** App mark (own simple inline SVG), shorter title, status dot on the database chip, slim data notice, tidy Mode and basket controls. Test: `npm test`.
+- [x] (tested) **U01 Theme tokens.** In the first `<style>`: replace colors with a green accent palette (light: accent `#0d6b50`, hover `#0a553f`, tint `#e7f3ee`, background `#f5f7f8`; add matching dark values), add radius, spacing and shadow variables. Ref: `:root` in reference `index.html`. Test: `npm test`.
+- [x] (tested) **U02 Buttons and fields.** Add `.btn-primary`, secondary default, `.btn-danger`; 36px control height; solid faded disabled state (replace dashed look). Mark one primary button per tab. Test: `npm test`.
+- [x] (tested) **U03 Page layout and headings.** Remove the single big box around each tab; add page title plus one-line description; `.card` class for blocks; consistent table style. Apply to Connect only as the pattern. Needs U01. Test: `node --test test/connect-login.test.js`.
+- [x] (tested) **U04 Header.** App mark (own simple inline SVG), shorter title, status dot on the database chip, slim data notice, tidy Mode and basket controls. Test: `npm test`.
 
 ### Navigation and guidance
-- [x] (built, untested) **U05 Tab bar.** Visual divider before Architecture, Capabilities, About; single scrollable row on phones; arrow-key movement between tabs. Test: `npm test`.
-- [x] (built, untested) **U06 Guide box.** "Getting started" card above the tabs content: 1 Load data, 2 Pick cases, 3 Run analytics, 4 Build report; each button calls `showTab`. Can be hidden. Ref: `#vrGuide`, `.vr-steps`. Test: new `test/ui-guide.test.js`.
-- [x] (built, untested) **U07 Guide progress.** Mark steps done and highlight the next one from real state (patient count, basket size, output present, report built). Needs U06. Test: `node --test test/ui-guide.test.js`.
-- [x] (built, untested) **U08 Next-step buttons.** After success show one button: import -> Explorer; add to basket -> Workspace; run -> Output; output -> Report. No automatic tab jumps unless one exists today. Test: `npm test`.
+- [x] (tested) **U05 Tab bar.** Visual divider before Architecture, Capabilities, About; single scrollable row on phones; arrow-key movement between tabs. Test: `npm test`.
+- [x] (tested) **U06 Guide box.** "Getting started" card above the tabs content: 1 Load data, 2 Pick cases, 3 Run analytics, 4 Build report; each button calls `showTab`. Can be hidden. Ref: `#vrGuide`, `.vr-steps`. Test: new `test/ui-guide.test.js`.
+- [x] (tested) **U07 Guide progress.** Mark steps done and highlight the next one from real state (patient count, basket size, output present, report built). Needs U06. Test: `node --test test/ui-guide.test.js`.
+- [x] (tested) **U08 Next-step buttons.** After success show one button: import -> Explorer; add to basket -> Workspace; run -> Output; output -> Report. No automatic tab jumps unless one exists today. Test: `npm test`.
 
 ### Feedback while working
-- [x] (built, untested) **U09 Busy bar.** In `api()`: for requests over 700 ms show a bottom bar with spinner, label by URL and elapsed time. Ref: `#vrBusy`, `#vr-ux-js`. Test: new `test/ui-busy.test.js`.
-- [x] (built, untested) **U10 Cancel and messages.** Cancel button using `AbortController` (not for imports or other writes); shared success/error message style for `role="status"` lines. Needs U09. Test: `node --test test/ui-busy.test.js`.
+- [x] (tested) **U09 Busy bar.** In `api()`: for requests over 700 ms show a bottom bar with spinner, label by URL and elapsed time. Ref: `#vrBusy`, `#vr-ux-js`. Test: new `test/ui-busy.test.js`.
+- [x] (tested) **U10 Cancel and messages.** Cancel button using `AbortController` (not for imports or other writes); shared success/error message style for `role="status"` lines. Needs U09. Test: `node --test test/ui-busy.test.js`.
 
 ### Screens
-- [x] (built, untested) **U11 Connect tab.** Status card ("Connected", database, table count); "Initialize schema" folded under "Manage database"; hide zero-row table behind an empty state with "Import data" button; AI settings in a folded section. Needs U03. Test: `node --test test/connect-login.test.js`.
-- [x] (built, untested) **U12 Import layout.** Data notice and checkbox in one highlighted card; three folded sources (Demo data open, FHIR file, FHIR server); one shared batch name and password block above them. Test: `npm test`.
-- [x] (built, untested) **U13 One-click demo.** "Load demo cases" button: generate the demo pack then import it, using the same checkbox and password checks; say what is missing next to the button. Needs U12. Test: new `test/ui-demo.test.js`.
-- [x] (built, untested) **U14 Explorer auto-load.** Select the scope automatically when only one exists, search on scope or filter change and on Enter; put filters other than Scope and Search under "More filters". Test: `npm test`.
-- [x] (built, untested) **U15 Explorer rows and empty states.** "Add" button in each row, visible selected state, loading and no-results messages, hide pager when one page. Keep the audit behaviour unchanged. Test: `npm test`.
-- [x] (built, untested) **U16 Workspace sub-navigation.** Sticky links to Snapshot, Basket, Context, Run, AI; scroll to section. Test: `npm test`.
-- [x] (built, untested) **U17 Workspace folding.** Make Saved case sets, Context and AI panels collapsible; keep Snapshot, Basket and Run open. Needs U16. Test: `npm test`.
-- [x] (built, untested) **U18 Workspace empty state.** With an empty basket show one card with "Open Patient Data Explorer" and hide controls that cannot be used. Needs U17. Test: `npm test`.
-- [x] (built, untested) **U19 Output, Compare, Report empty states.** Each says what is needed and has a button to get there; hide disabled toolbars until there is a result. Test: `npm test`.
-- [x] (built, untested) **U20 Audit viewer.** Replace the placeholder: table from `GET /api/audit` (limit 100, "Load more"), admin-only message on 403. Server route should already exist in `security.js`; confirm it is mounted first. Ref: "Audit log tab" script. Test: new `test/ui-audit.test.js`.
-- [x] (built, untested) **U21 Audit filters.** Date, user and action filters, CSV export, verify button. Needs U20. Test: `node --test test/ui-audit.test.js`.
+- [x] (tested) **U11 Connect tab.** Status card ("Connected", database, table count); "Initialize schema" folded under "Manage database"; hide zero-row table behind an empty state with "Import data" button; AI settings in a folded section. Needs U03. Test: `node --test test/connect-login.test.js`.
+- [x] (tested) **U12 Import layout.** Data notice and checkbox in one highlighted card; three folded sources (Demo data open, FHIR file, FHIR server); one shared batch name and password block above them. Test: `npm test`.
+- [x] (tested) **U13 One-click demo.** "Load demo cases" button: generate the demo pack then import it, using the same checkbox and password checks; say what is missing next to the button. Needs U12. Test: new `test/ui-demo.test.js`.
+- [x] (tested) **U14 Explorer auto-load.** Select the scope automatically when only one exists, search on scope or filter change and on Enter; put filters other than Scope and Search under "More filters". Test: `npm test`.
+- [x] (tested) **U15 Explorer rows and empty states.** "Add" button in each row, visible selected state, loading and no-results messages, hide pager when one page. Keep the audit behaviour unchanged. Test: `npm test`.
+- [x] (tested) **U16 Workspace sub-navigation.** Sticky links to Snapshot, Basket, Context, Run, AI; scroll to section. Test: `npm test`.
+- [x] (tested) **U17 Workspace folding.** Make Saved case sets, Context and AI panels collapsible; keep Snapshot, Basket and Run open. Needs U16. Test: `npm test`.
+- [x] (tested) **U18 Workspace empty state.** With an empty basket show one card with "Open Patient Data Explorer" and hide controls that cannot be used. Needs U17. Test: `npm test`.
+- [x] (tested) **U19 Output, Compare, Report empty states.** Each says what is needed and has a button to get there; hide disabled toolbars until there is a result. Test: `npm test`.
+- [x] (tested) **U20 Audit viewer.** Replace the placeholder: table from `GET /api/audit` (limit 100, "Load more"), admin-only message on 403. Server route should already exist in `security.js`; confirm it is mounted first. Ref: "Audit log tab" script. Test: new `test/ui-audit.test.js`.
+- [x] (tested) **U21 Audit filters.** Date, user and action filters, CSV export, verify button. Needs U20. Test: `node --test test/ui-audit.test.js`.
 
 ### Finish
-- [ ] **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
+- [x] (tested; smoke not run) **U22 Visual check.** Playwright screenshots of every tab at 1280px and 390px, light and dark; list problems and fix only small CSS ones (others become new tasks). Test: `npm test`, `npm run smoke` if a throwaway database is available.
+
+- [ ] **U23 Remaining page layout.** Apply the U03 page pattern (`page`, `.page-head`, `.card`) to Explorer, Workspace, Output, Compare and Report; one tab per delivery if over the size guard. Test: `npm test`.
+- [ ] **U24 Phone header.** At 390px the header and guide push content below the first screen: fit Mode and basket on one row and start the guide collapsed on phones. Test: `npm test`.
 
 ## LOG (newest first)
+- 2026-12-05 U22 tested: `npm test` 1264 tests, 1221 pass, 0 fail, 43 skipped. Fixed a U15 bug (two Explorer functions had landed in the AI settings script, so the Explorer list failed) and a guide test broken since U08. CSS: shorter guide on phones, audit table no longer breaks short words. Screenshots of all tabs (1280/390, light/dark, stubbed server): no page overflow or script errors. `npm run smoke` not run (no database).
 - 2026-12-05 U21 built, untested: date (UTC), user and action filters, CSV export with the filters of the shown list, "Verify log integrity"; two tests added.
 - 2026-12-05 U20 built, untested: audit viewer from `GET /api/audit` (route mounted by `auditMod.routes()` in `server.js`), 100 per page with "Load more", admin-only message on 403 (`<script id="ui-audit">`, `test/ui-audit.test.js`). Read only when the tab is opened.
 - 2026-12-05 U19 built, untested: empty cards with a button on Output, Compare, Report and Case-set report; their toolbars are hidden until usable, and disabled print/download buttons are hidden (`<script id="ui-empty">`, `test/ui-empty.test.js`).
