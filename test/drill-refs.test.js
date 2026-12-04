@@ -352,3 +352,22 @@ test('htn-risk-followup SQL reads record ids from the scoped views, and no smoki
   assert.match(D.SQL.sm4, /FILTER \(WHERE effective_date IS NULL OR \$2::date IS NULL OR effective_date::date <= \$2::date\)\)\[1:50\] AS ids FROM ob /);
   assert.match(D.SQL.en4, /e\.fhir_resource_id AS id, .* FROM en e /);
 });
+
+const runBu = bu4 => stub({ bu4 }).run({ analyticId: 'dm2-htn-bundle', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2024-07-01' });
+const bu = (d, v, ids) => ({ patient_id: 'p1', code: '2823-3', unit: 'mmol/L', d, v, n: 1, ...(ids ? { ids } : {}) });
+
+test('dm2-htn-bundle V4: trend rows and chart points carry the record ids; a mean day lists all; none after the as-of date', async () => {
+  const r = await runBu([bu('2024-01-01', 4.1, ['k1']), bu('2024-01-01', 4.5, ['k2']), bu('2024-03-01', 4.2, ['k3']), bu('2024-09-01', 5, ['ZZ-AFTER'])]);
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const t = r.sections.find(s => s.id === 'trend'), c = r.sections.find(s => s.id === 'trend-chart-potassium');
+  assert.deepStrictEqual(t.drill.map(l => l.map(x => x.id)), [['k1', 'k2'], ['k3']]);
+  assert.deepStrictEqual(c.series[0].points.map(p => p.ref.map(x => x.id)), [['k1', 'k2'], ['k3']]);
+  assert.ok(!JSON.stringify(r).includes('ZZ-AFTER'));
+});
+
+test('dm2-htn-bundle V4 without ids gives no drill and no ref; the SQL reads capped ids from the scoped view', async () => {
+  const r = await runBu([bu('2024-01-01', 4.1)]);
+  assert.strictEqual(r.sections.find(s => s.id === 'trend').drill, undefined);
+  assert.strictEqual(r.sections.find(s => s.id === 'trend-chart-potassium').series[0].points[0].ref, undefined);
+  assert.match(D.SQL.bu4, /\(array_agg\(fhir_resource_id ORDER BY fhir_resource_id\)\)\[1:50\] AS ids FROM ob /);
+});
