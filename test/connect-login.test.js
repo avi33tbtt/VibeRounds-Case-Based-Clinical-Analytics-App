@@ -49,6 +49,22 @@ test('Connect tab shows database info and the contents table', async () => {
   assert.match(d.els.connBatches.textContent, /1 batch\(es\) in 1 group\(s\)/);
 });
 
+test('U11: status chip says Connected; an empty database hides the table and offers Import data', async () => {
+  const ids = ['connInfo', 'connPw', 'connInit', 'connMsg', 'connRefresh', 'connBatches', 'connSignout', 'connStatus', 'connTable', 'connEmpty', 'connImport'];
+  for (const [n, tableHidden] of [[6, false], [0, true]]) {
+    const d = makeDom(ids), off = {};
+    for (const id of ['connTable', 'connEmpty']) d.els[id].classList = { toggle(c, on) { off[id] = on; } };
+    const sb = { document: d.doc, fetch: async p => p === '/api/db-overview' ? reply(200, { success: true, overview: { Patients: n, CaseSets: 0 } }) : ok(p) };
+    vm.createContext(sb);
+    vm.runInContext(scripts(index).find(x => x.includes('async function api')) + '\nthis.api = api; this.$ = $;', Object.assign(sb, { window: {}, history: {}, location: { hash: '' }, CustomEvent: class {} }));
+    vm.runInContext(scripts(index).find(x => x.includes('loadConnect')), sb);
+    await d.doc.l.DOMContentLoaded();
+    assert.strictEqual(d.els.connStatus.textContent, 'Connected');
+    assert.strictEqual(off.connTable, tableHidden);
+    assert.strictEqual(off.connEmpty, !tableHidden);
+  }
+});
+
 test('Initialize schema: no password means no request; with one it sends the header, clears the field and reports', async () => {
   const { d, calls } = await runConnect(ok);
   const before = calls.length;

@@ -59,6 +59,10 @@ section.tab.page { background:none; border:0; border-radius:0; box-shadow:none; 
 .busybar button { min-height:36px; }
 /* shared success and error lines */
 [role="status"].chip.ok, [role="status"].chip.bad { display:inline-block; max-width:100%; padding:var(--space-2) var(--space-3); border-radius:var(--radius-sm); border-left-width:4px; border-color:currentColor; background:var(--panel); font-size:13px; overflow-wrap:anywhere; }
+.fold > summary { cursor:pointer; font-weight:600; font-size:15px; min-height:28px; }
+.fold[open] > summary { margin-bottom:var(--space-3); }
+@media (max-width: 600px), (pointer: coarse) { .fold > summary { min-height:44px; line-height:44px; } }
+#connEmpty p { margin:0 0 var(--space-2); }
 table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:var(--space-2) var(--space-3); border-bottom:1px solid var(--line); }
 .tbl th { font-size:12px; color:var(--muted); background:var(--bg); } .tbl tbody tr:last-child td { border-bottom:0; }
 .muted { color:var(--muted); }
@@ -255,28 +259,30 @@ var uiBusy = (function () {
     <p>Check the database, set it up, and manage your session and AI settings.</p>
   </div>
   <div class="card">
-  <h3>Database</h3>
+  <h3>Database <span id="connStatus" class="chip" role="status">Checking</span></h3>
   <div id="connInfo" class="muted">Not loaded yet.</div>
   </div>
-  <div class="card">
+  <details class="card fold">
+  <summary>Manage database</summary>
   <h3>Initialize schema</h3>
   <p class="muted">Creates the tables and locks the read-only role. Needs the import password, which stays in this page only.</p>
   <label>Import password <input id="connPw" type="password" autocomplete="off"></label>
   <button id="connInit" class="btn-primary" type="button">Initialize schema</button>
   <span id="connMsg" role="status" class="muted"></span>
-  </div>
+  </details>
   <div class="card">
   <h3>Contents</h3>
   <button id="connRefresh" type="button">Refresh</button>
   <p id="connBatches" class="muted"></p>
+  <div id="connEmpty" class="note hidden"><p>No data is stored yet.</p><button id="connImport" type="button">Import data</button></div>
   <table id="connTable" class="tbl"><thead><tr><th align="left">Resource</th><th align="right">Records</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
   <h3>Session</h3>
   <button id="connSignout" type="button">Sign out</button>
   </div>
-  <div class="card">
-  <h3 class="bkh">AI settings (OpenRouter)</h3>
+  <details class="card fold">
+  <summary class="bkh">AI settings (OpenRouter)</summary>
   <p class="muted">Admin only. Saved on the server; a value saved here is used instead of the one in .env. Leave a field empty to keep its current value. Whether case data may be sent at all is set on the server (LLM_CASE_DATA_ENABLED), not here.</p>
   <p id="aiSetNow" class="muted">Loading...</p>
   <div class="exrow">
@@ -285,23 +291,32 @@ var uiBusy = (function () {
   </div>
   <div class="exrow"><button id="aiSetSave" type="button">Save AI settings</button><button id="aiSetTest" type="button">Test saved settings</button></div>
   <p id="aiSetMsg" class="muted" role="status"></p>
-  </div>
+  </details>
 </section>
 <script>
 (() => {
   const say = (t, bad, good) => { const m = $('connMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
   const h = (tag, text, align) => { const e = document.createElement(tag); e.textContent = text; if (align) e.align = align; return e; };
+  // The status chip and the empty state are optional extras: each is skipped when its element is missing.
+  const status = (t, cls) => { const e = $('connStatus'); if (e) { e.textContent = t; e.className = 'chip ' + cls; } };
+  const showContents = state => {   // 'rows', 'empty' or 'unknown'
+    const t = $('connTable'), e = $('connEmpty');
+    if (t && t.classList) t.classList.toggle('hidden', state !== 'rows');
+    if (e && e.classList) e.classList.toggle('hidden', state !== 'empty');
+  };
   async function loadConnect() {
     try {
       const info = await api('/api/db-info'), d = info.database || {}, ro = info.readonly || {};
       $('connInfo').textContent = `${d.name || '?'} as ${d.user || '?'}; ${(d.tables || []).length} tables; read-only role isolated: ${ro.isolated ? 'yes' : 'no'}${ro.required ? ' (required)' : ''}`;
-    } catch (e) { $('connInfo').textContent = 'Database unavailable: ' + e.message; }
+      status('Connected', 'ok');
+    } catch (e) { $('connInfo').textContent = 'Database unavailable: ' + e.message; status('Not connected', 'bad'); }
     try {
       const o = await api('/api/db-overview'), body = document.querySelector('#connTable tbody');
       while (body.firstChild) body.removeChild(body.firstChild);
       for (const [k, n] of Object.entries(o.overview || {})) { const tr = document.createElement('tr'); tr.appendChild(h('td', k)); tr.appendChild(h('td', String(n), 'right')); body.appendChild(tr); }
       $('connBatches').textContent = `${o.totalBatches || 0} batch(es) in ${o.totalBatchGroups || 0} group(s)`;
-    } catch (e) { $('connBatches').textContent = 'Contents unavailable: ' + e.message; }
+      showContents(Object.values(o.overview || {}).some(n => Number(n) > 0) ? 'rows' : 'empty');
+    } catch (e) { $('connBatches').textContent = 'Contents unavailable: ' + e.message; showContents('unknown'); }
   }
   async function initSchema() {
     const pw = $('connPw').value;
@@ -319,6 +334,8 @@ var uiBusy = (function () {
     $('connInit').addEventListener('click', initSchema);
     $('connRefresh').addEventListener('click', loadConnect);
     $('connSignout').addEventListener('click', signOut);
+    const go = $('connImport');
+    if (go) go.addEventListener('click', () => { showTab('import'); const t = document.querySelector('#tabBar [data-tab="import"]'); if (t && t.click) t.click(); });
     document.querySelector('#tabBar [data-tab="connect"]').addEventListener('click', loadConnect);
     return loadConnect();
   });
