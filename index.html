@@ -403,6 +403,7 @@ var uiBusy = (function () {
   </div>
   <details class="card fold" open>
   <summary>Demo data (synthetic)</summary>
+  <p class="exrow"><button id="demoLoad" class="btn-primary" type="button">Load demo cases</button> <span id="demoMsg" role="status" class="muted">Generates the 6 case demo pack and imports it.</span></p>
   <p class="muted">Generated on the server, held in this page only, and loaded with the confirmation box, batch name and import password above.</p>
   <p>
     <label>Profile <select id="synProfile"><option value="default">default</option></select></label>
@@ -535,7 +536,23 @@ var uiBusy = (function () {
     } catch (e) { say(e.message, true); }
     $('impPw').value = ''; gate();
   }
+  // One click: the demo pack, then the same import as the "Import generated data" button. Nothing is requested until the box, batch name and password are there.
+  let loading = false;
+  async function loadDemo() {
+    if (loading) return;
+    const note = (t, cls) => { const m = $('demoMsg'); m.textContent = t; m.className = cls; };
+    const missing = [!$('impAttest').checked && 'tick the data-use confirmation', !$('impBatch').value.trim() && 'enter a batch name', !$('impPw').value && 'enter the import password'].filter(Boolean);
+    if (missing.length) { note('First ' + missing.join(', ') + '.', 'chip bad'); return; }
+    loading = true; $('demoLoad').disabled = true; note('Loading demo cases...', 'muted');
+    try {
+      await demoPack();
+      if (held) await importHeld();
+      note($('synMsg').textContent, $('synMsg').className);
+    } finally { loading = false; $('demoLoad').disabled = false; }
+  }
   document.addEventListener('DOMContentLoaded', () => {
+    const one = $('demoLoad');
+    if (one) one.addEventListener('click', loadDemo);
     $('synGen').addEventListener('click', generate);
     $('synDemo').addEventListener('click', demoPack);
     $('synImp').addEventListener('click', importHeld);
