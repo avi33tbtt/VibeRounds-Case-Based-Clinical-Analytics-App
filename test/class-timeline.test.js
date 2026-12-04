@@ -79,3 +79,31 @@ test('htn-treatment V4: lanes per antihypertensive class, paired with its detail
   assert.deepStrictEqual(t[0].lanes.map(l => l.name), ['ACE inhibitor', 'calcium channel blocker']);
   assert.ok(t[0].lanes.length <= 8, 'inside the drawer lane limit');
 });
+
+// Row IR3d2: dm2-screening V4 draws one lane per screening item with its last recorded date.
+const hit = (code, o = {}) => ({ patient_id: 'p1', code, n: 1, n_undated: 0, ...o });
+const screenRun = (rows, o = {}, ids) => run(stub(rows, ids), 'dm2-screening', null, ids, { asOf: '2024-07-01', ...o });
+
+test('dm2-screening V4: a lane per dated item, same dates as the table, paired with it; undated items named in a note; validates', async () => {
+  const r = await screenRun({ sob4: [hit('9318-7', { last: '2024-06-01' }), hit('33914-3', { last: '2022-01-01' }), hit('18262-6', { last: null, n_undated: 1 })], spr4: [hit('274795007', { last: '2024-01-15' })] });
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  const t = tl(r); assert.strictEqual(t.length, 1); assert.strictEqual(t[0].pairedWith, 'detail'); assert.match(t[0].title, /p1/);
+  assert.deepStrictEqual(t[0].lanes.map(l => l.name), ['UACR', 'eGFR', 'Retinal exam']);
+  assert.ok(t[0].lanes.every(l => l.events.length === 1 && l.events[0].label === 'last recorded'));
+  const table = r.sections.find(x => x.id === 'detail');
+  assert.deepStrictEqual(t[0].lanes.map(l => [l.name, l.events[0].date]), table.rows.filter(x => x[0] === 'p1' && x[2]).map(x => [x[1], x[2]]));
+  assert.ok(r.notes.some(n => /Not drawn/.test(n) && /Foot exam/.test(n) && /Lipid panel/.test(n)));
+});
+
+test('dm2-screening V4: no dated item gives no timeline; the draw does not change with demo thresholds; V2 draws none', async () => {
+  assert.strictEqual(tl(await screenRun({ sob4: [hit('9318-7', { last: null, n_undated: 1 })] })).length, 0);
+  const rows = { sob4: [hit('9318-7', { last: '2024-06-01' })] };
+  assert.deepStrictEqual(tl(await screenRun(rows, { params: { demoThresholds: true } })), tl(await screenRun(rows)));
+  assert.strictEqual(tl(await run(stub({ sob2: [hit('9318-7')] }), 'dm2-screening', null, null, { mode: 'v2' })).length, 0);
+});
+
+test('dm2-screening V4: only the first 6 cases with a dated item are drawn and a note says so', async () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const r = await screenRun({ sob4: ids.map(i => hit('9318-7', { patient_id: i, last: '2024-06-01' })) }, {}, ids);
+  assert.strictEqual(tl(r).length, 6); assert.ok(r.notes.some(n => /first 6 cases/.test(n))); assert.ok(E.validateResult(r).ok);
+});
