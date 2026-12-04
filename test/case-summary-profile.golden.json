@@ -1,0 +1,400 @@
+{
+ "dm2-comprehensive/v2": [
+  {
+   "id": "glance",
+   "title": "At a glance: latest values and records",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Item",
+    "Latest value",
+    "Day",
+    "Records"
+   ],
+   "rows": [
+    [
+     "p1",
+     "dm2-hba1c-control",
+     null,
+     null,
+     "not enough coded data"
+    ]
+   ]
+  },
+  {
+   "id": "glance-prompts",
+   "title": "At a glance: open prompts",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Prompt",
+    "From"
+   ],
+   "rows": [
+    [
+     "p1",
+     "dm2-hba1c-control: not enough coded data. Check whether records exist.",
+     "dm2-hba1c-control"
+    ]
+   ]
+  },
+  {
+   "id": "glance-note",
+   "title": "About this summary",
+   "kind": "text",
+   "text": "Latest values with days need V4; this mode only says what each step found. A missing record is not proof of absence (check the step notes for row limits). Nothing here is judged; care gaps appear only when a step ran with demo thresholds on."
+  }
+ ],
+ "dm2-comprehensive/v4": [
+  {
+   "id": "glance",
+   "title": "At a glance: latest values and records",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Item",
+    "Latest value",
+    "Day",
+    "Records"
+   ],
+   "rows": [
+    [
+     "p1",
+     "HbA1c (%)",
+     null,
+     null,
+     "no usable record found"
+    ],
+    [
+     "p1",
+     "eGFR",
+     null,
+     null,
+     "no usable record found"
+    ],
+    [
+     "p1",
+     "UACR (mg/g)",
+     null,
+     null,
+     "no usable record found"
+    ]
+   ]
+  },
+  {
+   "id": "glance-prompts",
+   "title": "At a glance: open prompts",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Prompt",
+    "From"
+   ],
+   "rows": [
+    [
+     "p1",
+     "HbA1c (%): no usable record found. Check whether a record exists.",
+     "summary"
+    ],
+    [
+     "p1",
+     "eGFR: no usable record found. Check whether a record exists.",
+     "summary"
+    ],
+    [
+     "p1",
+     "UACR (mg/g): no usable record found. Check whether a record exists.",
+     "summary"
+    ]
+   ]
+  },
+  {
+   "id": "glance-note",
+   "title": "About this summary",
+   "kind": "text",
+   "text": "Latest values are the ones the steps below read (codes and dates, up to the as-of date); an empty day means that step keeps none. A missing record is not proof of absence (check the step notes for row limits). Nothing here is judged; care gaps appear only when a step ran with demo thresholds on."
+  }
+ ],
+ "htn-comprehensive/v2": [
+  {
+   "id": "glance",
+   "title": "At a glance: latest values and records",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Item",
+    "Latest value",
+    "Day",
+    "Records"
+   ],
+   "rows": [
+    [
+     "p1",
+     "htn-bp-control",
+     null,
+     null,
+     "not enough coded data"
+    ]
+   ]
+  },
+  {
+   "id": "glance-prompts",
+   "title": "At a glance: open prompts",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Prompt",
+    "From"
+   ],
+   "rows": [
+    [
+     "p1",
+     "htn-bp-control: not enough coded data. Check whether records exist.",
+     "htn-bp-control"
+    ]
+   ]
+  },
+  {
+   "id": "glance-note",
+   "title": "About this summary",
+   "kind": "text",
+   "text": "Latest values with days need V4; this mode only says what each step found. A missing record is not proof of absence (check the step notes for row limits). Nothing here is judged; care gaps appear only when a step ran with demo thresholds on."
+  }
+ ],
+ "htn-comprehensive/v4": [
+  {
+   "id": "glance",
+   "title": "At a glance: latest values and records",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Item",
+    "Latest value",
+    "Day",
+    "Records"
+   ],
+   "rows": [
+    [
+     "p1",
+     "Blood pressure (mmHg)",
+     "150/95",
+     "2024-05-01",
+     "record found"
+    ],
+    [
+     "p1",
+     "eGFR",
+     null,
+     null,
+     "no usable record found"
+    ],
+    [
+     "p1",
+     "UACR (mg/g)",
+     null,
+     null,
+     "no usable record found"
+    ],
+    [
+     "p1",
+     "LDL (mg/dL)",
+     null,
+     null,
+     "no usable record found"
+    ]
+   ]
+  },
+  {
+   "id": "glance-prompts",
+   "title": "At a glance: open prompts",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Prompt",
+    "From"
+   ],
+   "rows": [
+    [
+     "p1",
+     "eGFR: no usable record found. Check whether a record exists.",
+     "summary"
+    ],
+    [
+     "p1",
+     "UACR (mg/g): no usable record found. Check whether a record exists.",
+     "summary"
+    ],
+    [
+     "p1",
+     "LDL (mg/dL): no usable record found. Check whether a record exists.",
+     "summary"
+    ]
+   ]
+  },
+  {
+   "id": "glance-note",
+   "title": "About this summary",
+   "kind": "text",
+   "text": "Latest values are the ones the steps below read (codes and dates, up to the as-of date); an empty day means that step keeps none. A missing record is not proof of absence (check the step notes for row limits). Nothing here is judged; care gaps appear only when a step ran with demo thresholds on."
+  }
+ ],
+ "dm2-htn-cardiometabolic/v2": [
+  {
+   "id": "glance",
+   "title": "At a glance: latest values and records",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Item",
+    "Latest value",
+    "Day",
+    "Records"
+   ],
+   "rows": [
+    [
+     "p1",
+     "dm2-hba1c-control",
+     null,
+     null,
+     "not enough coded data"
+    ],
+    [
+     "p1",
+     "htn-bp-control",
+     null,
+     null,
+     "not enough coded data"
+    ],
+    [
+     "p1",
+     "dm2-htn-bundle",
+     null,
+     null,
+     "not enough coded data"
+    ]
+   ]
+  },
+  {
+   "id": "glance-prompts",
+   "title": "At a glance: open prompts",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Prompt",
+    "From"
+   ],
+   "rows": [
+    [
+     "p1",
+     "dm2-hba1c-control: not enough coded data. Check whether records exist.",
+     "dm2-hba1c-control"
+    ],
+    [
+     "p1",
+     "htn-bp-control: not enough coded data. Check whether records exist.",
+     "htn-bp-control"
+    ],
+    [
+     "p1",
+     "dm2-htn-bundle: not enough coded data. Check whether records exist.",
+     "dm2-htn-bundle"
+    ]
+   ]
+  },
+  {
+   "id": "glance-note",
+   "title": "About this summary",
+   "kind": "text",
+   "text": "Latest values with days need V4; this mode only says what each step found. A missing record is not proof of absence (check the step notes for row limits). Nothing here is judged; care gaps appear only when a step ran with demo thresholds on."
+  }
+ ],
+ "dm2-htn-cardiometabolic/v4": [
+  {
+   "id": "glance",
+   "title": "At a glance: latest values and records",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Item",
+    "Latest value",
+    "Day",
+    "Records"
+   ],
+   "rows": [
+    [
+     "p1",
+     "HbA1c (%)",
+     null,
+     null,
+     "no usable record found"
+    ],
+    [
+     "p1",
+     "Blood pressure (mmHg)",
+     "150/95",
+     "2024-05-01",
+     "record found"
+    ],
+    [
+     "p1",
+     "eGFR",
+     null,
+     null,
+     "no usable record found"
+    ],
+    [
+     "p1",
+     "UACR (mg/g)",
+     null,
+     null,
+     "no usable record found"
+    ],
+    [
+     "p1",
+     "LDL (mg/dL)",
+     null,
+     null,
+     "no usable record found"
+    ]
+   ]
+  },
+  {
+   "id": "glance-prompts",
+   "title": "At a glance: open prompts",
+   "kind": "table",
+   "cols": [
+    "Case",
+    "Prompt",
+    "From"
+   ],
+   "rows": [
+    [
+     "p1",
+     "HbA1c (%): no usable record found. Check whether a record exists.",
+     "summary"
+    ],
+    [
+     "p1",
+     "eGFR: no usable record found. Check whether a record exists.",
+     "summary"
+    ],
+    [
+     "p1",
+     "UACR (mg/g): no usable record found. Check whether a record exists.",
+     "summary"
+    ],
+    [
+     "p1",
+     "LDL (mg/dL): no usable record found. Check whether a record exists.",
+     "summary"
+    ]
+   ]
+  },
+  {
+   "id": "glance-note",
+   "title": "About this summary",
+   "kind": "text",
+   "text": "Latest values are the ones the steps below read (codes and dates, up to the as-of date); an empty day means that step keeps none. A missing record is not proof of absence (check the step notes for row limits). Nothing here is judged; care gaps appear only when a step ran with demo thresholds on."
+  }
+ ]
+}

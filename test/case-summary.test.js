@@ -53,6 +53,6 @@ test('V2 gives no values or days, only what each step found; other templates get
 test('care gaps are copied only when a step produced them', () => {
   const step = sections => [{ analytic: 'dm2-htn-bundle', status: 'done', result: { sections } }];
   const gaps = { id: 'gaps', kind: 'table', cols: ['Case', 'Priority', 'Gap', 'Basis'], rows: [['p1', 1, 'statin not recorded', 'x']] };
-  assert.ok(S.glanceSections(step([gaps]), { mode: 'v4', cases: ['p1'] })[1].rows.some(x => x[2] === 'care gaps (demo thresholds)'));
-  assert.ok(!S.glanceSections(step([]), { mode: 'v4', cases: ['p1'] })[1].rows.some(x => /demo/.test(x[2])));
+  assert.ok(S.glanceSections(step([gaps]), { mode: 'v4', cases: ['p1'], template: 'dm2-htn-cardiometabolic' })[1].rows.some(x => x[2] === 'care gaps (demo thresholds)'));
+  assert.ok(!S.glanceSections(step([]), { mode: 'v4', cases: ['p1'], template: 'dm2-htn-cardiometabolic' })[1].rows.some(x => /demo/.test(x[2])));
 });
