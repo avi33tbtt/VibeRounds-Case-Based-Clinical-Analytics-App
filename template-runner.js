@@ -90,6 +90,11 @@ async function runTemplate(t, { mode, ctx = {}, readiness, run }, known = knownA
 const BANNERS = { starter: 'Starter template: demo wording, not clinician reviewed.', user: 'User template: saved by a person, not reviewed by this app.', draft: 'Draft template: not reviewed.', reviewed: null };
 const LIMIT = { notes: 200, evidence: 500 };
 
+// Row IR8a: in the combined report the snapshot's problem and drug tables repeat the `problem-list` and `medication-history` steps. They are
+// left out only when that other step ran and returned the table of the same id.
+const REPEATS = { 'dm2-htn-cardiometabolic': [{ from: 'case-snapshot', id: 'problems', shownBy: 'problem-list', what: 'problem' }, { from: 'case-snapshot', id: 'drugs', shownBy: 'medication-history', what: 'drug' }] };
+const repeatsIn = (t, done) => (REPEATS[t.key] || []).filter(r => done.some(s => s.analytic === r.shownBy && s.result.sections.some(x => x.id === r.id)) && done.some(s => s.analytic === r.from && s.result.sections.some(x => x.id === r.id)));
+
 // steps = the output of runPlan. -> a Result (see plan section 7), checked with validateResult before it is returned.
 function assembleResult(t, steps, { mode, ctx = {}, cases, runId } = {}, known = knownAnalytics()) {
   const v = validateTemplate(t, known); if (!v.ok) throw new TypeError('invalid template: ' + v.errors[0]);
@@ -101,11 +106,13 @@ function assembleResult(t, steps, { mode, ctx = {}, cases, runId } = {}, known =
   const sections = [{ id: 'summary', title: t.title.slice(0, 200), kind: 'text', text: t.narrative.map(s => s.replace(/\{(\w+)\}/g, (_, k) => fill[k] ?? '')).join('\n') }];
   sections.push(...require('./case-summary').glanceSections(steps, { mode, cases }));   // IR7: diabetes / hypertension reports only
   const order = [...t.layout.map(l => l.step), ...steps.map(s => s.index)].filter((x, i, a) => a.indexOf(x) === i), heading = new Map(t.layout.filter(l => l.title).map(l => [l.step, l.title]));
+  const repeats = repeatsIn(t, done);
   for (const i of order) {
     const s = steps[i]; if (s.status !== 'done') continue;
-    for (const sec of s.result.sections) sections.push({ ...sec, id: `s${i + 1}-${String(sec.id).slice(0, 55)}`, ...(typeof sec.pairedWith === 'string' ? { pairedWith: `s${i + 1}-${sec.pairedWith.slice(0, 55)}` } : {}), title: (heading.has(i) ? `${heading.get(i)}: ${sec.title}` : sec.title).slice(0, 200) });
+    for (const sec of s.result.sections) if (!repeats.some(r => r.from === s.analytic && r.id === sec.id)) sections.push({ ...sec, id: `s${i + 1}-${String(sec.id).slice(0, 55)}`, ...(typeof sec.pairedWith === 'string' ? { pairedWith: `s${i + 1}-${sec.pairedWith.slice(0, 55)}` } : {}), title: (heading.has(i) ? `${heading.get(i)}: ${sec.title}` : sec.title).slice(0, 200) });
   }
   const notes = [BANNERS[t.status], `Template "${t.title}" (${t.key}) ran in ${UP(mode)}: ${done.length} of ${steps.length} step(s) ran.`].filter(Boolean);
+  if (repeats.length) notes.push(`The ${repeats.map(r => r.what).join(' and ')} table${repeats.length > 1 ? 's are' : ' is'} left out of the snapshot: the ${repeats.map(r => r.shownBy).join(' and ')} step${repeats.length > 1 ? 's show' : ' shows'} the same records.`);
   if (off.length) {
     sections.push({ id: 'steps-not-run', title: 'Steps that did not run', kind: 'table', cols: ['Step', 'Analytic', 'Required', 'Outcome', 'Reason'],
       rows: off.map(s => [s.index + 1, s.analytic, s.optional ? 'no' : 'yes', s.status === 'failed' ? 'failed' : 'skipped', s.reasons.join(' ').slice(0, 500)]) });
