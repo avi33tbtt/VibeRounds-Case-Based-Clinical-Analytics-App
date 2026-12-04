@@ -69,3 +69,29 @@ test('splitByCase keeps each row with its own references', async () => {
   assert.deepStrictEqual(d(1).drill.map(l => l.map(x => x.id)), [['b1']]);
   assert.strictEqual(d(0).rows.length, d(0).drill.length);
 });
+
+// ---- IR6b2: dm2-treatment V4 ----
+const rxRow = (code, first, last, ids, o = {}) => ({ patient_id: 'p1', code, first, last, n: ids.length, ids, ...o });
+const runT = rows => stub(rows).run({ analyticId: 'dm2-treatment', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2024-07-01' });
+
+test('dm2-treatment V4: drug rows and class lane events carry the prescription ids; the result validates', async () => {
+  const code = (D.SQL && T.MEDICATIONS.metformin && [].concat(T.MEDICATIONS.metformin.codes || T.MEDICATIONS.metformin.code)[0]) || null;
+  assert.ok(code, 'demo metformin code');
+  const r = await runT({ rx4: [rxRow(T.MEDICATIONS.insulin_glargine.code, '2023-06-01', '2023-06-01', ['r3']), rxRow(code, '2023-01-05', '2024-05-01', ['r1', 'r2'])] });
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const detail = r.sections.find(s => s.id === 'detail'), tl = r.sections.find(s => s.kind === 'timeline');
+  assert.strictEqual(detail.rows.length, 2, 'two drug starts');
+  assert.deepStrictEqual(detail.drill[1], [{ resource: 'MedicationRequest', id: 'r3' }]);
+  assert.deepStrictEqual(tl.lanes.map(l => l.events[0].ref.map(x => x.id)), [['r1', 'r2'], ['r3']]);
+  assert.deepStrictEqual(detail.drill[0], [{ resource: 'MedicationRequest', id: 'r1' }, { resource: 'MedicationRequest', id: 'r2' }]);
+  assert.deepStrictEqual(tl.lanes[0].events[0].ref.map(x => x.id), ['r1', 'r2']);
+  assert.strictEqual(detail.rows.length, detail.drill.length);
+});
+
+test('dm2-treatment V4 without ids gives no drill and no event ref; the SQL reads ids from the scoped view, capped at 50', async () => {
+  const code = [].concat(T.MEDICATIONS.metformin.codes || T.MEDICATIONS.metformin.code)[0];
+  const r = await runT({ rx4: [{ patient_id: 'p1', code, first: '2023-01-05', last: '2024-05-01', n: 1 }] });
+  assert.strictEqual(r.sections.find(s => s.id === 'detail').drill, undefined);
+  assert.strictEqual(r.sections.find(s => s.kind === 'timeline').lanes[0].events[0].ref, undefined);
+  assert.match(D.SQL.rx4, /array_agg\(fhir_resource_id ORDER BY prescribed_date, fhir_resource_id\)\)\[1:50\] AS ids FROM rx WHERE/);
+});

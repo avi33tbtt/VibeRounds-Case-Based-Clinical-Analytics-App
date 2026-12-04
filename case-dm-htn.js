@@ -262,7 +262,7 @@ function changesOf(drugs) {
 // Row IR3d1: one timeline per case (first TIMELINE_CASES cases), one lane per drug class, one event per start or change, drawn from the same
 // `detail` rows as the table (case, first record, class, code, kind, last). Paired with that table; judges nothing.
 const TIMELINE_CASES = 6;
-function classTimelines(detail, cases, notes) {
+function classTimelines(detail, cases, notes, drill) {   // `drill` (row IR6b2) is the optional list of references, one per `detail` row
   const out = [];
   for (const id of cases) {
     const rows = detail.filter(r => r[0] === id && realDate(r[1])); if (!rows.length) continue;
@@ -270,7 +270,8 @@ function classTimelines(detail, cases, notes) {
     const lanes = [];
     for (const r of rows) {
       let lane = lanes.find(l => l.name === r[2]); if (!lane) lanes.push(lane = { name: r[2], events: [] });
-      lane.events.push({ date: r[1], label: `${r[4]} (${r[3]})` });
+      const refs = drill ? drill[detail.indexOf(r)] : null;
+      lane.events.push({ date: r[1], label: `${r[4]} (${r[3]})`, ...(refs && refs.length ? { ref: refs } : {}) });
     }
     out.push({ id: `detail-timeline-${out.length + 1}`, title: `Drug starts and changes: ${id} (timeline)`, kind: 'timeline', pairedWith: 'detail', lanes });
   }
@@ -303,7 +304,7 @@ const EGFR = T.LABS.egfr;
 Object.assign(SQL, {
   rx1: labelSql('rx'),
   rx2: `SELECT patient_id, medication_code AS code, COUNT(*)::int AS n FROM rx GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
-  rx4: `SELECT patient_id, medication_code AS code, to_char(MIN(prescribed_date::date), 'YYYY-MM-DD') AS first, to_char(MAX(prescribed_date::date), 'YYYY-MM-DD') AS last, COUNT(*)::int AS n FROM rx WHERE prescribed_date IS NULL OR $2::date IS NULL OR prescribed_date::date <= $2::date GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
+  rx4: `SELECT patient_id, medication_code AS code, to_char(MIN(prescribed_date::date), 'YYYY-MM-DD') AS first, to_char(MAX(prescribed_date::date), 'YYYY-MM-DD') AS last, COUNT(*)::int AS n, (array_agg(fhir_resource_id ORDER BY prescribed_date, fhir_resource_id))[1:50] AS ids FROM rx WHERE prescribed_date IS NULL OR $2::date IS NULL OR prescribed_date::date <= $2::date GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
   pt4: "SELECT patient_id, to_char(birth_date::date, 'YYYY-MM-DD') AS birth FROM p ORDER BY patient_id",
   eg4: `SELECT DISTINCT ON (patient_id) patient_id, value::float8 AS v FROM ob WHERE value IS NOT NULL AND code = '${EGFR.code}' AND unit = '${EGFR.unit}' AND effective_date IS NOT NULL AND ($2::date IS NULL OR effective_date::date <= $2::date) ORDER BY patient_id, effective_date DESC, value`
 });
@@ -358,14 +359,14 @@ async function treatV4(params, ctx) {
   const complete = new Set([...ob.keys()].slice(0, -1));
   const birth = new Map((on ? await ctx.query(SQL.pt4) : []).map(r => [r.patient_id, r.birth]));
   const egfr = new Map((on ? await ctx.query(SQL.eg4, [asOf]) : []).map(r => [r.patient_id, Number(r.v)]));
-  const overview = [], detail = [], episodes = [];
+  const overview = [], detail = [], episodes = [], drill = [];
   for (const id of ctx.cases) {
     const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0;
-    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last) })).filter(d => GLUCOSE_CLASSES.includes(d.cls));
+    const drugs = coded.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last), ids: r.ids })).filter(d => GLUCOSE_CLASSES.includes(d.cls));
     const found = new Set(drugs.map(d => d.cls)), changes = changesOf(drugs);
     const recent = new Set(drugs.filter(d => asOf && d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays).map(d => d.cls));
     const dxRows = codedRows(dx.get(id) || []), ind = indicationsOf(dxRows, hasCondition);
-    for (const c of changes) detail.push([id, c.first, CLASS_NAMES[c.cls], c.code, c.kind, c.last]);
+    for (const c of changes) { detail.push([id, c.first, CLASS_NAMES[c.cls], c.code, c.kind, c.last]); drill.push(refsOf('MedicationRequest', c.ids)); }
     const row = [id, records(coded), records(meds) - records(coded), ok ? classList(found) : null, ok && asOf ? classList(recent) : null,
       ok ? (found.has('metformin') ? 'recorded' : 'not recorded') : null, dxRows.length ? ind.join(', ') || 'none coded' : null,
       ok && dxRows.length ? cardioRenal(ind, asOf ? recent : found) : NOT_ENOUGH];
@@ -391,7 +392,8 @@ async function treatV4(params, ctx) {
       ...(on ? ['HbA1c target (%, demo)', 'Target basis', 'Latest HbA1c (%)', 'Inertia now (demo)', 'Past inertia pairs (demo)'] : []), 'Data status'], overview),
     section('detail', 'Glucose-lowering drug starts and changes', ['Case', 'First record', 'Class', 'RxNorm code', 'Kind', 'Last record'], detail)
   ];
-  sections.push(...classTimelines(detail, ctx.cases, notes));
+  if (drill.some(l => l.length)) sections[1].drill = drill;   // IR6b2: one list of source records per row
+  sections.push(...classTimelines(detail, ctx.cases, notes, drill));
   if (on) sections.push(section('inertia', 'Consecutive HbA1c results above target (demo)', ['Case', 'First day', 'First HbA1c (%)', 'Second day', 'Second HbA1c (%)', 'Target (%)', 'Change on', 'Changed class', 'Status'], episodes));
   return { sections, notes };
 }
