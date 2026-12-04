@@ -1,0 +1,12 @@
+{
+  "key": "dm2-htn",
+  "title": "Type 2 diabetes and hypertension",
+  "template": "dm2-htn-cardiometabolic",
+  "summary": [
+    {"name":"HbA1c (%)","when":["dm2-hba1c-control","dm2-htn-bundle"],"from":[{"analytic":"dm2-hba1c-control","values":["Latest HbA1c (%)"],"day":"Latest result day"},{"analytic":"dm2-htn-bundle","values":["Latest HbA1c (%)"],"day":"HbA1c day"}]},
+    {"name":"Blood pressure (mmHg)","when":["htn-bp-control","dm2-htn-bundle"],"from":[{"analytic":"htn-bp-control","values":["Latest systolic","Latest diastolic"],"day":"Latest day"},{"analytic":"dm2-htn-bundle","values":["Latest BP"],"day":"BP day"}]},
+    {"name":"eGFR","when":["dm2-hba1c-control","htn-bp-control","dm2-htn-bundle"],"from":[{"analytic":"dm2-complications","values":["Latest eGFR"],"day":"eGFR date"},{"analytic":"dm2-safety","values":["Latest eGFR"],"day":"eGFR date"},{"analytic":"dm2-htn-bundle","values":["Latest eGFR"],"day":null},{"analytic":"htn-risk-followup","values":["Latest eGFR"],"day":null}]},
+    {"name":"UACR (mg/g)","when":["dm2-hba1c-control","htn-bp-control","dm2-htn-bundle"],"from":[{"analytic":"dm2-complications","values":["Latest UACR (mg/g)"],"day":"UACR date"},{"analytic":"dm2-htn-bundle","values":["Latest UACR (mg/g)"],"day":null},{"analytic":"htn-risk-followup","values":["Latest UACR (mg/g)"],"day":null}]},
+    {"name":"LDL (mg/dL)","when":["dm2-htn-bundle","htn-bp-control"],"from":[{"analytic":"dm2-htn-bundle","values":["Latest LDL (mg/dL)"],"day":null},{"analytic":"htn-risk-followup","values":["Latest LDL (mg/dL)"],"day":null}]}
+  ]
+}
