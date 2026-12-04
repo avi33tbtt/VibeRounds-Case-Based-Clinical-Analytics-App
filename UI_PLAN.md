@@ -5,7 +5,7 @@ Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Cli
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.
 
 ## SNAPSHOT (update on every delivery)
-Done: 22 / 27 tested with `npm test`; U23 and U24 built, untested. Next task: **U25**. Last zip: `ui-U24.zip`.
+Done: 22 / 27 tested with `npm test`; U23 to U25 built, untested. Next task: **U26**. Last zip: `ui-U25.zip`.
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do U07`, `run test`, `status`, `split <id>`, `fix: <problem>`.
@@ -82,11 +82,12 @@ I extract at the repo root, then `git add -A && git commit -m "ui-<id>" && git p
 - [x] (built, untested) **U23 Remaining page layout.** Apply the U03 page pattern (`page`, `.page-head`, `.card`) to Explorer, Workspace, Output, Compare and Report; one tab per delivery if over the size guard. Test: `npm test`.
 - [x] (built, untested) **U24 Phone header.** At 390px the header and guide push content below the first screen: fit Mode and basket on one row and start the guide collapsed on phones. Test: `npm test`.
 
-- [ ] **U25 Import messages.** After "Load demo cases" the same success text shows twice plus a counts line; show one. Test: `npm test`.
+- [x] (built, untested) **U25 Import messages.** After "Load demo cases" the same success text shows twice plus a counts line; show one. Test: `npm test`.
 - [ ] **U26 Output notes.** Fold the long notes block above the results (closed, with a count). Test: `npm test`.
 - [ ] **U27 Explorer preview position.** The record preview opens below the whole list; scroll it into view on open and back to the row on close. Test: `npm test`.
 
 ## LOG (newest first)
+- 2026-12-05 U25 built, untested: after "Load demo cases" the result shows once beside the button; the generator line is cleared and the counts line is hidden (it still receives its text, so the next-step button and guide keep working). Other imports reset it to visible. Three test changes in `test/ui-demo.test.js`. `index.html` in this zip also contains U23 and U24.
 - 2026-12-05 U24 built, untested: at 600px and below the header title has its own row, status chips follow, and Mode and the basket chip share one row (CSS only); the guide starts hidden on phones ("Show getting started guide" button, no focus move, nothing stored). Two tests added to `test/ui-guide.test.js`. `index.html` in this zip also contains U23.
 - 2026-12-05 U23 built, untested: Explorer, Workspace, Output, Compare and Report use `section.tab.page` with `.page-head` and `.card` blocks (Explorer filters and list, Workspace case/basket/run blocks and Context fold, Output file loader and toolbar, Compare and Report toolbars). Markup only, all ids and `BEGIN:`/`END:` markers kept; `test/ui-pages.test.js` added.
 - 2026-12-05 U22 repeated with a real server, PostgreSQL and the six demo cases: login, import, explorer, workspace, template run, output, report, case-set report, compare, audit, verify and CSV all worked. CSS fixes for phone overflow on Report and Compare, wrapped "Remove" buttons, tall audit rows and small "Notes" targets. New tasks U25-U27. `npm run smoke` 72 ok, 0 failed; `npm test` 1221 pass, 0 fail, 43 skipped.
