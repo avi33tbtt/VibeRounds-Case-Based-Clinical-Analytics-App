@@ -1058,7 +1058,7 @@ const RESP = [snomed('asthma', /^J45(\.|$)/), snomed('copd', /^J4[34](\.|$)/)];
 const HS_IN = [K_LAB.code, NA_LAB.code, CREAT.code, EGFR.code].map(c => `'${c}'`).join(', ');   // dictionary constants only
 Object.assign(SQL, {
   hl2: `SELECT patient_id, code, MIN(value)::float8 AS lo, MAX(value)::float8 AS hi FROM ob WHERE value IS NOT NULL AND ((code = '${K_LAB.code}' AND unit = '${K_LAB.unit}') OR (code = '${NA_LAB.code}' AND unit = '${NA_LAB.unit}')) GROUP BY patient_id, code ORDER BY patient_id, code ${LIMIT}`,
-  hl4: `SELECT patient_id, code, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND effective_date IS NOT NULL AND code IN (${HS_IN}) GROUP BY patient_id, code, unit, effective_date::date, value ORDER BY patient_id, code, effective_date::date, value ${LIMIT}`,
+  hl4: `SELECT patient_id, code, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, (array_agg(fhir_resource_id ORDER BY fhir_resource_id))[1:50] AS ids FROM ob WHERE value IS NOT NULL AND effective_date IS NOT NULL AND code IN (${HS_IN}) GROUP BY patient_id, code, unit, effective_date::date, value ORDER BY patient_id, code, effective_date::date, value ${LIMIT}`,
   obc4: "SELECT patient_id, COUNT(*) FILTER (WHERE NULLIF(btrim(code), '') IS NOT NULL)::int AS n FROM ob GROUP BY patient_id ORDER BY patient_id"
 });
 const HS_TITLE = 'Hypertension: monitoring and medication safety';
@@ -1113,16 +1113,18 @@ async function hsV4(params, ctx) {
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx4, [asOf]), notes, 'medication'));
   const labRows = await ctx.query(SQL.hl4), cut = labRows.length > MAX_ROWS, lab = group(capRows(labRows, notes, 'lab')), done = new Set([...lab.keys()].slice(0, -1));
   const coded = new Map((await ctx.query(SQL.obc4)).map(r => [r.patient_id, r.n]));
-  const pts = (rows, l) => rows.filter(r => r.code === l.code && r.unit === l.unit && realDate(r.d) && (!asOf || r.d <= asOf)).map(r => ({ d: r.d, v: Number(r.v) })).sort((a, b) => cmp(a.d, b.d));
-  const overview = [], detail = [], checks = [];
+  const pts = (rows, l) => rows.filter(r => r.code === l.code && r.unit === l.unit && realDate(r.d) && (!asOf || r.d <= asOf)).map(r => ({ d: r.d, v: Number(r.v), ids: Array.isArray(r.ids) ? r.ids : [] })).sort((a, b) => cmp(a.d, b.d));
+  const overview = [], detail = [], checks = [], drill = [], checksDrill = [];
+  const lrefs = a => refsOf('Observation', a.flatMap(p => p.ids));   // row IR6b8: ids only
   for (const id of ctx.cases) {
     const meds = rx.get(id) || [], cm = codedRows(meds), ok = cm.length > 0, skipped = cut && !done.has(id) && lab.has(id), L = skipped ? [] : lab.get(id) || [];
-    const drugs = cm.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last), n: r.n })).filter(d => HS_CLASSES.includes(d.cls));
+    const drugs = cm.map(r => ({ code: r.code.trim(), cls: drugClass({ code: r.code }), first: realDate(r.first), last: realDate(r.last), n: r.n, ids: r.ids })).filter(d => HS_CLASSES.includes(d.cls));
     const recent = new Set(drugs.filter(d => !asOf || (d.last && daysBetween(d.last, asOf) <= THRESHOLDS.recentRxDays)).map(d => d.cls));
     const raasDrugs = drugs.filter(d => d.cls === 'acei' || d.cls === 'arb'), starts = raasDrugs.map(d => d.first).filter(Boolean).sort(), start = starts[0] || null;
     const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, resp = hasResp(dxRows);
     const K = pts(L, K_LAB), NA = pts(L, NA_LAB), CR = pts(L, CREAT), EG = pts(L, EGFR), last = a => a[a.length - 1] || null;
-    for (const d of drugs) detail.push([id, CLASS_NAMES[d.cls], d.code, d.first, d.last, d.n]);
+    for (const d of drugs) { detail.push([id, CLASS_NAMES[d.cls], d.code, d.first, d.last, d.n]); drill.push(refsOf('MedicationRequest', d.ids)); }
+    const rx_ = cls => refsOf('MedicationRequest', drugs.filter(d => d.cls === cls).flatMap(d => d.ids || []));
     const row = [id, start, ok ? HS_CLASSES.filter(c => recent.has(c)).map(c => CLASS_NAMES[c]).join(', ') || 'none recently' : null, last(K) ? last(K).v : null, last(NA) ? last(NA).v : null, last(EG) ? last(EG).v : null];
     if (on) {
       const labs = (coded.get(id) || 0) > 0, win = a => a.filter(p => daysBetween(start, p.d) >= THRESHOLDS.raasMonitorMinDays && daysBetween(start, p.d) <= THRESHOLDS.raasMonitorMaxDays);
@@ -1140,6 +1142,13 @@ async function hsV4(params, ctx) {
       const bb = !ok ? NOT_ENOUGH : !recent.has('betablocker') ? 'beta blocker not recorded recently' : !has ? 'cannot judge (no diagnosis codes)' : resp ? 'flag: beta blocker with asthma / COPD, review' : 'no flag';
       const mk = a => (ok ? monitor(a) : NOT_ENOUGH);
       const res = [mk(K), mk(CR.length ? CR : EG), hk, drop, thz, bb];
+      if (ok) {   // IR6b8: the records each check read; none when it stopped before reading (gate, no labs, class not recent)
+        const g = gate() !== null, raas = rx_('acei').concat(rx_('arb')), cr = CR.length ? CR : EG;
+        const base = g ? null : last(EG.filter(p => p.d <= start)), after = g ? [] : EG.filter(p => p.d > start && daysBetween(start, p.d) <= THRESHOLDS.egfrDropDays);
+        checksDrill.push(g || !labs ? [] : [...raas, ...lrefs(win(K))], g || !labs ? [] : [...raas, ...lrefs(win(cr))], g ? [] : [...raas, ...lrefs(K.filter(p => p.d >= start))],
+          g || !base || !after.length ? [] : [...raas, ...lrefs([base]), ...lrefs(after)],
+          recent.has('thiazide') ? [...rx_('thiazide'), ...lrefs(last(NA) ? [last(NA)] : [])] : [], recent.has('betablocker') ? rx_('betablocker') : []);
+      }
       if (ok) checks.push([id, 'Potassium after ACEi / ARB start', `start ${start ?? 'none'}; potassium results ${K.length}`, res[0]], [id, 'Creatinine or eGFR after start', `start ${start ?? 'none'}; creatinine ${CR.length}, eGFR ${EG.length} results`, res[1]], [id, 'Hyperkalaemia after start', `highest potassium after start ${K.filter(p => start && p.d >= start).length ? Math.max(...K.filter(p => p.d >= start).map(p => p.v)) : 'none'}`, res[2]],
         [id, 'eGFR fall after start', `eGFR results ${EG.length}`, res[3]], [id, 'Thiazide with low sodium', `thiazide ${yn(recent.has('thiazide'))}; latest sodium ${last(NA) ? last(NA).v : 'none'}`, res[4]], [id, 'Beta blocker with asthma / COPD', `beta blocker ${yn(recent.has('betablocker'))}; asthma / COPD coded ${yn(resp)}`, res[5]]);
       row.push(...res, ok ? res.filter(isFlag).length : null);
@@ -1152,7 +1161,8 @@ async function hsV4(params, ctx) {
   const sections = [section('overview', HS_TITLE, ['Case', 'First ACEi / ARB record', `ACEi, ARB, thiazide, beta blocker (last ${THRESHOLDS.recentRxDays} days)`, 'Latest potassium', 'Latest sodium', 'Latest eGFR',
     ...(on ? ['Potassium after start (demo)', 'Creatinine or eGFR after start (demo)', 'Hyperkalaemia after start (demo)', 'eGFR fall after start (demo)', 'Thiazide with low sodium (demo)', 'Beta blocker with asthma / COPD (demo)', 'Safety flags (demo)'] : []), 'Data status'], overview),
   section('detail', 'ACEi, ARB, thiazide and beta blocker records', ['Case', 'Class', 'RxNorm code', 'First record', 'Last record', 'Records'], detail)];
-  if (on) sections.push(section('checks', 'Safety checks and their inputs (demo)', ['Case', 'Check', 'Inputs', 'Result'], checks));
+  if (drill.some(l => l.length)) sections[1].drill = drill;   // IR6b8: one list of source records per row
+  if (on) { sections.push(section('checks', 'Safety checks and their inputs (demo)', ['Case', 'Check', 'Inputs', 'Result'], checks)); if (checksDrill.some(l => l.length)) sections[2].drill = checksDrill; }
   return { sections, notes };
 }
 

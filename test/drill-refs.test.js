@@ -268,3 +268,56 @@ test('htn-treatment V4 without ids gives no drill and no event ref; thresholds o
   const v2 = await stub(HX()).run({ analyticId: 'htn-treatment', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2' });
   assert.ok(v2.sections.every(s => s.drill === undefined));
 });
+
+// Row IR6b8: htn-safety V4 carries references on its drug rows and on each check (the records that check read).
+const runHs = (rows, params) => stub(rows).run({ analyticId: 'htn-safety', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v4', asOf: '2023-06-01', params });
+const lab = (code, unit, v, d, ids) => ({ patient_id: 'p1', code, unit, d, v, n: ids ? ids.length : 1, ...(ids ? { ids } : {}) });
+const HS = () => ({
+  rx4: [rxRow(T.MEDICATIONS.lisinopril.code, '2023-01-01', '2023-05-01', ['l1', 'l2']), rxRow('310798', '2023-01-10', '2023-05-01', ['t1']), rxRow('866427', '2023-02-01', '2023-05-01', ['b1']), rxRow(T.MEDICATIONS.atorvastatin.code, '2023-01-01', '2023-05-01', ['notHs'])],
+  hl4: [lab(T.LABS.egfr.code, T.LABS.egfr.unit, 80, '2022-12-01', ['gBase']), lab(T.LABS.egfr.code, T.LABS.egfr.unit, 75, '2023-02-01', ['gAfter']),
+    lab('2823-3', 'mmol/L', 4.5, '2023-02-01', ['k1', 'k2']), lab('2823-3', 'mmol/L', 4.8, '2023-05-20', ['kLate']), lab('2951-2', 'mmol/L', 138, '2023-03-01', ['na1']), lab('2951-2', 'mmol/L', 140, '2023-09-01', ['naAfter'])],
+  obc4: [{ patient_id: 'p1', n: 6 }]
+});
+
+test('htn-safety V4: drug rows carry prescription ids; each check names the records it read; the result validates', async () => {
+  const r = await runHs(HS(), { demoThresholds: true });
+  assert.deepStrictEqual(E.validateResult(r).errors, []);
+  const detail = r.sections.find(s => s.id === 'detail'), checks = r.sections.find(s => s.id === 'checks');
+  assert.strictEqual(detail.rows.length, detail.drill.length);
+  const dr = cls => detail.drill[detail.rows.findIndex(x => x[0] === 'p1' && x[1] === cls)].map(x => x.id);
+  assert.deepStrictEqual(dr('ACE inhibitor'), ['l1', 'l2']); assert.deepStrictEqual(dr('beta blocker'), ['b1']);
+  assert.ok(!JSON.stringify(r).includes('notHs'));
+  assert.strictEqual(checks.rows.length, checks.drill.length);
+  const ck = name => checks.drill[checks.rows.findIndex(x => x[0] === 'p1' && x[1] === name)].map(x => x.id);
+  assert.deepStrictEqual(ck('Potassium after ACEi / ARB start'), ['l1', 'l2', 'k1', 'k2'], 'only the potassium inside the monitoring window');
+  assert.deepStrictEqual(ck('Creatinine or eGFR after start'), ['l1', 'l2', 'gAfter']);
+  assert.deepStrictEqual(ck('Hyperkalaemia after start'), ['l1', 'l2', 'k1', 'k2', 'kLate']);
+  assert.deepStrictEqual(ck('eGFR fall after start'), ['l1', 'l2', 'gBase', 'gAfter']);
+  assert.deepStrictEqual(ck('Thiazide with low sodium'), ['t1', 'na1'], 'the latest sodium up to the as-of date');
+  assert.deepStrictEqual(ck('Beta blocker with asthma / COPD'), ['b1']);
+  assert.ok(!JSON.stringify(r).includes('naAfter'), 'a result after the as-of date is not referenced');
+});
+
+test('htn-safety V4: a check that stopped before reading names none; thresholds off give drill on drug rows only; no ids gives none', async () => {
+  const noRaas = { ...HS(), rx4: [rxRow('310798', '2023-01-10', '2023-05-01', ['t1'])] };
+  const r = await runHs(noRaas, { demoThresholds: true });
+  const checks = r.sections.find(s => s.id === 'checks');
+  const ck = name => checks.drill[checks.rows.findIndex(x => x[0] === 'p1' && x[1] === name)];
+  assert.deepStrictEqual(ck('Potassium after ACEi / ARB start'), []); assert.deepStrictEqual(ck('eGFR fall after start'), []);
+  assert.deepStrictEqual(ck('Beta blocker with asthma / COPD'), [], 'beta blocker not recorded');
+  assert.deepStrictEqual(ck('Thiazide with low sodium').map(x => x.id), ['t1', 'na1']);
+  const off = await runHs(HS());
+  assert.ok(off.sections.find(s => s.id === 'detail').drill.length > 0); assert.ok(!off.sections.some(s => s.id === 'checks'));
+  const bare = { ...HS(), rx4: HS().rx4.map(({ ids, ...x }) => x), hl4: HS().hl4.map(({ ids, ...x }) => x) };
+  const b = await runHs(bare, { demoThresholds: true });
+  assert.ok(b.sections.every(s => s.drill === undefined));
+  assert.match(D.SQL.hl4, /\(array_agg\(fhir_resource_id ORDER BY fhir_resource_id\)\)\[1:50\] AS ids FROM ob /);
+});
+
+test('htn-safety V4: a drug class recorded only long ago is listed on its drug row but no check read it', async () => {
+  const rows = { ...HS(), rx4: [...HS().rx4.filter(x => x.code !== '866427'), rxRow('866427', '2020-01-01', '2021-01-01', ['bOld'])] };
+  const r = await runHs(rows, { demoThresholds: true });
+  const checks = r.sections.find(s => s.id === 'checks'), detail = r.sections.find(s => s.id === 'detail');
+  assert.deepStrictEqual(checks.drill[checks.rows.findIndex(x => x[1] === 'Beta blocker with asthma / COPD')], []);
+  assert.deepStrictEqual(detail.drill[detail.rows.findIndex(x => x[1] === 'beta blocker')].map(x => x.id), ['bOld']);
+});
