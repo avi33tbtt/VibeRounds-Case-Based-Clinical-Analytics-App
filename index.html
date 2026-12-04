@@ -74,6 +74,12 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
 @media (max-width: 600px), (pointer: coarse) { header #basketChip { min-height:44px; } }
 @media (max-width: 600px) { nav.tabs { flex-wrap:nowrap; overflow-x:auto; } nav.tabs button { flex:none; white-space:nowrap; } }
 @media (max-width: 600px) { header, main { padding-left:10px; padding-right:10px; } nav.tabs button { padding:10px 8px; } }
+/* U24: phone header. Title on its own row, status chips next, then Mode and the basket on one row. */
+@media (max-width: 600px) {
+  header { gap:6px 8px; padding:8px 10px; } header h1 { flex:1 0 100%; margin:0; }
+  header #dbBadge, header #userBadge, header #llmBadge { order:1; } header label.mode, header #basketChip { order:2; }
+  header label.mode { flex:1 1 55%; min-width:0; } header label.mode select { flex:1; min-width:0; } header #basketChip { flex:0 0 auto; }
+}
 </style>
 <style id="ui-fixes">
 /* U22 repeat: phone overflow and cramped controls found with real data. */
@@ -150,9 +156,10 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
     const el = id => document.getElementById(id);
     const box = el('guideBox'), hide = el('guideHide'), show = el('guideShow');
     if (!box || !hide || !show) return;
-    const setHidden = h => { box.classList.toggle('hidden', h); show.classList.toggle('hidden', !h); const f = h ? show : hide; if (f.focus) f.focus(); };
+    const setHidden = (h, quiet) => { box.classList.toggle('hidden', h); show.classList.toggle('hidden', !h); const f = h ? show : hide; if (!quiet && f.focus) f.focus(); };
     hide.addEventListener('click', () => setHidden(true));
     show.addEventListener('click', () => setHidden(false));
+    if (typeof matchMedia === 'function' && matchMedia('(max-width: 600px)').matches) setHidden(true, true);   // U24: start collapsed on phones
     for (const id of ['guideImport', 'guideExplorer', 'guideWorkspace', 'guideReport']) {
       const b = el(id);
       if (!b) continue;

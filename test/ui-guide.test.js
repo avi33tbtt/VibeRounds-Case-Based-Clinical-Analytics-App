@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const script = html.match(/<script id="ui-guide">([\s\S]*?)<\/script>/)[1];
 const GO = { guideImport: 'import', guideExplorer: 'explorer', guideWorkspace: 'workspace', guideReport: 'report' };
 
-function run(patients = 0) {
+function run(patients = 0, phone = false) {
   const mk = () => {
     const set = new Set(), e = { dataset: {}, listeners: {}, attrs: {}, textContent: '', firstChild: null, addEventListener(t, f) { e.listeners[t] = f; }, focus() {},
       setAttribute(k, v) { e.attrs[k] = v; }, removeAttribute(k) { delete e.attrs[k]; },
@@ -24,7 +24,7 @@ function run(patients = 0) {
   const on = {}, S = { basket: [], result: null };
   const document = { getElementById: id => els[id], addEventListener: (t, f) => { on[t] = f; },
     querySelector: sel => ({ click: () => calls.push(['click', sel]) }) };
-  vm.runInNewContext(script, { document, S, setTimeout: f => f(), api: async () => ({ overview: { Patients: patients } }), showTab: n => calls.push(['showTab', n]) });
+  vm.runInNewContext(script, { document, S, matchMedia: phone ? () => ({ matches: true }) : undefined, setTimeout: f => f(), api: async () => ({ overview: { Patients: patients } }), showTab: n => calls.push(['showTab', n]) });
   const ready = on.DOMContentLoaded();
   return { els, calls, on, S, ready };
 }
@@ -76,4 +76,19 @@ test('steps follow patients, basket, result and report', async () => {
   els.repView.firstChild = {}; els.tabBar.listeners.click();
   assert.deepStrictEqual(marks(els), ['done', 'done', 'done', 'done']);
   assert.strictEqual(els.guideCount.textContent, 'All steps done');
+});
+
+// U24: phone header and collapsed guide.
+test('the guide starts collapsed on phones and open on wide screens', () => {
+  const phone = run(0, true), wide = run();
+  assert.ok(phone.els.guideBox.classList.contains('hidden'));
+  assert.ok(!phone.els.guideShow.classList.contains('hidden'));
+  assert.ok(!wide.els.guideBox.classList.contains('hidden'));
+});
+
+test('on phones the title takes its own row and Mode sits beside the basket chip', () => {
+  const css = html.slice(html.indexOf('U24: phone header'), html.indexOf('</style>', html.indexOf('U24: phone header')));
+  assert.match(css, /max-width: 600px/);
+  assert.match(css, /header h1 \{ flex:1 0 100%/);
+  assert.match(css, /header label\.mode, header #basketChip \{ order:2/);
 });
