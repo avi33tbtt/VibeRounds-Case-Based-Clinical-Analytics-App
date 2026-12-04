@@ -45,7 +45,7 @@ test('V4: latest value, trend and days since the test; later and undated results
 });
 
 test('V1: written values are read, a negated mention is not', async () => {
-  const rows = { ob1: [{ patient_id: 'p1', label: 'hba1c 8.2 %', n: 1 }, { patient_id: 'p2', label: 'no hba1c 9', n: 1 }] };
+  const rows = { obv1: [{ patient_id: 'p1', label: 'hba1c 8.2 %', n: 1 }, { patient_id: 'p2', label: 'no hba1c 9', n: 1 }] };
   const r = await stub(rows).run(req({ mode: 'v1' }));
   assert.deepStrictEqual(r.sections[1].rows, [['p1', 8.2, '%', 1]]);
   assert.strictEqual(r.sections[0].rows[1].at(-1), 'not enough data in text');
@@ -226,7 +226,7 @@ test('htn-bp-control V2: counts, lowest and highest, shares counted separately; 
 });
 
 test('htn-bp-control V1: pairs and systolic / diastolic words are read from text, a negated mention is not', async () => {
-  const r = await stub({ dx1: [{ patient_id: 'p1', label: 'hypertension', n: 1 }], ob1: [{ patient_id: 'p1', label: 'BP 150/92', n: 2 }, { patient_id: 'p1', label: 'systolic 128', n: 1 }, { patient_id: 'p2', label: 'no bp 160/100', n: 1 }] }).run(bpReq({ mode: 'v1', params: { demoThresholds: true } }));
+  const r = await stub({ dx1: [{ patient_id: 'p1', label: 'hypertension', n: 1 }], obv1: [{ patient_id: 'p1', label: 'BP 150/92', n: 2 }, { patient_id: 'p1', label: 'systolic 128', n: 1 }, { patient_id: 'p2', label: 'no bp 160/100', n: 1 }] }).run(bpReq({ mode: 'v1', params: { demoThresholds: true } }));
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 1, 3, 128, 150, 92, 92, 'values written in text'], ['p2', 0, 0, null, null, null, null, 'not enough data in text']]);
   assert.deepStrictEqual(r.sections[1].rows, [['p1', 150, 92, 'no', 2]]);
 });

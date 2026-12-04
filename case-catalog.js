@@ -21,12 +21,14 @@ const hasCode = c => typeof c === 'string' && c.trim() !== '';
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const text = v => (v === null || v === undefined || v === '' ? null : String(v));
 
-function nameMap(kind) {                                          // code -> demo display name, one map per kind (code spaces differ)
+const DEMO_NAMES = require('./demo-names').NAMES;                  // row IR9: released names for codes the shared dictionary lacks
+function nameMap(kind, extra) {                                   // code -> demo display name, one map per kind (code spaces differ)
   const m = new Map();
   for (const d of Object.values(T[kind] || {})) if (d && d.code && d.display && !m.has(String(d.code))) m.set(String(d.code), d.display);
+  for (const [code, d] of Object.entries(extra || {})) if (!m.has(code)) m.set(code, d.name);   // the shared dictionary wins
   return m;
 }
-const NAMES = { dx: nameMap('CONDITIONS'), rx: nameMap('MEDICATIONS'), al: nameMap('ALLERGENS') };
+const NAMES = { dx: nameMap('CONDITIONS', DEMO_NAMES.dx), rx: nameMap('MEDICATIONS', DEMO_NAMES.rx), al: nameMap('ALLERGENS') };
 
 const SQL = {
   p:  "SELECT patient_id, gender, CASE WHEN birth_date IS NULL THEN NULL ELSE date_part('year', age(COALESCE($2::date, CURRENT_DATE), birth_date))::int END AS age_years FROM p ORDER BY patient_id",
@@ -920,7 +922,7 @@ const allergyDated = (p, ctx) => (ctx.mode === 'v5' ? allergyV5 : allergyV4)(p, 
 
 // D4a1: analytic 4 "Lab and vital trends", V2 only so far. Per test code, code system and unit: record counts and the lowest and highest stored number. Units are
 // never converted or merged. No dates (so no "last" value: that is V4, row D4a2) and no abnormal flag (row D4a5). A demo name only for a LOINC code or one with no system.
-const LAB_NAMES = nameMap('LABS');
+const LAB_NAMES = nameMap('LABS', DEMO_NAMES.ob);
 const SQL_OB2 = `SELECT patient_id, code, code_system, unit, COUNT(*)::int AS n, COUNT(value)::int AS n_num, MIN(value)::float8 AS lo, MAX(value)::float8 AS hi FROM ob GROUP BY patient_id, code, code_system, unit ORDER BY patient_id, code, code_system, unit LIMIT ${MAX_ROWS + 1}`;
 
 // D4a5: the abnormal flag exactly as the SOURCE stored it (first interpretation code, view column abnormal_flag, text option). Never computed from a value, range or threshold;
