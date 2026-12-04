@@ -1132,7 +1132,7 @@ const stateOf = (c, r) => (c && r ? 'condition and result' : c ? 'condition, no 
 const CTL_NOTE = ' Measures, goals and wording are a very short demo list (CD-8), not a clinician-reviewed quality measure; a condition or test outside it is not read, which says nothing about control. Only the single value of a record is read, and only in the dictionary unit (other units are counted, never converted). Control is never judged from one number alone.';
 function thrNote(on) {
   return on ? ` DEMO thresholds are ON (you asked for them): ${MEASURES.map(m => `${m.label.replace(/^[^:]*: /, '')} (goal met below ${m.goal}, poor at or above ${m.poor})`).join('; ')}. They are demo values, not reviewed.`
-    : ' Demo thresholds are OFF (CD-8): no value is compared with a goal and no control status is given. Send params.demoThresholds = true to switch the demo goals on.';
+    : ' Demo thresholds are OFF (CD-8): no value is compared with a goal and no control status is given. To switch the demo goals on, run with the demo thresholds setting on.';
 }
 const overviewOf = (ids, tally, extra) => ids.map(id => { const t = tally.get(id); return [id, t.both, t.condOnly, t.resOnly, ...extra(id)]; });
 const newTally = ids => new Map(ids.map(id => [id, { both: 0, condOnly: 0, resOnly: 0, other: 0, after: 0, undated: 0 }]));

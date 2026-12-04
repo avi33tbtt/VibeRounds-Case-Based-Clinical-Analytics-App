@@ -139,7 +139,7 @@ async function checkCases(ctx, notes) {
 }
 const thresholdNote = on => (on
   ? `DEMO thresholds are ON, clinician review needed: HbA1c bands ${THRESHOLDS.hba1cBands.map(b => b.label).join('; ')} (%).`
-  : 'Demo thresholds are OFF (CD-8): no value is put in a band. Send params.demoThresholds = true to show the demo HbA1c bands.');
+  : 'Demo thresholds are OFF (CD-8): no value is put in a band. To show the demo HbA1c bands, run with the demo thresholds setting on.');
 
 // ---- Analytic: dm2-hba1c-control ----
 const LIMIT = `LIMIT ${MAX_ROWS + 1}`;
@@ -298,7 +298,7 @@ function targetFor(age, advancedCkd) {
 }
 const treatmentThresholdNote = on => (on
   ? `DEMO thresholds are ON, clinician review needed: HbA1c target ${THRESHOLDS.target}% (${THRESHOLDS.targetRelaxed}% at age ${THRESHOLDS.relaxedAge}+ or with advanced CKD: ICD-10 N18.4-N18.6 or latest eGFR below ${THRESHOLDS.advancedCkdEgfr}); inertia = two consecutive results above target with no new class or drug / dose change up to ${THRESHOLDS.inertiaMaxDays} days after the second (${THRESHOLDS.inertiaMinDays} to ${THRESHOLDS.inertiaMaxDays - 1} days elapsed is "possible").`
-  : 'Demo thresholds are OFF (CD-8): no HbA1c target is set and inertia is not judged. Send params.demoThresholds = true to show them.');
+  : 'Demo thresholds are OFF (CD-8): no HbA1c target is set and inertia is not judged. To show them, run with the demo thresholds setting on.');
 
 const EGFR = T.LABS.egfr;
 Object.assign(SQL, {
@@ -329,7 +329,7 @@ async function treatV1(params, ctx) {
   return { sections: [
     section('overview', TREAT_TITLE, ['Case', 'Medication records', 'Glucose-lowering classes named', 'Metformin (first line)', 'CKD / HF / ASCVD named', 'SGLT2i or GLP1-RA where indicated', 'Data status'], overview),
     section('detail', 'Glucose-lowering classes named in text', ['Case', 'Class', 'Records'], detail)
-  ], notes: on ? [...notes, 'V1 sets no target: demoThresholds has no effect on this analytic in text mode.'] : notes };
+  ], notes: on ? [...notes, 'V1 sets no target: the demo thresholds setting has no effect on this analytic in text mode.'] : notes };
 }
 
 async function treatV2(params, ctx) {
@@ -348,7 +348,7 @@ async function treatV2(params, ctx) {
   return { sections: [
     section('overview', TREAT_TITLE, ['Case', 'Coded medication records', 'Medication records without a code', 'Glucose-lowering classes recorded', 'Metformin (first line)', 'CKD / HF / ASCVD coded', 'SGLT2i or GLP1-RA where indicated', 'Data status'], overview),
     section('detail', 'Glucose-lowering classes (no time order)', ['Case', 'Class', 'Records'], detail)
-  ], notes: on ? [...notes, 'V2 sets no target: demoThresholds has no effect on this analytic without dates.'] : notes };
+  ], notes: on ? [...notes, 'V2 sets no target: the demo thresholds setting has no effect on this analytic without dates.'] : notes };
 }
 
 async function treatV4(params, ctx) {
@@ -424,7 +424,7 @@ async function domainRows(ctx, sql, params, notes, what) {
 }
 const screenNote = on => (on
   ? `DEMO thresholds are ON, clinician review needed: each item is expected every ${THRESHOLDS.screenDays} days.`
-  : 'Demo thresholds are OFF (CD-8): nothing is called overdue. Send params.demoThresholds = true to apply the demo annual interval.');
+  : 'Demo thresholds are OFF (CD-8): nothing is called overdue. To apply the demo annual interval, run with the demo thresholds setting on.');
 const ITEM_NOTE = 'Items: UACR, eGFR, retinal exam, foot exam, lipid panel (any one of LDL, HDL, total cholesterol or triglycerides counts).';
 
 async function screenV1(params, ctx) {
@@ -445,7 +445,7 @@ async function screenV1(params, ctx) {
   return { sections: [
     section('overview', SCREEN_TITLE, ['Case', ...SCREENS.map(s => s.name), 'Items named', 'Data status'], overview),
     section('detail', 'Screening items named in text', ['Case', 'Item', 'Records', 'Status'], detail)
-  ], notes: on ? [...notes, 'V1 judges no interval: demoThresholds has no effect in text mode.'] : notes };
+  ], notes: on ? [...notes, 'V1 judges no interval: the demo thresholds setting has no effect in text mode.'] : notes };
 }
 
 // Row IR3d2: one timeline per case (first TIMELINE_CASES cases with a dated item), one lane per screening item with its last recorded date,
@@ -498,7 +498,7 @@ async function screenCoded(params, ctx, dated) {
   notes.unshift((!dated ? 'V2 uses codes only: no record dates are read, so nothing is judged overdue (V4 reads dates).'
     : asOf ? `V4 uses codes and record dates, cut at ${asOf}.` : 'V4 uses codes and record dates. No as-of date was given, so days since cannot be given.')
     + ` ${ITEM_NOTE} Demo codes only. "Never recorded" / "not recorded" means not found among coded records in this data: it may have been done elsewhere or stored without a code. A case with no coded lab (or procedure) records at all is "${NOT_ENOUGH}" for those items.`, screenNote(dated && on));
-  if (!dated && on) notes.push('V2 judges no interval: demoThresholds has no effect without dates.');
+  if (!dated && on) notes.push('V2 judges no interval: the demo thresholds setting has no effect without dates.');
   const sections = [
     section('overview', SCREEN_TITLE, ['Case', 'Coded type 2 diabetes records', ...SCREENS.map(s => s.name),
       !dated ? 'Items recorded' : on ? 'Items done within interval' : 'Items recorded', !dated ? 'Items not recorded' : on ? 'Items overdue or never' : 'Items never recorded',
@@ -526,7 +526,7 @@ const countWhere = (rows, test) => records(rows.filter(test));
 const isFlag = s => /^(contraindicated|possible|review|risk|flag)/.test(s);
 const safetyNote = on => (on
   ? `DEMO thresholds are ON, clinician review needed: metformin is contraindicated below eGFR ${THRESHOLDS.metforminStopEgfr} and needs a dose review below ${THRESHOLDS.metforminReviewEgfr}; hypoglycaemia risk = insulin or sulfonylurea with HbA1c below ${THRESHOLDS.hypoHba1c}% at age ${THRESHOLDS.hypoAge}+ or with CKD (CKD coded, or latest eGFR below ${THRESHOLDS.ckdEgfr}); a sulfonylurea with CKD is flagged.`
-  : 'Demo thresholds are OFF (CD-8): no safety check is judged. Send params.demoThresholds = true to show them.');
+  : 'Demo thresholds are OFF (CD-8): no safety check is judged. To show them, run with the demo thresholds setting on.');
 const SAFETY_ITEMS = 'Checks: metformin with low eGFR, hypoglycaemia risk (insulin or sulfonylurea with a low HbA1c in older age or CKD), sulfonylurea with CKD. A flag is a prompt to review, never an instruction to change treatment.';
 
 function metforminCheck(on, e, advancedCoded) {
@@ -553,7 +553,7 @@ async function safetyV1(params, ctx) {
   }
   notes.unshift(`V1 reads text only: drugs, CKD and hypoglycaemia are found by demo dictionary words; an eGFR counts only when a number is written straight after the word. ${SAFETY_ITEMS} No codes and no dates, so nothing is judged (V4 reads dates). A mention is not proof of current use.`, safetyNote(false));
   return { sections: [section('overview', SAFETY_TITLE, ['Case', 'Medication records', 'Metformin records naming it', 'Sulfonylurea records naming it', 'Insulin records naming it', 'Records naming CKD', 'Records naming hypoglycaemia', 'Lowest eGFR written', 'Data status'], overview)],
-    notes: on ? [...notes, 'V1 judges no safety check: demoThresholds has no effect in text mode.'] : notes };
+    notes: on ? [...notes, 'V1 judges no safety check: the demo thresholds setting has no effect in text mode.'] : notes };
 }
 
 async function safetyV2(params, ctx) {
@@ -695,7 +695,7 @@ const COMPL_TITLE = 'Type 2 diabetes: complications and cardiovascular protectio
 const COMPL_ITEMS = 'Items: CKD stage (by eGFR only), albuminuria category (by UACR), retinopathy, neuropathy, CAD, HF, stroke, obesity; statin, ACEi / ARB, SGLT2i / GLP1-RA, LDL goal and aspirin. A flag is a prompt to review, never an instruction to change treatment.';
 const complNote = on => (on
   ? `DEMO thresholds are ON, clinician review needed: CKD stage G1 90+, G2 60-89, G3a 45-59, G3b 30-44, G4 15-29, G5 below 15 (eGFR only: a stage needs a result persisting over 3 months and is not a diagnosis); albuminuria A1 below ${THRESHOLDS.albuminuriaA2}, A2 ${THRESHOLDS.albuminuriaA2}-${THRESHOLDS.albuminuriaA3}, A3 above ${THRESHOLDS.albuminuriaA3} mg/g; statin expected with ASCVD or at age ${THRESHOLDS.statinAgeMin}-${THRESHOLDS.statinAgeMax}; ACEi / ARB expected with hypertension coded or UACR at or above ${THRESHOLDS.albuminuriaA2}; SGLT2i or GLP1-RA expected with CKD (coded, or eGFR below ${THRESHOLDS.ckdEgfr}), HF or ASCVD; LDL goal below ${THRESHOLDS.ldlGoal} mg/dL (below ${THRESHOLDS.ldlGoalAscvd} with ASCVD); aspirin expected only with ASCVD (secondary prevention).`
-  : 'Demo thresholds are OFF (CD-8): no stage, category or gap is judged. Send params.demoThresholds = true to show them.');
+  : 'Demo thresholds are OFF (CD-8): no stage, category or gap is judged. To show them, run with the demo thresholds setting on.');
 function ckdStage(e) {
   if (e === undefined || e === null) return null;
   return e >= 90 ? 'G1' : e >= 60 ? 'G2' : e >= 45 ? 'G3a' : e >= 30 ? 'G3b' : e >= 15 ? 'G4' : 'G5';
@@ -744,7 +744,7 @@ async function complV1(params, ctx) {
   notes.unshift(`V1 reads text only: complications and drugs are found by demo dictionary words; an eGFR counts only when a number is written straight after the word. ${COMPL_ITEMS} No codes and no dates, so nothing is judged (V4 reads dates). A mention is not proof of a diagnosis or of current use.`, complNote(false));
   return { sections: [section('overview', COMPL_TITLE, ['Case', 'Complications named', 'Cardiovascular drugs named', 'Lowest eGFR written', 'Data status'], overview),
     section('detail', 'Complications and drugs named in text', ['Case', 'Kind', 'Name'], detail)],
-  notes: on ? [...notes, 'V1 judges nothing: demoThresholds has no effect in text mode.'] : notes };
+  notes: on ? [...notes, 'V1 judges nothing: the demo thresholds setting has no effect in text mode.'] : notes };
 }
 
 async function complV2(params, ctx) {
@@ -860,8 +860,8 @@ function timeToControl(pairs, goal) {
   return j < 0 ? 'not controlled yet' : daysBetween(pairs[i].d, pairs[j].d);
 }
 const bpNote = (on, goal) => (on
-  ? `DEMO thresholds are ON, clinician review needed: goal below ${goal} mmHg (systolic and diastolic both below it; choose with params.bpGoal = '130/80' or '140/90'); stage: normal below 120/80, elevated 120-129 and below 80, stage 1 130-139 or 80-89, stage 2 140+ or 90+, severe above ${THRESHOLDS.bpSevere.s}/${THRESHOLDS.bpSevere.d}.`
-  : 'Demo thresholds are OFF (CD-8): no stage, goal or share at goal is judged. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
+  ? `DEMO thresholds are ON, clinician review needed: goal below ${goal} mmHg (systolic and diastolic both below it; the blood pressure goal setting chooses 130/80 or 140/90); stage: normal below 120/80, elevated 120-129 and below 80, stage 1 130-139 or 80-89, stage 2 140+ or 90+, severe above ${THRESHOLDS.bpSevere.s}/${THRESHOLDS.bpSevere.d}.`
+  : 'Demo thresholds are OFF (CD-8): no stage, goal or share at goal is judged. To show them, run with the demo thresholds setting on (the blood pressure goal setting is optional).');
 const countHtn = rows => rows.filter(r => hasCondition(r, HTN)).reduce((a, r) => a + r.n, 0);
 
 // Charts of htn-bp-control (docs/REPORT-V2.md section 2): systolic and diastolic apart, each paired with the `detail` table.
@@ -972,7 +972,7 @@ const HTN_TITLE = 'Hypertension: treatment, resistance and inertia';
 const HTN_ITEMS = 'Classes read (demo list): ACE inhibitor, ARB, calcium channel blocker, thiazide, beta blocker, MRA, loop diuretic. Other antihypertensives are not read.';
 const htnTreatNote = (on, goal) => (on
   ? `DEMO thresholds are ON, clinician review needed: dual blockade = ACE inhibitor and ARB together; resistant = latest blood pressure not below ${goal} on ${THRESHOLDS.resistantClasses}+ classes including a diuretic (adherence, measurement and secondary causes are NOT checked); inertia = two consecutive readings not below goal with no new class or drug / dose change up to ${THRESHOLDS.inertiaMaxDays} days after the second (${THRESHOLDS.inertiaMinDays} to ${THRESHOLDS.inertiaMaxDays - 1} days elapsed is "possible").`
-  : 'Demo thresholds are OFF (CD-8): dual blockade, resistance and inertia are not judged. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
+  : 'Demo thresholds are OFF (CD-8): dual blockade, resistance and inertia are not judged. To show them, run with the demo thresholds setting on (the blood pressure goal setting is optional).');
 const dualRaas = set => set.has('acei') && set.has('arb');
 
 async function htnTreatV1(params, ctx) {
@@ -1065,7 +1065,7 @@ const HS_TITLE = 'Hypertension: monitoring and medication safety';
 const HS_ITEMS = 'Checks: potassium and creatinine (or eGFR) after an ACEi / ARB start, hyperkalaemia and eGFR fall after the start, thiazide with low sodium, beta blocker with asthma / COPD. A flag is a prompt to review, never an instruction to change treatment.';
 const hsNote = on => (on
   ? `DEMO thresholds are ON, clinician review needed: after the first ACEi / ARB record, potassium and creatinine (or eGFR) expected ${THRESHOLDS.raasMonitorMinDays} to ${THRESHOLDS.raasMonitorMaxDays} days later; potassium above ${THRESHOLDS.hyperK} mmol/L after the start is flagged; an eGFR fall of more than ${THRESHOLDS.egfrDropPct}% within ${THRESHOLDS.egfrDropDays} days of the start (from the last result on or before it) is flagged; a thiazide with latest sodium below ${THRESHOLDS.hypoNa} mmol/L is flagged; a beta blocker with asthma or COPD coded is flagged.`
-  : 'Demo thresholds are OFF (CD-8): no safety check is judged. Send params.demoThresholds = true to show them.');
+  : 'Demo thresholds are OFF (CD-8): no safety check is judged. To show them, run with the demo thresholds setting on.');
 const hasResp = rows => rows.some(r => RESP.some(c => hasCondition(r, c)));
 
 async function hsV1(params, ctx) {
@@ -1082,7 +1082,7 @@ async function hsV1(params, ctx) {
   }
   notes.unshift(`V1 reads text only: drugs and asthma / COPD are found by demo dictionary words; a lab counts only when a number is written straight after its word. ${HS_ITEMS} No codes and no dates, so nothing is judged (V4 reads dates).`, hsNote(false));
   return { sections: [section('overview', HS_TITLE, ['Case', 'ACEi records naming it', 'ARB records naming it', 'Thiazide records naming it', 'Beta blocker records naming it', 'Records naming asthma / COPD', 'Highest potassium written', 'Lowest sodium written', 'Lowest eGFR written', 'Data status'], overview)],
-    notes: on ? [...notes, 'V1 judges nothing: demoThresholds has no effect in text mode.'] : notes };
+    notes: on ? [...notes, 'V1 judges nothing: the demo thresholds setting has no effect in text mode.'] : notes };
 }
 
 async function hsV2(params, ctx) {
@@ -1194,7 +1194,7 @@ const RF_TITLE = 'Hypertension: target organ, risk factors and follow-up';
 const RF_ITEMS = 'Items: CKD, LVH, HF, stroke, CAD, AF; eGFR and UACR; latest LDL and BMI; smoking-status records (the category is not available in the case view, only that a record exists); follow-up. No risk score is computed.';
 const rfNote = (on, goal) => (on
   ? `DEMO thresholds are ON, clinician review needed: CKD stage by eGFR only (G1 90+, G2 60-89, G3a 45-59, G3b 30-44, G4 15-29, G5 below 15, not a diagnosis); albuminuria A1 below ${THRESHOLDS.albuminuriaA2}, A2 ${THRESHOLDS.albuminuriaA2}-${THRESHOLDS.albuminuriaA3}, A3 above ${THRESHOLDS.albuminuriaA3} mg/g; obesity = coded or BMI ${THRESHOLDS.obeseBmi}+; next BP expected within ${THRESHOLDS.followupDaysAtGoal} days of a reading below ${goal} and within ${THRESHOLDS.followupDaysAbove} days of one not below it.`
-  : 'Demo thresholds are OFF (CD-8): no stage, category, obesity or follow-up judgement. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
+  : 'Demo thresholds are OFF (CD-8): no stage, category, obesity or follow-up judgement. To show them, run with the demo thresholds setting on (the blood pressure goal setting is optional).');
 
 async function rfV1(params, ctx) {
   const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
@@ -1211,7 +1211,7 @@ async function rfV1(params, ctx) {
   }
   notes.unshift(`V1 reads text only: findings are found by demo dictionary words; a lab counts only when a number is written straight after its word. ${RF_ITEMS} No codes and no dates, so nothing is judged and follow-up is not assessed (V4 reads dates).`, rfNote(false, goal));
   return { sections: [section('overview', RF_TITLE, ['Case', 'Target-organ findings named', 'Lowest eGFR written', 'Highest UACR written', 'Highest LDL written', 'Highest BMI written', 'Records naming smoking', 'Data status'], overview)],
-    notes: on ? [...notes, 'V1 judges nothing: demoThresholds has no effect in text mode.'] : notes };
+    notes: on ? [...notes, 'V1 judges nothing: the demo thresholds setting has no effect in text mode.'] : notes };
 }
 
 async function rfV2(params, ctx) {
@@ -1282,7 +1282,7 @@ const BU_TITLE = 'Type 2 diabetes with hypertension: cardiometabolic bundle';
 const BU_ITEMS = 'ABCS: A = HbA1c at or below the individual target, B = blood pressure below goal, C = statin recorded when expected (LDL shown), S = smoking (only whether a status record exists: the category is not readable). Renal-cardiac: ACEi / ARB with albuminuria, SGLT2 inhibitor with CKD or HF. A gap is a prompt to review, never an instruction to change treatment.';
 const buNote = (on, goal) => (on
   ? `DEMO thresholds are ON, clinician review needed: HbA1c target ${THRESHOLDS.target}% (${THRESHOLDS.targetRelaxed}% at age ${THRESHOLDS.relaxedAge}+ or advanced CKD); BP goal below ${goal} mmHg; statin expected with ASCVD or at age ${THRESHOLDS.statinAgeMin}-${THRESHOLDS.statinAgeMax}; albuminuria = UACR ${THRESHOLDS.albuminuriaA2}+ mg/g; CKD = coded or eGFR below ${THRESHOLDS.ckdEgfr}. "All goals met" needs A, B and C all met. Gap order: uncontrolled both, no recent HbA1c or BP, HbA1c above target, BP above goal, ACEi / ARB with albuminuria, SGLT2i with CKD or HF, statin, no recent UACR. "Recent" = within ${THRESHOLDS.screenDays} days.`
-  : 'Demo thresholds are OFF (CD-8): no goal, flag or gap is judged. Send params.demoThresholds = true to show them (optionally params.bpGoal).');
+  : 'Demo thresholds are OFF (CD-8): no goal, flag or gap is judged. To show them, run with the demo thresholds setting on (the blood pressure goal setting is optional).');
 // Rows of one query by case; null for a case after a row-limit cut (not read).
 function readByCase(rows, notes, what) {
   const cut = rows.length > MAX_ROWS, by = group(capRows(rows, notes, what)), done = new Set([...by.keys()].slice(0, -1));
@@ -1307,7 +1307,7 @@ async function buV1(params, ctx) {
   }
   notes.unshift(`V1 reads text only (demo dictionary words). ${BU_ITEMS} No codes, numbers or dates are read for goals, so the bundle is not judged (V4 reads dates).`, buNote(false, bpGoalOf(params)));
   return { sections: [section('overview', BU_TITLE, ['Case', 'Records naming diabetes', 'Records naming hypertension', 'Statin records naming it', 'ACEi / ARB records naming it', 'SGLT2i records naming it', 'Data status'], overview)],
-    notes: on ? [...notes, 'V1 judges nothing: demoThresholds has no effect in text mode.'] : notes };
+    notes: on ? [...notes, 'V1 judges nothing: the demo thresholds setting has no effect in text mode.'] : notes };
 }
 
 async function buV2(params, ctx) {
