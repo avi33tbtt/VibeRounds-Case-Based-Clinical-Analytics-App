@@ -57,7 +57,7 @@ test('V2: bars count records per whole percentage point, empty steps kept, no da
 test('V2: no HbA1c results, or a span over 40 steps, gives no chart; V1 never has one', async () => {
   assert.strictEqual(chartOf(await stub({ ob2: [] }).run(req())), undefined);
   assert.strictEqual(chartOf(await stub({ ob2: [ob(1), ob(100)] }).run(req())), undefined);
-  assert.strictEqual(chartOf(await stub({ ob1: [{ patient_id: 'p1', label: 'hba1c 8.2 %', n: 1 }] }).run(req({ mode: 'v1' }))), undefined);
+  assert.strictEqual(chartOf(await stub({ obv1: [{ patient_id: 'p1', label: 'hba1c 8.2 %', n: 1 }] }).run(req({ mode: 'v1' }))), undefined);
 });
 
 const base = over => ({ provider: 'p', runId: 'r', mode: 'v4', scope: { cases: ['c1'], asOf: null }, notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null },

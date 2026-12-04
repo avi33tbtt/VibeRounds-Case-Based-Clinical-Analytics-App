@@ -57,5 +57,5 @@ test('V2: only one kind present gives one chart; none gives none; V1 never has a
   assert.deepStrictEqual(charts(await stub({ bp2: [sbp(130)] }).run(req())).map(c => c.id), ['detail-chart-systolic']);
   assert.deepStrictEqual(charts(await stub({ bp2: [] }).run(req())), []);
   assert.deepStrictEqual(charts(await stub({ bp2: [sbp(10), sbp(900)] }).run(req())), []);
-  assert.deepStrictEqual(charts(await stub({ ob1: [{ patient_id: 'p1', label: 'bp 150/90', n: 1 }] }).run(req({ mode: 'v1' }))), []);
+  assert.deepStrictEqual(charts(await stub({ obv1: [{ patient_id: 'p1', label: 'bp 150/90', n: 1 }] }).run(req({ mode: 'v1' }))), []);
 });

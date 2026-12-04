@@ -148,6 +148,9 @@ const HBA1C_IN = `code = '${LAB.hba1c.code}'`;      // dictionary constant only
 const SQL = {
   dx1: labelSql('dx'),
   ob1: labelSql('ob'),
+  // Row IR11b: lab label for the V1 readers of HbA1c and blood pressure. A coded lab record has a display with no number, and its narrative holds the
+  // value ("Hemoglobin A1c: 7.4 %"), so the narrative is read first and the display only when there is none.
+  obv1: `SELECT patient_id, COALESCE(NULLIF(left(btrim(note), 120), ''), NULLIF(btrim(display), '')) AS label, COUNT(*)::int AS n FROM ob GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
   dx2: `SELECT patient_id, code, code_system, COUNT(*)::int AS n FROM dx GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 ${LIMIT}`,
   ob2: `SELECT patient_id, code, code_system, unit, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${HBA1C_IN} GROUP BY patient_id, code, code_system, unit, value ORDER BY patient_id, value, unit ${LIMIT}`,
   dx4: `SELECT patient_id, code, code_system, COUNT(*)::int AS n FROM dx WHERE onset_date IS NULL OR $2::date IS NULL OR onset_date::date <= $2::date GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 ${LIMIT}`,
@@ -160,7 +163,7 @@ const countDx = rows => rows.filter(r => hasCondition(r, CONDITION.dm2)).reduce(
 
 async function hba1cV1(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
-  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.obv1), notes, 'lab'));
   const overview = [], detail = [];
   for (const id of ctx.cases) {
     const c = (dx.get(id) || []).filter(r => mention(r.label, CONDITION.dm2.terms) !== null).reduce((a, r) => a + r.n, 0);
@@ -173,7 +176,7 @@ async function hba1cV1(params, ctx) {
     }
     overview.push([id, c, named, values.length, values.length ? Math.min(...values) : null, values.length ? Math.max(...values) : null, other, values.length ? 'values written in text' : 'not enough data in text']);
   }
-  notes.unshift('V1 reads text only: diabetes and HbA1c are found by demo dictionary words, and a number counts only when written straight after the test word (a number without a unit is assumed to be %). No codes and no dates, so there is no latest value, trend or days since the last test.', thresholdNote(on));
+  notes.unshift('V1 reads text only (the display name, and for a coded lab record its narrative, where the value is written): diabetes and HbA1c are found by demo dictionary words, and a number counts only when written straight after the test word (a number without a unit is assumed to be %). No codes and no dates, so there is no latest value, trend or days since the last test.', thresholdNote(on));
   return { sections: [
     section('overview', TITLE, ['Case', 'Records naming diabetes', 'Records naming HbA1c', 'Distinct written values', 'Lowest written', 'Highest written', 'Records in another unit (not read)', 'Data status'], overview),
     section('detail', 'HbA1c values written in text (no time order)', ['Case', 'Value', 'Unit (as written)', ...(on ? ['Band (demo)'] : []), 'Records'], detail)
@@ -870,7 +873,7 @@ const bpChart = (kind, chart, series) => ({ id: `detail-chart-${kind}`, title: `
 
 async function bpV1(params, ctx) {
   const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
-  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
+  const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.obv1), notes, 'lab'));
   const overview = [], detail = [];
   for (const id of ctx.cases) {
     const sys = [], dia = []; let named = 0;
@@ -880,7 +883,8 @@ async function bpV1(params, ctx) {
         named += r.n; const m = /^[\s:=-]*(?:(?:is|was|of|at)\s+)*(\d{2,3})\s*\/\s*(\d{2,3})(?!\d)/.exec(pair);
         if (m) { sys.push(Number(m[1])); dia.push(Number(m[2])); detail.push([id, Number(m[1]), Number(m[2]), ...(on ? [atBpGoal(Number(m[1]), Number(m[2]), goal) ? 'yes' : 'no'] : []), r.n]); continue; }
       }
-      const s = mention(r.label, SBP.terms), d = mention(r.label, DBP.terms), ws = s === null ? null : writtenValue(s), wd = d === null ? null : writtenValue(d);
+      const skipBp = a => (a === null ? null : a.replace(/^\s*(?:blood pressure|bp)\b/i, ''));   // IR11b: "Systolic blood pressure: 150"
+      const s = skipBp(mention(r.label, SBP.terms)), d = skipBp(mention(r.label, DBP.terms)), ws = s === null ? null : writtenValue(s), wd = d === null ? null : writtenValue(d);
       if (s !== null || d !== null) named += r.n;
       if (ws && !ws.unit) sys.push(ws.value); if (wd && !wd.unit) dia.push(wd.value);
     }

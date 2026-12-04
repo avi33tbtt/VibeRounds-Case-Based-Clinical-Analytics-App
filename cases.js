@@ -16,7 +16,7 @@
 const C = require('./case-scope');
 const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
 const MAX_NAME = 255, MAX_CTX_BYTES = 8192, MAX_SETS = 200, MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];
-const CTX_KEYS = ['reason', 'focusConcepts', 'indexEvent', 'window', 'asOf', 'mode'];
+const CTX_KEYS = ['reason', 'focusConcepts', 'indexEvent', 'window', 'asOf', 'mode', 'demoThresholds', 'bpGoal'];
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const parseId = v => (typeof v === 'string' && /^\d{1,9}$/.test(v) && Number(v) > 0 ? Number(v) : null);
 
@@ -48,6 +48,9 @@ function parseContext(v) {
     else if (typeof v.asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.asOf) && new Date(v.asOf + 'T00:00:00Z').toISOString().slice(0, 10) === v.asOf) out.asOf = v.asOf;
     else return { error: 'context.asOf must be a date like 2026-01-31, or null.' };
   }
+  // Row IR10a: the demo thresholds setting (off unless exactly true) and the blood pressure goal setting. Stored with the case context; templates pass them to every step.
+  if (v.demoThresholds !== undefined) { if (typeof v.demoThresholds !== 'boolean') return { error: 'context.demoThresholds must be true or false.' }; out.demoThresholds = v.demoThresholds; }
+  if (v.bpGoal !== undefined) { if (v.bpGoal === null) out.bpGoal = null; else if (typeof v.bpGoal === 'string' && /^[A-Za-z0-9_/-]{1,20}$/.test(v.bpGoal)) out.bpGoal = v.bpGoal; else return { error: 'context.bpGoal must be a short name such as the goal list offers, or null.' }; }
   if (v.mode !== undefined) { if (!MODES.includes(v.mode)) return { error: `context.mode must be one of ${MODES.join(', ')}.` }; out.mode = v.mode; }
   if (Buffer.byteLength(JSON.stringify(out)) > MAX_CTX_BYTES) return { error: 'context is too large.' };
   return { context: out };
