@@ -484,7 +484,7 @@ var uiBusy = (function () {
     if (!file) { say('Choose a file.', true); return; }
     if (!batch) { say('Enter a batch name.', true); return; }
     if (!pw) { say('Enter the import password.', true); return; }
-    $('impResult').textContent = '';
+    $('impResult').textContent = ''; $('impResult').className = 'muted';
     try {
       say('Reading file...');
       const parsed = parseFhirText(await file.text(), file.name);
@@ -548,6 +548,7 @@ var uiBusy = (function () {
       const c = r.imported || {};
       say(r.message || 'Imported.', false, true);
       $('impResult').textContent = `Batch ${r.batchSuffix}: ` + Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ');
+      $('impResult').className = 'muted';
       held = null; $('synInfo').textContent = '';
     } catch (e) { say(e.message, true); }
     $('impPw').value = ''; gate();
@@ -563,7 +564,11 @@ var uiBusy = (function () {
     try {
       await demoPack();
       if (held) await importHeld();
+      const ok = $('synMsg').className === 'chip ok';
       note($('synMsg').textContent, $('synMsg').className);
+      // U25: the result is shown once, beside the button; the generator line and the counts line stay quiet.
+      $('synMsg').textContent = ''; $('synMsg').className = 'muted';
+      if (ok) $('impResult').className = 'hidden';
     } finally { loading = false; $('demoLoad').disabled = false; }
   }
   document.addEventListener('DOMContentLoaded', () => {
@@ -605,7 +610,7 @@ var uiBusy = (function () {
         if (j.status !== 'running') {
           jobId = null;
           say(j.message || j.status, j.status === 'error');
-          if (j.status === 'done') $('impResult').textContent = `Batch ${j.batchSuffix || j.batchId}: ${j.imported} resources from ${j.server || 'the server'}`;
+          if (j.status === 'done') { $('impResult').className = 'muted'; $('impResult').textContent = `Batch ${j.batchSuffix || j.batchId}: ${j.imported} resources from ${j.server || 'the server'}`; }
           break;
         }
       } catch (e) { jobId = null; say(e.message, true); break; }

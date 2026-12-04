@@ -45,6 +45,8 @@ test('generates the demo pack, then imports it with the attestation and password
   assert.strictEqual(calls[1][1].headers['x-import-password'], 'pw');
   assert.strictEqual(calls[1][1].body.attested, true);
   assert.strictEqual($('demoMsg').textContent, 'Done');
+  assert.strictEqual($('synMsg').textContent, '', 'the same text is not shown twice');
+  assert.strictEqual($('impResult').className, 'hidden', 'the counts line is not shown beside it');
   assert.strictEqual($('impPw').value, '');
   assert.strictEqual($('demoLoad').disabled, false);
 });
@@ -55,5 +57,19 @@ test('an import failure is shown next to the button', async () => {
   await click();
   assert.strictEqual($('demoMsg').textContent, 'Wrong import password.');
   assert.strictEqual($('demoMsg').className, 'chip bad');
+  assert.strictEqual($('synMsg').textContent, '');
   assert.strictEqual($('demoLoad').disabled, false);
+});
+
+test('U25: a normal import after the demo shows its counts line again', async () => {
+  const { $, click } = await boot();
+  fill($);
+  await click();
+  assert.strictEqual($('impResult').className, 'hidden');
+  await $('synDemo').listeners.click();
+  fill($);
+  await $('synImp').listeners.click();
+  assert.strictEqual($('impResult').className, 'muted');
+  assert.match($('impResult').textContent, /^Batch demo: patients 6/);
+  assert.strictEqual($('synMsg').textContent, 'Done');
 });
