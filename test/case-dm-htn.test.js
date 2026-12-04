@@ -79,7 +79,7 @@ test('dm2-treatment V4: inertia without a change, none with one; no target unles
   const old = await run({ ...base, pt4: [{ patient_id: 'p1', birth: '1940-01-01' }], ob4: [ob(7.5, { d: '2024-01-01' }), ob(7.8, { d: '2024-04-01' })] });
   assert.strictEqual(col(old, 'HbA1c target (%, demo)'), 8); assert.strictEqual(col(old, 'Inertia now (demo)'), 'last two results not both above target');
   assert.strictEqual(col(await run({ ...base, rx4: [] }), 'Inertia now (demo)'), D.NOT_ENOUGH);
-  const off = await run(base, {}); assert.ok(!off.sections[0].cols.includes('Inertia now (demo)')); assert.strictEqual(off.sections.length, 2);
+  const off = await run(base, {}); assert.ok(!off.sections[0].cols.includes('Inertia now (demo)')); assert.strictEqual(off.sections.filter(s => s.kind !== 'timeline').length, 2);
 });
 
 test('dm2-treatment V1: drug names are read from text, a negated mention is not', async () => {
@@ -258,7 +258,7 @@ test('htn-treatment V4: resistant hypertension and inertia; a drug change within
   const changed = await run({ ...base, rx4: [...base.rx4, drug('866427', '2024-04-15')] }); assert.strictEqual(col4(changed, 'Inertia now (demo)'), 'change recorded');
   const two = await run({ ...base, rx4: base.rx4.slice(0, 2) }); assert.strictEqual(col4(two, 'Resistant hypertension (demo)'), 'no (fewer than 3 classes)');
   const dual = await run({ ...base, rx4: [...base.rx4, drug('979492', '2022-01-01')] }); assert.strictEqual(col4(dual, 'Dual RAAS blockade (demo)'), 'flag: ACEi and ARB together, review');
-  const off = await run(base, {}); assert.ok(!off.sections[0].cols.some(c => /demo/.test(c))); assert.strictEqual(off.sections.length, 2);
+  const off = await run(base, {}); assert.ok(!off.sections[0].cols.some(c => /demo/.test(c))); assert.strictEqual(off.sections.filter(s => s.kind !== 'timeline').length, 2);
 });
 
 test('htn-treatment V1: drug names are read from text, a negated mention is not', async () => {
