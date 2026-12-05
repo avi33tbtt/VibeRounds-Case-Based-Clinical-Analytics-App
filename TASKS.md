@@ -32,7 +32,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [ ] **A7** Fix tests (replace stub-gateway tests with browser-client tests), update README, DECISIONS, docs, About tab.
   - [x] A7a `e2e-case.js` (browser stand-in), `scaffold`, `permissions` tests
   - [x] A7b rewrite the stub-based tests: `llm`, `llm-query`, `llm-recommend`, `enrichment-propose*`, `drill-llm`
-  - [ ] A7c rewrite the stub-based route tests: `llm-ask/summary/insights/nextsteps/query/recommend/explore*/failclosed-route`
+  - [x] A7c rewrite the stub-based route tests: `llm-ask/summary/insights/nextsteps/query/recommend/explore*/failclosed-route`
   - [ ] A7d README, DECISIONS, `docs/SECURITY-REVIEW.md`, `docs/PLAN_REFERENCE.md`, About tab
 
 ## Group B: Knowledge graph on Patient Data Explorer
@@ -82,3 +82,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | A6 | done | A6-changed-files.zip | llm-stub.js, llm-send.js, test/llm-stub.test.js, test/llm-send.test.js, test/llm-settings-route.test.js, test/llm-settings-ui.test.js. Note: `e2e-case.js` and about 17 tests still use the stub or `createClient` and are fixed in A7. Start-up now deletes the `openrouter_*` rows from `app_settings` |
 | A7a | done | A7a-changed-files.zip | none. `test/llm-routes.test.js` still passes dummy `OPENROUTER_*` env values on purpose (it checks they never leak) |
 | A7b | done | A7b-changed-files.zip | none. Also removed `generateQuery` and `planQuery` from `llm-query.js` (unused leftovers) and restored the `batch` size check in `prepareProposals`. `test/drill-llm.test.js` D10c fails on the original repo too (vm cross-realm `deepStrictEqual`), not touched |
+| A7c | done | A7c-changed-files.zip | none. The 11 route tests only used the stub as a decoy, so it was removed. `vendor-pin.json` records the A6 edit to `security.js` (`--accept-local`). Other failing files (`case-compare-ui`, `first-run-cases`, `import-sources`, `llm-evidence`, `output-ui`, `ui-drill`, `drill-llm` D10c) fail on the original repo too |

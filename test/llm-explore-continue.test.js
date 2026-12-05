@@ -2,9 +2,8 @@
 // Checks for row F6a4: one explorer round sent in the real server. No model is called (TASKS.md A4): the stub only proves it; replies are posted back by the test. The F0 stub and the database a stub pool.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createStub } = require('../llm-stub');
 
-const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
+const ON = { LLM_CASE_DATA_ENABLED: 'true' };
 const CHECK = '/api/llm/explore/check', START = '/api/llm/explore/start', GO = '/api/llm/explore/continue', PRE = '/api/llm/case/preview';
 const DETAIL = { conditions: [], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
 const table = rows => ({ id: 't', title: 'Problems', kind: 'table', cols: ['patient_id', 'code'], rows });
@@ -23,14 +22,14 @@ function stubPool() {
   }, connect: async () => { throw new Error('no db'); } };
 }
 async function start(t, env = ON, { consent = true } = {}) {
-  const S = require('../server'), stub = await createStub(), pool = stubPool(), audit = [], quiet = { log() {}, warn() {}, error() {} };
-  const app = S.createApp({ pool, readonlyPool: pool, llmFetch: stub.fetch, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const S = require('../server'), pool = stubPool(), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
-  t.after(async () => { await new Promise(r => srv.close(r)); await stub.close(); });
+  t.after(async () => { await new Promise(r => srv.close(r)); });
   const call = async (path, body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'vr_session=real-tok' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
   if (consent) await call('/api/llm/consent', { attested: true, version: 'DISC-1' });
   const preview = async (feature = 'case-summary') => (await call('/api/llm/case/preview', { case: 'batch:demo/pat-77', feature, mode: 'v2' })).json;
-  return { call, audit, stub, preview };
+  return { call, audit, preview };
 }
 
 const FAKE = 'a'.repeat(32);
@@ -48,7 +47,6 @@ test('only the preview of this exploration is released', async t => {
   assert.strictEqual((await s.go(FAKE)).status, 409);
   assert.strictEqual((await s.go(await s.preview(other))).status, 409);
   assert.strictEqual((await s.go(await s.preview(), FAKE)).status, 404);
-  assert.strictEqual(s.stub.calls.length, 0);
 });
 
 test('a round releases the preview once; an analytic step is not repeated; an SQL step pauses and nothing is run', async t => {
@@ -64,7 +62,6 @@ test('a round releases the preview once; an analytic step is not repeated; an SQ
   assert.strictEqual((await s.call(PRE, { feature: 'explorer', exploreId: s.id, mode: 'v2', result: RESULT() })).status, 409);
   await new Promise(x => setTimeout(x, 100));
   assert.strictEqual(s.audit.filter(e => e.action === 'llm.case_data_sent').length, 2); assert.doesNotMatch(JSON.stringify(s.audit), /Sent row|SELECT code|pat-7/);
-  assert.strictEqual(s.stub.calls.length, 0);
 });
 
 test('an unreadable reply or a reported failure uses the round and hides the model text', async t => {
