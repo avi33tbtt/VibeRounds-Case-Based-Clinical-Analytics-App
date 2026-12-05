@@ -65,3 +65,56 @@ test('every analytic runs on PostgreSQL, drill lists match rows, and every refer
     await new Promise(r => srv.close(r)); await pool.end();
   }
 });
+
+// IMPROVE_PLAN D11e: the enriched drill on a real database. Two uncoded conditions are added to the test's batch: one text has an approved decision, one a rejected one.
+const ENRICHED = ['case-snapshot', 'problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends', 'chronic-control', 'care-gaps'];
+const OK_TEXT = 'zz drill test approved text', NO_TEXT = 'zz drill test rejected text';
+
+test('V3 and V5 run on PostgreSQL; enriched lists match rows and resolve with enriched: true; a rejected decision finds nothing', { skip }, async () => {
+  const pool = new Pool({ connectionString: DB });
+  await wipe(pool);
+  const app = S.createApp({ pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: PW }, logger: quiet, auditStore: { async init() {}, async append() {} } });
+  const srv = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const call = async (method, path, body) => { const res = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-import-password': PW }, body: body && JSON.stringify(body) }); return { status: res.status, json: await res.json().catch(() => null) }; };
+  const problems = [];
+  try {
+    assert.strictEqual((await call('POST', '/api/init-schema', {})).status, 200);
+    const pack = buildDemoPack(), keys = pack.cases.map(c => `batch:dbx/${c.patientId}`);
+    const sample = pack.bundle.entry.map(e => e.resource).find(r => r.resourceType === 'Condition' && r.subject);
+    const extra = [['zz-drill-ok', OK_TEXT], ['zz-drill-no', NO_TEXT]].map(([id, text]) => ({ resource: { resourceType: 'Condition', id, subject: sample.subject, code: { text }, onsetDateTime: '2024-02-01', recordedDate: '2024-02-01' } }));
+    const imp = await call('POST', '/api/import-fhir', { attested: true, batchId: 'dbx', bundle: { ...pack.bundle, entry: [...pack.bundle.entry, ...extra] } });
+    assert.strictEqual(imp.status, 200, JSON.stringify(imp.json));
+    for (const [text, status] of [[OK_TEXT, 'approved'], [NO_TEXT, 'rejected']]) await pool.query("INSERT INTO code_enrichment (domain, text_key, system, code, display, assertion, status, reviewed_by, reviewed_at) VALUES ('dx', $1, 'http://snomed.info/sct', '44054006', 'Diabetes mellitus type 2', 'confirmed', $2, 'drill-test', NOW())", [text, status]);
+    const cat = await call('GET', '/api/case-analytics/catalog'); assert.strictEqual(cat.status, 200);
+    const seen = new Set();
+    for (const a of cat.json.analytics.filter(x => ENRICHED.includes(x.id))) for (const mode of a.modes.filter(m => m === 'v3' || m === 'v5')) {
+      const tag = `${a.id} ${mode}`;
+      const r = await call('POST', '/api/case-analytics/run', { id: a.id, mode, cases: keys, context: { asOf: ASOF }, args: {} });
+      if (r.status !== 200) { problems.push(`${tag}: HTTP ${r.status} ${JSON.stringify(r.json).slice(0, 160)}`); continue; }
+      const res = r.json.result, v = validateResult(res); if (!v.ok) problems.push(`${tag}: ${v.errors.slice(0, 3).join('; ')}`);
+      const all = new Map();
+      for (const s of res.sections || []) if (s.enriched) {
+        if (s.enriched.length !== s.rows.length) problems.push(`${tag} / ${s.id}: enriched has ${s.enriched.length} lists for ${s.rows.length} rows`);
+        for (const x of s.enriched.flat()) all.set(x.resource + '/' + x.id, x);
+      }
+      if (all.has('Condition/zz-drill-no')) problems.push(`${tag}: the rejected record is listed as enriched`);
+      const list = [...all.values()]; for (const k of all.keys()) seen.add(k);
+      for (let i = 0; i < list.length; i += MAX_REFS) {
+        const chunk = list.slice(i, i + MAX_REFS), d = await call('POST', '/api/case-drill', { cases: keys, mode, enriched: true, context: { asOf: ASOF }, refs: chunk });
+        if (d.status !== 200) { problems.push(`${tag}: enriched drill HTTP ${d.status} ${JSON.stringify(d.json).slice(0, 160)}`); continue; }
+        if (d.json.result.found !== chunk.length) problems.push(`${tag}: ${d.json.result.found} of ${chunk.length} enriched references resolved; notes: ${d.json.result.notes.join(' ')}`);
+      }
+    }
+    assert.ok(seen.has('Condition/zz-drill-ok'), 'the approved record is in no enriched list');
+    for (const mode of ['v3', 'v5']) {
+      const d = await call('POST', '/api/case-drill', { cases: keys, mode, enriched: true, context: { asOf: ASOF }, refs: [{ resource: 'Condition', id: 'zz-drill-no' }] });
+      assert.strictEqual(d.status, 200, JSON.stringify(d.json)); assert.strictEqual(d.json.result.rows.length, 0);
+    }
+    assert.deepStrictEqual(problems, []);
+  } finally {
+    await pool.query('DELETE FROM code_enrichment WHERE text_key = ANY($1::text[])', [[OK_TEXT, NO_TEXT]]).catch(() => {});
+    await call('DELETE', '/api/batches/dbx').catch(() => {});
+    await new Promise(r => srv.close(r)); await pool.end();
+  }
+});
