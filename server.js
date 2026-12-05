@@ -86,12 +86,14 @@ const SCHEMA_SQL = `
 -- Base FHIR tables (the per-batch tables fhir_*_<batch> have exactly this shape)
 ${FHIR_TABLES.map(t => tableDdl(t, '') + '\n' + indexDdl(t, '')).join('\n')}
 
--- App settings (OpenRouter key and model; plain text, fine for a local demo only)
+-- App settings (shape shared with the cohort app; the server holds no AI key, see the DELETE below)
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
   value TEXT,
   updated_at TIMESTAMP DEFAULT NOW()
 );
+-- A6: an AI key or model saved on the server by an older version is removed at start-up (the browser now holds them)
+DELETE FROM app_settings WHERE key IN ('openrouter_api_key', 'openrouter_model');
 
 -- Code enrichment (V3 / V5): one decision per (domain, text_key), global across batches. Strings and codes only, no patient data.
 CREATE TABLE IF NOT EXISTS code_enrichment (
@@ -303,7 +305,7 @@ function makePool(env = process.env) {
   });
 }
 
-function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null, readonlyPool = null, port = null, llmFetch = null } = {}) {
+function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null, readonlyPool = null, port = null } = {}) {
   if (!pool) throw new Error('createApp needs a pool');
   const app = express();
   const IMPORT_TOKEN = crypto.randomBytes(32).toString('hex');   // for the future FHIR connector, which imports over loopback
@@ -617,8 +619,8 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // LLM consent API (rows F2a1, F2a2): status and consent; `requireCaseData` (llm-routes.js) is the gate for every case-data LLM route added later.
   // The master switch LLM_CASE_DATA_ENABLED is read from the same env as the rest of the app; audited by the llm.consent rule and the data.view rule in security.js
   // Row F2c3 adds POST /api/llm/case/preview: the case record comes from the Explorer loader (read-only pool); the route builds and keeps a preview and sends nothing.
-  // Row F3b3 adds POST /api/llm/query/plan (question and column names only; audited as llm.query_request). `llmFetch` is for tests (the stub gateway).
-  require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key), client: require('./llm').createClient({ fetchImpl: llmFetch || undefined }) });
+  // Row F3b3 adds POST /api/llm/query/plan (question and column names only; audited as llm.query_request).
+  require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key) });
 
   // Page script for imports (IMPROVE_PLAN T02): plain parsing code, no data
   for (const f of ['import-core.js', 'import-ui.js', 'llm-browser.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));
