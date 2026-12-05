@@ -25,16 +25,18 @@ function diffTable(a, b) {
   const keyOf = row => keyCols.map(c => row[cols.indexOf(c)]);
   const repeats = rows => new Set(rows.map(r => text(keyOf(r)))).size !== rows.length;
   if (!single && (repeats(ra) || repeats(rb))) keyCols = cols.slice();            // whole rows: identical or not
-  const left = new Map();
-  for (const row of rb) { const k = text(keyOf(row)); if (!left.has(k)) left.set(k, []); left.get(k).push(row); }
-  const onlyA = [], changed = []; let same = 0;
-  for (const row of ra) {
-    const other = (left.get(text(keyOf(row))) || []).shift();
-    if (!other) { onlyA.push(row); continue; }
-    const cells = cols.map((col, i) => ({ col, a: row[i], b: other[i] })).filter(c => text(c.a) !== text(c.b));
-    if (cells.length) changed.push({ key: keyOf(row), cells }); else same++;
-  }
-  return { id: sample.id, title: sample.title, cols, keyCols, onlyA, onlyB: [...left.values()].flat(), changed, same };
+  // D09d: when a table carries `drill` (the record references of each row), they travel with the rows: drillA / drillB parallel to onlyA / onlyB, and `ref` (both sides) on a changed row.
+  const da = a && Array.isArray(a.drill) ? a.drill : null, db = b && Array.isArray(b.drill) ? b.drill : null, left = new Map();
+  rb.forEach((row, i) => { const k = text(keyOf(row)); if (!left.has(k)) left.set(k, []); left.get(k).push({ row, i }); });
+  const onlyA = [], changed = [], dA = []; let same = 0;
+  ra.forEach((row, i) => {
+    const hit = (left.get(text(keyOf(row))) || []).shift();
+    if (!hit) { onlyA.push(row); dA.push((da && da[i]) || []); return; }
+    const cells = cols.map((col, k) => ({ col, a: row[k], b: hit.row[k] })).filter(c => text(c.a) !== text(c.b));
+    if (cells.length) changed.push({ key: keyOf(row), cells, ...(da || db ? { ref: [...((da && da[i]) || []), ...((db && db[hit.i]) || [])].slice(0, 50) } : {}) }); else same++;
+  });
+  const rest = [...left.values()].flat();
+  return { id: sample.id, title: sample.title, cols, keyCols, onlyA, onlyB: rest.map(x => x.row), changed, same, ...(da ? { drillA: dA } : {}), ...(db ? { drillB: rest.map(x => (db[x.i]) || []) } : {}) };
 }
 
 function diffCases(split, aliasA, aliasB) {

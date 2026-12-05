@@ -109,3 +109,17 @@ test('D09b: drawSection with a result context makes events openable and sends th
   ops[1].fire('click'); assert.match(x.els.drMsg.textContent, /^No source record linked/); assert.strictEqual(x.calls.length, 1);
   assert.strictEqual(x.sb.window.drawSection({ kind: 'table' }, host), false);
 });
+
+// D09c / D09d: other views make their rows openable with window.makeOpenable({ result, section }); the Compare tab and the case-set view use it
+test('D09c/D09d: makeOpenable needs a context; a row with references opens the panel with the view\'s mode and section; a row without says so', () => {
+  const x = boot(), mkTr = () => x.sb.document.createElement('tr'), ctx = { result: { mode: 'v4', scope: { cases: ['p1', 'p2'], asOf: '2024-07-01' } }, section: { title: 'Problems', explain: EXPL } };
+  const a = mkTr(), b = mkTr(), c = mkTr();
+  assert.strictEqual(x.sb.window.makeOpenable(a, [ref('o1')], 'Problems, row 1', 'n/a'), false); assert.ok(!a.attrs.tabindex);
+  assert.strictEqual(x.sb.window.makeOpenable(b, [ref('o1')], 'Problems, row 1', 'n/a', ctx), true); x.sb.window.makeOpenable(c, undefined, 'Problems, row 2', 'This row carries no record reference.', ctx);
+  assert.strictEqual(b.attrs.class, 'outopen'); assert.strictEqual(c.attrs.class, 'outopen outnosrc');
+  b.fire('click'); assert.deepStrictEqual(x.calls[0].body, { cases: ['batch:x/p1', 'batch:x/p2'], mode: 'v4', refs: [ref('o1')], context: { asOf: '2024-07-01' } });
+  c.fire('click'); assert.match(x.els.drMsg.textContent, /^No source record linked\. This row carries no record reference/); assert.ok(dd(x).some(s => /Rule: latest value/.test(s))); assert.strictEqual(x.calls.length, 1);
+});
+test('D09c/D09d static: the Compare tab and the case-set view call makeOpenable and keep text-only drawing', () => {
+  for (const [a, b] of [['// Compare two cases (row H2b2)', '    const drop = m => { v.token++; v.busy = false; v.shown = false;'], ['  const viewCtx = ', "    $('csBuild').addEventListener('click', build)"]]) { const q = part(a, b); assert.match(q, /makeOpenable/); assert.doesNotMatch(q, /innerHTML|insertAdjacentHTML|localStorage|sessionStorage/); }
+});

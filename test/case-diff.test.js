@@ -37,3 +37,17 @@ test('a table only one case has lists its rows on that side; bad choices are ref
   assert.throws(() => diffCases(split(), 'CASE-1', 'CASE-1'), /two different/);
   assert.throws(() => diffCases(null, 'a', 'b'), /split/);
 });
+
+// D09d: the references of the rows travel with the compared rows
+test('D09d: drillA, drillB and the references of changed rows follow their rows; tables without drill are unchanged', () => {
+  const { diffTable } = require('../case-diff'), R = id => ({ resource: 'Observation', id });
+  const tab = (rows, drill) => ({ id: 's', title: 's', cols: ['Case', 'Code', 'N'], rows, ...(drill ? { drill } : {}) });
+  const d = diffTable(tab([['CASE-1', 'x', 1], ['CASE-1', 'y', 2]], [[R('a1')], [R('a2')]]), tab([['CASE-2', 'y', 3], ['CASE-2', 'z', 1]], [[R('b1')], [R('b2')]]));
+  assert.deepStrictEqual(d.drillA, [[R('a1')]]); assert.deepStrictEqual(d.drillB, [[R('b2')]]); assert.deepStrictEqual(d.changed[0].ref, [R('a2'), R('b1')]);
+  assert.strictEqual(d.onlyA.length, d.drillA.length); assert.strictEqual(d.onlyB.length, d.drillB.length);
+  const p = diffTable(tab([['CASE-1', 'x', 1]]), tab([['CASE-2', 'y', 1]])); assert.ok(!('drillA' in p) && !('drillB' in p));
+  const { assembleCaseSetReport } = require('../report');
+  const multi = { mode: 'v2', cases: [{ alias: 'CASE-1', key: 'batch:x/p1', ready: true, sections: [], notes: [] }, { alias: 'CASE-2', key: 'batch:x/p2', ready: true, sections: [], notes: [] }], shared: { sections: [], notes: [] }, differences: [] };
+  const rep = assembleCaseSetReport({ multi, compare: { mode: 'v2', a: 'CASE-1', b: 'CASE-2', tables: [{ ...d }], differences: [], notes: [] } });
+  assert.deepStrictEqual(rep.comparison.tables[0].drillA, d.drillA); assert.deepStrictEqual(rep.comparison.tables[0].changed[0].ref, d.changed[0].ref);
+});

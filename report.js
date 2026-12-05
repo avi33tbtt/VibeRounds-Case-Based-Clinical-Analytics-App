@@ -159,7 +159,7 @@ function assembleCaseSetReport({ multi, compare } = {}) {
     if (compare.mode !== multi.mode) throw new TypeError('compare is not valid: its mode differs from the case set mode.');
     if (!cases.some(c => c.alias === compare.a) || !cases.some(c => c.alias === compare.b)) throw new TypeError('compare is not valid: a or b is not a case of the set.');
     comparison = { given: true, a: compare.a, b: compare.b, note: '', differences: (isArr(compare.differences) ? compare.differences : []).map(d => ({ mode: String(d.mode), ready: (d.ready || []).map(String), notReady: (d.notReady || []).map(String) })),
-      tables: compare.tables.map(t => ({ id: String(t.id), title: String(t.title === undefined ? t.id : t.title), cols: isArr(t.cols) ? t.cols.map(String) : [], same: Number(t.same) || 0, onlyA: isArr(t.onlyA) ? t.onlyA : [], onlyB: isArr(t.onlyB) ? t.onlyB : [], changed: isArr(t.changed) ? t.changed : [] })),
+      tables: compare.tables.map(t => ({ id: String(t.id), title: String(t.title === undefined ? t.id : t.title), cols: isArr(t.cols) ? t.cols.map(String) : [], same: Number(t.same) || 0, onlyA: isArr(t.onlyA) ? t.onlyA : [], onlyB: isArr(t.onlyB) ? t.onlyB : [], ...(isArr(t.drillA) ? { drillA: t.drillA } : {}), ...(isArr(t.drillB) ? { drillB: t.drillB } : {}), changed: isArr(t.changed) ? t.changed : [] })),
       notes: (isArr(compare.notes) ? compare.notes : []).map(String) };
   }
   return { kind: 'case-set', title: `Case set report (${cases.length} case${cases.length === 1 ? '' : 's'})`, mode: multi.mode, cases, shared: { sections: multi.shared.sections.map(x => ({ ...x })), notes: multi.shared.notes.map(String) },

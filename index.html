@@ -2321,24 +2321,27 @@ var uiBusy = (function () {
       } catch (e) { v.list = 'none'; say(`The analytic list could not be read: ${e.message} Change the basket to try again.`, true); }
       gate();
     }
-    function grid(cols, rows) {
+    // D09d: rows open the source panel (window.makeOpenable) with the references kept by case-diff.js: `refs[i]` for row i, or none (the panel then says so).
+    function grid(cols, rows, refs, ctx, label) {
       const t = el('table'), head = el('tr');
       for (const c of cols) head.appendChild(el('th', c)); t.appendChild(head);
-      for (const r of rows.slice(0, LIMIT)) { const tr = el('tr'); for (const x of r) tr.appendChild(el('td', cell(x))); t.appendChild(tr); }
+      rows.slice(0, LIMIT).forEach((r, i) => { const tr = el('tr'); for (const x of r) tr.appendChild(el('td', cell(x))); t.appendChild(tr); if (ctx && typeof window.makeOpenable === 'function') window.makeOpenable(tr, refs && refs[i], `${label}, row ${i + 1}`, 'This row carries no record reference.', ctx); });
       return t;
     }
-    function list(out, title, cols, rows) {
+    function list(out, title, cols, rows, refs, ctx) {
       if (!rows.length) return;
       out.appendChild(el('p', `${title}: ${rows.length}${rows.length > LIMIT ? ` (first ${LIMIT} shown)` : ''}`));
-      out.appendChild(grid(cols, rows));
+      out.appendChild(grid(cols, rows, refs, ctx, title));
     }
+    const idOfKey = k => String(k).slice(String(k).indexOf('/') + 1);
+    const cmpCtx = (res, title) => ({ result: { mode: res.mode, scope: { cases: [$('ccA').value, $('ccB').value].map(idOfKey), asOf: (S.context || {}).asOf } }, section: { title } });
     // Side by side (H2b3d): one column per case, same lanes. An event with no event of the same lane, date and label in the other case is marked.
     function views(out, res) {
       const vw = res.views, tl = vw && Array.isArray(vw.timelines) && vw.timelines.length === 2 ? vw.timelines : null;
       if (typeof window === 'undefined' || typeof window.drawSection !== 'function') return;
       const key = (l, e) => [l.name, e.date, e.label].join('\u0001');
       if (tl) {
-        const idOf = k => String(k).slice(String(k).indexOf('/') + 1), ctx = { result: { mode: res.mode, scope: { cases: [$('ccA').value, $('ccB').value].map(idOf), asOf: (S.context || {}).asOf } } };   // D09b: lets the marks open the source panel
+        const ctx = cmpCtx(res, 'Compare: dated records');   // D09b: lets the marks open the source panel
         const sets = tl.map(t => new Set(t.section.lanes.flatMap(l => (l.events || []).map(e => key(l, e))))), row = el('div', undefined, 'cmpcols');
         row.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap';
         tl.forEach((t, i) => {
@@ -2367,8 +2370,9 @@ var uiBusy = (function () {
         const a = t.onlyA || [], b = t.onlyB || [], c = t.changed || [], cols = t.cols || [];
         diff += a.length + b.length + c.length;
         out.appendChild(el('h4', `${t.title || t.id}: ${t.same} the same, ${a.length} only in ${res.a}, ${b.length} only in ${res.b}, ${c.length} changed`, 'bkh'));
-        list(out, `Only in ${res.a}`, cols, a); list(out, `Only in ${res.b}`, cols, b);
-        list(out, 'Changed', ['Key', 'Column', res.a, res.b], c.flatMap(x => x.cells.map(k => [(x.key || []).map(cell).join(' / '), k.col, k.a, k.b])));
+        const cx = cmpCtx(res, t.title || t.id);
+        list(out, `Only in ${res.a}`, cols, a, t.drillA, cx); list(out, `Only in ${res.b}`, cols, b, t.drillB, cx);
+        list(out, 'Changed', ['Key', 'Column', res.a, res.b], c.flatMap(x => x.cells.map(k => [(x.key || []).map(cell).join(' / '), k.col, k.a, k.b])), c.flatMap(x => x.cells.map(() => x.ref || [])), cx);
       }
       for (const d of res.differences || []) out.appendChild(el('p', `In ${String(d.mode).toUpperCase()} data fits ${(d.ready || []).join(', ') || 'neither case'}; it does not fit ${(d.notReady || []).join(', ') || 'neither case'}.`, 'muted'));
       for (const n of res.notes || []) out.appendChild(el('p', String(n), 'muted'));
@@ -2724,6 +2728,13 @@ var uiBusy = (function () {
     return b;
   }
   // H2b3c: the Compare box draws with the same two drawers. Only series and timeline sections are drawn; anything else returns false and draws nothing.
+  // D09c / D09d: other views (Compare, case-set report) make their own rows openable with this: ctx = { result: { mode, scope: { cases, asOf } }, section?: { title, explain? } }. No ctx: nothing opens.
+  window.makeOpenable = function (node, ref, label, absent, ctx) {
+    if (!node || !ctx || !ctx.result) return false;
+    const prev = opening, ps = curSec; opening = ctx.result; curSec = ctx.section || null;
+    try { openable(node, ref, label, absent); } finally { opening = prev; curSec = ps; }
+    return true;
+  };
   // D09b: an optional third argument { result } (mode and scope.cases / asOf of the run being drawn) makes the marks openable in the source panel; without it nothing opens.
   window.drawSection = function (section, host, ctx) {
     if (!section || typeof section !== 'object' || !host || typeof host.appendChild !== 'function') return false;
@@ -3181,16 +3192,19 @@ var uiBusy = (function () {
     return res;
   }
   function paragraphs(box, text) { for (const l of String(text).split('\n')) box.appendChild(el('p', l)); }
-  function grid(cols, rows) {
+  // D09c: rows of the on-screen case-set view open the source panel (window.makeOpenable). `open(tr, i)` is optional; the downloads are not changed (D12).
+  function grid(cols, rows, open) {
     const t = el('table'), h = el('tr'); for (const c of cols) h.appendChild(el('th', c)); t.appendChild(h);
-    for (const r of rows.slice(0, ROWS)) { const tr = el('tr'); for (const c of r) tr.appendChild(el('td', cell(c))); t.appendChild(tr); }
+    rows.slice(0, ROWS).forEach((r, i) => { const tr = el('tr'); for (const c of r) tr.appendChild(el('td', cell(c))); t.appendChild(tr); if (open) open(tr, i); });
     return t;
   }
-  function sections(v, list) {
+  const viewCtx = (r, title) => ({ result: { mode: r.mode, scope: { cases: r.cases.map(c => String(c.key).slice(String(c.key).indexOf('/') + 1)), asOf: (S.context || {}).asOf } }, section: { title } });
+  const opener = (ctx, refs, label) => (typeof window.makeOpenable === 'function' ? (tr, i) => window.makeOpenable(tr, refs && refs[i], `${label}, row ${i + 1}`, 'This row carries no record reference.', ctx) : null);
+  function sections(v, list, r) {
     for (const s of list) {
       v.appendChild(el('h5', s.title));
       if (s.kind === 'text') paragraphs(v, s.text);
-      else if (s.kind === 'table') { v.appendChild(grid(s.cols, s.rows)); if (s.rows.length > ROWS) v.appendChild(el('p', `${s.rows.length - ROWS} more row(s) are in the JSON download.`, 'muted')); }
+      else if (s.kind === 'table') { const cx = r && viewCtx(r, s.title); v.appendChild(grid(s.cols, s.rows, cx && opener(cx, s.drill, s.title))); if (s.rows.length > ROWS) v.appendChild(el('p', `${s.rows.length - ROWS} more row(s) are in the JSON download.`, 'muted')); }
       else v.appendChild(el('p', `This ${s.kind} section is in the JSON download; it is not drawn here.`, 'muted'));
     }
   }
@@ -3202,18 +3216,19 @@ var uiBusy = (function () {
     if (r.differences.length) { v.appendChild(el('h4', 'Data fit differs between cases')); diffs(v, r.differences); }
     for (const c of r.cases) {
       v.appendChild(el('h4', c.alias)); v.appendChild(el('p', `${c.key}; ${c.fit}.`, 'muted'));
-      if (!c.sections.length) v.appendChild(el('p', 'No section for this case.', 'muted')); sections(v, c.sections);
+      if (!c.sections.length) v.appendChild(el('p', 'No section for this case.', 'muted')); sections(v, c.sections, r);
       if (c.notes.length) { const ul = el('ul'); for (const n of c.notes) ul.appendChild(el('li', n)); v.appendChild(ul); }
     }
-    if (r.shared.sections.length || r.shared.notes.length) { v.appendChild(el('h4', 'Shared by all cases')); sections(v, r.shared.sections); for (const n of r.shared.notes) v.appendChild(el('p', n, 'muted')); }
+    if (r.shared.sections.length || r.shared.notes.length) { v.appendChild(el('h4', 'Shared by all cases')); sections(v, r.shared.sections, r); for (const n of r.shared.notes) v.appendChild(el('p', n, 'muted')); }
     const k = r.comparison;
     if (!k.given) { v.appendChild(el('h4', 'Comparison')); v.appendChild(el('p', cs.compareNote || k.note, 'muted')); return; }
     v.appendChild(el('h4', `Comparison: ${k.a} and ${k.b}`)); v.appendChild(el('p', 'A difference is in what was recorded or computed, not a clinical finding.', 'muted')); diffs(v, k.differences);
     for (const t of k.tables) {
       v.appendChild(el('h5', `${t.title}: ${t.same} the same, ${t.onlyA.length} only in ${k.a}, ${t.onlyB.length} only in ${k.b}, ${t.changed.length} changed`));
-      if (t.onlyA.length) { v.appendChild(el('p', `Only in ${k.a}`)); v.appendChild(grid(t.cols, t.onlyA)); }
-      if (t.onlyB.length) { v.appendChild(el('p', `Only in ${k.b}`)); v.appendChild(grid(t.cols, t.onlyB)); }
-      if (t.changed.length) { v.appendChild(el('p', 'Changed')); v.appendChild(grid(['Key', 'Column', k.a, k.b], t.changed.flatMap(x => x.cells.map(c => [(x.key || []).map(cell).join(' / '), c.col, c.a, c.b])))); }
+      const cx = viewCtx(r, t.title);   // D09d: the compared rows open the panel too
+      if (t.onlyA.length) { v.appendChild(el('p', `Only in ${k.a}`)); v.appendChild(grid(t.cols, t.onlyA, opener(cx, t.drillA, `${t.title}, only in ${k.a}`))); }
+      if (t.onlyB.length) { v.appendChild(el('p', `Only in ${k.b}`)); v.appendChild(grid(t.cols, t.onlyB, opener(cx, t.drillB, `${t.title}, only in ${k.b}`))); }
+      if (t.changed.length) { v.appendChild(el('p', 'Changed')); v.appendChild(grid(['Key', 'Column', k.a, k.b], t.changed.flatMap(x => x.cells.map(c => [(x.key || []).map(cell).join(' / '), c.col, c.a, c.b])), opener(cx, t.changed.flatMap(x => x.cells.map(() => x.ref || [])), `${t.title}, changed`))); }
     }
     for (const n of k.notes) v.appendChild(el('p', n, 'muted'));
   }
