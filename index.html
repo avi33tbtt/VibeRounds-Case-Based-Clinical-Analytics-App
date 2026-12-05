@@ -1203,14 +1203,27 @@ var uiBusy = (function () {
     <div id="llmSumOut"></div>
   </div>
   <div id="llmQuery" hidden>
-    <h4 class="bkh">Ask for a query</h4>
-    <p class="muted">Your question, the mode and the table and column names go to the AI model; no case data is sent. Do not type names, ids or other identifying details. You check the SQL, then run it here, read-only, on the cases in the basket. The SQL you run is written to the audit log.</p>
-    <label class="llmq">Question for a query <textarea id="llmQ" rows="2" maxlength="600"></textarea></label>
-    <div class="exrow">
-      <label>Query mode <select id="llmQMode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
-      <button id="llmPlanBtn" type="button" disabled>Plan query</button>
+    <h4 class="bkh">Custom analytics in plain English</h4>
+    <p class="muted">Ask a free-hand question about the cases in the basket. An AI model writes one read-only query, you check or edit it, and it runs here as fixed SQL; the result opens in the Output tab. Only your question, the mode and the table and column names go to the AI model; no case data is sent. Do not type names, ids or other identifying details. The SQL you run is written to the audit log.</p>
+    <div class="cuq-tabs exrow" role="tablist" aria-label="Custom analytics">
+      <button type="button" id="cuqTabAsk" class="cuq-tab" role="tab" aria-selected="true" aria-controls="cuqAsk">Ask a question</button>
+      <button type="button" id="cuqTabEx" class="cuq-tab" role="tab" aria-selected="false" aria-controls="cuqEx">DM and HTN examples</button>
     </div>
-    <p id="llmQMsg" class="muted" role="status" tabindex="-1">Write a question.</p>
+    <div id="cuqAsk" role="tabpanel" aria-labelledby="cuqTabAsk">
+      <label class="llmq">Your question (at least 5 characters) <textarea id="llmQ" rows="2" maxlength="600" placeholder="For example: How many diagnoses of type 2 diabetes or hypertension does this case have, by name?"></textarea></label>
+      <div class="exrow">
+        <label>Query mode <select id="llmQMode"><option value="v1">V1 text only</option><option value="v2" selected>V2 codes, no dates</option><option value="v4">V4 codes with dates</option></select></label>
+        <button id="llmPlanBtn" type="button" disabled>Plan query</button>
+      </div>
+      <p class="muted">V1 matches text only (no codes, no dates). V2 uses codes but no dates. V4 uses codes and dates. A query that breaks the rules of its mode is refused.</p>
+      <p class="muted">Ideas (click one to fill the question):</p>
+      <div id="cuqIdeas" class="exrow" role="group" aria-label="Question ideas"></div>
+    </div>
+    <div id="cuqEx" role="tabpanel" aria-labelledby="cuqTabEx" hidden>
+      <p class="muted">Ready-made queries for type 2 diabetes (DM) and hypertension (HTN). They work without the AI. <strong>Load</strong> puts the query in the editor below; <strong>Load and run</strong> also runs it on the cases in the basket. The mode is set for you.</p>
+      <div id="cuqExList"></div>
+    </div>
+    <p id="llmQMsg" class="muted" role="status" tabindex="-1">Write a question, or pick an example.</p>
     <div id="llmQReview" hidden>
       <p id="llmQInfo" class="muted"></p>
       <label class="llmq llmsql">SQL to review (you can edit it) <textarea id="llmQSql" rows="8" maxlength="8000" spellcheck="false"></textarea></label>
@@ -1744,7 +1757,8 @@ var uiBusy = (function () {
   });
 })();
 </script>
-<style>.llmpanel{border:1px solid var(--warn);border-radius:6px;padding:4px 12px 10px;margin:10px 0;background:var(--panel)} .llmdisc{border-left:4px solid var(--warn);padding-left:10px} .llmtick{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
+<style>.cuq-tab{border-bottom-width:3px} .cuq-tab[aria-selected="true"]{font-weight:700;border-bottom-color:var(--warn)} .cuq-card{border:1px solid var(--muted);border-radius:6px;padding:8px 10px;margin:8px 0} .cuq-card h5{margin:0 0 2px} .cuq-card pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:6px 0 0} .cuq-grp{margin:12px 0 2px;font-weight:700}
+.llmpanel{border:1px solid var(--warn);border-radius:6px;padding:4px 12px 10px;margin:10px 0;background:var(--panel)} .llmdisc{border-left:4px solid var(--warn);padding-left:10px} .llmtick{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
 /* row I6b2b: disclaimer, preview, ask and summary */
 .exrow label.llmtick{flex-direction:row} .llmtick input{flex:none} .llmq{display:block} .llmq textarea{display:block;width:100%;box-sizing:border-box}
 #llmPrevOut,#llmAskOut,#llmSumOut{overflow-wrap:anywhere} #llmPanel .chip{white-space:normal} #llmAskOut li,#llmSumOut li{margin-bottom:8px}
@@ -1858,6 +1872,62 @@ var uiBusy = (function () {
 })();
 </script>
 <script>
+  // Custom analytics, examples and ideas (DM2 and HTN only). Plain data plus DOM built with createElement/textContent; nothing is sent from here.
+  // Loading an example fires `llmq-load`; the query box script above puts it in the editor and its Run button calls the usual checked run route.
+(function () {
+  const IDEAS = [
+    'How many diagnoses of type 2 diabetes or hypertension are there, by name?',
+    'Which diabetes and blood pressure medicines does this case take?',
+    'List the HbA1c results with their values.',
+    'List the systolic and diastolic blood pressure readings.',
+    'By year, how many HbA1c results were above 8 percent?'
+  ];
+  const EX = [
+    { g: 'Diabetes (DM)', items: [
+      { mode: 'v1', title: 'DM diagnoses by name', why: 'Counts diabetes diagnoses by their text.', sql: "SELECT display AS diagnosis, count(*)::int AS records FROM dx WHERE display ILIKE '%diabet%' GROUP BY display ORDER BY records DESC" },
+      { mode: 'v2', title: 'HbA1c results with value', why: 'Every HbA1c (LOINC 4548-4) with its value and unit, no dates.', sql: "SELECT value AS hba1c_value, unit, count(*)::int AS results FROM ob WHERE code = '4548-4' GROUP BY value, unit ORDER BY value DESC" },
+      { mode: 'v2', title: 'DM medicines on record', why: 'Metformin (861007) and insulin glargine (311041) records.', sql: "SELECT display AS medicine, medication_code, count(*)::int AS records FROM rx WHERE medication_code IN ('861007', '311041') GROUP BY display, medication_code ORDER BY records DESC" },
+      { mode: 'v4', title: 'HbA1c by year', why: 'Number of HbA1c results per year, with the highest value seen.', sql: "SELECT extract(year FROM effective_date)::int AS year, count(*)::int AS results, max(value) AS highest_value FROM ob WHERE code = '4548-4' GROUP BY year ORDER BY year" },
+      { mode: 'v4', title: 'HbA1c above 8 by year', why: 'HbA1c results above 8 percent, counted per year.', sql: "SELECT extract(year FROM effective_date)::int AS year, count(*)::int AS results_above_8 FROM ob WHERE code = '4548-4' AND value > 8 GROUP BY year ORDER BY year" },
+      { mode: 'v4', title: 'First DM2 diagnosis date', why: 'Earliest recorded type 2 diabetes diagnosis (SNOMED 44054006) and its status.', sql: "SELECT min(onset_date) AS first_onset, max(status) AS latest_status_text, count(*)::int AS records FROM dx WHERE code = '44054006'" }
+    ] },
+    { g: 'Hypertension (HTN)', items: [
+      { mode: 'v1', title: 'HTN diagnoses by name', why: 'Counts hypertension diagnoses by their text.', sql: "SELECT display AS diagnosis, count(*)::int AS records FROM dx WHERE display ILIKE '%hypertens%' GROUP BY display ORDER BY records DESC" },
+      { mode: 'v2', title: 'Systolic BP values', why: 'Systolic blood pressure (LOINC 8480-6) values, no dates.', sql: "SELECT value AS systolic_bp, unit, count(*)::int AS readings FROM ob WHERE code = '8480-6' GROUP BY value, unit ORDER BY value DESC" },
+      { mode: 'v2', title: 'HTN medicines on record', why: 'Lisinopril (314077) and amlodipine (197361) records.', sql: "SELECT display AS medicine, medication_code, count(*)::int AS records FROM rx WHERE medication_code IN ('314077', '197361') GROUP BY display, medication_code ORDER BY records DESC" },
+      { mode: 'v4', title: 'Systolic BP by year', why: 'Readings per year with the average and highest systolic value.', sql: "SELECT extract(year FROM effective_date)::int AS year, count(*)::int AS readings, round(avg(value)::numeric, 1) AS average_systolic, max(value) AS highest_systolic FROM ob WHERE code = '8480-6' GROUP BY year ORDER BY year" },
+      { mode: 'v4', title: 'Systolic BP at or above 140', why: 'Readings at or above 140 mmHg per year (a demo threshold; a clinician should confirm it).', sql: "SELECT extract(year FROM effective_date)::int AS year, count(*)::int AS readings_140_plus FROM ob WHERE code = '8480-6' AND value >= 140 GROUP BY year ORDER BY year" }
+    ] },
+    { g: 'DM and HTN together', items: [
+      { mode: 'v2', title: 'Both conditions coded', why: 'Whether a case has type 2 diabetes (44054006) and hypertension (38341003) coded.', sql: "SELECT count(DISTINCT CASE WHEN code = '44054006' THEN patient_id END)::int AS with_dm2, count(DISTINCT CASE WHEN code = '38341003' THEN patient_id END)::int AS with_htn FROM dx" },
+      { mode: 'v2', title: 'DM and HTN medicines together', why: 'All five DM and HTN medicines, counted by drug.', sql: "SELECT display AS medicine, count(*)::int AS records FROM rx WHERE medication_code IN ('861007', '311041', '314077', '197361') GROUP BY display ORDER BY records DESC" }
+    ] }
+  ];
+  const mk = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+  const btn = (text, fn) => { const b = mk('button', text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+  const load = (x, run) => document.dispatchEvent(new CustomEvent('llmq-load', { detail: { mode: x.mode, sql: x.sql, title: x.title, explanation: x.why, run } }));
+  function tab(which) {
+    const ask = which === 'ask';
+    $('cuqAsk').hidden = !ask; $('cuqEx').hidden = ask;
+    $('cuqTabAsk').setAttribute('aria-selected', String(ask)); $('cuqTabEx').setAttribute('aria-selected', String(!ask));
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('cuqTabAsk').addEventListener('click', () => tab('ask')); $('cuqTabEx').addEventListener('click', () => tab('ex'));
+    for (const t of IDEAS) $('cuqIdeas').appendChild(btn(t, () => { const q = $('llmQ'); q.value = t; q.dispatchEvent(new Event('input')); q.focus(); }));
+    const list = $('cuqExList');
+    for (const grp of EX) {
+      list.appendChild(mk('div', grp.g, 'cuq-grp'));
+      for (const x of grp.items) {
+        const c = mk('div', undefined, 'cuq-card'); c.appendChild(mk('h5', `${x.title} (${x.mode.toUpperCase()})`)); c.appendChild(mk('div', x.why, 'muted'));
+        c.appendChild(mk('pre', x.sql));
+        const row = mk('div', undefined, 'exrow'); row.appendChild(btn('Load', () => load(x, false))); row.appendChild(btn('Load and run', () => load(x, true))); c.appendChild(row);
+        list.appendChild(c);
+      }
+    }
+  });
+})();
+</script>
+<script>
   // LLM panel part 3 (row F3b5): the query box. Plan (POST /api/llm/query/plan) returns checked SQL; the person reviews or edits it; Run (POST
   // /api/llm/query/run) checks it again on the server and the Result goes to the Output tab through `result-ready`. Nothing runs without the Run click.
   // Model text is set with textContent or as a textarea value, never inner markup. Nothing is stored in the browser.
@@ -1904,6 +1974,14 @@ var uiBusy = (function () {
     $('llmQ').addEventListener('input', () => drop($('llmQ').value.trim() ? 'Plan a query for this question.' : 'Write a question.'));
     $('llmQMode').addEventListener('change', () => drop('The mode changed: plan again.'));
     $('llmQSql').addEventListener('input', () => { q.run++; q.running = false; gates(); });
+    // An example (second script below) hands over a ready-made query: it goes in the editor like a planned one, with the mode it needs.
+    document.addEventListener('llmq-load', ev => {
+      const d = ev.detail || {}; if (typeof d.sql !== 'string' || !/^(v1|v2|v4)$/.test(d.mode)) return;
+      drop(); $('llmQMode').value = d.mode; q.mode = d.mode; $('llmQSql').value = d.sql;
+      $('llmQInfo').textContent = `${d.title || 'Example'}. ${d.explanation || ''} (Ready-made example, mode ${d.mode.toUpperCase()}; no AI used.)`;
+      $('llmQReview').hidden = false; gates(); say(basket().length ? 'Example loaded. Check the SQL, then run it.' : 'Example loaded. Add a case to the basket to run it.');
+      if (d.run && basket().length) $('llmRunBtn').click();
+    });
     document.addEventListener('basket-changed', () => { q.run++; q.running = false; gates(); if (q.mode) say(basket().length ? 'The basket changed. Run again for these cases.' : 'Add a case to the basket to run the query.'); });
     gates();
   });
