@@ -15,7 +15,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 4. The project site `https://avi33tbtt.github.io/` could not be fetched from my sandbox, so the header link is built as a plain external link styled like the database chip.
 
 ## Group A: Browser-side LLM, server LLM removed
-- [ ] **A1** Audit: list every server file, route, env var, table and test that touches an LLM; classify each as *delete*, *keep (pure, no network)* or *rewrite*. Output: the exact delete list.
+- [x] **A1** Audit: list every server file, route, env var, table and test that touches an LLM; classify each as *delete*, *keep (pure, no network)* or *rewrite*. Output: the exact delete list.
 - [ ] **A2** Browser LLM client (`llm-browser.js`): settings in localStorage (endpoint, key, model; presets OpenRouter / OpenAI-compatible / local Ollama), `chat()`, `test()`, safe error messages, key never logged.
 - [ ] **A3** Connect tab: replace "AI settings (OpenRouter), admin only, saved on the server" with the browser settings card (save, clear, test, shows last 4 characters of the key).
 - [ ] **A4** Server: change `/api/llm/*` so it only prepares things (payload preview, consent status) and returns messages to send. No outbound call, no key.
@@ -64,3 +64,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 ## Log
 | Task | Status | Zip | Files to delete |
 |------|--------|-----|-----------------|
+| A1 | done | A1-changed-files.zip | none yet (list in docs/A1-LLM-AUDIT.md section 9; deleted in A6/A7) |
