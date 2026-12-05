@@ -3,9 +3,8 @@
 // The model is the F0 stub; both databases are stub pools.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createStub } = require('../llm-stub');
 
-const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
+const ON = { LLM_CASE_DATA_ENABLED: 'true' };
 const START = '/api/llm/explore/start', GO = '/api/llm/explore/continue', PRE = '/api/llm/case/preview', REV = '/api/llm/explore/review';
 const DETAIL = { conditions: [], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
 const RESULT = () => ({ provider: 'case-query', runId: 'run-1', mode: 'v2', scope: { cases: ['pat-77'], asOf: null }, sections: [{ id: 't', title: 'Problems', kind: 'table', cols: ['patient_id', 'code'], rows: [['pat-77', '44054006']] }], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } });
@@ -31,10 +30,10 @@ function pools() {
   return { main, readonly: { connect: async () => client, query: client.query }, ran };
 }
 async function open(t, rounds = 3) {
-  const S = require('../server'), stub = await createStub(), db = pools(), audit = [], quiet = { log() {}, warn() {}, error() {} };
-  const app = S.createApp({ pool: db.main, readonlyPool: db.readonly, llmFetch: stub.fetch, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...ON }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const S = require('../server'), db = pools(), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const app = S.createApp({ pool: db.main, readonlyPool: db.readonly, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...ON }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
-  t.after(async () => { await new Promise(r => srv.close(r)); await stub.close(); });
+  t.after(async () => { await new Promise(r => srv.close(r)); });
   const call = async (path, body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'vr_session=real-tok' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
   await call('/api/llm/consent', { attested: true, version: 'DISC-1' });
   const id = (await call(START, { mode: 'v2', rounds })).json.session.id;
@@ -45,7 +44,7 @@ async function open(t, rounds = 3) {
     const g = await call(GO, { exploreId: id, previewId: pv });
     return call('/api/llm/explore/check', { exploreId: id, ticket: g.json.ticket, reply });
   };
-  return { call, audit, stub, db, id, propose, review: (body, exploreId = id) => call(REV, { exploreId, ...body }) };
+  return { call, audit, db, id, propose, review: (body, exploreId = id) => call(REV, { exploreId, ...body }) };
 }
 
 test('nothing to review before a round proposes SQL; bad bodies are 400; another exploration is 404', async t => {

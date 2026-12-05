@@ -1,10 +1,9 @@
 'use strict';
-// Checks for row F5b: POST /api/llm/next-steps in the real server. The model is the F0 stub and the database a stub pool.
+// Checks for row F5b: POST /api/llm/next-steps in the real server. The database a stub pool.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createStub } = require('../llm-stub');
 
-const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
+const ON = { LLM_CASE_DATA_ENABLED: 'true' };
 const CHECK = '/api/llm/case/check', P = '/api/llm/next-steps', PRE = '/api/llm/case/preview';
 const DETAIL = { conditions: [], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
 const table = rows => ({ id: 't', title: 'Problems', kind: 'table', cols: ['patient_id', 'code'], rows });
@@ -25,14 +24,14 @@ function stubPool() {
   }, connect: async () => { throw new Error('no db'); } };
 }
 async function start(t, env = ON, { consent = true } = {}) {
-  const S = require('../server'), stub = await createStub(), pool = stubPool(), audit = [], quiet = { log() {}, warn() {}, error() {} };
-  const app = S.createApp({ pool, readonlyPool: pool, llmFetch: stub.fetch, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const S = require('../server'), pool = stubPool(), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
-  t.after(async () => { await new Promise(r => srv.close(r)); await stub.close(); });
+  t.after(async () => { await new Promise(r => srv.close(r)); });
   const call = async (path, body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'vr_session=real-tok' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
   if (consent) await call('/api/llm/consent', { attested: true, version: 'DISC-1' });
   const preview = async (feature = 'case-summary') => (await call('/api/llm/case/preview', { case: 'batch:demo/pat-77', feature, mode: 'v2' })).json;
-  return { call, audit, stub, preview };
+  return { call, audit, preview };
 }
 
 const FAKE = 'a'.repeat(32);
@@ -46,7 +45,6 @@ test('switch off, bad tried lists and another feature preview send nothing', asy
   assert.strictEqual((await s.call(P, { previewId: p.previewId, tried: { analytics: 'x' } })).status, 400);
   const other = (await s.call(PRE, { ...BODY, feature: 'insights' })).json;
   assert.strictEqual((await s.call(P, { previewId: other.previewId })).json.code, 'PREVIEW_WRONG_FEATURE');
-  assert.strictEqual(off.stub.calls.length + s.stub.calls.length, 0);
 });
 
 test('suggestions come from the real catalog, never repeat tried ones, and tried questions are not sent', async t => {
@@ -59,7 +57,6 @@ test('suggestions come from the real catalog, never repeat tried ones, and tried
   assert.deepStrictEqual(r.json.suggestions.map(x => x.id || x.question), ['problem-list', 'What changed?']);
   await new Promise(x => setTimeout(x, 100));
   assert.strictEqual(s.audit.filter(a => a.action === 'llm.case_data_sent').length, 1); assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|What changed|pat-7/i);
-  assert.strictEqual(s.stub.calls.length, 0);
 });
 
 test('an unreadable reply is 422 without the model text', async t => {

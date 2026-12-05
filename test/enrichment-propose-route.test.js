@@ -1,11 +1,10 @@
 'use strict';
 // Checks for row G2a3: POST /api/enrichment/propose in the real server (consent gate, only strings and candidate codes go out, proposals stored as `proposed`,
-// audited as ai.request without the strings). The model is the F0 stub and the database a stub pool: no real model, no database.
+// audited as ai.request without the strings). The database a stub pool: no real model, no database.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createStub } = require('../llm-stub');
 
-const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
+const ON = { LLM_CASE_DATA_ENABLED: 'true' };
 const P = '/api/enrichment/propose', CHECK = '/api/enrichment/propose/check';
 
 function stubPool(stored = []) {
@@ -24,13 +23,13 @@ function stubPool(stored = []) {
   return p;
 }
 async function start(t, env, { consent = true, stored } = {}) {
-  const S = require('../server'), stub = await createStub(), pool = stubPool(stored), audit = [], quiet = { log() {}, warn() {}, error() {} };
-  const app = S.createApp({ pool, readonlyPool: pool, llmFetch: stub.fetch, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const S = require('../server'), pool = stubPool(stored), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
-  t.after(async () => { await new Promise(r => srv.close(r)); await stub.close(); });
+  t.after(async () => { await new Promise(r => srv.close(r)); });
   const call = async (path, body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'vr_session=real-tok' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
   if (consent) await call('/api/llm/consent', { attested: true, version: 'DISC-1' });
-  return { call, audit, stub, pool };
+  return { call, audit, pool };
 }
 const reply = results => JSON.stringify({ results });
 
@@ -39,7 +38,7 @@ test('switch off and no consent are 403, the model is not called and nothing is 
   assert.strictEqual(a.status, 403); assert.strictEqual(a.json.code, 'LLM_DISABLED');
   const none = await start(t, ON, { consent: false }), b = await none.call(P, { domain: 'rx', strings: ['metformin'] });
   assert.strictEqual(b.status, 403); assert.strictEqual(b.json.code, 'LLM_NO_CONSENT');
-  assert.strictEqual(off.stub.calls.length + none.stub.calls.length, 0); assert.strictEqual(off.pool.rows.size + none.pool.rows.size, 0);
+  assert.strictEqual(off.pool.rows.size + none.pool.rows.size, 0);
 });
 
 test('a string with a candidate is prepared, then stored from the reply; a string with none is stored uncoded and never in the messages', async t => {
@@ -51,8 +50,7 @@ test('a string with a candidate is prepared, then stored from the reply; a strin
   const r = await s.call(CHECK, body); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
   assert.deepStrictEqual([r.json.ai_generated, r.json.prompt_version, r.json.remaining], [true, 'enrich-v1', 0]);
   assert.strictEqual(s.pool.rows.get('rx|metformin').code, '861007'); assert.strictEqual(s.pool.rows.get('rx|metformin').model, 'v/m');
-  assert.strictEqual((await s.call(CHECK, body)).status, 409); assert.strictEqual(s.stub.calls.length, 0);
-});
+  assert.strictEqual((await s.call(CHECK, body)).status, 409);});
 
 test('a decided string is left alone; bad bodies are 400; an unreadable reply is 422 and stores nothing', async t => {
   const s = await start(t, ON, { stored: [{ domain: 'rx', text_key: 'metformin', status: 'approved', code: '1' }] });

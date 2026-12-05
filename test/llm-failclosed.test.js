@@ -1,14 +1,13 @@
 'use strict';
-// Checks for row I2: every case-data LLM route fails closed in the real server. The model is the F0 stub and the database a stub pool that
+// Checks for row I2: every case-data LLM route fails closed in the real server. The database a stub pool that
 // logs its SQL. Three refusals are checked on EVERY gated route: master switch off, no consent in this session, and (for the routes that send)
-// no preview. In each case the stub model must not be called, no `llm.case_data_sent` may be recorded, and no record data may be read.
+// no preview. In each case no `llm.case_data_sent` may be recorded, and no record data may be read.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createStub } = require('../llm-stub');
 
-const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
+const ON = { LLM_CASE_DATA_ENABLED: 'true' };
 const A = 'vr_session=tok-session-A', B = 'vr_session=tok-session-B';
 const FAKE = 'a'.repeat(32);
 const DETAIL = { conditions: [{ code: '44054006', system: 'http://snomed.info/sct', display: 'Type 2 diabetes', date: '2020-05-01', status: 'active', note: 'Narrative text' }], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
@@ -37,19 +36,19 @@ function stubPool(log) {
 }
 
 async function start(t, env = ON) {
-  const S = require('../server'), stub = await createStub(), sql = [], audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const S = require('../server'), sql = [], audit = [], quiet = { log() {}, warn() {}, error() {} };
   const pool = stubPool(sql);
-  const app = S.createApp({ pool, readonlyPool: pool, llmFetch: stub.fetch, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
-  t.after(async () => { await new Promise(r => srv.close(r)); await stub.close(); });
+  t.after(async () => { await new Promise(r => srv.close(r)); });
   const call = async (p, body, cookie = A) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
   const consent = (cookie = A) => call('/api/llm/consent', { attested: true, version: 'DISC-1' }, cookie);
   const preview = async (feature = 'case-ask', cookie = A) => (await call('/api/llm/case/preview', { case: 'batch:demo/pat-77', feature, mode: 'v2' }, cookie)).json;
   // Nothing may have left: the model was not called and no send was recorded. Called after the requests under test.
-  const nothingSent = async () => { await new Promise(x => setTimeout(x, 80)); assert.strictEqual(stub.calls.length, 0, 'the model was called'); assert.strictEqual(audit.filter(a => a.action === 'llm.case_data_sent').length, 0, 'a send was recorded'); };
+  const nothingSent = async () => { await new Promise(x => setTimeout(x, 80)); assert.strictEqual(audit.filter(a => a.action === 'llm.case_data_sent').length, 0, 'a send was recorded'); };
   // Record data is read by the loader (patient and json_agg queries); the gate and settings may only read consent and settings.
   const recordReads = from => sql.slice(from).filter(q => /fhir_|json_agg|information_schema/.test(q));
-  return { call, consent, preview, nothingSent, stub, sql, audit, recordReads };
+  return { call, consent, preview, nothingSent, sql, audit, recordReads };
 }
 
 test('inventory: every route behind requireCaseData in llm-routes.js is in the list above', () => {

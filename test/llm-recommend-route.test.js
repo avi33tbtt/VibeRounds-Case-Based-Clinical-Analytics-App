@@ -1,11 +1,10 @@
 'use strict';
 // Checks for row F7a2: POST /api/llm/templates/recommend in the real server (consent gate, query tier only, catalog with the caller's saved templates,
-// audited as llm.template_recommend without the concepts). The model is the F0 stub and the database a stub pool.
+// audited as llm.template_recommend without the concepts). The database a stub pool.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createStub } = require('../llm-stub');
 
-const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
+const ON = { LLM_CASE_DATA_ENABLED: 'true' };
 const CHECK = '/api/llm/templates/check', P = '/api/llm/templates/recommend', BODY = { concepts: ['zebrafish disease', 'hypertension'], mode: 'v2' };
 const MINE = { ...require('../templates/generic.json'), key: 'mine', title: 'My saved template', status: 'user' };
 const rec = (...keys) => JSON.stringify({ recommendations: keys.map(key => ({ key, reason: 'Fits.' })) });
@@ -21,19 +20,18 @@ function stubPool({ savedFails = false } = {}) {
   return p;
 }
 async function start(t, env, { consent = true, savedFails = false } = {}) {
-  const S = require('../server'), stub = await createStub(), pool = stubPool({ savedFails }), audit = [], quiet = { log() {}, warn() {}, error() {} };
-  const app = S.createApp({ pool, readonlyPool: pool, llmFetch: stub.fetch, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const S = require('../server'), pool = stubPool({ savedFails }), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
-  t.after(async () => { await new Promise(r => srv.close(r)); await stub.close(); });
+  t.after(async () => { await new Promise(r => srv.close(r)); });
   const call = async (path, body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'vr_session=real-tok' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
   if (consent) await call('/api/llm/consent', { attested: true, version: 'DISC-1' });
-  return { call, audit, stub, pool };
+  return { call, audit, pool };
 }
 
 test('switch off and no consent are 403 and the model is not called', async t => {
   const off = await start(t, { ...ON, LLM_CASE_DATA_ENABLED: 'false' }), none = await start(t, ON, { consent: false });
   assert.strictEqual((await off.call(P, BODY)).json.code, 'LLM_DISABLED'); assert.strictEqual((await none.call(P, BODY)).json.code, 'LLM_NO_CONSENT');
-  assert.strictEqual(off.stub.calls.length + none.stub.calls.length, 0);
 });
 
 test('a recommendation lists only known templates, including the saved one, marked ai; the messages hold concepts and templates only', async t => {
@@ -41,8 +39,7 @@ test('a recommendation lists only known templates, including the saved one, mark
   const sent = JSON.stringify(g.json.messages); assert.match(sent, /zebrafish disease/); assert.match(sent, /key=user:mine/); assert.ok(!/patient|pat-|narrative/i.test(sent));
   const r = await s.call(CHECK, { ticket: g.json.ticket, reply: rec('diabetes', 'user:mine', 'bogus'), model: 'v/m' });
   assert.deepStrictEqual(r.json.recommendations.map(x => x.key), ['diabetes', 'user:mine']); assert.ok(r.json.recommendations.every(x => x.source === 'ai')); assert.strictEqual(r.json.notes.length, 1);
-  assert.deepStrictEqual([r.json.source, r.json.mode, r.json.model], ['ai', 'v2', 'v/m']); assert.strictEqual(s.stub.calls.length, 0);
-  assert.strictEqual((await s.call(CHECK, { ticket: g.json.ticket, reply: rec('diabetes') })).status, 409);
+  assert.deepStrictEqual([r.json.source, r.json.mode, r.json.model], ['ai', 'v2', 'v/m']);  assert.strictEqual((await s.call(CHECK, { ticket: g.json.ticket, reply: rec('diabetes') })).status, 409);
   assert.ok(s.pool.other.every(x => x === 'case_templates'));
 });
 

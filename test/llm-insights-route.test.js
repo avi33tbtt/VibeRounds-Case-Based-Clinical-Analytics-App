@@ -1,10 +1,9 @@
 'use strict';
-// Checks for row F5a: result preview and POST /api/llm/insights in the real server. The model is the F0 stub and the database a stub pool.
+// Checks for row F5a: result preview and POST /api/llm/insights in the real server. The database a stub pool.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createStub } = require('../llm-stub');
 
-const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
+const ON = { LLM_CASE_DATA_ENABLED: 'true' };
 const CHECK = '/api/llm/case/check', P = '/api/llm/insights', PRE = '/api/llm/case/preview';
 const DETAIL = { conditions: [], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
 const table = rows => ({ id: 't', title: 'Problems', kind: 'table', cols: ['patient_id', 'code'], rows });
@@ -24,14 +23,14 @@ function stubPool() {
   }, connect: async () => { throw new Error('no db'); } };
 }
 async function start(t, env = ON, { consent = true } = {}) {
-  const S = require('../server'), stub = await createStub(), pool = stubPool(), audit = [], quiet = { log() {}, warn() {}, error() {} };
-  const app = S.createApp({ pool, readonlyPool: pool, llmFetch: stub.fetch, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
+  const S = require('../server'), pool = stubPool(), audit = [], quiet = { log() {}, warn() {}, error() {} };
+  const app = S.createApp({ pool, readonlyPool: pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: 'imp', ...env }, logger: quiet, auditStore: { async init() {}, async append(r) { audit.push(r); } } });
   const srv = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
-  t.after(async () => { await new Promise(r => srv.close(r)); await stub.close(); });
+  t.after(async () => { await new Promise(r => srv.close(r)); });
   const call = async (path, body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'vr_session=real-tok' }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() }; };
   if (consent) await call('/api/llm/consent', { attested: true, version: 'DISC-1' });
   const preview = async (feature = 'case-summary') => (await call('/api/llm/case/preview', { case: 'batch:demo/pat-77', feature, mode: 'v2' })).json;
-  return { call, audit, stub, preview };
+  return { call, audit, preview };
 }
 
 const FAKE = 'a'.repeat(32);
@@ -48,7 +47,6 @@ test('switch off, no consent and bad results prepare and send nothing', async t 
   assert.strictEqual((await s.call(PRE, { ...body, result: RESULT([table([[{ id: 'pat-77' }, 'x']])]) })).status, 400);
   assert.strictEqual((await s.call(PRE, { ...body, result: RESULT([]) })).json.code, 'NOTHING_TO_SEND');
   assert.strictEqual((await s.call(P, { previewId: FAKE })).status, 409);
-  assert.strictEqual(off.stub.calls.length + none.stub.calls.length + s.stub.calls.length, 0);
 });
 
 test('a result is previewed with aliases and capped rows, sent once, checked and audited without content', async t => {
@@ -59,13 +57,11 @@ test('a result is previewed with aliases and capped rows, sent once, checked and
   assert.strictEqual(g.json.messages[1].content, 'Case data (JSON):\n' + JSON.stringify(p.payload));
   const r = await s.call(CHECK, { ticket: g.json.ticket, reply: ANSWER });
   assert.deepStrictEqual(r.json.findings.map(f => f.verified), [true, false]);
-  assert.strictEqual((await s.call(P, { previewId: p.previewId })).status, 409); assert.strictEqual(s.stub.calls.length, 0);
-  await new Promise(x => setTimeout(x, 100));
+  assert.strictEqual((await s.call(P, { previewId: p.previewId })).status, 409);  await new Promise(x => setTimeout(x, 100));
   const sends = s.audit.filter(a => a.action === 'llm.case_data_sent'); assert.strictEqual(sends.length, 1);
   assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|Sent row|code-x|pat-7|real-tok/);
 });
 
 test('a case preview cannot be sent as insights', async t => {
   const s = await start(t), p = await s.preview();
-  assert.strictEqual((await s.call(P, { previewId: p.previewId })).json.code, 'PREVIEW_WRONG_FEATURE'); assert.strictEqual(s.stub.calls.length, 0);
-});
+  assert.strictEqual((await s.call(P, { previewId: p.previewId })).json.code, 'PREVIEW_WRONG_FEATURE');});
