@@ -623,7 +623,12 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key) });
 
   // Page script for imports (IMPROVE_PLAN T02): plain parsing code, no data
-  for (const f of ['import-core.js', 'import-ui.js', 'llm-browser.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));
+  for (const f of ['import-core.js', 'import-ui.js', 'llm-browser.js', 'patient-graph.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));
+
+  // Knowledge graph (TASKS.md B1): the demo concept dictionary and relations from terminology.js, for the page. No patient data.
+  const { SYSTEMS, CONDITIONS, MEDICATIONS, LABS, PROCEDURES, RELATIONS } = require('./terminology');
+  const terminologyData = 'window.TerminologyData = ' + JSON.stringify({ SYSTEMS, CONDITIONS, MEDICATIONS, LABS, PROCEDURES, RELATIONS }) + ';\n';
+  app.get('/terminology-data.js', (req, res) => res.type('application/javascript').send(terminologyData));
 
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
