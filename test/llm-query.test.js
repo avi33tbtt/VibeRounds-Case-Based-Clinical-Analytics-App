@@ -1,12 +1,10 @@
 'use strict';
-// Checks for row F3a: llm-query.js (question to one read-only SELECT: prompt and validator). Every model call goes to the F0 stub; no real model, no network.
+// Checks for row F3a: llm-query.js (question to one read-only SELECT: prompt and validator). Pure: no model, no network (the browser makes the call).
 const test = require('node:test');
 const assert = require('node:assert');
 const Q = require('../llm-query');
-const { createClient, LlmError } = require('../llm');
-const { createStub, guardRealLlm } = require('../llm-stub');
+const { LlmError } = require('../llm');
 
-const CFG = { apiKey: 'sk-secret-123456789', model: 'vendor/model-x' };
 const pass = (sql, mode) => assert.deepStrictEqual(Q.checkQuery(sql, mode).ok, true, `${mode}: ${sql} -> ${JSON.stringify(Q.checkQuery(sql, mode))}`);
 const refuse = (sql, mode, re) => { const r = Q.checkQuery(sql, mode); assert.strictEqual(r.ok, false, `${mode}: should be refused: ${sql}`); if (re) assert.match(r.error, re); };
 const reply = o => JSON.stringify({ title: 'T', explanation: 'E', ...o });
@@ -75,77 +73,12 @@ test('parseReply: plain, fenced and cleaned replies; bad replies are 502', () =>
   for (const t of ['no json here', '{"title":"T"}', '{bad json}', undefined, 7]) assert.throws(() => Q.parseReply(t), e => e instanceof LlmError && e.status === 502 && e.code === 'LLM_BAD_REPLY');
 });
 
-test('generateQuery: one model call with the prompt only; a valid query comes back checked', async t => {
-  const restore = guardRealLlm(); t.after(restore);
-  const stub = await createStub(); t.after(() => stub.close()); const client = createClient({ fetchImpl: stub.fetch });
-  stub.queue(reply({ sql: 'SELECT code, count(*)::int AS n FROM dx GROUP BY code ORDER BY n DESC;' }));
-  const r = await Q.generateQuery({ client, cfg: CFG, question: 'Which diagnosis codes does this case have?', mode: 'v2', maxTokens: 300 });
-  assert.strictEqual(r.ok, true); assert.strictEqual(r.sql, 'SELECT code, count(*)::int AS n FROM dx GROUP BY code ORDER BY n DESC'); assert.strictEqual(r.mode, 'v2'); assert.strictEqual(r.model, 'vendor/model-x');
-  assert.strictEqual(stub.calls.length, 1); assert.strictEqual(stub.calls[0].maxTokens, 300);
-  assert.deepStrictEqual(stub.calls[0].messages, Q.buildMessages('Which diagnosis codes does this case have?', 'v2'));
-});
-
-test('generateQuery: a query that breaks the mode rules is returned with ok:false, the error and the reply (for the repair), not thrown', async t => {
-  const restore = guardRealLlm(); t.after(restore);
-  const stub = await createStub(); t.after(() => stub.close()); const client = createClient({ fetchImpl: stub.fetch });
-  const bad1 = reply({ sql: 'SELECT onset_date FROM dx' }); stub.queue(bad1);
-  const r = await Q.generateQuery({ client, cfg: CFG, question: 'When was the first diagnosis?', mode: 'v2' });
-  assert.strictEqual(r.ok, false); assert.match(r.error, /V2 does not use dates/); assert.strictEqual(r.reply, bad1);
-  stub.queue(reply({ sql: 'SELECT count(*)::int AS n FROM dx' }));
-  const again = await Q.generateQuery({ client, cfg: CFG, question: 'When was the first diagnosis?', mode: 'v2', repair: { reply: r.reply, error: r.error } });
-  assert.strictEqual(again.ok, true); assert.strictEqual(stub.calls[1].messages.length, 4);
-});
-
-test('generateQuery: a malformed reply and a model failure are errors; a bad mode or question sends nothing', async t => {
-  const restore = guardRealLlm(); t.after(restore);
-  const stub = await createStub(); t.after(() => stub.close()); const client = createClient({ fetchImpl: stub.fetch });
-  stub.queue('I cannot help with that.');
-  await assert.rejects(Q.generateQuery({ client, cfg: CFG, question: 'A fair question', mode: 'v4' }), e => e instanceof LlmError && e.code === 'LLM_BAD_REPLY');
-  stub.queue({ status: 500 });
-  await assert.rejects(Q.generateQuery({ client, cfg: CFG, question: 'A fair question', mode: 'v4' }), e => e instanceof LlmError);
-  const n = stub.calls.length;
-  await assert.rejects(Q.generateQuery({ client, cfg: CFG, question: 'A fair question', mode: 'v3' }), e => e.status === 400);
-  await assert.rejects(Q.generateQuery({ client, cfg: CFG, question: 'no', mode: 'v2' }), e => e.status === 400);
-  await assert.rejects(Q.generateQuery({ cfg: CFG, question: 'A fair question', mode: 'v2' }), e => e instanceof LlmError);
-  assert.strictEqual(stub.calls.length, n);
-});
-
 test('the views the validator allows match what case-scope can build (aliases and offered columns)', () => {
   const S = require('../case-scope'), views = S.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: Q.VIEW_OPTIONS.text, aliases: Q.QUERY_ALIASES });
   assert.deepStrictEqual(views.aliases, Q.QUERY_ALIASES); assert.ok(!/\bref AS\b/.test(views.with));
   for (const a of Q.QUERY_ALIASES) { const part = views.with.split(`${a} AS (`)[1].split(' FROM ')[0]; for (const col of Q.COLUMNS[a]) assert.ok(part.includes(col), `${a}.${col} missing from the scoped view`); }
 });
 
-async function planSetup(t) {
-  const restore = guardRealLlm(); t.after(restore);
-  const stub = await createStub(); t.after(() => stub.close());
-  return { stub, client: createClient({ fetchImpl: stub.fetch }) };
-}
-const ask = (client, o = {}) => Q.planQuery({ client, cfg: CFG, question: 'When was the first diagnosis?', mode: 'v2', ...o });
-
-test('planQuery: a valid first query is one call, not repaired', async t => {
-  const { stub, client } = await planSetup(t); stub.queue(reply({ sql: 'SELECT count(*)::int AS n FROM dx' }));
-  const r = await ask(client);
-  assert.deepStrictEqual([r.ok, r.repaired, r.sql, r.mode, stub.calls.length], [true, false, 'SELECT count(*)::int AS n FROM dx', 'v2', 1]);
-});
-
-test('planQuery: a refused query gets exactly one repair call carrying the error', async t => {
-  const { stub, client } = await planSetup(t); stub.queue(reply({ sql: 'SELECT onset_date FROM dx' })); stub.queue(reply({ sql: 'SELECT count(*)::int AS n FROM dx', title: 'Fixed' }));
-  const r = await ask(client);
-  assert.deepStrictEqual([r.ok, r.repaired, r.title, stub.calls.length], [true, true, 'Fixed', 2]);
-  const m = stub.calls[1].messages; assert.strictEqual(m.length, 4); assert.match(m[3].content, /V2 does not use dates/); assert.match(m[2].content, /onset_date/);
-});
-
-test('planQuery: two refused queries give ok:false, the second error, two calls only, and no reply text', async t => {
-  const { stub, client } = await planSetup(t); stub.queue(reply({ sql: 'SELECT onset_date FROM dx' })); stub.queue(reply({ sql: 'SELECT code FROM fhir_diagnosis_demo' }));
-  const r = await ask(client);
-  assert.strictEqual(r.ok, false); assert.strictEqual(r.repaired, true); assert.match(r.error, /fhir_/); assert.strictEqual(stub.calls.length, 2);
-  assert.ok(!('reply' in r) && !JSON.stringify(r).includes('fhir_diagnosis_demo\"'));
-});
-
-test('planQuery: a malformed reply or a model failure on the first call is an error and no repair is tried; a bad mode sends nothing', async t => {
-  const { stub, client } = await planSetup(t);
-  stub.queue('not json'); await assert.rejects(ask(client), e => e instanceof LlmError && e.code === 'LLM_BAD_REPLY'); assert.strictEqual(stub.calls.length, 1);
-  stub.queue({ status: 500 }); await assert.rejects(ask(client), e => e instanceof LlmError); assert.strictEqual(stub.calls.length, 2);
-  await assert.rejects(ask(client, { mode: 'v3' }), e => e.status === 400); assert.strictEqual(stub.calls.length, 2);
+test('the server no longer holds a model call: generateQuery and planQuery are gone', () => {
+  assert.strictEqual(Q.generateQuery, undefined); assert.strictEqual(Q.planQuery, undefined);
 });
