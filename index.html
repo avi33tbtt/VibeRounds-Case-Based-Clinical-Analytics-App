@@ -16,6 +16,9 @@ header h1 { font-size:16px; margin:0 auto 0 0; display:flex; align-items:center;
 #dbBadge::before { content:""; display:inline-block; width:8px; height:8px; margin-right:6px; border-radius:50%; background:currentColor; }
 label.mode { display:inline-flex; align-items:center; gap:6px; }
 header #hdrSignout { order:1; min-height:36px; }
+.impdrop { border:1px dashed var(--line); border-radius:var(--radius-sm); padding:0 var(--space-3); margin-bottom:var(--space-2); }
+.implist { padding-left:18px; overflow-wrap:anywhere; } .implist li { margin-bottom:4px; }
+.imppreview { overflow-x:auto; overflow-wrap:anywhere; } #impBar { vertical-align:middle; max-width:100%; }
 header #basketChip { display:inline-flex; align-items:center; min-height:36px; padding:0 var(--space-3); color:var(--accent); background:var(--accent-tint); border-color:var(--accent); font-weight:600; cursor:pointer; }
 .chip { display:inline-block; padding:2px 10px; border:1px solid var(--line); border-radius:var(--radius-pill); font-size:12px; color:var(--muted); background:var(--bg); }
 .chip.ok { color:var(--ok); } .chip.bad { color:var(--bad); }
@@ -262,7 +265,7 @@ var uiBusy = (function () {
     if (tick === null) tick = setInterval(draw, 1000);
   }
   return function (path, method) {
-    if (typeof setTimeout !== 'function') return () => {};
+    if (typeof setTimeout !== 'function' || uiBusy.muted === path) return () => {};   // muted: the caller shows its own progress
     const r = { path, start: Date.now(), slow: false, ctl: typeof AbortController === 'function' && canCancel(path, method) ? new AbortController() : null };
     pending.add(r);
     const wait = setTimeout(() => { r.slow = true; draw(); }, 700);
@@ -394,6 +397,7 @@ var uiBusy = (function () {
 <!-- END:connect -->
 <!-- BEGIN:import -->
 <script id="import-core" src="/import-core.js"></script>
+<script id="import-ui" src="/import-ui.js"></script>
 <section class="tab page" id="tab-import" role="tabpanel" hidden>
   <div class="page-head">
     <h2>Import data</h2>
@@ -430,10 +434,20 @@ var uiBusy = (function () {
   </details>
   <details class="card fold">
   <summary>FHIR file</summary>
-  <p class="muted">A JSON Bundle, a JSON array of resources, or NDJSON (one resource per line).</p>
-  <p><label>File <input type="file" id="impFile" accept=".json,.ndjson,.jsonl,application/json"></label></p>
+  <p class="muted">JSON Bundles, JSON arrays, NDJSON (one resource per line) or Synthea CSV files. Choose several files or a folder.</p>
+  <div id="impDrop" class="impdrop">
+  <p><label>Files <input type="file" id="impFile" multiple accept=".json,.ndjson,.jsonl,.csv,application/json,text/csv"></label>
+  <button id="impDirBtn" type="button">Choose folder</button> <input type="file" id="impDir" webkitdirectory multiple hidden></p>
+  <p class="muted">Or drop files here.</p>
+  </div>
+  <p id="impSkipped" class="muted" role="status"></p>
+  <ul id="impList" class="implist"></ul>
+  <button id="impCheck" type="button">Check files</button>
   <button id="impGo" class="btn-primary" type="button" disabled>Import</button>
   <span id="impMsg" role="status" class="muted"></span>
+  <div id="impRun" class="hidden"><progress id="impBar" max="1" value="0"></progress> <span id="impProg" class="muted"></span></div>
+  <div id="impPreview" class="imppreview"></div>
+  <button id="impSummary" class="hidden" type="button">Download summary</button>
   </details>
   <details class="card fold">
   <summary>FHIR server (HAPI)</summary>
@@ -470,31 +484,6 @@ var uiBusy = (function () {
     return { bundle: out, count: out.length };
   }
   window.parseFhirText = parseFhirText;
-  const say = (t, bad, good) => { const m = $('impMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
-  const gate = () => { $('impGo').disabled = !$('impAttest').checked; };
-  async function doImport() {
-    if (!$('impAttest').checked) { say('Tick the data-use confirmation first.', true); return; }
-    const file = $('impFile').files && $('impFile').files[0], batch = $('impBatch').value.trim(), pw = $('impPw').value;
-    if (!file) { say('Choose a file.', true); return; }
-    if (!batch) { say('Enter a batch name.', true); return; }
-    if (!pw) { say('Enter the import password.', true); return; }
-    $('impResult').textContent = ''; $('impResult').className = 'muted';
-    try {
-      say('Reading file...');
-      const parsed = parseFhirText(await file.text(), file.name);
-      say(`Importing ${parsed.count} resource(s)...`);
-      const r = await api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: parsed.bundle, attested: true } });
-      const c = r.imported || {};
-      say(r.message || 'Imported.', false, true);
-      $('impResult').textContent = `Batch ${r.batchSuffix}: ` + Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ');
-    } catch (e) { say(e.message, true); }
-    $('impPw').value = '';
-  }
-  document.addEventListener('DOMContentLoaded', () => {
-    $('impAttest').addEventListener('change', gate);
-    $('impGo').addEventListener('click', doImport);
-    gate();
-  });
 })();
 </script>
 <script>

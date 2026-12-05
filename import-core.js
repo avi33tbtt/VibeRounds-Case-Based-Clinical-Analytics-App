@@ -256,7 +256,84 @@ async function streamCsvResources(file, onBatch, size = 5000, onProgress, signal
   return stats;
 }
 
-const api = { detectKind, parseJsonText, toEntries, summarize, streamLines, csvParser, streamCsvResources };
+// Reads one chosen file of any accepted kind and hands out [{ resource }] groups. Returns { problems: [text] }.
+async function readResources(file, onEntries, signal, onProgress) {
+  const { kind } = detectKind(file.name), problems = [];
+  let count = 0;
+  const give = async list => { count += list.length; await onEntries(list); };
+  if (kind === 'ndjson') {
+    const s = await streamLines(file, r => give(toEntries(r)), 5000, onProgress, signal);
+    if (s.bad) problems.push(`${s.bad} bad line(s) skipped: ${s.badLines.map(x => `line ${x.line} ${x.message}`).join('; ')}`);
+  } else if (kind === 'csv') {
+    const s = await streamCsvResources(file, r => give(toEntries(r)), 5000, onProgress, signal);
+    if (!s.imported) return { problems: [s.reason] };
+    if (s.bad) problems.push(`${s.bad} bad row(s) skipped: ${s.badRows.map(x => `row ${x.row} ${x.message}`).join('; ')}`);
+  } else {
+    const list = toEntries(parseJsonText(await file.text(), file.name).bundle);
+    if (list.length) await give(list);
+  }
+  if (!count) throw new Error('No resources found in the file.');
+  return { problems };
+}
+
+// ---- T06: chunked sender ---------------------------------------------------------------------------------------------
+const byteLength = s => new TextEncoder().encode(s).length;
+// Errors that would repeat for every chunk: stop at once.
+const isFatal = e => [401, 403, 429, 503].includes(e.status) || (e.data && e.data.code === 'ATTESTATION_REQUIRED') || /^Not signed in|batchId/.test(e.message || '');
+
+// source: [{ name, entries }] or [{ name, read: async onEntries => ({ problems }) }]. post(entries) sends one request.
+async function sendInChunks(source, { post, size = 5000, maxBytes = 8 * 1024 * 1024, signal, onProgress } = {}) {
+  const out = { imported: {}, skippedSamples: [], failed: [], problems: [], sent: 0, chunks: 0, stopped: null, cancelled: false, batchSuffix: null, message: null };
+  const halt = new Error('halt');
+  for (let i = 0; i < source.length; i++) {
+    const f = source[i];
+    let offset = 0;
+    const send = async chunk => {
+      if (signal && signal.aborted) throw aborted();
+      let reply = null;
+      for (let attempt = 1; !reply; attempt++) {
+        try { reply = (await post(chunk)) || {}; }
+        catch (e) {
+          if (isFatal(e)) { out.stopped = e.message; throw halt; }
+          if (!e.status && attempt === 1) continue;   // a network error: once more
+          out.failed.push({ file: f.name, offset, count: chunk.length, message: e.message });
+          break;
+        }
+      }
+      offset += chunk.length;
+      if (reply) {
+        out.chunks++; out.sent += chunk.length;
+        for (const [k, n] of Object.entries(reply.imported || {})) if (typeof n === 'number') out.imported[k] = (out.imported[k] || 0) + n;
+        for (const s of reply.skippedSamples || []) if (out.skippedSamples.length < 20) out.skippedSamples.push(s);
+        out.batchSuffix = reply.batchSuffix || out.batchSuffix; out.message = reply.message || out.message;
+      }
+      if (onProgress) onProgress({ file: i + 1, files: source.length, name: f.name, sent: out.sent });
+    };
+    const onEntries = async entries => {
+      const isPatient = e => e.resource.resourceType === 'Patient';
+      let chunk = [], bytes = 0;
+      for (const e of [...entries.filter(isPatient), ...entries.filter(x => !isPatient(x))]) {
+        const n = byteLength(JSON.stringify(e));
+        if (chunk.length && (chunk.length >= size || bytes + n > maxBytes)) { await send(chunk); chunk = []; bytes = 0; }
+        chunk.push(e); bytes += n;
+      }
+      if (chunk.length) await send(chunk);
+    };
+    try {
+      if (signal && signal.aborted) throw aborted();
+      if (onProgress) onProgress({ file: i + 1, files: source.length, name: f.name, sent: out.sent });
+      const r = f.read ? await f.read(onEntries) : await onEntries(f.entries);
+      for (const p of (r && r.problems) || []) out.problems.push({ file: f.name, message: p });
+    } catch (e) {
+      if (e === halt) break;
+      if (e.name === 'AbortError') { out.cancelled = true; break; }
+      out.failed.push({ file: f.name, offset: null, count: 0, message: e.message });
+    }
+  }
+  return out;
+}
+
+const api = { detectKind, parseJsonText, toEntries, summarize, streamLines, csvParser, streamCsvResources, readResources, sendInChunks };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.ImportCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

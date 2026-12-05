@@ -63,6 +63,8 @@ async function boot(responder) {
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')) + '\nthis.$ = $;', sb);
   vm.runInContext(scripts.find(x => x.includes('parseFhirText')), sb);
+  sb.ImportCore = require('../import-core');
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'import-ui.js'), 'utf8'), sb);
   await d.doc.l.DOMContentLoaded();
   return { d, calls, parse: window.parseFhirText };
 }
