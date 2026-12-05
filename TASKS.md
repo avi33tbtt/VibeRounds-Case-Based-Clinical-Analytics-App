@@ -36,7 +36,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
   - [x] A7d README, DECISIONS, `docs/SECURITY-REVIEW.md`, `docs/PLAN_REFERENCE.md`, About tab
 
 ## Group B: Knowledge graph on Patient Data Explorer
-- [ ] **B1** Build the per-patient graph data (patient, conditions, medications, labs, procedures, encounters; links from co-timing and the terminology relations) from the already-loaded patient record.
+- [x] **B1** Build the per-patient graph data (patient, conditions, medications, labs, procedures, encounters; links from co-timing and the terminology relations) from the already-loaded patient record.
 - [ ] **B2** Port the canvas graph from the Clinical Analytics app (`KGC`): drag, zoom, hover, node-type colours, focus on a node.
 - [ ] **B3** Add a "Knowledge graph" tab inside the patient preview drawer; it redraws for the selected patient.
 - [ ] **B4** Filters (node types, link types), download PNG and JSON, keyboard and mobile behaviour.
@@ -87,3 +87,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | C1 | done | C1-changed-files.zip | none. `test/ui-shell.test.js` now allows this one external link (navigation only, no loaded resource) |
 | D1 | done | D1-changed-files.zip | none. Saved case sets is now always-visible card (`div#wsSaved`) with a count badge, an accent border when sets exist and an empty-state text; `ui-wsnav` and `ui-wsempty` tests updated (it is no longer a fold) |
 | D2 | done | D2-changed-files.zip | none. Picker is on the Patient Data Explorer; the Case workspace already shows the full list since D1 |
+| B1 | done | B1-changed-files.zip | test/llm-send.test.js, test/llm-stub.test.js, test/llm-settings-route.test.js, test/llm-settings-ui.test.js (left over from A6). Also restores `llm.js`, deleted by mistake in commit 9b1f802 (the server could not start). New `patient-graph.js` builds the graph in the browser from the loaded record; nothing draws it yet (B2/B3). `test/permissions.test.js` lists the two new public script routes. Allergies and immunizations are not graph nodes |
