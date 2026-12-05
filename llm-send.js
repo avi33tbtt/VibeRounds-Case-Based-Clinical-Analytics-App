@@ -1,7 +1,7 @@
 'use strict';
 // Send step for case data (tracker row F2c4). Not a route: the feature routes (F4b ask, F4c summary, F5a insights) call it after their gate (`requireCaseData`).
 //   sendPreview({ client, cfg, store, audit, req, previewId, instructions, question?, feature?, env?, maxTokens? })
-//     -> { text, sentJson (the exact payload text sent, for the evidence check; server side only), model, usage, egress: { model, sentAt, disclaimerVersion }, preview: { feature, mode, cases, bytes, payloadHash, categories } }
+//     -> { text, sentJson (the exact payload text sent, for the evidence check; server side only), refs (source references per payload row, D10a; server side only), model, usage, egress: { model, sentAt, disclaimerVersion }, preview: { feature, mode, cases, bytes, payloadHash, categories } }
 // What it does, in this order, and refuses (an LlmError with a status, nothing sent, nothing recorded) at the first failure:
 //   1. the master switch is on (LLM_DISABLED, 403) and a key and model are set (LLM_NO_KEY / LLM_NO_MODEL, 400): the preview is NOT used up for these;
 //   2. the preview is taken from the store, once, for this user and session only (PREVIEW_NOT_FOUND or PREVIEW_EXPIRED, 409): no preview means no send;
@@ -36,7 +36,7 @@ async function sendPreview({ client, cfg, store, audit, req, previewId, instruct
   try { r = await client.chat(cfg, messages, maxTokens ? { maxTokens } : {}); }
   catch (err) { if (!(err instanceof LlmError && NOT_SENT.has(err.code))) done('failure', cfg.model); throw err; }
   done('success', r.model || cfg.model);
-  return { text: r.text, sentJson: e.json, model: r.model || cfg.model, usage: r.usage, egress: { model: r.model || cfg.model, sentAt: sentAt.toISOString(), disclaimerVersion: DISCLAIMER_VERSION },
+  return { text: r.text, sentJson: e.json, refs: e.refs, model: r.model || cfg.model, usage: r.usage, egress: { model: r.model || cfg.model, sentAt: sentAt.toISOString(), disclaimerVersion: DISCLAIMER_VERSION },
     preview: { feature: e.feature, mode: e.mode, cases: e.cases, bytes: e.bytes, payloadHash: e.payloadHash, categories: e.categories } };
 }
 

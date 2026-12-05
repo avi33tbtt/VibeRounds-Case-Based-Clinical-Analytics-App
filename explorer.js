@@ -125,6 +125,7 @@ function parsePatientQuery(query) {
 }
 
 const DISP = (c, col = 'json_content') => `COALESCE(${col}->'${c}'->'coding'->0->>'display', ${col}->'${c}'->>'text')`;
+const RID = 'fhir_resource_id AS rid, fhir_resource_type AS rtype';   // D10b: the record id and type, server side only (shapeDetail moves them into a non-enumerable `refs`)
 const NOTE = `left(regexp_replace(regexp_replace(COALESCE(json_content->'text'->>'div', ''), '<[^>]*>', ' ', 'g'), '\\s+', ' ', 'g'), 400)`;
 const DAY = c => `to_char(${c}, 'YYYY-MM-DD')`;
 // $1 = patient id; sfx = one validated batch suffix. Each domain: newest rows beyond MAX_ROWS are cut (+1 probe row flags it).
@@ -132,13 +133,13 @@ function detailSql(sfx) {
   if (typeof sfx !== 'string' || !SUFFIX_RE.test(sfx)) throw new Error('Invalid batch suffix');
   const agg = (tbl, cols, order) => `(SELECT COALESCE(json_agg(t), '[]'::json) FROM (SELECT ${cols} FROM "${tbl}_${sfx}" WHERE patient_id = $1 ORDER BY ${order} LIMIT ${MAX_ROWS + 1}) t)`;
   return 'SELECT ' + [
-    `${agg('fhir_diagnosis', `code, code_system AS system, ${DISP('code')} AS display, ${DAY('onset_date')} AS date, json_content->'clinicalStatus'->'coding'->0->>'code' AS status, ${NOTE} AS note`, 'onset_date NULLS LAST, code')} AS conditions`,
-    `${agg('fhir_medication', `medication_code AS code, ${DISP('medicationCodeableConcept')} AS display, ${DAY('prescribed_date')} AS date, json_content->>'status' AS status, json_content->'dosageInstruction'->0->>'text' AS dosage, ${NOTE} AS note`, 'prescribed_date NULLS LAST, medication_code')} AS medications`,
-    `${agg('fhir_observation', `code, code_system AS system, ${DISP('code')} AS display, value, unit, ${DAY('effective_date')} AS date, json_content->'interpretation'->0->'coding'->0->>'code' AS interp, json_content->'referenceRange'->0->'high'->>'value' AS hi, json_content->'referenceRange'->0->'low'->>'value' AS lo, json_content->>'valueString' AS text_value`, 'effective_date NULLS LAST, code')} AS labs`,
-    `${agg('fhir_procedure', `code, ${DISP('code')} AS display, ${DAY('performed_date')} AS date, ${NOTE} AS note`, 'performed_date NULLS LAST, code')} AS procedures`,
-    `${agg('fhir_encounter', `encounter_type AS class, json_content->'type'->0->>'text' AS type, json_content->'reasonCode'->0->>'text' AS reason, ${DAY('start_date')} AS start, ${DAY('end_date')} AS "end", json_content->>'status' AS status`, 'start_date NULLS LAST, fhir_resource_id')} AS encounters`,
-    `${agg('fhir_allergy', 'substance, reaction, severity', 'substance, fhir_resource_id')} AS allergies`,
-    `${agg('fhir_immunization', `vaccine_code AS code, ${DISP('vaccineCode')} AS display, ${DAY('occurrence_date')} AS date`, 'occurrence_date NULLS LAST, vaccine_code')} AS immunizations`
+    `${agg('fhir_diagnosis', `${RID}, code, code_system AS system, ${DISP('code')} AS display, ${DAY('onset_date')} AS date, json_content->'clinicalStatus'->'coding'->0->>'code' AS status, ${NOTE} AS note`, 'onset_date NULLS LAST, code')} AS conditions`,
+    `${agg('fhir_medication', `${RID}, medication_code AS code, ${DISP('medicationCodeableConcept')} AS display, ${DAY('prescribed_date')} AS date, json_content->>'status' AS status, json_content->'dosageInstruction'->0->>'text' AS dosage, ${NOTE} AS note`, 'prescribed_date NULLS LAST, medication_code')} AS medications`,
+    `${agg('fhir_observation', `${RID}, code, code_system AS system, ${DISP('code')} AS display, value, unit, ${DAY('effective_date')} AS date, json_content->'interpretation'->0->'coding'->0->>'code' AS interp, json_content->'referenceRange'->0->'high'->>'value' AS hi, json_content->'referenceRange'->0->'low'->>'value' AS lo, json_content->>'valueString' AS text_value`, 'effective_date NULLS LAST, code')} AS labs`,
+    `${agg('fhir_procedure', `${RID}, code, ${DISP('code')} AS display, ${DAY('performed_date')} AS date, ${NOTE} AS note`, 'performed_date NULLS LAST, code')} AS procedures`,
+    `${agg('fhir_encounter', `${RID}, encounter_type AS class, json_content->'type'->0->>'text' AS type, json_content->'reasonCode'->0->>'text' AS reason, ${DAY('start_date')} AS start, ${DAY('end_date')} AS "end", json_content->>'status' AS status`, 'start_date NULLS LAST, fhir_resource_id')} AS encounters`,
+    `${agg('fhir_allergy', `${RID}, substance, reaction, severity`, 'substance, fhir_resource_id')} AS allergies`,
+    `${agg('fhir_immunization', `${RID}, vaccine_code AS code, ${DISP('vaccineCode')} AS display, ${DAY('occurrence_date')} AS date`, 'occurrence_date NULLS LAST, vaccine_code')} AS immunizations`
   ].join(', ');
 }
 
@@ -153,10 +154,15 @@ function labFlag(o) {
   return null;
 }
 
+const REF_TYPES = { conditions: 'Condition', medications: 'MedicationRequest', labs: 'Observation', procedures: 'Procedure', encounters: 'Encounter', allergies: 'AllergyIntolerance', immunizations: 'Immunization' };
+const REF_NAMES = ['Condition', 'Observation', 'MedicationRequest', 'MedicationStatement', 'Procedure', 'Encounter', 'AllergyIntolerance', 'Immunization'], ID_OK = /^[A-Za-z0-9.-]{1,64}$/;
 const TYPE_ORDER = { condition: 0, encounter: 1, procedure: 2, medication: 3, lab: 4, immunization: 5 };
 function shapeDetail(row, ctx) {
   const truncated = {}, take = k => { const a = Array.isArray(row[k]) ? row[k] : []; if (a.length > MAX_ROWS) { truncated[k] = true; return a.slice(0, MAX_ROWS); } return a; };
   const g = { conditions: take('conditions'), medications: take('medications'), labs: take('labs'), procedures: take('procedures'), encounters: take('encounters'), allergies: take('allergies'), immunizations: take('immunizations') };
+  const refs = {};   // D10b: refs[domain][i] = [{ resource, id }] for g[domain][i], or [] when the id is not a valid FHIR id; taken before the rows are reshaped
+  for (const [k, res] of Object.entries(REF_TYPES)) refs[k] = g[k].map(o => { const id = o && typeof o.rid === 'string' ? o.rid : '', t = o && REF_NAMES.includes(o.rtype) ? o.rtype : res; return ID_OK.test(id) ? [{ resource: t, id }] : []; });
+  for (const k of Object.keys(REF_TYPES)) g[k] = g[k].map(({ rid, rtype, ...rest }) => rest);   // the ids leave the rows here: they are never in the Explorer answer
   g.labs = g.labs.map(o => ({ code: o.code || null, system: o.system || null, display: o.display || o.code || null, value: numOrNull(o.value), textValue: numOrNull(o.value) === null && typeof o.text_value === 'string' ? o.text_value : null, unit: o.unit || null, date: o.date || null, flag: labFlag(o) }));
   const ev = [], undated = {};
   const push = (type, date, label, code, end) => { if (date) ev.push({ date, type, label: label || code || type, code: code || null, end: end || null }); else undated[type] = (undated[type] || 0) + 1; };
@@ -170,8 +176,10 @@ function shapeDetail(row, ctx) {
   ev.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || String(a.label).localeCompare(String(b.label))));
   if (ev.length > MAX_TIMELINE) truncated.timeline = true;
   const counts = { conditions: g.conditions.length, medications: g.medications.length, labs: g.labs.length, procedures: g.procedures.length, encounters: g.encounters.length, allergies: g.allergies.length, immunizations: g.immunizations.length };
-  return { patient: { id: ctx.id, caseKey: C.caseKey(ctx.scope, ctx.id), gender: ctx.gender || null, ageYears: ctx.age === null || ctx.age === undefined ? null : Number(ctx.age) },
+  const out = { patient: { id: ctx.id, caseKey: C.caseKey(ctx.scope, ctx.id), gender: ctx.gender || null, ageYears: ctx.age === null || ctx.age === undefined ? null : Number(ctx.age) },
     scope: ctx.scope, batch: ctx.batch, counts, ...g, timeline: ev.slice(0, MAX_TIMELINE), undated, truncated };
+  Object.defineProperty(out, 'refs', { value: refs, enumerable: false });   // not in the Explorer answer, JSON or the page: only the LLM preview reads it (llm.js, D10b)
+  return out;
 }
 
 function register(app, { pool } = {}) {

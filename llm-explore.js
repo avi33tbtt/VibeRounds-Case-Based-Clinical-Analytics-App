@@ -113,8 +113,8 @@ function buildRoundInstructions({ catalog, mode, round, maxRounds, tried = {} })
   ].filter(Boolean).join('\n');
 }
 
-function parseRound(text, payload, { catalog, mode, tried = {} }) {
-  const checked = verifyFindings(text, payload);   // throws LLM_BAD_REPLY when the reply cannot be read
+function parseRound(text, payload, { catalog, mode, tried = {}, refs }) {
+  const checked = verifyFindings(text, payload, refs);   // throws LLM_BAD_REPLY when the reply cannot be read
   const raw = JSON.parse(text.replace(/```(?:json)?/g, '').match(/\{[\s\S]*\}/)[0]).next;
   const out = { findings: checked.findings, counts: checked.counts, notes: [...checked.notes], step: 'none', next: null };
   if (raw === undefined || raw === null) return out;

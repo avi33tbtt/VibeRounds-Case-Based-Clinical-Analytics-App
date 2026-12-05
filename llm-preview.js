@@ -2,6 +2,7 @@
 // Preview store (tracker row F2c1): holds what a person was SHOWN in "Preview what will be sent" until it is sent, so Send can only ever send exactly that.
 //   createPreviewStore({ ttlMs = 600000, max = 200, now, randomId })  -> { put, take, size, clear }
 //   put({ userId, sessionHash, cases, built })  built = the result of llm.js buildPayload; returns the preview id (32 hex, unguessable).
+//   (D10a) `built.refs` (source references per payload row, from buildPayload) is kept in the entry next to the payload: not in the JSON, the hash or the preview.
 //   take(id, { userId, sessionHash })           -> { ok: true, entry } once only, or { ok: false, code } with code PREVIEW_NOT_FOUND or PREVIEW_EXPIRED.
 // Rules: single use (a taken entry is gone); another user or session gets PREVIEW_NOT_FOUND and the entry stays; an expired entry is dropped;
 // the oldest entry goes when the store is full. The store keeps the exact JSON text that was previewed and checks its SHA-256 and byte count on the
@@ -32,10 +33,11 @@ function createPreviewStore({ ttlMs = 600000, max = 200, now = Date.now, randomI
     const json = serialize(built.payload);
     if (!HEX64.test(built.payloadHash || '') || sha256(json) !== built.payloadHash) throw bad('payloadHash does not match the payload');
     if (Buffer.byteLength(json, 'utf8') !== built.bytes) throw bad('bytes does not match the payload');
+    if (built.refs !== undefined && (built.refs === null || typeof built.refs !== 'object' || Array.isArray(built.refs))) throw bad('refs must be an object');
     sweep();
     while (map.size >= max) map.delete(map.keys().next().value);
     let id = randomId(); while (map.has(id)) id = randomId();
-    map.set(id, { userId, sessionHash, cases, feature: built.feature, mode: built.mode, categories: [...built.categories], bytes: built.bytes, payloadHash: built.payloadHash, json, createdAt: now(), expiresAt: now() + ttlMs });
+    map.set(id, { userId, sessionHash, cases, feature: built.feature, mode: built.mode, categories: [...built.categories], bytes: built.bytes, payloadHash: built.payloadHash, json, refs: built.refs ? JSON.parse(JSON.stringify(built.refs)) : null, createdAt: now(), expiresAt: now() + ttlMs });
     return id;
   }
 

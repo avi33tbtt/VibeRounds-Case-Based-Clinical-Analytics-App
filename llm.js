@@ -136,6 +136,8 @@ const FIELDS = {
 };
 const NOTE_DOMAINS = ['conditions', 'medications', 'procedures'];
 const bp = msg => new LlmError(msg, 'LLM_BAD_PAYLOAD', 400);
+// Row D10a/D10b: source references kept NEXT TO a payload, never in it. A list per row: [{ resource, id }] (strings, at most 64 characters, at most 50 a row); [] when a row has none.
+const cleanRefList = l => (Array.isArray(l) ? l : []).slice(0, 50).filter(r => r && typeof r === 'object' && typeof r.resource === 'string' && typeof r.id === 'string' && r.resource && r.id && r.resource.length <= 64 && r.id.length <= 64).map(r => ({ resource: r.resource, id: r.id }));
 const clip = v => (typeof v === 'string' ? v.slice(0, 400) : v);
 
 // ---- Row F1c: de-identification helpers ----
@@ -172,17 +174,19 @@ function deidNotes(d, mode) {
 
 function caseRecordPayload(rec, mode, alias, narratives, d) {
   if (!rec || typeof rec !== 'object') throw bp('caseRecord is required');
-  const out = { alias, mode, records: {} }, counts = {}, notes = [], categories = [];
+  const out = { alias, mode, records: {} }, counts = {}, notes = [], categories = [], refs = { records: {} }, srcRefs = rec.refs && typeof rec.refs === 'object' ? rec.refs : {};   // D10b: srcRefs[domain][i] = the reference of rec[domain][i] (server side only)
   const age = rec.patient && Number.isFinite(Number(rec.patient.ageYears)) && rec.patient.ageYears !== null ? Math.floor(Number(rec.patient.ageYears)) : null, sex = rec.patient && typeof rec.patient.gender === 'string' ? rec.patient.gender.slice(0, 20) : null;
   if (age !== null) { out.age = age; categories.push('age'); } if (sex) { out.sex = sex; categories.push('sex'); }
   for (const [dom, fields] of Object.entries(FIELDS[mode])) {
     const src = Array.isArray(rec[dom]) ? rec[dom] : [], use = mode === 'v1' && narratives && NOTE_DOMAINS.includes(dom) ? [...fields, 'note'] : fields;
-    let rows = src.map(r => { const o = {}; for (const f of use) { const v = r && r[f]; if (v !== null && v !== undefined && v !== '') o[f] = f === 'date' || f === 'start' || f === 'end' ? d.shift(v) : (mode === 'v1' ? d.scrub(clip(v)) : clip(v)); if (o[f] === undefined) delete o[f]; } return o; }).filter(o => Object.keys(o).length);
+    const dref = Array.isArray(srcRefs[dom]) ? srcRefs[dom] : [];
+    let pairs = src.map((r, i) => { const o = {}; for (const f of use) { const v = r && r[f]; if (v !== null && v !== undefined && v !== '') o[f] = f === 'date' || f === 'start' || f === 'end' ? d.shift(v) : (mode === 'v1' ? d.scrub(clip(v)) : clip(v)); if (o[f] === undefined) delete o[f]; } return { o, ref: cleanRefList(dref[i]) }; }).filter(x => Object.keys(x.o).length);   // dropped rows take their reference with them
+    if (mode !== 'v4') pairs = pairs.map(x => [JSON.stringify(x.o), x]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(x => x[1]);   // source order is date order: sorted so V1 and V2 do not leak sequence
+    let rows = pairs.map(x => x.o);
     if (rows.length < src.length) notes.push(`${src.length - rows.length} ${dom} record${src.length - rows.length === 1 ? '' : 's'} had nothing to send in ${mode.toUpperCase()} and ${src.length - rows.length === 1 ? 'was' : 'were'} left out.`);
-    if (mode !== 'v4') rows = rows.map(o => [JSON.stringify(o), o]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(x => x[1]);   // source order is date order: sorted so V1 and V2 do not leak sequence
-    if (rows.length) { out.records[dom] = rows; counts[dom] = rows.length; categories.push(dom); }
+    if (rows.length) { out.records[dom] = rows; refs.records[dom] = pairs.map(x => x.ref); counts[dom] = rows.length; categories.push(dom); }
   }
-  return { payload: out, counts, categories, notes: [...notes, ...deidNotes(d, mode)] };
+  return { payload: out, refs, counts, categories, notes: [...notes, ...deidNotes(d, mode)] };
 }
 
 function resultPayload(result, mode, alias, d) {
@@ -193,7 +197,8 @@ function resultPayload(result, mode, alias, d) {
   const tables = result.sections.filter(s => s.kind === 'table');
   const payload = { alias, mode, analytic: al(String(result.provider)), cases: result.scope.cases.length, sections: tables.map(s => ({ title: al(s.title), cols: s.cols.map(al), rows: s.rows.map(r => r.map(al)) })), notes: result.notes.map(al) };
   const skipped = result.sections.length - tables.length;
-  return { payload, counts: { tables: tables.length }, categories: tables.length ? ['result tables'] : [], notes: [...(skipped ? [`${skipped} section${skipped === 1 ? '' : 's'} that are not tables (text, charts) were left out.`] : []), ...deidNotes(d, mode)] };
+  const refs = { sections: tables.map(s => (Array.isArray(s.drill) ? s.rows.map((_, j) => cleanRefList(s.drill[j])) : s.rows.map(() => []))) };   // D10a: refs.sections[k][j] belongs to payload.sections[k].rows[j]
+  return { payload, refs, counts: { tables: tables.length }, categories: tables.length ? ['result tables'] : [], notes: [...(skipped ? [`${skipped} section${skipped === 1 ? '' : 's'} that are not tables (text, charts) were left out.`] : []), ...deidNotes(d, mode)] };
 }
 
 const CAP_LIMITS = { maxRecords: [1, 1000, 200], maxBytes: [1000, 500000, 60000] };
@@ -239,9 +244,12 @@ function buildPayload({ feature, mode, caseRecord, result, alias = 'CASE-1', nar
     : p.sections.map((sec, i) => ({ name: sec.title, full: sec.rows, write: rows => { sec.rows = rows; } }));
   const cap = applyCaps(p, items, isCase && mode === 'v4', cp);
   const counts = isCase ? Object.fromEntries(items.map((it, i) => [it.key, cap.sent[i]]).filter(x => x[1] > 0)) : b.counts;
+  const refs = isCase ? { records: Object.fromEntries(items.map((it, i) => { const r = b.refs.records[it.key] || [], n = cap.sent[i]; return [it.key, n > 0 ? (isCase && mode === 'v4' ? r.slice(r.length - n) : r.slice(0, n)) : []]; })) }
+    : { sections: b.refs.sections.map((r, i) => r.slice(0, cap.sent[i])) };   // the same cut as applyCaps: V4 keeps the newest, the rest the first rows
   const categories = isCase ? b.categories.filter(c => !items.some(it => it.key === c) || counts[c] > 0) : b.categories;
   const out = { feature, mode, alias, payload: p, counts, categories, notes: [...b.notes, ...cap.notes], bytes: Buffer.byteLength(cap.json, 'utf8'), payloadHash: sha256(cap.json) };
-  Object.defineProperty(out, 'shiftDays', { value: d.days, enumerable: false });   // server side only: never in the payload, the audit or JSON
+  Object.defineProperty(out, 'shiftDays', { value: d.days, enumerable: false });
+  Object.defineProperty(out, 'refs', { value: refs, enumerable: false });   // D10a/D10b: server side only, never in the payload, its hash, the preview or JSON   // server side only: never in the payload, the audit or JSON
   return out;
 }
 
