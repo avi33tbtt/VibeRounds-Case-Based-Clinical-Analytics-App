@@ -13,7 +13,7 @@ const DATE = '2024-01-01', LATER = '2024-05-01';
 const base = (p, i, o) => ({ patient_id: p, gender: 'female', age_years: 50, n: 2, n_num: 2, lo: 7, hi: 8, v: 7 + i % 3, value: 7 + i % 3, d: i % 2 ? LATER : DATE,
   n_asof: 2, n_undated: 0, n_after: 0, n_active: 1, n_ended: 0, n_total: 2, first_date: DATE, last_date: LATER, first: DATE, last: LATER, recorded_date: DATE,
   date: DATE, start_date: DATE, end_date: LATER, status: 'active', source: 'name', reaction: 'rash', severity: 'mild', flag: 'H', min_gap: 30, max_gap: 90,
-  n_after_supply: 0, n_overlap: 0, ids: [`x${i}`, `y${i}`], ...o });
+  n_after_supply: 0, n_overlap: 0, id: `f${i}`, ids: [`x${i}`, `y${i}`], ...o });
 const list = o => Object.values(o || {}).filter(x => x && x.code);
 const withText = (x, o) => ({ code: String(x.code), label: String(x.display || x.code).toLowerCase(), display: x.display, ...o });
 const KINDS = {
@@ -61,7 +61,9 @@ function report(rows) {
   return ['# Drill-down coverage', '', 'Written by `node scripts/drill-coverage.js --write` (IMPROVE_PLAN D01). Do not edit by hand.', '',
     'Made-up rows from a stub pool; no database. V3 and V5 are left out: the drill route refuses them (task D11).', '',
     `Sections: ${n('covered')} covered, ${n('partial')} partial, ${n('gap')} gap, ${n('not exercised')} not exercised, ${n('not run')} not run.`, '',
-    'A summary table with one row per case holds counts, so it stays without references until "how was this derived" (task D04).', '',
+    'A summary table with one row per case holds counts, so it has no references; since task D04c it carries an `explain` (rule, what was searched) instead.', '',
+    '`explain` today (V1, V2, V4): the overview of every per-case summary, care gaps (screenings, with codes searched), data quality (all tables), HbA1c and blood pressure detail tables.',
+    'Still without `explain` (open): row-level explain, the other DM2 / HTN tables (treatment, screening, complications, metformin safety), and the what-changed / case-pathway event tables.', '',
     '| Analytic | Mode | Section | Status | Linked / items |', '|---|---|---|---|---|',
     ...rows.map(x => `| ${x.analytic} | ${x.mode.toUpperCase()} | ${x.section} | ${x.status} | ${x.linked} / ${x.total} |`), ''].join('\n');
 }

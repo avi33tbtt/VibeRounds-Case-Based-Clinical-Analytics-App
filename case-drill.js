@@ -1,7 +1,9 @@
 'use strict';
 // Drill-down (tracker row IR6a1; docs/REPORT-V2.md section 6). Opens references { resource, id } as source records. Not mounted yet (row IR6a2 mounts it,
 // with the audit rule, the pin and the permission matrix).
-//   drill(db, { scope, patientIds, mode, asOf, refs })  -> { mode, asOf, cols, rows, requested, found, notes }
+//   drill(db, { scope, patientIds, mode, asOf, refs })  -> { mode, asOf, cols, rows, info, infoLabels, requested, found, notes }
+// D06: `info[i]` describes rows[i]: { display (code name from the demo dictionaries; none in V1), batch, source (file base name, FHIR server host or "demo generator"; "not recorded"
+// for an import made before D05), importedAt (V4 only; when the record was loaded here, NOT a clinical date) }. Text only; never a patient name, address or identifier.
 //   register(app, { pool })  POST /api/case-drill  { cases: ["batch:x/p1", ...], mode?, refs: [{ resource, id }], context? }  ->  { success, result }
 // Rules: read only (one READ ONLY transaction, always rolled back, on the read-only pool when there is one); case-scoped views only, so a reference
 // outside the basket finds nothing (it is counted as "not found in these cases", never explained further); at most 200 distinct references and 500 rows.
@@ -29,6 +31,13 @@ const RESOURCES = Object.keys(R);
 const real = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && new Date(v.slice(0, 10) + 'T00:00:00Z').toISOString().slice(0, 10) === v.slice(0, 10);
 const day = v => (v instanceof Date ? v.toISOString().slice(0, 10) : v === null || v === undefined ? null : String(v).slice(0, 10));
 const cut = v => (v === null || v === undefined ? null : String(v).slice(0, MAX_VALUE));
+const NAME_DICTS = { Condition: 'CONDITIONS', Observation: 'LABS', MedicationRequest: 'MEDICATIONS', MedicationStatement: 'MEDICATIONS', Procedure: 'PROCEDURES', Immunization: 'IMMUNIZATIONS' };
+const displayOf = (resource, code) => {   // the demo dictionary's display name for a code, or null
+  const d = NAME_DICTS[resource]; if (!d || code === null || code === undefined) return null;
+  const hit = Object.values(require('./terminology')[d] || {}).find(x => x && x.code !== undefined && String(x.code) === String(code));
+  return hit && hit.display ? String(hit.display) : null;
+};
+const NOT_RECORDED = 'not recorded';
 
 // Checks the references. Returns { refs } (de-duplicated, in order) or { error }.
 function parseRefs(list) {
@@ -51,10 +60,10 @@ async function drill(db, { scope, patientIds, mode, asOf = null, refs }) {
   const p = parseRefs(refs); if (p.error) throw new EngineError(400, 'BAD_REQUEST', p.error);
   if (asOf !== null && asOf !== undefined && !real(asOf)) throw new EngineError(400, 'BAD_REQUEST', 'asOf must be a real YYYY-MM-DD date.');
   const V1 = m.mode === 'v1', V4 = m.mode === 'v4', alias = new Map(patientIds.map((id, i) => [id, `CASE-${i + 1}`]));
-  const client = await db.connect(); let rows = [], after = 0, undated = 0, capped = false;
+  const client = await db.connect(); let rows = [], after = 0, undated = 0, capped = false, prov = [], suffixes = [];
   try {
     const { scopeSuffixesNow } = require('./cases');
-    const suffixes = await scopeSuffixesNow(client, scope);
+    suffixes = await scopeSuffixesNow(client, scope);
     if (!suffixes.length) throw new EngineError(404, 'SCOPE_NOT_FOUND', 'That batch or group does not exist.');
     const byView = new Map(); for (const r of p.refs) { const d = R[r.resource]; if (!byView.has(d.view)) byView.set(d.view, []); byView.get(d.view).push(r); }
     await client.query('BEGIN READ ONLY');
@@ -74,18 +83,33 @@ async function drill(db, { scope, patientIds, mode, asOf = null, refs }) {
         rows.push([who, rs[0].resource, g.fhir_resource_id, ...(V1 ? [] : [cut(g[d.code]), d.system ? cut(g[d.system]) : null, d.value ? cut(g[d.value]) : null, d.unit ? cut(g[d.unit]) : null]), ...(V4 ? [date] : [])]);
       }
     }
+    if (rows.length) {   // D06: where the records came from (table import_sources; a database made before D05 may not have it)
+      await client.query('SAVEPOINT prov');
+      try {
+        prov = (await client.query('SELECT batch, resource_type, resource_id, source_label, imported_at FROM import_sources WHERE batch = ANY($1::text[]) AND resource_id = ANY($2::text[])', [suffixes, [...new Set(rows.map(r => r[2]))]])).rows || [];
+        await client.query('RELEASE SAVEPOINT prov');
+      } catch (e) { await client.query('ROLLBACK TO SAVEPOINT prov'); prov = []; }
+    }
   } finally { try { await client.query('ROLLBACK'); } catch (e) { /* connection already closed */ } client.release(); }
   const order = new Map([...alias.values()].map((a, i) => [a, i]));
   rows.sort((a, b) => order.get(a[0]) - order.get(b[0]) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
   if (rows.length > MAX_ROWS) { rows = rows.slice(0, MAX_ROWS); capped = true; }
   const found = new Set(rows.map(r => r[1] + '/' + r[2]));
+  const hitsOf = new Map(); for (const h of prov) { const k = h.resource_type + '/' + h.resource_id; if (!hitsOf.has(k)) hitsOf.set(k, []); hitsOf.get(k).push(h); }
+  const uniq = a => [...new Set(a)].join(', ');
+  const info = rows.map(r => {
+    const hits = hitsOf.get(r[1] + '/' + r[2]) || [], last = hits.map(h => h.imported_at).filter(Boolean).map(x => (x instanceof Date ? x : new Date(x))).filter(x => !Number.isNaN(x.getTime())).sort((a, b) => b - a)[0];
+    return { display: V1 ? null : displayOf(r[1], r[3]), batch: hits.length ? uniq(hits.map(h => h.batch)) : suffixes.length === 1 ? suffixes[0] : NOT_RECORDED,
+      source: hits.length ? uniq(hits.map(h => h.source_label)) : NOT_RECORDED, ...(V4 ? { importedAt: last ? last.toISOString() : NOT_RECORDED } : {}) };
+  });
   const notes = [`${m.mode.toUpperCase()} source records.${V1 ? ' V1 reads text only: only the case, the record type and the record id are shown.' : V4 ? '' : ' V2 has no dates: none is shown.'}`];
   const missing = p.refs.filter(r => !found.has(r.resource + '/' + r.id)).length - after;
   if (missing > 0) notes.push(`${missing} reference(s) were not found in these cases.`);
   if (after) notes.push(`${after} record(s) dated after the as-of date are left out.`);
   if (undated) notes.push(`${undated} record(s) have no real date.`);
   if (capped) notes.push(`Only the first ${MAX_ROWS} rows are shown.`);
-  return { mode: m.mode, asOf: V4 ? (asOf || null) : null, cols: ['Case', 'Record type', 'Record id', ...(V1 ? [] : ['Code', 'System', 'Value', 'Unit']), ...(V4 ? ['Date'] : [])], rows, requested: p.refs.length, found: found.size, notes };
+  if (V4) notes.push('Import time is when the record was loaded into this app. It is not a clinical date.');
+  return { mode: m.mode, asOf: V4 ? (asOf || null) : null, cols: ['Case', 'Record type', 'Record id', ...(V1 ? [] : ['Code', 'System', 'Value', 'Unit']), ...(V4 ? ['Date'] : [])], rows, info, infoLabels: { display: 'Code name (demo dictionary)', batch: 'Batch', source: 'Source', importedAt: 'Imported (load time, not a clinical date)', notRecorded: '"not recorded": the record was imported before sources were kept' }, requested: p.refs.length, found: found.size, notes };
 }
 
 function register(app, { pool } = {}) {
@@ -109,7 +133,7 @@ function register(app, { pool } = {}) {
   });
 }
 
-module.exports = { RESOURCES, MAX_REFS, MAX_ROWS, parseRefs, drill, register };
+module.exports = { displayOf, RESOURCES, MAX_REFS, MAX_ROWS, parseRefs, drill, register };
 
 module.exports.selftest = async () => {
   const assert = require('assert');

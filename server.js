@@ -28,6 +28,9 @@ const MAX_SUFFIX = 30;
 // Lower-cased because PostgreSQL stores unquoted table names in lower case (same rule as the cohort app's population.js).
 const sanitizeBatchId = (v) => String(v == null ? '' : v).replace(/[^a-zA-Z0-9]/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
 const validSuffix = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_SUFFIX && /^[a-z0-9_]+$/.test(s);
+// D05: a source label is the base name of what the caller sent (no folders), control characters removed, at most 120 characters. File names can hold names:
+// only this label is stored, never a path.
+const sourceLabel = (v) => { if (typeof v !== 'string') return null; const b = v.replace(/[\u0000-\u001f\u007f]/g, ' ').split(/[\\/]/).pop().trim(); return b ? b.slice(0, 120) : null; };
 function assertSuffix(s) { if (!validSuffix(s)) { const e = new Error('Invalid batch id'); e.status = 400; throw e; } return s; }
 // group = every batch whose suffix is <base> or <base>_<number> (the "population" in the Explorer scope picker)
 const baseOf = (suffix) => String(suffix).replace(/(_\d+)$/, '');
@@ -162,6 +165,19 @@ CREATE TABLE IF NOT EXISTS provider_registry (
   enabled BOOLEAN DEFAULT FALSE
 );
 CREATE INDEX IF NOT EXISTS idx_case_sets_owner ON case_sets(owner_id, updated_at DESC);
+-- D05: where each imported record came from. One row per batch + resource type + resource id (a later import of the same record replaces it).
+-- Holds a source label (a file base name, a FHIR server host or "demo generator"), never record content. The fhir_* tables are not changed.
+CREATE TABLE IF NOT EXISTS import_sources (
+  id SERIAL PRIMARY KEY,
+  batch VARCHAR(40) NOT NULL,
+  resource_type VARCHAR(40) NOT NULL,
+  resource_id VARCHAR(200) NOT NULL,
+  source_label VARCHAR(120) NOT NULL,
+  import_id VARCHAR(40) NOT NULL,
+  imported_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  imported_by VARCHAR(120),
+  UNIQUE (batch, resource_type, resource_id)
+);
 `;
 
 // ---- Import helpers: tolerant value extraction so one odd resource cannot abort a file -----------------------------------
@@ -412,6 +428,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
       const counts = { patients: 0, conditions: 0, observations: 0, medications: 0, encounters: 0, procedures: 0, immunizations: 0, allergies: 0, organizations: 0, skipped: 0 };
       const skippedErrors = [];
+      const srcSeen = new Map();                                   // D05: resource type + id of every record this request stored
       const insertSql = (d) => `INSERT INTO ${d.tbl}_${suffix} (${d.cols.join(', ')}${d.ts ? ', imported_at' : ''})
         VALUES (${d.cols.map((_, i) => '$' + (i + 1)).join(', ')}${d.ts ? ', NOW()' : ''})
         ON CONFLICT (fhir_resource_id) DO UPDATE SET ${upsertSet(d)}`;
@@ -436,6 +453,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
         for (const k of Object.keys(counts)) counts[k] = 0;
         skippedErrors.length = 0;
         const buf = {}; for (const k of Object.keys(DEFS)) buf[k] = [];
+        srcSeen.clear();
         let seq = 0;
         for (const entry of bundle.entry) {
           const resource = entry && entry.resource;
@@ -446,7 +464,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
             const m = mapResource(resource, resourceId, safeJson(resource), batchId);
             if (m) {
               if (safe) await client.query(insertSql(DEFS[m[0]]), m[1]); else buf[m[0]].push(m[1]);
-              counts[m[2]]++;
+              counts[m[2]]++; srcSeen.set(resource.resourceType + '/' + resourceId, [resource.resourceType, resourceId]);
             }
             if (safe) await client.query('RELEASE SAVEPOINT res_sp');
           } catch (rowErr) {
@@ -461,8 +479,25 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
       await client.query('SAVEPOINT chunk_sp');
       try { await runAll(false); await client.query('RELEASE SAVEPOINT chunk_sp'); }
       catch (fastErr) { logger.warn('Fast import failed, replaying in safe mode:', fastErr.message); await client.query('ROLLBACK TO SAVEPOINT chunk_sp'); await runAll(true); }
+      // D05: remember where these records came from. A failure here never fails the import (the records are already stored).
+      const label = sourceLabel(body.source), importId = crypto.randomUUID();
+      let sourceRecorded = false;
+      if (label && srcSeen.size) {
+        await client.query('SAVEPOINT src_sp');
+        try {
+          const who = req.user && (req.user.email || req.user.username || req.user.id) ? String(req.user.email || req.user.username || req.user.id).slice(0, 120) : null, rows = [...srcSeen.values()];
+          for (let i = 0; i < rows.length; i += 20000) {
+            const part = rows.slice(i, i + 20000);
+            await client.query(`INSERT INTO import_sources (batch, resource_type, resource_id, source_label, import_id, imported_by)
+              SELECT $1, u.t, u.i, $2, $3, $4 FROM unnest($5::text[], $6::text[]) AS u(t, i)
+              ON CONFLICT (batch, resource_type, resource_id) DO UPDATE SET source_label = EXCLUDED.source_label, import_id = EXCLUDED.import_id, imported_at = NOW(), imported_by = EXCLUDED.imported_by`,
+            [suffix, label, importId, who, part.map(r => r[0].slice(0, 40)), part.map(r => r[1].slice(0, 200))]);
+          }
+          await client.query('RELEASE SAVEPOINT src_sp'); sourceRecorded = true;
+        } catch (srcErr) { logger.warn('Import source not recorded:', srcErr.message); await client.query('ROLLBACK TO SAVEPOINT src_sp'); }
+      }
       await client.query('COMMIT');
-      res.json({ success: true, batchId, batchSuffix: suffix, tables: BATCH_TABLE_TYPES, imported: counts, skippedSamples: skippedErrors,
+      res.json({ success: true, batchId, batchSuffix: suffix, tables: BATCH_TABLE_TYPES, imported: counts, skippedSamples: skippedErrors, ...(label ? { importId, sourceRecorded } : {}),
         message: `Successfully imported FHIR data batch ${batchId} into batch-specific tables` });
     } catch (err) {
       try { await client.query('ROLLBACK'); } catch (e) { /* connection already gone */ }
@@ -507,6 +542,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
       const lost = await caseSetsLostBy(client, drop, all);
       if (lost.length) await client.query('DELETE FROM case_sets WHERE id = ANY($1)', [lost.map(r => r.id)]);
       for (const s of drop) await dropBatch(client, s);
+      await client.query('SAVEPOINT src_del');                     // D05: the batch's source rows go with it (a database made before D05 may not have the table yet)
+      try { await client.query('DELETE FROM import_sources WHERE batch = ANY($1::text[])', [drop]); await client.query('RELEASE SAVEPOINT src_del'); }
+      catch (e) { await client.query('ROLLBACK TO SAVEPOINT src_del'); }
       await client.query('COMMIT');
       res.json({ success: true, deleted: drop, deletedCaseSets: lost.map(r => ({ id: r.id, name: r.name })), message: `${label} deleted` + (lost.length ? ` together with ${lost.length} saved case set(s) bound to it` : '') });
     } catch (err) { await client.query('ROLLBACK').catch(() => {}); fail(res, 'Delete failed', err); }

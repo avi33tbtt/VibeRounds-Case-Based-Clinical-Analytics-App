@@ -7,12 +7,13 @@ const express = require('express');
 const D = require('../case-drill');
 
 // stub pool: records every statement; rows come from `data` by the view named after FROM
-function makePool(data, { suffixes = ['demo'], leak = false } = {}) {
+function makePool(data, { suffixes = ['demo'], leak = false, prov = [], provFails = false } = {}) {
   const log = [];
   const client = { released: false,
     async query(sql, params) {
       log.push({ sql, params });
       if (/information_schema\.tables/.test(sql)) return { rows: suffixes.map(s => ({ suffix: s })) };
+      if (/FROM import_sources/.test(sql)) { if (provFails) throw new Error('no such table'); return { rows: prov }; }
       const m = /FROM (dx|ob|rx|pr|en|al|im) WHERE/.exec(sql);
       if (m) {   // like the database: only the columns of the final SELECT come back
         const cols = sql.slice(sql.lastIndexOf(' SELECT fhir_resource_id') + 8, sql.lastIndexOf(' FROM ')).split(',').map(x => x.trim()), ids = params[1];
@@ -124,4 +125,30 @@ test('route: the read-only pool is used when the app has one', async () => {
 test('defence in depth: a row of a patient outside the basket (a faulty database) is dropped, never shown', async () => {
   const r = await D.drill(makePool(DATA, { leak: true }), { scope: 'batch:demo', patientIds: ['p1'], mode: 'v2', refs: [{ resource: 'Condition', id: 'c1' }, { resource: 'Condition', id: 'c2' }] });
   assert.deepStrictEqual(r.rows.map(x => x[2]), ['c1']); assert.ok(!JSON.stringify(r).includes('p2'));
+});
+
+// D06: provenance. info[i] describes rows[i]: code name (not in V1), batch, source label, import time (V4 only, not a clinical date).
+test('D06: rows carry the code name, batch, source label and import time; older imports say "not recorded"', async () => {
+  const prov = [{ batch: 'demo', resource_type: 'Observation', resource_id: 'o1', source_label: 'labs.csv', imported_at: new Date('2026-12-01T10:00:00Z') }];
+  const refs = [{ resource: 'Observation', id: 'o1' }, { resource: 'Condition', id: 'c1' }];
+  const r = await D.drill(makePool(DATA, { prov }), { ...base, mode: 'v4', refs });
+  assert.strictEqual(r.info.length, r.rows.length);
+  const at = id => r.info[r.rows.findIndex(x => x[2] === id)];
+  assert.deepStrictEqual(at('o1'), { display: 'Hemoglobin A1c', batch: 'demo', source: 'labs.csv', importedAt: '2026-12-01T10:00:00.000Z' });
+  assert.deepStrictEqual(at('c1'), { display: null, batch: 'demo', source: 'not recorded', importedAt: 'not recorded' });
+  assert.ok(r.notes.some(n => /not a clinical date/.test(n)) && /not a clinical date/.test(r.infoLabels.importedAt));
+  const r2 = await D.drill(makePool(DATA, { prov }), { ...base, mode: 'v2', refs });
+  assert.ok(r2.info.every(x => !('importedAt' in x)), 'V2 shows no time'); assert.strictEqual(r2.notes.length, 1);
+  const r1 = await D.drill(makePool(DATA, { prov }), { ...base, mode: 'v1', refs });
+  assert.ok(r1.info.every(x => x.display === null && !('importedAt' in x)) && r1.info.some(x => x.source === 'labs.csv'));
+  assert.strictEqual(JSON.stringify([r, r2, r1]).includes('p1'), false, 'no patient id');
+});
+
+test('D06: a database without the sources table still drills; several batches are listed; displayOf knows only dictionary codes', async () => {
+  const r = await D.drill(makePool(DATA, { provFails: true }), { ...base, mode: 'v4', refs: [{ resource: 'Observation', id: 'o1' }] });
+  assert.strictEqual(r.rows.length, 1); assert.strictEqual(r.info[0].source, 'not recorded');
+  const prov = ['imp_1', 'imp_2'].map(b => ({ batch: b, resource_type: 'Observation', resource_id: 'o1', source_label: b + '.json', imported_at: '2026-01-01T00:00:00Z' }));
+  const m = await D.drill(makePool(DATA, { suffixes: ['imp_1', 'imp_2'], prov }), { scope: 'group:imp', patientIds: ['p1'], mode: 'v2', refs: [{ resource: 'Observation', id: 'o1' }] });
+  assert.strictEqual(m.info[0].batch, 'imp_1, imp_2'); assert.strictEqual(m.info[0].source, 'imp_1.json, imp_2.json');
+  assert.strictEqual(D.displayOf('Observation', '4548-4'), 'Hemoglobin A1c'); assert.strictEqual(D.displayOf('Observation', 'nope'), null); assert.strictEqual(D.displayOf('Encounter', 'AMB'), null);
 });

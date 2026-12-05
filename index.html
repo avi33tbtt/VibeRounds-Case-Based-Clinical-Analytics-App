@@ -561,7 +561,7 @@ var uiBusy = (function () {
     if (!pw) { say('Enter the import password.', true); return; }
     try {
       say('Importing...');
-      const r = await api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: held, attested: true } });
+      const r = await api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: held, attested: true, source: 'demo generator' } });
       const c = r.imported || {};
       say(r.message || 'Imported.', false, true);
       $('impResult').textContent = `Batch ${r.batchSuffix}: ` + Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(', ');

@@ -179,7 +179,7 @@ async function send(retry) {
   const tick = typeof setInterval === 'function' ? setInterval(() => progress(last, started), 1000) : null;
   try {
     const r = await core().sendInChunks(source, { signal: stop,
-      post: entry => api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: { resourceType: 'Bundle', type: 'collection', entry }, attested: true } }),
+      post: (entry, file) => api('/api/import-fhir', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, bundle: { resourceType: 'Bundle', type: 'collection', entry }, attested: true, source: file && file.name ? String(file.name) : undefined } }),
       onProgress: p => { last = p; progress(p, started); } });
     run.total = merge(run.total, r, source);
     const t = run.total, counts = countsText(t.imported) + (t.imported.skipped ? `, skipped ${t.imported.skipped}` : '');

@@ -281,7 +281,7 @@ const byteLength = s => new TextEncoder().encode(s).length;
 // Errors that would repeat for every chunk: stop at once.
 const isFatal = e => [401, 403, 429, 503].includes(e.status) || (e.data && e.data.code === 'ATTESTATION_REQUIRED') || /^Not signed in|batchId/.test(e.message || '');
 
-// source: [{ name, entries }] or [{ name, read: async onEntries => ({ problems }) }]. post(entries) sends one request.
+// source: [{ name, entries }] or [{ name, read: async onEntries => ({ problems }) }]. post(entries, file) sends one request; `file` is the source item, so the caller can name where the records came from (D05).
 // Optional only: a Set of chunk offsets; other chunks of that file are read but not sent (retry of failed chunks).
 async function sendInChunks(source, { post, size = 5000, maxBytes = 8 * 1024 * 1024, signal, onProgress } = {}) {
   const out = { imported: {}, skippedSamples: [], failed: [], problems: [], sent: 0, chunks: 0, stopped: null, cancelled: false, batchSuffix: null, message: null };
@@ -294,7 +294,7 @@ async function sendInChunks(source, { post, size = 5000, maxBytes = 8 * 1024 * 1
       if (signal && signal.aborted) throw aborted();
       let reply = null;
       for (let attempt = 1; !reply; attempt++) {
-        try { reply = (await post(chunk)) || {}; }
+        try { reply = (await post(chunk, f)) || {}; }
         catch (e) {
           if (isFatal(e)) { out.stopped = e.message; throw halt; }
           if (!e.status && attempt === 1) continue;   // a network error: once more

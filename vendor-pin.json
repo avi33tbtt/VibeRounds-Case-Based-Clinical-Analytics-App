@@ -19,13 +19,13 @@
     },
     "knowledge.js": {
       "upstream": "97817c32b50d37057964b2e4b27e240cbcdf72561d1d8f70d3c69e1c2e0a9b7f",
-      "local": "36277a3d6a089fd52decf19e6912012315d2b8d94c0ee4ef41e079a69697a879",
-      "localEdit": "B4d4: /api/ehr/fetch requires attested:true and the flusher forwards it to /api/import-fhir"
+      "local": "af40f2bce24bf6b751537bd94b0fc6f9b28cebccd5ede0ac83abc360b5b51217",
+      "localEdit": "B4d4: /api/ehr/fetch requires attested:true and the flusher forwards it to /api/import-fhir; D05: the flusher sends source (the FHIR server host) to /api/import-fhir"
     },
     "db-readonly.sql": {
       "upstream": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4",
-      "local": "ea5a678da88294ae3e634b4d1c6d879f6c1049005b5cdb91f22d793e819bfa5f",
-      "localEdit": "B2c: revoke llm_consent and case_sets from the read-only role"
+      "local": "f3168bc23a87aceb244b9a2a0b1ed3ce2239ee15159c66513cea625df7da2d1d",
+      "localEdit": "B2c: revoke llm_consent and case_sets from the read-only role; D05: import_sources is granted SELECT to the read-only role"
     }
   }
 }

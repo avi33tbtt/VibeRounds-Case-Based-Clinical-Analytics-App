@@ -1281,7 +1281,7 @@ function makeFlusher(job, importUrl) {
   let buf = [], chain = Promise.resolve();
   const send = part => { chain = chain.then(async () => {
     job.phase = 'importing';
-    const r = await fetch(importUrl, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, job.importHeaders || {}), body: JSON.stringify({ batchId: job.batchId, bundle: { resourceType: 'Bundle', type: 'collection', entry: part }, attested: job.attested === true }) });   // B4d4: the case app refuses an import without attested:true
+    const r = await fetch(importUrl, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, job.importHeaders || {}), body: JSON.stringify({ batchId: job.batchId, bundle: { resourceType: 'Bundle', type: 'collection', entry: part }, attested: job.attested === true, source: job.server ? 'FHIR server ' + String(job.server) : undefined }) });   // B4d4; D05: the host is the source label: the case app refuses an import without attested:true
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.success) throw httpErr(502, `Import failed: ${j.details || j.error || r.status}`);
     job.batchSuffix = j.batchSuffix; job.imported += part.length; job.phase = 'fetching';

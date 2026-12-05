@@ -23,7 +23,7 @@ DECLARE t text;
 BEGIN
   FOR t IN SELECT tablename FROM pg_tables
            WHERE schemaname = 'public'
-             AND (tablename LIKE 'fhir\_%' OR tablename IN ('cohorts', 'concept_overrides', 'pico_templates', 'code_enrichment')
+             AND (tablename LIKE 'fhir\_%' OR tablename IN ('cohorts', 'concept_overrides', 'pico_templates', 'code_enrichment', 'import_sources')
                   OR tablename LIKE 'snomed\_%')
   LOOP
     EXECUTE format('GRANT SELECT ON public.%I TO vibe_readonly', t);
