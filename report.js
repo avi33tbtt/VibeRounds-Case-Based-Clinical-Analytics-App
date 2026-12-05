@@ -25,17 +25,39 @@ const modeNote = m => NO_TIME[m] ? `This report was run in ${MODE_NAMES[m]} (${N
 const APPENDIX_WARNING = 'This appendix holds case-level source records. Share and store this file only as your data-use rules allow. It is not de-identification.';
 const APPENDIX_COLS = ['Case', 'Record type', 'Record id', 'Code', 'System', 'Value', 'Unit', 'Date'];
 const APPENDIX_ROWS = 1000;
+// D12c: provenance per source row (`info`, from D06) and, for V3 / V5, a second list of enriched values (D11b), always marked as enrichment.
+const INFO_KEYS = ['batch', 'source', 'importedAt'];
+const ENRICHED_COLS = ['Case', 'Record type', 'Record id', 'Original text', 'Approved system', 'Approved code', 'Approved name', 'Decision status', 'Approved by', 'Approved at', 'Date'];
+const ENRICHED_TITLE = 'Enriched values: enrichment, not source data', IMPORTED = 'Imported (load time, not a clinical date)';
+const COL_LABEL = { 'Approved at': 'Approved at (time of the decision, not a clinical date)' };
 function checkAppendix(a, result) {
   const bad = m => { throw new TypeError('appendix is not valid: ' + m); }, text = (v, max) => typeof v === 'string' && v.length <= max;
   if (a === null || typeof a !== 'object' || !Array.isArray(a.cols) || !Array.isArray(a.rows) || !Array.isArray(a.notes)) bad('send cols, rows and notes.');
   if (a.cols[0] !== 'Case' || a.cols.some(c => !APPENDIX_COLS.includes(c)) || new Set(a.cols).size !== a.cols.length) bad('unknown columns.');
-  if (a.cols.includes('Date') && result.mode !== 'v4') bad('dates belong to V4 only.');
+  const dated = result.mode === 'v4' || result.mode === 'v5';
+  if (a.cols.includes('Date') && !dated) bad('dates belong to V4 and V5 only.');
   if (result.mode === 'v1' && a.cols.some(c => !APPENDIX_COLS.slice(0, 3).includes(c))) bad('V1 shows case, record type and record id only.');
   if (a.rows.length > APPENDIX_ROWS) bad(`at most ${APPENDIX_ROWS} rows.`);
   const cellOk = v => v === null || text(v, 200) || (typeof v === 'number' && Number.isFinite(v));
   if (a.rows.some(r => !Array.isArray(r) || r.length !== a.cols.length || !r.every(cellOk) || !result.scope.cases.includes(r[0]))) bad('each row fits the columns and names a case of this result.');
   if (a.notes.length > 50 || !a.notes.every(n => text(n, 500))) bad('notes is a short list of text.');
-  return { warning: APPENDIX_WARNING, cols: a.cols.slice(), rows: a.rows.map(r => r.slice()), notes: a.notes.slice() };
+  const out = { warning: APPENDIX_WARNING, cols: a.cols.slice(), rows: a.rows.map(r => r.slice()), notes: a.notes.slice() };
+  if (a.info !== undefined) {
+    const okInfo = x => x !== null && typeof x === 'object' && !Array.isArray(x) && Object.entries(x).every(([k, v]) => INFO_KEYS.includes(k) && text(v, 500) && (k !== 'importedAt' || dated));
+    if (!Array.isArray(a.info) || a.info.length !== a.rows.length || !a.info.every(okInfo)) bad('info holds batch, source and (V4, V5) import time for each row.');
+    out.info = a.info.map(x => ({ ...x }));
+  }
+  if (a.enriched !== undefined) {
+    const e = a.enriched;
+    if (result.mode !== 'v3' && result.mode !== 'v5') bad('enriched values belong to V3 and V5 only.');
+    if (e === null || typeof e !== 'object' || !Array.isArray(e.cols) || !Array.isArray(e.rows)) bad('enriched needs cols and rows.');
+    if (e.cols[0] !== 'Case' || e.cols.some(c => !ENRICHED_COLS.includes(c)) || new Set(e.cols).size !== e.cols.length || (e.cols.includes('Date') && !dated)) bad('unknown enriched columns.');
+    if (e.rows.length > APPENDIX_ROWS || e.rows.some(r => !Array.isArray(r) || r.length !== e.cols.length || !r.every(cellOk) || !result.scope.cases.includes(r[0]))) bad('each enriched row fits the columns and names a case of this result.');
+    out.enriched = { title: ENRICHED_TITLE, cols: e.cols.slice(), rows: e.rows.map(r => r.slice()) };
+  }
+  const rules = result.sections.filter(s => s.explain).map(s => ({ section: s.title, ...s.explain }));   // D04: taken from the validated result, not from the caller's appendix
+  if (rules.length) out.rules = rules;
+  return out;
 }
 
 // D12a: source markers. Only with an appendix: a table row of the report that has references gets `marks[i]`, the numbers (1-based appendix rows) of its records;
@@ -43,9 +65,9 @@ function checkAppendix(a, result) {
 const NO_TABLE_REFS = 'this table does not carry record references', NO_ROW_REFS = 'the row is a count or derived value, or no record id was returned for it', NOT_LISTED = 'its records are not listed in this appendix (see the appendix notes)';
 const ranges = list => list.reduce((out, n) => { const l = out[out.length - 1]; if (l && n === l[1] + 1) l[1] = n; else out.push([n, n]); return out; }, []).map(([a, b]) => (a === b ? String(a) : `${a} to ${b}`)).join(', ');
 const refList = x => [].concat(x || []).filter(r => r && r.resource && r.id);
-function numberer(appendix) {   // one numbering for table rows, chart points and timeline events: references -> appendix row numbers
+function numberer(appendix, first = 0) {   // one numbering for table rows, chart points and timeline events: references -> appendix row numbers (after `first`)
   const type = appendix.cols.indexOf('Record type'), id = appendix.cols.indexOf('Record id'), at = new Map();
-  if (type >= 0 && id >= 0) appendix.rows.forEach((r, i) => { const k = r[type] + '/' + r[id]; if (!at.has(k)) at.set(k, []); at.get(k).push(i + 1); });
+  if (type >= 0 && id >= 0) appendix.rows.forEach((r, i) => { const k = r[type] + '/' + r[id]; if (!at.has(k)) at.set(k, []); at.get(k).push(first + i + 1); });
   return refs => [...new Set(refList(refs).flatMap(r => at.get(r.resource + '/' + r.id) || []))].sort((a, b) => a - b);
 }
 // D12b: points and events are copied (the caller's objects are never changed); `marks` sent by the caller is dropped; it is set only where a number exists.
@@ -57,13 +79,14 @@ function markItems(s, numsFor) {
 }
 function markSources(sections, appendix) {
   const numsFor = numberer(appendix), unlinked = [];
+  const addedFor = appendix.enriched ? numberer(appendix.enriched, appendix.rows.length) : () => [];   // enriched entries are numbered after the source rows
   for (const s of sections) {
     markItems(s, numsFor);
     if (s.kind !== 'table') continue;
     const none = new Map();
     s.marks = s.rows.map((_, i) => {
-      const refs = refList(Array.isArray(s.drill) && s.drill[i]), nums = numsFor(refs);
-      if (!nums.length) { const why = refs.length ? NOT_LISTED : Array.isArray(s.drill) ? NO_ROW_REFS : NO_TABLE_REFS; if (!none.has(why)) none.set(why, []); none.get(why).push(i + 1); }
+      const src = refList(Array.isArray(s.drill) && s.drill[i]), added = refList(Array.isArray(s.enriched) && s.enriched[i]), refs = [...src, ...added], nums = [...numsFor(src), ...addedFor(added)];
+      if (!nums.length) { const why = refs.length ? NOT_LISTED : Array.isArray(s.drill) || Array.isArray(s.enriched) ? NO_ROW_REFS : NO_TABLE_REFS; if (!none.has(why)) none.set(why, []); none.get(why).push(i + 1); }
       return nums;
     });
     for (const [why, rows] of none) unlinked.push(`${s.title}: No source record linked for row(s) ${ranges(rows)}: ${why}.`);
@@ -144,9 +167,23 @@ function sectionsHtml(sections, under = new Map()) {
   return charts.size ? `<div class="vw" role="radiogroup" aria-label="Show tables, charts or both">${VIEW_SWITCH}<div class="rpt">${body}</div></div>` : body;
 }
 
+function ruleText(x) {
+  const s = x.searched, parts = [`Rule: ${x.rule}`];
+  if (x.used !== undefined) parts.push(`Records used: ${x.used}.`);
+  for (const e of x.excluded || []) parts.push(`Left out: ${e.count}, ${e.reason}.`);
+  if (s) parts.push('Searched: ' + [s.types && s.types.length ? `record types ${s.types.join(', ')}` : '', s.codes && s.codes.length ? `codes ${s.codes.join(', ')}` : '', s.from || s.to ? `period ${s.from || 'start'} to ${s.to || 'the as-of date'}` : ''].filter(Boolean).join('; ') + '.');
+  return parts.join(' ');
+}
+function appendixTable(cols, rows, first) {
+  return `<table><thead><tr><th>No.</th>${cols.map(c => `<th>${esc(COL_LABEL[c] || c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr id="src-${first + i + 1}"><td>[${first + i + 1}]</td>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
 function appendixHtml(a) {
   if (!a) return '';
-  return `<section><h2>Appendix: source records</h2><p class="warn">${esc(a.warning)}</p><table><thead><tr><th>No.</th>${a.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${a.rows.map((r, i) => `<tr id="src-${i + 1}"><td>[${i + 1}]</td>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${[...(a.unlinked || []), ...a.notes].map(n => `<p class="note">${esc(n)}</p>`).join('')}</section>`;
+  const keys = a.info ? INFO_KEYS.filter(k => a.info.some(x => x[k] !== undefined)) : [], heads = { batch: 'Batch', source: 'Source', importedAt: IMPORTED };
+  const source = appendixTable([...a.cols, ...keys.map(k => heads[k])], a.rows.map((r, i) => [...r, ...keys.map(k => a.info[i][k])]), 0);
+  const added = a.enriched ? `<h3>${esc(a.enriched.title)}</h3>${appendixTable(a.enriched.cols, a.enriched.rows, a.rows.length)}` : '';
+  const rules = a.rules ? `<h3>How the values were derived</h3><ul>${a.rules.map(x => `<li><strong>${esc(x.section)}</strong>: ${esc(ruleText(x))}</li>`).join('')}</ul>` : '';
+  return `<section><h2>Appendix: source records</h2><p class="warn">${esc(a.warning)}</p>${source}${added}${rules}${[...(a.unlinked || []), ...a.notes].map(n => `<p class="note">${esc(n)}</p>`).join('')}</section>`;
 }
 
 function toHtml(report) {

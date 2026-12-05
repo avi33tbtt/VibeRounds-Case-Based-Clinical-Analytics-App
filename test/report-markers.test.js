@@ -37,3 +37,16 @@ test('D12b: chart points and timeline events get the same numbers; a point witho
   assert.ok(!R.toHtml(R.assembleReport(res)).includes('#src-'));
   assert.deepStrictEqual(res.sections[2].series[0].points[1].marks, [9], 'the input is not changed');
 });
+
+test('D12c: the appendix shows batch, source, import time, the rules, and enriched entries numbered after the source rows', () => {
+  const res = { ...result(), mode: 'v5' };
+  res.sections[0].explain = { rule: 'latest <value>', used: 2 };
+  res.sections.push({ id: 'e', title: 'E', kind: 'table', cols: ['Case'], rows: [['p1']], enriched: [[{ resource: 'Condition', id: 'c1' }]] });
+  const app = { ...appendix(), info: [{ batch: 'demo', source: 'a.csv', importedAt: '2026-01-01T00:00:00.000Z' }, { batch: 'demo', source: 'not recorded' }],
+    enriched: { cols: ['Case', 'Record type', 'Record id', 'Original text', 'Approved by', 'Approved at'], rows: [['p1', 'Condition', 'c1', '<sugar>', 'dr', '2026-02-01']] } };
+  const r = R.assembleReport(res, { appendix: app }), html = R.toHtml(r);
+  assert.deepStrictEqual(r.sections.find(s => s.id === 'e').marks, [[3]]);
+  for (const t of ['a.csv', 'Imported (load time, not a clinical date)', 'enrichment, not source data', 'id="src-3"', '&lt;sugar&gt;', 'not a clinical date)</th>', 'Rule: latest &lt;value&gt;']) assert.ok(html.includes(t), t);
+  assert.throws(() => R.assembleReport({ ...res, mode: 'v4' }, { appendix: app }), TypeError);
+  assert.throws(() => R.assembleReport(res, { appendix: { ...app, info: [{ name: 'x' }, {}] } }), TypeError);
+});
