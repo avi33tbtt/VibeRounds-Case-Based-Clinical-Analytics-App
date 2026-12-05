@@ -26,7 +26,7 @@ function makeDom(ids) {
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
 
 async function runConnect(responder) {
-  const d = makeDom(['connInfo', 'connPw', 'connInit', 'connMsg', 'connRefresh', 'connBatches', 'connSignout']);
+  const d = makeDom(['connInfo', 'connPw', 'connInit', 'connMsg', 'connRefresh', 'connBatches']);
   const calls = [];
   const sb = { document: d.doc, window: {}, history: {}, CustomEvent: class {}, location: { hash: '', assign: u => calls.push(['assign', u]) }, fetch: async (p, init) => { calls.push([p, init || {}]); return responder(p, init || {}); } };
   vm.createContext(sb);
@@ -50,7 +50,7 @@ test('Connect tab shows database info and the contents table', async () => {
 });
 
 test('U11: status chip says Connected; an empty database hides the table and offers Import data', async () => {
-  const ids = ['connInfo', 'connPw', 'connInit', 'connMsg', 'connRefresh', 'connBatches', 'connSignout', 'connStatus', 'connTable', 'connEmpty', 'connImport'];
+  const ids = ['connInfo', 'connPw', 'connInit', 'connMsg', 'connRefresh', 'connBatches', 'connStatus', 'connTable', 'connEmpty', 'connImport'];
   for (const [n, tableHidden] of [[6, false], [0, true]]) {
     const d = makeDom(ids), off = {};
     for (const id of ['connTable', 'connEmpty']) d.els[id].classList = { toggle(c, on) { off[id] = on; } };
@@ -87,13 +87,6 @@ test('Initialize schema failure shows the server message, and a wrong password d
   assert.strictEqual(d.els.connMsg.textContent, 'Wrong import password.');
   assert.strictEqual(d.els.connPw.value, '');
   assert.ok(!calls.some(c => c[0] === 'assign'), 'no redirect on import-password 401');
-});
-
-test('Sign out calls logout then goes to /login', async () => {
-  const { d, calls } = await runConnect(ok);
-  await d.els.connSignout.fire('click');
-  assert.ok(calls.some(c => c[0] === '/api/auth/logout' && c[1].method === 'POST'));
-  assert.deepStrictEqual(calls.at(-1), ['assign', '/login']);
 });
 
 async function runLogin(responder) {
