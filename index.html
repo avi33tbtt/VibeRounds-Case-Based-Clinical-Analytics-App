@@ -2027,9 +2027,15 @@ var uiBusy = (function () {
     const list = concepts(), mode = String(S.mode || '').toLowerCase();
     if (a.busy || !list.length) return;
     if (!['v1', 'v2', 'v4'].includes(mode)) { say('Choose mode V1, V2 or V4 in the header first.', true); return; }
+    if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }
     const t = ++a.token; a.busy = true; gates(); wipe($('tpAiOut')); say('Asking the AI model...');
     try {
-      const j = await api('/api/llm/templates/recommend', { method: 'POST', body: { concepts: list, mode } });
+      // TASKS.md A5d: the server prepares the messages (concepts and template names only), this browser sends them to your LLM, the reply is posted back to be checked.
+      const g = await api('/api/llm/templates/recommend', { method: 'POST', body: { concepts: list, mode } });
+      if (t !== a.token) return;
+      const r = await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens });
+      if (t !== a.token) return;
+      const j = await api('/api/llm/templates/check', { method: 'POST', body: { ticket: g.ticket, reply: r.text, model: LLMBrowser.settings().model } });
       if (t !== a.token) return;
       show(j); say(`${j.recommendations.length} AI suggestion(s). Check them yourself before you run anything.`);
     } catch (e) { if (t === a.token) say(e.message, true); }
@@ -2120,10 +2126,23 @@ var uiBusy = (function () {
     const j = await call('/api/llm/case/preview', { feature: 'explorer', exploreId: x.id, mode: x.mode, result: S.result }); if (!j) return;
     x.previewId = j.previewId; x.pending = { mode: x.mode, cases: (S.result.scope && S.result.scope.cases) || [], asOf: (S.result.scope && S.result.scope.asOf) || null }; showPreview(j); say('This is exactly what Send round would use. It can be used once.'); gates();
   }
+  // One round (TASKS.md A5c): the server claims the round and releases the messages (explore/continue), this browser sends them to your LLM, and the reply
+  // is posted back to be checked (explore/check). A failed model call is reported to the server too (failed: true), so the round is closed, not left busy.
   async function send() {
-    const id = x.previewId; if (x.busy || !active() || !id) return; wipe($('llmXOut')); say('Sending this round...');
-    const j = await call('/api/llm/explore/continue', { exploreId: x.id, previewId: id }, e => { if (e.status !== 400 && e.status !== 409) { x.previewId = null; wipe($('llmXPrev')); } }); if (!j) return;
-    x.sent = x.pending || null; x.previewId = null; wipe($('llmXPrev')); mark(j); showAnswer(j); showStep(j.next);
+    const id = x.previewId; if (x.busy || !active() || !id) return;
+    if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }   // before the preview is used up
+    wipe($('llmXOut')); say('Sending this round...');
+    const g = await call('/api/llm/explore/continue', { exploreId: x.id, previewId: id, model: LLMBrowser.settings().model }, e => { if (e.status !== 400 && e.status !== 409) { x.previewId = null; wipe($('llmXPrev')); } }); if (!g) return;
+    x.sent = x.pending || null; x.previewId = null; wipe($('llmXPrev')); mark(g); say('Waiting for your AI model...'); x.busy = true; gates();   // busy until the reply is checked
+    let text = null, failure = null;
+    try { text = (await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens })).text; }   // browser -> your endpoint; the app server never calls it
+    catch (e) { failure = e && e.message || 'The AI model did not answer.'; }
+    x.busy = false;
+    const j = await call('/api/llm/explore/check', failure ? { exploreId: x.id, ticket: g.ticket, failed: true } : { exploreId: x.id, ticket: g.ticket, reply: text }, e => { if (e.data && e.data.session) mark(e.data); if (e.data && e.data.sent) x.previewId = null; });
+    if (!j) { gates(); return; }
+    mark(j);
+    if (failure) { wipe($('llmXOut')); $('llmXOut').appendChild(badge(j.egress)); say(failure + ' This round was used: preview the next round to try again.', true); gates(); return; }
+    showAnswer(j); showStep(j.next);
     say(j.session.state === 'awaiting-review' ? 'A query is waiting for your review below: approve (it runs read-only on the basket) or reject it.' : j.session.state === 'done' ? 'All rounds are used.' : `${j.counts.total} finding(s), ${j.counts.unverified} unverified. Preview the next round when ready.`);
     gates();
   }
@@ -2233,10 +2252,25 @@ var uiBusy = (function () {
     const body = { decision: 'edit', system, code }; if (display) body.display = display;
     return decide(text, body, 'Saved as edited.');
   }
+  // TASKS.md A5d: the server prepares the batches (record text and candidate codes only), this browser sends each to your LLM and posts the reply back to be stored as `proposed`.
+  async function proposeAll(strings) {
+    const domain = $('llmRvDom').value, model = LLMBrowser.settings().model;
+    const g = await api('/api/enrichment/propose', { method: 'POST', body: { domain, strings } });
+    let done = 0, failed = 0, last = '';
+    for (const b of g.batches || []) {
+      try {
+        const rep = await LLMBrowser.chat(b.messages, { maxTokens: b.maxTokens });
+        await api('/api/enrichment/propose/check', { method: 'POST', body: { ticket: g.ticket, index: b.index, reply: rep.text, model } }); done++;
+      } catch (err) { failed++; last = err && err.message || ''; }
+    }
+    if (!done && failed) throw new Error(last || 'The AI model did not answer.');
+    return { done, failed };
+  }
   function propose() {
     const strings = r.strings.filter(s => !s.enrichment).map(s => s.text).slice(0, 100);
     if (!strings.length) return say('No string without a stored decision.');
-    return act(() => api('/api/enrichment/propose', { method: 'POST', body: { domain: $('llmRvDom').value, strings } }), `Proposed codes for ${strings.length} string(s) (AI proposals, not reviewed).`);
+    if (!LLMBrowser.isConfigured()) return say('Set up your AI model first: Connect tab, AI settings.', true);
+    return act(() => proposeAll(strings), d => `Proposed codes for ${strings.length} string(s) (AI proposals, not reviewed).` + (d && d.failed ? ` ${d.failed} batch(es) failed and were left without a proposal.` : ''));
   }
   function bulk() {
     const c = Number($('llmRvConf').value), texts = bulkTexts();
