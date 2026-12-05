@@ -72,6 +72,10 @@ function validateAnalytic(a) {
 }
 
 // The Result every provider returns (plan section 7). Checks shape only; whether the numbers are right is each analytic's own test.
+// D04: how a section was derived. Plain text and counts only; no patient values.
+const okExplain = x => isObj(x) && isText(x.rule, 600) && (x.used === undefined || (Number.isInteger(x.used) && x.used >= 0))
+  && (x.excluded === undefined || (Array.isArray(x.excluded) && x.excluded.length <= 20 && x.excluded.every(e => isObj(e) && Number.isInteger(e.count) && e.count >= 0 && isText(e.reason, 200))))
+  && (x.searched === undefined || (isObj(x.searched) && ['types', 'codes'].every(k => x.searched[k] === undefined || (Array.isArray(x.searched[k]) && x.searched[k].length <= 50 && x.searched[k].every(v => isText(v, 100)))) && ['from', 'to'].every(k => x.searched[k] === undefined || x.searched[k] === null || isText(x.searched[k], 20))));
 function validateResult(r) {
   const errors = [], bad = m => errors.push(m);
   if (!isObj(r)) return { ok: false, errors: ['result must be an object.'] };
@@ -97,6 +101,7 @@ function validateResult(r) {
         else if (!Array.isArray(s.rows) || s.rows.some(row => !Array.isArray(row) || row.length !== s.cols.length)) bad(`sections[${i}].rows must be lists as long as cols`);
       }
       if (s.kind === 'table' && s.drill !== undefined && !(Array.isArray(s.drill) && Array.isArray(s.rows) && s.drill.length === s.rows.length && s.drill.every(okRefs))) bad(`sections[${i}].drill must be one list of { resource, id } per row (at most 50 each)`);
+      if (s.kind === 'table' && s.explain !== undefined && !okExplain(s.explain)) bad(`sections[${i}].explain must be { rule, used?, excluded?: [{ count, reason }], searched?: { types?, codes?, from?, to? } }`);
       if (s.kind === 'text' && typeof s.text !== 'string') bad(`sections[${i}].text must be text`);
       if (s.kind === 'series') {   // row IR3a (docs/REPORT-V2.md section 2); every field is optional, but a given one must have the right shape
         if (s.chart !== undefined && s.chart !== 'line' && s.chart !== 'bar') bad(`sections[${i}].chart must be line or bar`);
