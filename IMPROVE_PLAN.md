@@ -5,7 +5,7 @@ Reference (read only, the "cohort app"): https://github.com/avi33tbtt/VibeRounds
 Baseline (2026-12-05, after `npm ci`): `npm test` = 1277 tests, 1232 pass, **2 fail**, 43 skipped. Fixed by T00 (needs the deletion in SNAPSHOT).
 
 ## SNAPSHOT (update on every delivery)
-Done: 2 / 31. Next task: T02. Last zip: `imp-T01.zip`.
+Done: 6 / 31. Next task: T06. Last zip: `imp-T02-T05.zip`.
 Pending deletion (do once after extracting): `git rm -r test/first-run-cases.test.js modules CHANGES.txt`
 
 ## PROTOCOL (instructions for Claude)
@@ -73,10 +73,10 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - [x] (built, untested) **T01 Sign out in the header.** Add `<button id="hdrSignout">Sign out</button>` right after `#basketChip` (order: Mode, "N cases", Sign out), at the far right on desktop. At 600px and below it stays on the Mode/cases row. Use the same logout logic as `signOut()` (shared function). Hide it when no one is signed in (check how `#userBadge` learns the user, including `AUTH_DISABLED`). Remove the "Session" card on Connect but keep `connSignout` only if tests need it; prefer removing it and updating `test/connect-login.test.js` (ids list and the click near line 94). Print view must not show it. Test: new `test/ui-signout.test.js`, `node --test test/ui-signout.test.js test/connect-login.test.js test/ui-shell.test.js test/ui-guide.test.js`.
 
 ### File import: engine (no visible change)
-- [ ] **T02 Parser module: JSON and NDJSON.** New `import-core.js` (works in browser and `require`): `detectKind(name)`, `parseJsonText` (Bundle, array, single resource; same errors as `parseFhirText`), `toEntries()` (keeps only entries with `resource.resourceType`), `summarize(entries, acc)` (counts per type, distinct patient references including `urn:uuid:`). Serve the file from `server.js`. Keep `window.parseFhirText` working. Test: new `test/import-core.test.js`.
-- [ ] **T03 Streaming NDJSON.** `streamLines(file, onBatch, 5000, onProgress, signal)` using `file.stream()`; handles split multi-byte characters, BOM, CRLF, blank lines; bad lines are counted with line numbers (first 5 kept), not fatal. Needs T02. Test: `node --test test/import-core.test.js`.
-- [ ] **T04 Synthea CSV: patients, conditions, observations, medications.** Quote-aware streaming CSV reader (quoted commas, quotes and newlines) shared by all sizes; file kind from the file name (plural and singular); deterministic ids; text values stay text, no `NaN`. Ref: `parseSyntheaCsv`. Check each mapping against the server's `mapResource`. Needs T03. Test: `node --test test/import-core.test.js`.
-- [ ] **T05 Synthea CSV: encounters, procedures, allergies, immunizations, organizations.** Same rules; unknown CSV names are reported as "not imported", never silently dropped. Needs T04. Test: `node --test test/import-core.test.js`.
+- [x] (built, untested) **T02 Parser module: JSON and NDJSON.** New `import-core.js` (works in browser and `require`): `detectKind(name)`, `parseJsonText` (Bundle, array, single resource; same errors as `parseFhirText`), `toEntries()` (keeps only entries with `resource.resourceType`), `summarize(entries, acc)` (counts per type, distinct patient references including `urn:uuid:`). Serve the file from `server.js`. Keep `window.parseFhirText` working. Test: new `test/import-core.test.js`.
+- [x] (built, untested) **T03 Streaming NDJSON.** `streamLines(file, onBatch, 5000, onProgress, signal)` using `file.stream()`; handles split multi-byte characters, BOM, CRLF, blank lines; bad lines are counted with line numbers (first 5 kept), not fatal. Needs T02. Test: `node --test test/import-core.test.js`.
+- [x] (built, untested) **T04 Synthea CSV: patients, conditions, observations, medications.** Quote-aware streaming CSV reader (quoted commas, quotes and newlines) shared by all sizes; file kind from the file name (plural and singular); deterministic ids; text values stay text, no `NaN`. Ref: `parseSyntheaCsv`. Check each mapping against the server's `mapResource`. Needs T03. Test: `node --test test/import-core.test.js`.
+- [x] (built, untested) **T05 Synthea CSV: encounters, procedures, allergies, immunizations, organizations.** Same rules; unknown CSV names are reported as "not imported", never silently dropped. Needs T04. Test: `node --test test/import-core.test.js`.
 - [ ] **T06 Chunked sender.** `sendInChunks(source, {post, size: 5000, maxBytes: 8 MB, signal, onProgress})`: split by count and size; Patients before other resources within a file; sum `imported`; collect failed chunks (file, offset, message) and `skippedSamples`; stop at once on wrong password, 429, 403 or missing attestation; retry a network error once. Needs T02. Test: `node --test test/import-core.test.js` with a stub `post`.
 
 ### File import: screen
@@ -115,6 +115,7 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - (none yet)
 
 ## LOG (newest first)
+- 2026-12-05 T02 to T05 built together (my request): new `import-core.js` (`detectKind`, `parseJsonText`, `toEntries`, `summarize`, `streamLines`, `csvParser`, `streamCsvResources`), served by `server.js` and loaded by the page; the page does not use it yet (T07, T09). CSV choices: Synthea encounter classes become AMB / EMER / IMP; a medication stop date is kept as a note; identical rows get one id. Tests not run.
 - 2026-12-05 T01 built: `#hdrSignout` in the header (hidden when signed out or `AUTH_DISABLED`), `signOut()` moved to the base script, Connect "Session" card removed, sign-out test moved to `test/ui-signout.test.js`. Tests not run.
 - 2026-12-05 T00: U17 accepts extra classes on `wsfold`; stray files `test/first-run-cases.test.js`, `modules/50-cases.js`, `CHANGES.txt` listed for deletion (nothing else refers to them). With them deleted, `npm test`: 1276 tests, 1233 pass, 0 fail, 43 skipped.
 - 2026-12-05 Added drill-down tasks D01 to D12 ("Where did this information come from?"). No app code changed.
