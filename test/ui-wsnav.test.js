@@ -32,8 +32,8 @@ test('U16: a link scrolls to its section; AI goes to its button while the panel 
   assert.strictEqual(els.llmPanel.hidden, false);
 });
 
-test('U17: saved sets, context and AI panels are folded; snapshot, basket and run are not', () => {
-  for (const id of ['wsSaved', 'wsContext', 'tpAiFold', 'llmExpFold', 'llmRevFold', 'llmEnrFold']) assert.match(index, new RegExp(`<details id="${id}" class="wsfold(?: [^"]*)?">`), id);
+test('U17: context and AI panels are folded; saved sets (D1), snapshot, basket and run are not', () => {
+  for (const id of ['wsContext', 'tpAiFold', 'llmExpFold', 'llmRevFold', 'llmEnrFold']) assert.match(index, new RegExp(`<details id="${id}" class="wsfold(?: [^"]*)?">`), id);
   const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
   assert.strictEqual((block.match(/<details /g) || []).length, (block.match(/<\/details>/g) || []).length);
   for (const id of ['wsSnapshot', 'wsBasket', 'wsRun']) assert.match(block, new RegExp(`<h3 id="${id}"`));

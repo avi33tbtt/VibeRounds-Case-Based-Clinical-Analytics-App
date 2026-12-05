@@ -28,5 +28,7 @@ test('U18: the card shows only while the basket is empty', () => {
 test('U18: the button opens the Explorer, and saved case sets are never hidden', () => {
   const { els, shown } = boot();
   els.wsGoExplorer.l.click(); assert.deepStrictEqual(shown, ['explorer']);
-  assert.match(index, /<details id="wsSaved" class="wsfold">/);
+  assert.match(index, /<div id="wsSaved" class="card sets-card"/);   // D1: a visible card, not a fold
+  assert.doesNotMatch(index, /<details id="wsSaved"/);
+  assert.match(index, /id="bkSetsCount"/);   // the count badge
 });

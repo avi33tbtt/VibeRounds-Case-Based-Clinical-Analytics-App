@@ -1093,14 +1093,14 @@ var uiBusy = (function () {
   </div>
   </div>
   <p id="bkMsg" class="muted" role="status"></p>
-  <details id="wsSaved" class="wsfold">
-  <summary><h3 class="bkh">Saved case sets</h3></summary>
-  <p id="bkSetsMsg" class="muted" role="status"></p>
+  <div id="wsSaved" class="card sets-card" role="region" aria-labelledby="bkSetsTitle">
+  <h3 id="bkSetsTitle" class="sets-title">Saved case sets <span id="bkSetsCount" class="chip sets-count" aria-label="0 saved case sets">0</span></h3>
+  <p id="bkSetsMsg" class="sets-msg" role="status"></p>
   <div class="extable"><table id="bkTable">
     <thead><tr><th scope="col">Name</th><th scope="col">Scope</th><th scope="col">Cases</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
     <tbody id="bkBody"></tbody>
   </table></div>
-  </details>
+  </div>
   <div class="needcase">
 <details id="wsContext" class="wsfold card">
   <summary><h3 class="bkh">Case context</h3></summary>
@@ -1317,6 +1317,9 @@ var uiBusy = (function () {
 </div>
 </section>
 <style>
+.sets-card { border-color:var(--line); } .sets-card.has-sets { border-color:var(--accent); border-left-width:4px; }
+.sets-title { display:flex; align-items:center; gap:var(--space-2); margin:0 0 var(--space-2); font-size:15px; color:var(--text); }
+.sets-count { font-weight:700; color:var(--accent); background:var(--accent-tint); border-color:var(--accent); } .sets-msg { margin:0 0 var(--space-2); color:var(--text); }
 .bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
 .bklist li { display:flex; gap:6px; align-items:center; border:1px solid var(--line); border-radius:6px; padding:2px 6px; background:var(--bg); }
 #bkTable { border-collapse:collapse; width:100%; } #bkTable th, #bkTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); } #bkTable td button { margin-right:4px; }
@@ -1373,7 +1376,11 @@ var uiBusy = (function () {
 
   function renderSets() {
     const body = $('bkBody'); clear(body);
-    $('bkSetsMsg').textContent = bk.sets.length ? '' : 'No saved case sets yet.';
+    const n = bk.sets.length, cnt = $('bkSetsCount'), card = $('wsSaved'), tbl = $('bkTable');
+    $('bkSetsMsg').textContent = n ? '' : 'No saved case sets yet. Add cases to the basket above, give the set a name and choose Save as new.';
+    if (cnt) { cnt.textContent = String(n); cnt.setAttribute('aria-label', n === 1 ? '1 saved case set' : n + ' saved case sets'); }
+    if (card && card.classList) card.classList.toggle('has-sets', n > 0);
+    if (tbl && tbl.parentNode) tbl.parentNode.hidden = n === 0;
     for (const s of bk.sets) {
       const tr = el('tr'), nameTd = el('td'), act = el('td');
       if (bk.rename === s.id) {
