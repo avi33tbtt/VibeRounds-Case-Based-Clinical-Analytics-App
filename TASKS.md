@@ -39,7 +39,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [x] **B1** Build the per-patient graph data (patient, conditions, medications, labs, procedures, encounters; links from co-timing and the terminology relations) from the already-loaded patient record.
 - [x] **B2** Port the canvas graph from the Clinical Analytics app (`KGC`): drag, zoom, hover, node-type colours, focus on a node.
 - [x] **B3** Add a "Knowledge graph" tab inside the patient preview drawer; it redraws for the selected patient.
-- [ ] **B4** Filters (node types, link types), download PNG and JSON, keyboard and mobile behaviour.
+- [x] **B4** Filters (node types, link types), download PNG and JSON, keyboard and mobile behaviour.
 - [ ] **B5** Tests.
 
 ## Group C: Project site link
@@ -90,3 +90,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | B1 | done | B1-changed-files.zip | test/llm-send.test.js, test/llm-stub.test.js, test/llm-settings-route.test.js, test/llm-settings-ui.test.js (left over from A6). Also restores `llm.js`, deleted by mistake in commit 9b1f802 (the server could not start). New `patient-graph.js` builds the graph in the browser from the loaded record; nothing draws it yet (B2/B3). `test/permissions.test.js` lists the two new public script routes. Allergies and immunizations are not graph nodes |
 | B2 | done | B2-changed-files.zip | none new. `patient-graph-view.js` is served and loaded but not yet placed on the page (B3). Pinch zoom, keyboard and mobile behaviour are B4 |
 | B3 | done | B3-changed-files.zip | none new. Drawer has Record / Knowledge graph views; the graph uses the loaded record (no extra request or audit entry). Seen on a phone-width screen: a long node name can be cut at the canvas edge (for B4) |
+| B4 | done | B4-changed-files.zip | none new. Node and link type tick boxes; PNG and JSON downloads (made in the browser, they hold patient data and are not written to the audit log); keyboard control; pinch zoom; names near the edge are kept inside. Pinch not yet tried on a real device |
