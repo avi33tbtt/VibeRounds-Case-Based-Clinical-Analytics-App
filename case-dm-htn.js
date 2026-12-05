@@ -159,6 +159,7 @@ const SQL = {
 };
 const TITLE = 'Type 2 diabetes: HbA1c control';
 const section = (id, title, cols, rows) => ({ id, title, kind: 'table', cols, rows });
+const explainOf = (rule, used, excluded, types, codes, to) => ({ rule, used, excluded: excluded.filter(e => e.count > 0), searched: { types, codes, to: to || null } });   // D04: counts and plain text only
 const dr = (drill, sec) => { if (drill.some(l => l.length)) sec.drill = drill; return sec; };   // D03e: one list of source records per row, only when some row has one
 const group = rows => { const m = new Map(); for (const r of rows) { if (!m.has(r.patient_id)) m.set(r.patient_id, []); m.get(r.patient_id).push(r); } return m; };
 const countDx = rows => rows.filter(r => hasCondition(r, CONDITION.dm2)).reduce((a, r) => a + r.n, 0);
@@ -220,13 +221,14 @@ async function hba1cV2(params, ctx) {
 async function hba1cV4(params, ctx) {
   const notes = [], on = thresholdsOn(params), asOf = ctx.asOf || null; await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob4), notes, 'lab'));
-  const overview = [], detail = [], lines = [], drill = [];
+  const overview = [], detail = [], lines = [], drill = [], ex = { used: 0, after: 0, undated: 0, other: 0 };
   for (const id of ctx.cases) {
     const s = seriesOf(ob.get(id) || [], LAB.hba1c, asOf), l = s.latest;
     for (const p of s.points) { detail.push([id, p.d, p.v, ...(on ? [bandOf(p.v)] : [])]); drill.push(refsOf('Observation', p.ids)); }
     if (s.points.length) lines.push({ name: id, points: s.points.map(p => ({ x: p.d, y: p.v, ...(p.ids ? { ref: refsOf('Observation', p.ids) } : {}) })) });
     overview.push([id, countDx(dx.get(id) || []), s.points.length, l ? l.d : null, l ? l.v : null, ...(on ? [l ? bandOf(l.v) : null] : []),
       trendOf(s.points), l && asOf ? daysBetween(l.d, asOf) : null, s.after, s.undated, s.otherUnit, l ? 'dated results found' : NOT_ENOUGH]);
+    ex.used += s.points.length; ex.after += s.after; ex.undated += s.undated; ex.other += s.otherUnit;
   }
   notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so days since the last test cannot be given.')
     + ` A day with several values is shown as their mean. Trend compares the last and first of up to ${THRESHOLDS.trendPoints} latest result days; a change under ${THRESHOLDS.trendDelta} points is "stable" (demo value, clinician review needed). A trend needs at least two days.`, thresholdNote(on));
@@ -235,6 +237,7 @@ async function hba1cV4(params, ctx) {
     section('detail', 'HbA1c by day', ['Case', 'Day', 'HbA1c (%)', ...(on ? ['Band (demo)'] : [])], detail)
   ];
   if (drill.some(l => l.length)) sections[1].drill = drill;   // IR6b1: one list of source records per row
+  sections[1].explain = explainOf('One row per case and day: the mean of the HbA1c results recorded that day, in %, up to the as-of date.', ex.used, [{ count: ex.after, reason: 'dated after the as-of date' }, { count: ex.undated, reason: 'no usable date' }, { count: ex.other, reason: 'another unit or none' }], ['Observation'], [LAB.hba1c.code], asOf);   // D04b
   if (lines.length) sections.push({ id: 'detail-chart', title: 'HbA1c by day (chart)', kind: 'series', chart: 'line', unit: '%', xLabel: 'Day', yLabel: 'HbA1c (%)', pairedWith: 'detail', series: lines });
   return { sections, notes };
 }
@@ -937,12 +940,13 @@ async function bpV4(params, ctx) {
   const dx = group(capRows(await ctx.query(SQL.dx4, [asOf]), notes, 'problem'));
   const obRows = await ctx.query(SQL.bp4), cut = obRows.length > MAX_ROWS, ob = group(capRows(obRows, notes, 'lab'));
   const complete = new Set([...ob.keys()].slice(0, -1));     // when the rows are cut off, only cases before the last patient are complete
-  const overview = [], detail = [], lineS = [], lineD = [], drill = [], ovDrill = [];
+  const overview = [], detail = [], lineS = [], lineD = [], drill = [], ovDrill = [], bx = { used: 0, single: 0, after: 0, undated: 0, other: 0 };
   const pairRefs = p => refsOf('Observation', p.ids);   // row IR6b6: a pair names both records
   for (const id of ctx.cases) {
     const skipped = cut && !complete.has(id) && ob.has(id), P = skipped ? pairDays([], asOf) : pairDays(ob.get(id) || [], asOf), pr = P.pairs, l = pr[pr.length - 1] || null, last = pr.slice(-THRESHOLDS.bpMeanN);
     for (const p of pr) { detail.push([id, p.d, p.s, p.dd, ...(on ? [bpStage(p.s, p.dd), yn(atBpGoal(p.s, p.dd, goal))] : [])]); drill.push(pairRefs(p)); }
     ovDrill.push(l ? pairRefs(l) : []);
+    bx.used += pr.length; bx.single += P.single; bx.after += P.after; bx.undated += P.undated; bx.other += P.otherUnit;
     const pt = (p, y) => ({ x: p.d, y, ...(p.ids.length ? { ref: pairRefs(p) } : {}) });
     if (pr.length) { lineS.push({ name: id, points: pr.map(p => pt(p, p.s)) }); lineD.push({ name: id, points: pr.map(p => pt(p, p.dd)) }); }
     const row = [id, countHtn(codedRows(dx.get(id) || [])), pr.length, l ? l.d : null, l ? l.s : null, l ? l.dd : null,
@@ -966,6 +970,7 @@ async function bpV4(params, ctx) {
   if (lineS.length) sections.push(bpChart('systolic', 'line', lineS), bpChart('diastolic', 'line', lineD));
   if (ovDrill.some(l => l.length)) sections[0].drill = ovDrill;   // IR6b6: one list of source records per row
   if (drill.some(l => l.length)) sections[1].drill = drill;
+  sections[1].explain = explainOf('One row per case and day that has both a systolic and a diastolic result (a day with several values is shown as their mean), up to the as-of date.', bx.used, [{ count: bx.single, reason: 'day with only one of systolic / diastolic' }, { count: bx.after, reason: 'dated after the as-of date' }, { count: bx.undated, reason: 'no usable date' }, { count: bx.other, reason: 'another unit or none' }], ['Observation'], [SBP.code, DBP.code], asOf);   // D04b
   return { sections, notes };
 }
 
