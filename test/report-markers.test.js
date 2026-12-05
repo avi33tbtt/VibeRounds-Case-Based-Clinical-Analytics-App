@@ -50,3 +50,15 @@ test('D12c: the appendix shows batch, source, import time, the rules, and enrich
   assert.throws(() => R.assembleReport({ ...res, mode: 'v4' }, { appendix: app }), TypeError);
   assert.throws(() => R.assembleReport(res, { appendix: { ...app, info: [{ name: 'x' }, {}] } }), TypeError);
 });
+
+test('D12d: the export names sections without markers; a dense chart keeps its numbers in the text only; no appendix, no such lines', () => {
+  const points = Array.from({ length: 41 }, (_, i) => ({ x: '2024-01-01', y: i, ref: [{ resource: 'Observation', id: 'o1' }] }));
+  const res = result();
+  res.sections.push({ id: 's', title: 'Dense', kind: 'series', chart: 'line', series: [{ name: 'p1', points }] },
+    { id: 'n', title: 'Bare', kind: 'series', chart: 'line', series: [{ name: 'p1', points: [{ x: '2024-01-01', y: 1 }] }] });
+  const r = R.assembleReport(res, { appendix: appendix() }), html = R.toHtml(r);
+  assert.deepStrictEqual(r.appendix.without, ['Sections with no source markers: Counts (table); Bare (chart).']);
+  assert.ok(html.includes('Sections with no source markers') && html.includes('More than 40 marked points') && !html.includes('font-size="9"'));
+  assert.ok(html.includes('= 40 <sup><a href="#src-1">[1]</a></sup>'));
+  assert.ok(!R.toHtml(R.assembleReport(res)).includes('source markers'));
+});

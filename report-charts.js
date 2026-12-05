@@ -34,7 +34,9 @@ function clean(sec, line) {
   return { series, skipped, cutSeries: Math.max(0, raw.length - MAX_SERIES) };
 }
 // D12b: source markers. `marks` (appendix row numbers) is put on a point or event by report.js only; nothing here makes or guesses a number.
-const MARKS_SHOWN = 3;
+const MARKS_SHOWN = 3, MAX_MARKED = 40;   // D12d: with more marked marks than this, numbers beside them would overlap, so none is drawn on the chart
+const tooDense = items => items.filter(x => numsOf(x.marks).length).length > MAX_MARKED;
+const denseNote = listed => `More than ${MAX_MARKED} marked points: source numbers are not drawn on the chart; they are ${listed ? 'in the text list below' : 'in the JSON export'}.`;
 const numsOf = m => (Array.isArray(m) ? m.filter(n => Number.isInteger(n) && n > 0) : []);
 const link = n => `<a href="#src-${n}">[${n}]</a>`;
 const markHtml = m => { const n = numsOf(m); return n.length ? ` <sup>${n.map(link).join('')}</sup>` : ''; };
@@ -52,13 +54,14 @@ function seriesHtml(sec) {
   let y0 = Math.min(...ys, ...(line ? [] : [0])), y1 = Math.max(...ys, ...(line ? [] : [0])); if (y0 === y1) { y0 -= 1; y1 += 1; }
   const pw = W - L - R, ph = H - T - B, sy = y => T + ph - (y - y0) / (y1 - y0) * ph;
   let body = '', cutBars = 0;
+  const dense = tooDense(all), mark = (m, x, y) => (dense ? '' : svgMark(m, x, y));
   const axisY = ticks(y0, y1, 4).map(v => `<line x1="${L}" x2="${W - R}" y1="${sy(v).toFixed(1)}" y2="${sy(v).toFixed(1)}" stroke="#ddd"/><text x="${L - 6}" y="${(sy(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#444">${esc(num(v))}</text>`).join('');
   if (line) {
     const ds = all.map(p => p.d); let x0 = Math.min(...ds), x1 = Math.max(...ds); if (x0 === x1) { x0 -= 1; x1 += 1; }
     const sx = d => L + (d - x0) / (x1 - x0) * pw;
     body = series.map((s, i) => {
       const c = COLORS[i], pts = s.pts.slice().sort((a, b) => a.d - b.d);
-      return `<polyline fill="none" stroke="${c}" stroke-width="2" points="${pts.map(p => `${sx(p.d).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ')}"/>` + pts.map(p => `<circle cx="${sx(p.d).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="2.5" fill="${c}"/>${svgMark(p.marks, sx(p.d), sy(p.y) - 6)}`).join('');
+      return `<polyline fill="none" stroke="${c}" stroke-width="2" points="${pts.map(p => `${sx(p.d).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ')}"/>` + pts.map(p => `<circle cx="${sx(p.d).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="2.5" fill="${c}"/>${mark(p.marks, sx(p.d), sy(p.y) - 6)}`).join('');
     }).join('');
     body += [x0, x1].map((d, i) => `<text x="${i ? W - R : L}" y="${H - B + 16}" text-anchor="${i ? 'end' : 'start'}" font-size="11" fill="#444">${esc(Number.isInteger(d) && series[0].pts.some(p => typeof p.x === 'string') ? dayText(d) : num(d))}</text>`).join('');
   } else {
@@ -67,7 +70,7 @@ function seriesHtml(sec) {
     const gw = pw / shown.length, bw = Math.max(1, gw * 0.8 / series.length);
     body = series.map((s, i) => s.pts.filter(p => shown.includes(String(p.x))).map(p => {
       const k = shown.indexOf(String(p.x)), x = L + k * gw + gw * 0.1 + i * bw, top = sy(Math.max(p.y, 0)), base = sy(0);
-      return `<rect x="${x.toFixed(1)}" y="${Math.min(top, base).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.abs(base - top).toFixed(1)}" fill="${COLORS[i]}"/>${svgMark(p.marks, x + bw / 2, Math.min(top, base) - 3)}`;
+      return `<rect x="${x.toFixed(1)}" y="${Math.min(top, base).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.abs(base - top).toFixed(1)}" fill="${COLORS[i]}"/>${mark(p.marks, x + bw / 2, Math.min(top, base) - 3)}`;
     }).join('')).join('');
     const step = Math.max(1, Math.ceil(shown.length / 12));
     body += shown.map((c, k) => (k % step ? '' : `<text x="${(L + k * gw + gw / 2).toFixed(1)}" y="${H - B + 16}" text-anchor="middle" font-size="11" fill="#444">${esc(c)}</text>`)).join('');
@@ -81,7 +84,7 @@ function seriesHtml(sec) {
   const vals = all.length <= MAX_TEXT ? series.flatMap(s => s.pts.map(p => esc(`${s.name ? s.name + ': ' : ''}${p.x} = ${num(p.y)}`) + markHtml(p.marks))) : null;
   const text = `<details><summary>Values as text</summary>${vals ? `<ul>${vals.map(v => `<li>${v}</li>`).join('')}</ul>` : `<p class="note">${esc(all.length)} values: too many to list here; they are in the JSON export.</p>`}</details>`;
   const notes = [skipped ? `${skipped} point(s) without a usable value or date were not drawn.` : '', cutSeries ? `Only the first ${MAX_SERIES} series are drawn.` : '', cutBars > 0 ? `Only the first ${MAX_BARS} bars are drawn.` : '',
-    line ? '' : 'Bars count records; they have no time order and show no trend.', sec.pairedWith ? 'The same numbers are in the table of this section\'s pair.' : ''].filter(Boolean);
+    line ? '' : 'Bars count records; they have no time order and show no trend.', dense ? denseNote(!!vals) : '', sec.pairedWith ? 'The same numbers are in the table of this section\'s pair.' : ''].filter(Boolean);
   return `<figure>${svg}${legend}${notes.length ? `<p class="note">${notes.map(esc).join(' ')}</p>` : ''}${text}</figure>`;
 }
 
@@ -105,10 +108,11 @@ function timelineHtml(sec) {
   const all = lanes.flatMap(l => l.ev), asOf = typeof sec.asOf === 'string' ? dayOf(sec.asOf) : null, ds = all.map(e => e.d).concat(asOf === null ? [] : [asOf]);   // the as-of date is always on the axis
   let x0 = Math.min(...ds), x1 = Math.max(...ds); if (x0 === x1) { x0 -= 1; x1 += 1; }
   const LL = 130, rowH = 30, w = W, h = T + lanes.length * rowH + 40, pw = w - LL - R, sx = d => LL + (d - x0) / (x1 - x0) * pw;
+  const dense = tooDense(all);
   const rows = lanes.map((l, i) => {
     const y = T + i * rowH + rowH / 2;
     return `<line x1="${LL}" x2="${w - R}" y1="${y}" y2="${y}" stroke="#ddd"/><text x="${LL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="#222">${esc(l.name.slice(0, 22))}</text>`
-      + l.ev.map(e => `<circle cx="${sx(e.d).toFixed(1)}" cy="${y}" r="4" fill="#1f77b4"><title>${esc(`${l.name}: ${e.label}, ${e.date}`)}</title></circle>${svgMark(e.marks, sx(e.d), y - 7)}`).join('');
+      + l.ev.map(e => `<circle cx="${sx(e.d).toFixed(1)}" cy="${y}" r="4" fill="#1f77b4"><title>${esc(`${l.name}: ${e.label}, ${e.date}`)}</title></circle>${dense ? '' : svgMark(e.marks, sx(e.d), y - 7)}`).join('');
   }).join('');
   const base = T + lanes.length * rowH;
   const mark = asOf !== null ? `<line x1="${sx(asOf).toFixed(1)}" x2="${sx(asOf).toFixed(1)}" y1="${T}" y2="${base}" stroke="#888" stroke-dasharray="4 3"/><text x="${sx(asOf).toFixed(1)}" y="${base + 28}" text-anchor="middle" font-size="11" fill="#444">as of ${esc(sec.asOf)}</text>` : '';
@@ -117,7 +121,7 @@ function timelineHtml(sec) {
     + [x0, x1].map((d, i) => `<text x="${i ? w - R : LL}" y="${base + 14}" text-anchor="${i ? 'end' : 'start'}" font-size="11" fill="#444">${esc(dayText(d))}</text>`).join('') + `${mark}</svg>`;
   const vals = all.length <= MAX_TEXT ? lanes.flatMap(l => l.ev.map(e => esc(`${l.name}: ${e.label}, ${e.date}`) + markHtml(e.marks))) : null;
   const text = `<details><summary>Events as text</summary>${vals ? `<ul>${vals.map(v => `<li>${v}</li>`).join('')}</ul>` : `<p class="note">${esc(all.length)} events: too many to list here; they are in the JSON export.</p>`}</details>`;
-  const notes = [skipped ? `${skipped} event(s) without a real date were not drawn.` : '', raw.length > MAX_LANES ? `Only the first ${MAX_LANES} lanes are drawn.` : '', cutEvents ? `Only the first ${MAX_EVENTS} events are drawn.` : '',
+  const notes = [skipped ? `${skipped} event(s) without a real date were not drawn.` : '', raw.length > MAX_LANES ? `Only the first ${MAX_LANES} lanes are drawn.` : '', cutEvents ? `Only the first ${MAX_EVENTS} events are drawn.` : '', dense ? denseNote(all.length <= MAX_TEXT) : '',
     sec.pairedWith ? 'The same dates are in the table of this section\'s pair.' : ''].filter(Boolean);
   return `<figure>${svg}${notes.length ? `<p class="note">${notes.map(esc).join(' ')}</p>` : ''}${text}</figure>`;
 }
