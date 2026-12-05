@@ -214,26 +214,26 @@ async function patients(ctx, notes) {                               // one row p
 async function problemsV1(params, ctx) {
   const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
   const st = new Map(ids.map(id => [id, { n: 0, no: 0 }])), list = [];
-  for (const r of capRows((await ctx.query(SQL1.dx)).slice().sort(cmpCase), notes)) { const t = st.get(r.patient_id); if (!t) continue; if (text(r.label)) { t.n++; list.push({ id: r.patient_id, label: String(r.label), src: r.source === 'name' ? 'name' : 'narrative', n: r.n }); } else t.no += r.n; }
+  for (const r of capRows((await ctx.query(SQL1.dx)).slice().sort(cmpCase), notes)) { const t = st.get(r.patient_id); if (!t) continue; if (text(r.label)) { t.n++; list.push({ id: r.patient_id, label: String(r.label), src: r.source === 'name' ? 'name' : 'narrative', n: r.n, ids: r.ids }); } else t.no += r.n; }
   list.sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || b.n - a.n || cmp(a.label, b.label));
   for (const id of ids) { const t = st.get(id); if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no text, so V1 cannot list them (V2 reads their codes).`); }
   notes.unshift('V1 reads text only: problem names and narrative as written, no codes and no record dates, so there is no order in time. Names are lower-cased and a narrative is cut to 120 characters.');
   return { sections: [
     { id: 'overview', title: 'Problem list', kind: 'table', cols: ['Case', 'Problems named in text', 'Problem records without text'], rows: ids.map(id => [id, st.get(id).n, st.get(id).no]) },
-    { id: 'problems', title: 'Problems named in text', kind: 'table', cols: ['Case', 'Text', 'Read from', 'Records'], rows: list.map(x => [x.id, x.label, x.src, x.n]) }
+    { id: 'problems', title: 'Problems named in text', kind: 'table', cols: ['Case', 'Text', 'Read from', 'Records'], rows: list.map(x => tag([x.id, x.label, x.src, x.n], ['Condition', x.ids])) }
   ], notes };
 }
 
 async function problemsV2(params, ctx) {
   const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
   const st = new Map(ids.map(id => [id, { n: 0, no: 0, sys: new Set() }])), list = [];
-  for (const r of capRows((await ctx.query(SQL.dx)).slice().sort(cmpCase), notes)) { const t = st.get(r.patient_id); if (!t) continue; if (hasCode(r.code)) { t.n++; t.sys.add(text(r.code_system) || ''); list.push({ id: r.patient_id, code: String(r.code), sys: text(r.code_system), name: NAMES.dx.get(String(r.code)) || null, n: r.n }); } else t.no += r.n; }
+  for (const r of capRows((await ctx.query(SQL.dx)).slice().sort(cmpCase), notes)) { const t = st.get(r.patient_id); if (!t) continue; if (hasCode(r.code)) { t.n++; t.sys.add(text(r.code_system) || ''); list.push({ id: r.patient_id, code: String(r.code), sys: text(r.code_system), name: NAMES.dx.get(String(r.code)) || null, n: r.n, ids: r.ids }); } else t.no += r.n; }
   list.sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || b.n - a.n || cmp(a.code, b.code));
   for (const id of ids) { const t = st.get(id); if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no code, so V2 cannot list them (V1 reads their text).`); }
   notes.unshift('V2 uses codes only: no record dates are read, so there is no order in time and no status. Names come from the demo dictionary.');
   return { sections: [
     { id: 'overview', title: 'Problem list', kind: 'table', cols: ['Case', 'Coded problems', 'Problem records without a code', 'Code systems'], rows: ids.map(id => [id, st.get(id).n, st.get(id).no, st.get(id).sys.size]) },
-    { id: 'problems', title: 'Coded problems', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Records'], rows: list.map(x => [x.id, x.code, x.sys, x.name, x.n]) }
+    { id: 'problems', title: 'Coded problems', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Records'], rows: list.map(x => tag([x.id, x.code, x.sys, x.name, x.n], ['Condition', x.ids])) }
   ], notes };
 }
 
@@ -246,11 +246,11 @@ async function problemsV4(params, ctx) {
     if (!hasCode(r.code)) { t.no += r.n_asof + r.n_undated + r.n_after; continue; }
     if (r.n_asof + r.n_undated === 0) { t.gone++; continue; }
     const status = statusOf(r, 'resolved'); t.n++; t[status === 'active' ? 'active' : status === 'resolved' ? 'ended' : 'none']++;
-    list.push({ id: r.patient_id, code: String(r.code), sys: text(r.code_system), name: NAMES.dx.get(String(r.code)) || null, n: r.n_asof, first: r.first_date || null, last: r.last_date || null, und: r.n_undated, status });
+    list.push({ id: r.patient_id, code: String(r.code), sys: text(r.code_system), name: NAMES.dx.get(String(r.code)) || null, n: r.n_asof, first: r.first_date || null, last: r.last_date || null, und: r.n_undated, status, ids: r.ids });
   }
   list.sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code));
   const pos = new Map();
-  const rows = list.map(x => { const k = x.first === null ? null : (pos.set(x.id, (pos.get(x.id) || 0) + 1), pos.get(x.id)); return [x.id, k, x.code, x.sys, x.name, x.first, x.last, x.n, x.und, x.status, days(x.first, asOf)]; });
+  const rows = list.map(x => { const k = x.first === null ? null : (pos.set(x.id, (pos.get(x.id) || 0) + 1), pos.get(x.id)); return tag([x.id, k, x.code, x.sys, x.name, x.first, x.last, x.n, x.und, x.status, days(x.first, asOf)], ['Condition', x.ids]); });
   for (const id of ids) {
     const t = st.get(id);
     if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no code, so V4 cannot list them (V1 reads their text).`);
@@ -324,7 +324,7 @@ function mentionsOf(label, res) {                                // [{ c, neg }]
 }
 const COMORBID_NOTE = 'Which problems count as chronic comes from the demo dictionary (a chronic flag), not from a clinician-reviewed list; a problem outside it is counted apart, which does not mean it is not chronic. Burden is a plain count of distinct chronic conditions and of pairs of them, not a validated score.';
 const nPairs = n => (n > 1 ? (n * (n - 1)) / 2 : 0);
-function pairRows(id, names, out) { for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) out.push([id, names[i], names[j]]); }
+function pairRows(id, names, out, src) { for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) { const row = [id, names[i], names[j]]; out.push(src ? tag(row, ['Condition', src.get(names[i])], ['Condition', src.get(names[j])]) : row); } }   // D03c: a pair lists the records of both conditions
 const capPairs = (rows, notes) => { if (rows.length > MAX_ROWS) { notes.push(`Only the first ${MAX_ROWS} pair rows are listed; more exist.`); return rows.slice(0, MAX_ROWS); } return rows; };
 
 async function comorbidV1(params, ctx) {
@@ -336,13 +336,13 @@ async function comorbidV1(params, ctx) {
     const ms = chronicMentions(r.label);
     if (!ms.length) { t.other += r.n; continue; }
     if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
-    for (const m of ms) if (!m.neg) t.ch.set(m.c.key, { c: m.c, n: ((t.ch.get(m.c.key) || {}).n || 0) + r.n });
+    for (const m of ms) if (!m.neg) t.ch.set(m.c.key, { c: m.c, n: ((t.ch.get(m.c.key) || {}).n || 0) + r.n, ids: more((t.ch.get(m.c.key) || {}).ids, r.ids) });
   }
   const conds = [], pairs = [];
   for (const id of ids) {
     const t = st.get(id), l = [...t.ch.values()].sort((a, b) => b.n - a.n || cmp(a.c.display, b.c.display));
-    for (const e of l) conds.push([id, e.c.display, e.n]);
-    pairRows(id, l.map(e => e.c.display).sort(cmp), pairs);
+    for (const e of l) conds.push(tag([id, e.c.display, e.n], ['Condition', e.ids]));
+    pairRows(id, l.map(e => e.c.display).sort(cmp), pairs, new Map(l.map(e => [e.c.display, e.ids])));
     if (t.neg > 0) notes.push(`${id}: ${t.neg} problem record(s) mention a chronic condition only after a negation word (such as "no" or "denies"), so they are left out.`);
     if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no text, so V1 cannot read them (V2 reads their codes).`);
   }
@@ -361,13 +361,13 @@ async function comorbidV2(params, ctx) {
     const t = st.get(r.patient_id); if (!t) continue;
     if (!hasCode(r.code)) { t.no += r.n; continue; }
     const c = chronicOf(r.code, r.code_system);
-    if (c) { const e = t.ch.get(c.key) || { c, code: String(r.code), n: 0 }; e.n += r.n; t.ch.set(c.key, e); } else t.other.add(String(r.code) + '|' + (text(r.code_system) || ''));
+    if (c) { const e = t.ch.get(c.key) || { c, code: String(r.code), n: 0 }; e.n += r.n; e.ids = more(e.ids, r.ids); t.ch.set(c.key, e); } else t.other.add(String(r.code) + '|' + (text(r.code_system) || ''));
   }
   const conds = [], pairs = [];
   for (const id of ids) {
     const t = st.get(id), l = [...t.ch.values()].sort((a, b) => b.n - a.n || cmp(a.code, b.code));
-    for (const e of l) conds.push([id, e.code, e.c.display, e.n]);
-    pairRows(id, l.map(e => e.c.display).sort(cmp), pairs);
+    for (const e of l) conds.push(tag([id, e.code, e.c.display, e.n], ['Condition', e.ids]));
+    pairRows(id, l.map(e => e.c.display).sort(cmp), pairs, new Map(l.map(e => [e.c.display, e.ids])));
     if (t.no > 0) notes.push(`${id}: ${t.no} problem record(s) have no code, so V2 cannot read them (V1 reads their text).`);
   }
   notes.unshift('V2 uses codes only: SNOMED codes are matched to the demo chronic list, no record dates are read, so there is no order in time and no status. A code from another code system is not matched. ' + COMORBID_NOTE);
@@ -389,7 +389,7 @@ async function comorbidV4(params, ctx) {
     t.after += r.n_after; t.undated += r.n_undated;
     if (r.n_asof + r.n_undated === 0) { t.gone++; continue; }
     const e = t.ch.get(c.key) || { c, code: String(r.code), n: 0, und: 0, first: null, last: null, act: 0, end: 0 };
-    e.n += r.n_asof; e.und += r.n_undated; e.act += r.n_active; e.end += r.n_ended;
+    e.n += r.n_asof; e.und += r.n_undated; e.act += r.n_active; e.end += r.n_ended; e.ids = more(e.ids, r.ids);
     if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date;
     if (r.last_date && (e.last === null || r.last_date > e.last)) e.last = r.last_date;
     t.ch.set(c.key, e);
@@ -401,7 +401,7 @@ async function comorbidV4(params, ctx) {
     for (const e of l) {
       const status = statusOf({ n_active: e.act, n_ended: e.end }, 'resolved'); cnt[status || 'none']++;
       const dated = e.first !== null;
-      rows.push([id, dated ? ++k : null, e.code, e.c.display, e.first, e.last, e.n, e.und, status, dated && prev !== null ? days(prev, e.first) : null]);
+      rows.push(tag([id, dated ? ++k : null, e.code, e.c.display, e.first, e.last, e.n, e.und, status, dated && prev !== null ? days(prev, e.first) : null], ['Condition', e.ids]));
       if (dated) prev = e.first;
     }
     const dts = l.filter(e => e.first !== null);
@@ -1133,8 +1133,8 @@ const labsDated = (p, ctx) => (ctx.mode === 'v5' ? labsV5 : labsV4)(p, ctx);
 const MEASURES = Object.entries(T.CONTROL_MEASURES).filter(([, m]) => T.CONDITIONS[m.condition] && T.LABS[m.lab] && /^[0-9-]+$/.test(T.LABS[m.lab].code)).map(([key, m]) => ({ key, label: m.label, cond: T.CONDITIONS[m.condition], lab: T.LABS[m.lab], goal: m.goalBelow, poor: m.poorAtOrAbove }));
 const CTL_IN = `code IN (${[...new Set(MEASURES.map(m => m.lab.code))].map(c => `'${c}'`).join(', ')})`;      // dictionary constants only (digits and hyphen, checked above)
 const CTL_GRP = 'patient_id, code, code_system, unit';
-const SQL_CTL2 = `SELECT ${CTL_GRP}, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${CTL_IN} GROUP BY ${CTL_GRP}, value ORDER BY ${CTL_GRP}, value LIMIT ${MAX_ROWS + 1}`;
-const SQL_CTL4 = `SELECT ${CTL_GRP}, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${CTL_IN} GROUP BY ${CTL_GRP}, effective_date::date, value ORDER BY ${CTL_GRP}, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
+const SQL_CTL2 = `SELECT ${CTL_GRP}, value::float8 AS v, COUNT(*)::int AS n, ${IDS()} FROM ob WHERE value IS NOT NULL AND ${CTL_IN} GROUP BY ${CTL_GRP}, value ORDER BY ${CTL_GRP}, value LIMIT ${MAX_ROWS + 1}`;
+const SQL_CTL4 = `SELECT ${CTL_GRP}, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, ${IDS()} FROM ob WHERE value IS NOT NULL AND ${CTL_IN} GROUP BY ${CTL_GRP}, effective_date::date, value ORDER BY ${CTL_GRP}, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
 const COND_RE = wordRes(MEASURES.map(m => ({ key: m.key, display: m.cond.display, terms: Array.isArray(m.cond.terms) ? m.cond.terms : [] })));
 const ck = (id, key) => id + '\u0000' + key;
 function thrOf(params) {
@@ -1161,13 +1161,13 @@ const newTally = ids => new Map(ids.map(id => [id, { both: 0, condOnly: 0, resOn
 const tallyState = (t, s) => { if (s === 'condition and result') t.both++; else if (s === 'condition, no result') t.condOnly++; else t.resOnly++; };
 
 async function controlV2(params, ctx) {
-  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), dx = new Map(), res = new Map(); await patients(ctx, notes);
-  for (const r of capRows((await ctx.query(SQL.dx)).slice().sort(cmpCase), notes, 'problem')) { if (!tally.has(r.patient_id)) continue; for (const m of MEASURES) if (condOf(r, m)) dx.set(ck(r.patient_id, m.key), (dx.get(ck(r.patient_id, m.key)) || 0) + r.n); }
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), dx = new Map(), dxi = new Map(), res = new Map(); await patients(ctx, notes);
+  for (const r of capRows((await ctx.query(SQL.dx)).slice().sort(cmpCase), notes, 'problem')) { if (!tally.has(r.patient_id)) continue; for (const m of MEASURES) if (condOf(r, m)) { dx.set(ck(r.patient_id, m.key), (dx.get(ck(r.patient_id, m.key)) || 0) + r.n); dxi.set(ck(r.patient_id, m.key), more(dxi.get(ck(r.patient_id, m.key)), r.ids)); } }
   for (const r of capRows((await ctx.query(SQL_CTL2)).slice().sort(cmpCase), notes, 'lab and vital')) {
     if (!tally.has(r.patient_id)) continue;
     for (const m of MEASURES) {
       if (!labOf(r, m)) continue;
-      const e = res.get(ck(r.patient_id, m.key)) || { n: 0, other: 0, lo: null, hi: null, b: bands() }; res.set(ck(r.patient_id, m.key), e);
+      const e = res.get(ck(r.patient_id, m.key)) || { n: 0, other: 0, lo: null, hi: null, b: bands() }; res.set(ck(r.patient_id, m.key), e); e.ids = more(e.ids, r.ids);
       if (!unitIs(r.unit, m)) { e.other += r.n; continue; }
       const v = Number(r.v); e.n += r.n; e.lo = e.lo === null || v < e.lo ? v : e.lo; e.hi = e.hi === null || v > e.hi ? v : e.hi; e.b[band(v, m)] += r.n;
     }
@@ -1176,7 +1176,7 @@ async function controlV2(params, ctx) {
   for (const id of ids) for (const m of MEASURES) {
     const c = dx.get(ck(id, m.key)) || 0, e = res.get(ck(id, m.key)) || { n: 0, other: 0, lo: null, hi: null, b: bands() }, t = tally.get(id); t.other += e.other;
     const s = stateOf(c > 0, e.n > 0); if (!s) continue; tallyState(t, s);
-    rows.push([id, m.label, c, e.n, e.lo, e.hi, ...thrVals(on, e.b), e.other, s]);
+    rows.push(tag([id, m.label, c, e.n, e.lo, e.hi, ...thrVals(on, e.b), e.other, s], ['Condition', dxi.get(ck(id, m.key))], ['Observation', e.ids]));
   }
   for (const id of ids) if (tally.get(id).other > 0) notes.push(`${id}: ${tally.get(id).other} result record(s) are in another unit or have none, so they are counted but not read.`);
   notes.unshift('V2 uses codes only: no record dates and no text, so there is no "last" result, no trend and no months since the last test; each row shows how many coded results exist and their lowest and highest.' + CTL_NOTE + thrNote(on));
@@ -1190,13 +1190,13 @@ async function controlV4(params, ctx) {
   const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), dx = new Map(), res = new Map(); await patients(ctx, notes);
   for (const r of capRows((await ctx.query(SQL4N.dx, [asOf])).slice().sort(cmpCase), notes, 'problem')) {
     if (!tally.has(r.patient_id)) continue;
-    for (const m of MEASURES) if (condOf(r, m)) { const e = dx.get(ck(r.patient_id, m.key)) || { n: 0, undated: 0, first: null }; e.n += r.n_asof; e.undated += r.n_undated; if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; dx.set(ck(r.patient_id, m.key), e); }
+    for (const m of MEASURES) if (condOf(r, m)) { const e = dx.get(ck(r.patient_id, m.key)) || { n: 0, undated: 0, first: null }; e.ids = more(e.ids, r.ids); e.n += r.n_asof; e.undated += r.n_undated; if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; dx.set(ck(r.patient_id, m.key), e); }
   }
   for (const r of capRows((await ctx.query(SQL_CTL4)).slice().sort(cmpCase), notes, 'lab and vital')) {
     const t = tally.get(r.patient_id); if (!t) continue;
     for (const m of MEASURES) {
       if (!labOf(r, m)) continue;
-      const e = res.get(ck(r.patient_id, m.key)) || { days: new Map(), after: 0, undated: 0, other: 0 }; res.set(ck(r.patient_id, m.key), e);
+      const e = res.get(ck(r.patient_id, m.key)) || { days: new Map(), after: 0, undated: 0, other: 0 }; res.set(ck(r.patient_id, m.key), e); e.ids = more(e.ids, r.ids);
       const d = realDate(r.d);
       if (!unitIs(r.unit, m)) e.other += r.n;
       else if (d === null) e.undated += r.n;
@@ -1213,8 +1213,8 @@ async function controlV4(params, ctx) {
       const s = stateOf(c.n + c.undated > 0, e.days.size > 0); if (!s) continue; tallyState(t, s);
       const ds = [...e.days.keys()].sort(), pts = ds.map(d => ({ d, v: round4(e.days.get(d).sum / e.days.get(d).n) })), f = pts[0] || null, l = pts[pts.length - 1] || null;
       const months = l && asOf !== null ? Math.round(days(l.d, asOf) / 30.4375 * 10) / 10 : null;
-      rows.push([id, m.label, c.n, c.first, c.undated, pts.length, f ? f.d : null, l ? l.d : null, l ? l.v : null, months,
-        ...(on ? [l ? band(l.v, m) : null, pts.filter(p => band(p.v, m) === 'goal met').length] : []), e.after, e.undated, e.other, s]);
+      rows.push(tag([id, m.label, c.n, c.first, c.undated, pts.length, f ? f.d : null, l ? l.d : null, l ? l.v : null, months,
+        ...(on ? [l ? band(l.v, m) : null, pts.filter(p => band(p.v, m) === 'goal met').length] : []), e.after, e.undated, e.other, s], ['Condition', c.ids], ['Observation', e.ids]));
     }
   }
   for (const id of ids) { const t = tally.get(id); if (t.other > 0) notes.push(`${id}: ${t.other} result record(s) are in another unit or have none, so they are counted but not read.`); }
@@ -1284,16 +1284,16 @@ const controlMid = (p, ctx) => (ctx.mode === 'v3' ? controlV3 : controlV2)(p, ct
 const controlDated = (p, ctx) => (ctx.mode === 'v5' ? controlV5 : controlV4)(p, ctx);
 
 async function controlV1(params, ctx) {
-  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), cd = new Map(), lb = new Map(); await patients(ctx, notes);
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), cd = new Map(), cdi = new Map(), lb = new Map(); await patients(ctx, notes);
   for (const r of capRows((await ctx.query(SQL1.dx)).slice().sort(cmpCase), notes, 'problem')) {
     if (!tally.has(r.patient_id) || !text(r.label)) continue;
-    for (const x of mentionsOf(r.label, COND_RE)) if (!x.neg) cd.set(ck(r.patient_id, x.c.key), (cd.get(ck(r.patient_id, x.c.key)) || 0) + r.n);
+    for (const x of mentionsOf(r.label, COND_RE)) if (!x.neg) { cd.set(ck(r.patient_id, x.c.key), (cd.get(ck(r.patient_id, x.c.key)) || 0) + r.n); cdi.set(ck(r.patient_id, x.c.key), more(cdi.get(ck(r.patient_id, x.c.key)), r.ids)); }
   }
   for (const r of capRows((await ctx.query(SQL1.ob)).slice().sort(cmpCase), notes, 'lab and vital')) {
     if (!tally.has(r.patient_id) || !text(r.label)) continue;
     for (const x of labMentions(r.label)) for (const m of MEASURES) {
       if (x.c !== m.lab || x.neg) continue;
-      const e = lb.get(ck(r.patient_id, m.key)) || { n: 0, vals: new Map(), b: bands(), other: 0 }; lb.set(ck(r.patient_id, m.key), e); e.n += r.n;
+      const e = lb.get(ck(r.patient_id, m.key)) || { n: 0, vals: new Map(), b: bands(), other: 0 }; lb.set(ck(r.patient_id, m.key), e); e.n += r.n; e.ids = more(e.ids, r.ids);
       for (const w of x.vals) {
         e.vals.set(w, (e.vals.get(w) || 0) + r.n); const [num, u] = w.split(' ');
         if (u !== undefined && normU(u) !== normU(m.lab.unit)) e.other += r.n; else e.b[band(Number(num), m)] += r.n;
@@ -1305,7 +1305,7 @@ async function controlV1(params, ctx) {
     const c = cd.get(ck(id, m.key)) || 0, e = lb.get(ck(id, m.key)) || { n: 0, vals: new Map(), b: bands(), other: 0 }, t = tally.get(id);
     const s = stateOf(c > 0, e.n > 0); if (!s) continue; tallyState(t, s); t.other += e.other;
     const vs = [...e.vals.entries()].sort((a, b) => cmp(a[0], b[0])), shown = vs.slice(0, 10).map(([v, n]) => (n > 1 ? `${v} (x${n})` : v)).join('; ') + (vs.length > 10 ? '; ...' : '');
-    rows.push([id, m.label, c, e.n, vs.reduce((a, [, n]) => a + n, 0), vs.length ? shown : null, ...thrVals(on, e.b), e.other, s]);
+    rows.push(tag([id, m.label, c, e.n, vs.reduce((a, [, n]) => a + n, 0), vs.length ? shown : null, ...thrVals(on, e.b), e.other, s], ['Condition', cdi.get(ck(id, m.key))], ['Observation', e.ids]));
   }
   for (const id of ids) if (tally.get(id).other > 0) notes.push(`${id}: ${tally.get(id).other} written number(s) carry another unit, so they are counted but not compared.`);
   notes.unshift('V1 reads text only: the condition and the test are found by the demo dictionary words (a record with a negation word just before the word is left out); a number counts only when written straight after the test word and is shown as written. No codes, no dates: no "last" result, no order, no months since the last test. A written number with no unit is read in the dictionary unit, which is an assumption.' + CTL_NOTE + thrNote(on));
@@ -1318,7 +1318,7 @@ async function controlV1(params, ctx) {
 // ---- Analytic 6: Encounter history (D5a1: V2; V4 in D5a2 and D5a3; V1 in D5a5) ----
 // V2 reads the class code of each encounter exactly as stored (for example AMB, EMER, IMP). The demo dictionary has no class names, so none are invented (CD-8).
 // No dates are read, so there is no length of stay, no order and no readmission here; those need V4.
-const SQL_EN2 = `SELECT patient_id, NULLIF(btrim(encounter_type), '') AS cls, COUNT(*)::int AS n FROM en GROUP BY patient_id, NULLIF(btrim(encounter_type), '') ORDER BY patient_id, NULLIF(btrim(encounter_type), '') LIMIT ${MAX_ROWS + 1}`;
+const SQL_EN2 = `SELECT patient_id, NULLIF(btrim(encounter_type), '') AS cls, COUNT(*)::int AS n, ${IDS()} FROM en GROUP BY patient_id, NULLIF(btrim(encounter_type), '') ORDER BY patient_id, NULLIF(btrim(encounter_type), '') LIMIT ${MAX_ROWS + 1}`;
 
 async function encountersV2(params, ctx) {
   const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
@@ -1327,7 +1327,7 @@ async function encountersV2(params, ctx) {
     const t = st.get(r.patient_id); if (!t) continue;
     t.n += r.n;
     if (!text(r.cls)) { t.no += r.n; continue; }
-    t.cls.add(String(r.cls)); list.push([r.patient_id, String(r.cls), r.n]);
+    t.cls.add(String(r.cls)); list.push(tag([r.patient_id, String(r.cls), r.n], ['Encounter', r.ids]));
   }
   for (const id of ids) { const t = st.get(id); if (t.no > 0) notes.push(`${id}: ${t.no} encounter record(s) have no class code, so V2 counts them but cannot list a class for them.`); }
   notes.unshift('V2 uses the encounter class code only, exactly as stored (such as AMB, EMER or IMP); the demo dictionary has no class names, so none are given and a code is not interpreted. No record dates are read, so there is no length of stay, no order in time, no emergency visit or admission timeline and no readmission flag (V4 reads dates). Text is not read.');
@@ -1355,15 +1355,15 @@ async function encountersV1(params, ctx) {
     t.n += r.n;
     if (!text(r.label)) { t.no += r.n; continue; }
     const ms = mentionsOf(r.label, VISIT_RE);
-    if (!ms.length) { t.other += r.n; other.push([r.patient_id, String(r.label), r.source === 'name' ? 'name' : 'narrative', r.n]); continue; }
+    if (!ms.length) { t.other += r.n; other.push(tag([r.patient_id, String(r.label), r.source === 'name' ? 'name' : 'narrative', r.n], ['Encounter', r.ids])); continue; }
     if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
     t.named += r.n;
-    for (const m of ms) if (!m.neg) t.ty.set(m.c.key, { c: m.c, n: ((t.ty.get(m.c.key) || {}).n || 0) + r.n });
+    for (const m of ms) if (!m.neg) t.ty.set(m.c.key, { c: m.c, n: ((t.ty.get(m.c.key) || {}).n || 0) + r.n, ids: more((t.ty.get(m.c.key) || {}).ids, r.ids) });
   }
   const types = [];
   for (const id of ids) {
     const t = st.get(id);
-    for (const e of [...t.ty.values()].sort((a, b) => b.n - a.n || cmp(a.c.display, b.c.display))) types.push([id, e.c.display, e.n]);
+    for (const e of [...t.ty.values()].sort((a, b) => b.n - a.n || cmp(a.c.display, b.c.display))) types.push(tag([id, e.c.display, e.n], ['Encounter', e.ids]));
     if (t.neg > 0) notes.push(`${id}: ${t.neg} encounter record(s) mention a visit type only after a negation word (such as "no" or "denies"), so they are left out.`);
     if (t.no > 0) notes.push(`${id}: ${t.no} encounter record(s) have no text, so V1 cannot read them (V2 reads their class codes).`);
   }
@@ -1380,7 +1380,7 @@ async function encountersV1(params, ctx) {
 // days from start to end, given only when both dates are real, the end is not before the start and the end is not after the as-of date. Emergency visits and admissions are the
 // records whose class code is exactly EMER or IMP as stored (nothing else is counted as either). D5a3: a readmission is an IMP encounter whose start is on the same day or up to
 // `params.readmitDays` (1 to 365, default 30) days after the end of an earlier IMP encounter that has a length (the nearest earlier end is used); a plain date rule. The as-of cut and all arithmetic are done in JS.
-const SQL_EN4 = `SELECT patient_id, NULLIF(btrim(encounter_type), '') AS cls, to_char(start_date::date, 'YYYY-MM-DD') AS s, to_char(end_date::date, 'YYYY-MM-DD') AS e, COUNT(*)::int AS n FROM en GROUP BY patient_id, NULLIF(btrim(encounter_type), ''), start_date::date, end_date::date ORDER BY patient_id, start_date::date, NULLIF(btrim(encounter_type), ''), end_date::date LIMIT ${MAX_ROWS + 1}`;
+const SQL_EN4 = `SELECT patient_id, NULLIF(btrim(encounter_type), '') AS cls, to_char(start_date::date, 'YYYY-MM-DD') AS s, to_char(end_date::date, 'YYYY-MM-DD') AS e, COUNT(*)::int AS n, ${IDS()} FROM en GROUP BY patient_id, NULLIF(btrim(encounter_type), ''), start_date::date, end_date::date ORDER BY patient_id, start_date::date, NULLIF(btrim(encounter_type), ''), end_date::date LIMIT ${MAX_ROWS + 1}`;
 
 function readmitOf(params) {
   const v = params && params.readmitDays; if (v === undefined || v === null) return 30;
@@ -1400,10 +1400,10 @@ async function encountersV4(params, ctx) {
     let los = null;
     if (e === null) t.noEnd += r.n; else if (e < s || (asOf !== null && e > asOf)) t.oddEnd += r.n; else los = days(s, e);
     const c = t.cls.get(cls) || { n: 0, first: s, last: s, stays: 0, sum: 0, max: null }; t.cls.set(cls, c);
-    c.n += r.n; if (s < c.first) c.first = s; if (s > c.last) c.last = s;
+    c.n += r.n; c.ids = more(c.ids, r.ids); if (s < c.first) c.first = s; if (s > c.last) c.last = s;
     if (los !== null) { c.stays += r.n; c.sum += los * r.n; c.max = c.max === null || los > c.max ? los : c.max; }
-    t.tl.push({ s, e, cls, n: r.n, los });
-    if (cls === 'IMP') t.ips.push({ s, e, n: r.n, ok: los !== null });
+    t.tl.push({ s, e, cls, n: r.n, los, ids: r.ids });
+    if (cls === 'IMP') t.ips.push({ s, e, n: r.n, ok: los !== null, ids: r.ids });
   }
   const overview = [], timeline = [], classes = [], readm = [];
   for (const id of ids) {
@@ -1411,11 +1411,11 @@ async function encountersV4(params, ctx) {
     for (const a of t.ips.slice().sort((x, y) => cmp(x.s, y.s) || cmp(x.e ?? '\uffff', y.e ?? '\uffff'))) {
       let prev = null;
       for (const d of t.ips) if (d.ok && d.s < a.s && d.e <= a.s && (prev === null || d.e > prev.e || (d.e === prev.e && d.s > prev.s))) prev = d;
-      if (prev !== null && days(prev.e, a.s) <= readmit) { t.re += a.n; readm.push([id, a.s, a.e, a.n, prev.s, prev.e, days(prev.e, a.s)]); }
+      if (prev !== null && days(prev.e, a.s) <= readmit) { t.re += a.n; readm.push(tag([id, a.s, a.e, a.n, prev.s, prev.e, days(prev.e, a.s)], ['Encounter', a.ids], ['Encounter', prev.ids])); }
     }
     overview.push([id, t.used, t.ed, t.adm, t.first, t.last, asOf !== null && t.last !== null ? days(t.last, asOf) : null, t.after, t.undated, t.noEnd, t.oddEnd, t.re]);
-    t.tl.sort((a, b) => cmp(a.s, b.s) || cmp(a.cls ?? '\uffff', b.cls ?? '\uffff') || cmp(a.e ?? '\uffff', b.e ?? '\uffff')).forEach((x, i) => timeline.push([id, i + 1, x.s, x.e, x.cls, x.n, x.los]));
-    for (const [cls, c] of [...t.cls.entries()].sort((a, b) => cmp(a[0] ?? '\uffff', b[0] ?? '\uffff'))) classes.push([id, cls, c.n, c.first, c.last, c.stays, c.stays ? round4(c.sum / c.stays) : null, c.max]);
+    t.tl.sort((a, b) => cmp(a.s, b.s) || cmp(a.cls ?? '\uffff', b.cls ?? '\uffff') || cmp(a.e ?? '\uffff', b.e ?? '\uffff')).forEach((x, i) => timeline.push(tag([id, i + 1, x.s, x.e, x.cls, x.n, x.los], ['Encounter', x.ids])));
+    for (const [cls, c] of [...t.cls.entries()].sort((a, b) => cmp(a[0] ?? '\uffff', b[0] ?? '\uffff'))) classes.push(tag([id, cls, c.n, c.first, c.last, c.stays, c.stays ? round4(c.sum / c.stays) : null, c.max], ['Encounter', c.ids]));
     if (t.after > 0) notes.push(`${id}: ${t.after} encounter record(s) start after ${asOf}, so they are left out.`);
     if (t.undated > 0) notes.push(`${id}: ${t.undated} encounter record(s) have no usable start date, so they are counted but not placed in time.`);
   }
@@ -1433,7 +1433,7 @@ async function encountersV4(params, ctx) {
 // V2 uses the demo screening rules in terminology.js `SCREENINGS` (age band, sex, years between screenings; DEMO rules, not clinical guidance, CD-8) and the procedure
 // code of each screening. Per case and rule: is the case inside the age band and sex of the rule (age today, or at the as-of date when one is given; both ends included), and
 // has the procedure code ever been recorded. No dates are read, so there is no interval, no overdue and no "last screened" (those are V4). No record is not proof of no screening.
-const SQL_PR2 = `SELECT patient_id, code, COUNT(*)::int AS n FROM pr GROUP BY patient_id, code ORDER BY patient_id, code LIMIT ${MAX_ROWS + 1}`;
+const SQL_PR2 = `SELECT patient_id, code, COUNT(*)::int AS n, ${IDS()} FROM pr GROUP BY patient_id, code ORDER BY patient_id, code LIMIT ${MAX_ROWS + 1}`;
 const SCREEN_RULES = Object.entries(T.SCREENINGS || {}).map(([key, d]) => ({ key, label: d.label, gender: d.gender || null, minAge: d.minAge, maxAge: d.maxAge, windowYears: d.windowYears, code: T.PROCEDURES && T.PROCEDURES[d.proc] ? String(T.PROCEDURES[d.proc].code) : null, terms: T.PROCEDURES && T.PROCEDURES[d.proc] && Array.isArray(T.PROCEDURES[d.proc].terms) ? T.PROCEDURES[d.proc].terms : [] })).filter(r => r.code);
 
 function eligibleOf(rule, age, sex) {                              // 'yes' | 'no' | 'unknown' (a needed fact is missing)
@@ -1447,12 +1447,12 @@ function eligibleOf(rule, age, sex) {                              // 'yes' | 'n
 async function careGapsV2(params, ctx) {
   const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
   const pat = new Map(); for (const r of await ctx.query(SQL.p, [ctx.asOf || null])) if (!pat.has(r.patient_id)) pat.set(r.patient_id, r);
-  const rec = new Map(), st = new Map(ids.map(id => [id, { other: 0, no: 0 }]));
+  const rec = new Map(), recIds = new Map(), st = new Map(ids.map(id => [id, { other: 0, no: 0 }]));
   for (const r of capRows((await ctx.query(SQL_PR2)).slice().sort(cmpCase), notes, 'procedure')) {
     const t = st.get(r.patient_id); if (!t) continue;
     if (!hasCode(r.code)) { t.no += r.n; continue; }
     const rule = SCREEN_RULES.find(x => x.code === String(r.code).trim());
-    if (rule) rec.set(r.patient_id + '|' + rule.key, (rec.get(r.patient_id + '|' + rule.key) || 0) + r.n); else t.other += r.n;
+    if (rule) { rec.set(r.patient_id + '|' + rule.key, (rec.get(r.patient_id + '|' + rule.key) || 0) + r.n); recIds.set(r.patient_id + '|' + rule.key, more(recIds.get(r.patient_id + '|' + rule.key), r.ids)); } else t.other += r.n;
   }
   const overview = [], rows = [];
   for (const id of ids) {
@@ -1460,7 +1460,7 @@ async function careGapsV2(params, ctx) {
     for (const rule of SCREEN_RULES) {
       const e = eligibleOf(rule, p.age_years, p.gender), n = rec.get(id + '|' + rule.key) || 0;
       if (e === 'yes') { el++; if (!n) gap++; } else if (e === 'unknown') unk++;
-      rows.push([id, rule.label, e, n, n > 0 ? 'yes' : 'no']);
+      rows.push(tag([id, rule.label, e, n, n > 0 ? 'yes' : 'no'], ['Procedure', recIds.get(id + '|' + rule.key)]));
     }
     overview.push([id, p.age_years ?? null, text(p.gender), el, el - gap, gap, unk, t.other, t.no]);
     if (t.no > 0) notes.push(`${id}: ${t.no} procedure record(s) have no code, so V2 cannot read them (V1 reads text).`);
@@ -1478,7 +1478,7 @@ async function careGapsV2(params, ctx) {
 // performed date on or before the as-of date (later and undated records are counted, not used; the cut is made here, not in SQL). The next one is due `windowYears` after it (same
 // calendar day; 29 February falls back to 28 February). Plain date rule: inside interval when the as-of date is on or before the due date, otherwise overdue. Without an as-of date
 // no status is worked out (there is nothing to measure against); the last date and due date are still shown.
-const SQL_PR4 = `SELECT patient_id, code, to_char(performed_date::date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n FROM pr GROUP BY patient_id, code, performed_date::date ORDER BY patient_id, code, performed_date::date LIMIT ${MAX_ROWS + 1}`;
+const SQL_PR4 = `SELECT patient_id, code, to_char(performed_date::date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n, ${IDS()} FROM pr GROUP BY patient_id, code, performed_date::date ORDER BY patient_id, code, performed_date::date LIMIT ${MAX_ROWS + 1}`;
 function addYears(d, n) {
   const [y, m, day] = d.split('-').map(Number); let t = new Date(Date.UTC(y + n, m - 1, day));
   if (t.getUTCMonth() !== m - 1) t = new Date(Date.UTC(y + n, m, 0));
@@ -1494,7 +1494,7 @@ async function careGapsV4(params, ctx) {
     if (!hasCode(r.code)) { t.no += r.n; continue; }
     const rule = SCREEN_RULES.find(x => x.code === String(r.code).trim());
     if (!rule) { t.other += r.n; continue; }
-    const k = r.patient_id + '|' + rule.key, e = rec.get(k) || { used: 0, after: 0, undated: 0, last: null }; rec.set(k, e); const d = realDate(r.d);
+    const k = r.patient_id + '|' + rule.key, e = rec.get(k) || { used: 0, after: 0, undated: 0, last: null }; rec.set(k, e); e.ids = more(e.ids, r.ids); const d = realDate(r.d);
     if (d === null) e.undated += r.n; else if (asOf !== null && d > asOf) e.after += r.n; else { e.used += r.n; if (e.last === null || d > e.last) e.last = d; }
   }
   const overview = [], rows = [];
@@ -1511,7 +1511,7 @@ async function careGapsV4(params, ctx) {
         else if (e.undated > 0) { status = 'only undated records'; c.und++; }
         else { status = e.after > 0 ? 'no record up to as-of' : 'never recorded'; c.none++; }
       }
-      rows.push([id, rule.label, el, e.used, e.last, due, asOf !== null && e.last ? days(e.last, asOf) : null, status, e.after, e.undated]);
+      rows.push(tag([id, rule.label, el, e.used, e.last, due, asOf !== null && e.last ? days(e.last, asOf) : null, status, e.after, e.undated], ['Procedure', e.ids]));
     }
     overview.push([id, p.age_years ?? null, text(p.gender), c.el, c.inside, c.over, c.none, c.und, c.unk, t.other, t.no]);
     if (t.no > 0) notes.push(`${id}: ${t.no} procedure record(s) have no code, so V4 cannot read them (V1 reads text).`);
@@ -1553,7 +1553,7 @@ async function careGapsV5(params, ctx) {
   const out = await careGapsV4(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), cmpCase = caseOrder(ids), rec = new Map();
   for (const r of capRows((await ctx.query(SQL_PRE5)).slice().sort(cmpCase), notes, 'enriched procedure')) {
     const rule = enrichedRule(r); if (!rule) continue;
-    const k = r.patient_id + '|' + rule.key, e = rec.get(k) || { used: 0, after: 0, undated: 0, last: null }; rec.set(k, e); const d = realDate(r.d);
+    const k = r.patient_id + '|' + rule.key, e = rec.get(k) || { used: 0, after: 0, undated: 0, last: null }; rec.set(k, e); e.ids = more(e.ids, r.ids); const d = realDate(r.d);
     if (d === null) e.undated += r.n; else if (asOf !== null && d > asOf) e.after += r.n; else { e.used += r.n; if (e.last === null || d > e.last) e.last = d; }
   }
   const rows = [], per = new Map(ids.map(id => [id, 0]));
@@ -1588,14 +1588,14 @@ const SCREEN_RE = wordRes(SCREEN_RULES);
 async function careGapsV1(params, ctx) {
   const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
   const pat = new Map(); for (const r of await ctx.query(SQL.p, [ctx.asOf || null])) if (!pat.has(r.patient_id)) pat.set(r.patient_id, r);
-  const named = new Map(), st = new Map(ids.map(id => [id, { neg: 0, other: 0, no: 0 }]));
+  const named = new Map(), namedIds = new Map(), st = new Map(ids.map(id => [id, { neg: 0, other: 0, no: 0 }]));
   for (const r of capRows((await ctx.query(SQL1.pr)).slice().sort(cmpCase), notes, 'procedure')) {
     const t = st.get(r.patient_id); if (!t) continue;
     if (!text(r.label)) { t.no += r.n; continue; }
     const ms = mentionsOf(r.label, SCREEN_RE);
     if (!ms.length) { t.other += r.n; continue; }
     if (ms.every(m => m.neg)) { t.neg += r.n; continue; }
-    for (const m of ms) if (!m.neg) named.set(r.patient_id + '|' + m.c.key, (named.get(r.patient_id + '|' + m.c.key) || 0) + r.n);
+    for (const m of ms) if (!m.neg) { named.set(r.patient_id + '|' + m.c.key, (named.get(r.patient_id + '|' + m.c.key) || 0) + r.n); namedIds.set(r.patient_id + '|' + m.c.key, more(namedIds.get(r.patient_id + '|' + m.c.key), r.ids)); }
   }
   const overview = [], rows = [];
   for (const id of ids) {
@@ -1603,7 +1603,7 @@ async function careGapsV1(params, ctx) {
     for (const rule of SCREEN_RULES) {
       const e = eligibleOf(rule, p.age_years, p.gender), n = named.get(id + '|' + rule.key) || 0;
       if (e === 'yes') { el++; if (n > 0) withNamed++; } else if (e === 'unknown') unk++;
-      rows.push([id, rule.label, e, n]);
+      rows.push(tag([id, rule.label, e, n], ['Procedure', namedIds.get(id + '|' + rule.key)]));
     }
     overview.push([id, p.age_years ?? null, text(p.gender), el, withNamed, el - withNamed, unk, t.neg, t.other, t.no]);
     if (t.neg > 0) notes.push(`${id}: ${t.neg} procedure record(s) mention a screening only after a negation word (such as "no" or "denies"), so they are left out.`);
@@ -1624,7 +1624,7 @@ async function careGapsV1(params, ctx) {
 const LANES = ['Problem', 'Drug', 'Labs', 'Admission'];
 async function pathwayV4(params, ctx) {
   const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
-  const st = new Map(ids.map(id => [id, { dx: null, rx: null, lo: null, hi: null, adm: new Set(), after: 0, undated: 0 }]));
+  const st = new Map(ids.map(id => [id, { dx: null, rx: null, lo: null, hi: null, adm: new Set(), loIds: [], hiIds: [], admIds: new Map(), after: 0, undated: 0 }]));
   const early = (cur, d) => (d !== null && (cur === null || d < cur) ? d : cur);
   for (const [dom, sql] of [['dx', SQL4N.dx], ['rx', SQL4N.rx]]) {
     for (const r of capRows((await ctx.query(sql, [asOf])).slice().sort(cmpCase), notes, dom === 'dx' ? 'problem' : 'drug')) {
@@ -1638,6 +1638,8 @@ async function pathwayV4(params, ctx) {
     const d = realDate(r.d);
     if (d === null) { t.undated += r.n; continue; }
     if (asOf !== null && d > asOf) { t.after += r.n; continue; }
+    if (t.lo === null || d < t.lo) t.loIds = r.ids || []; else if (d === t.lo) t.loIds = more(t.loIds, r.ids);
+    if (t.hi === null || d > t.hi) t.hiIds = r.ids || []; else if (d === t.hi) t.hiIds = more(t.hiIds, r.ids);
     t.lo = early(t.lo, d); if (t.hi === null || d > t.hi) t.hi = d;
   }
   for (const r of capRows((await ctx.query(SQL_EN4)).slice().sort(cmpCase), notes, 'encounter')) {
@@ -1645,18 +1647,18 @@ async function pathwayV4(params, ctx) {
     const s = realDate(r.s);
     if (s === null) { t.undated += r.n; continue; }
     if (asOf !== null && s > asOf) { t.after += r.n; continue; }
-    if (text(r.cls) === 'IMP') t.adm.add(s);
+    if (text(r.cls) === 'IMP') { t.adm.add(s); t.admIds.set(s, more(t.admIds.get(s), r.ids)); }
   }
   const overview = [], events = [];
   for (const id of ids) {
     const t = st.get(id), ev = [];
     if (t.dx) ev.push([t.dx, 0, 'First coded problem']);
     if (t.rx) ev.push([t.rx, 1, 'First coded drug prescribed']);
-    if (t.lo) ev.push([t.lo, 2, 'First lab or vital record']);
-    if (t.hi && t.hi > t.lo) ev.push([t.hi, 2, 'Last lab or vital record']);
-    for (const s of t.adm) ev.push([s, 3, 'Admission start (class IMP)']);
+    if (t.lo) ev.push([t.lo, 2, 'First lab or vital record', ['Observation', t.loIds]]);
+    if (t.hi && t.hi > t.lo) ev.push([t.hi, 2, 'Last lab or vital record', ['Observation', t.hiIds]]);
+    for (const s of t.adm) ev.push([s, 3, 'Admission start (class IMP)', ['Encounter', t.admIds.get(s)]]);
     ev.sort((a, b) => cmp(a[0], b[0]) || a[1] - b[1] || cmp(a[2], b[2]));
-    ev.forEach((e, i) => events.push([id, i + 1, e[0], LANES[e[1]], e[2], i ? days(ev[i - 1][0], e[0]) : null, days(ev[0][0], e[0])]));
+    ev.forEach((e, i) => events.push(tag([id, i + 1, e[0], LANES[e[1]], e[2], i ? days(ev[i - 1][0], e[0]) : null, days(ev[0][0], e[0])], ...(e[3] ? [e[3]] : []))));
     overview.push([id, ev.length, t.dx, t.rx, t.lo, t.hi, t.adm.size, ev.length ? ev[0][0] : null, ev.length ? ev[ev.length - 1][0] : null, ev.length > 1 ? days(ev[0][0], ev[ev.length - 1][0]) : null, t.after, t.undated]);
     if (t.after > 0) notes.push(`${id}: ${t.after} record(s) are dated after ${asOf}, so they are left out.`);
     if (t.undated > 0) notes.push(`${id}: ${t.undated} record(s) have no usable date; they are counted but cannot be placed in the pathway.`);
@@ -1688,8 +1690,8 @@ async function changedV4(params, ctx) {
       t.after += r.n_after; t.undated += r.n_undated;
       const f = realDate(r.first_date), l = realDate(r.last_date); if (!hasCode(r.code) || r.n_asof === 0 || f === null) continue;
       const code = String(r.code), name = (dom === 'dx' ? NAMES.dx : NAMES.rx).get(code) || null;
-      if (f > since) { if (dom === 'dx') { t.np++; out.push([r.patient_id, code, text(r.code_system), name, f, days(since, f)]); } else { t.nd++; out.push([r.patient_id, 'New since', code, name, f, l]); } }
-      else if (dom === 'rx' && l !== null && l <= since) { t.stale++; out.push([r.patient_id, 'No record since', code, name, f, l]); }
+      if (f > since) { if (dom === 'dx') { t.np++; out.push(tag([r.patient_id, code, text(r.code_system), name, f, days(since, f)], ['Condition', r.ids])); } else { t.nd++; out.push(tag([r.patient_id, 'New since', code, name, f, l], ['MedicationRequest', r.ids])); } }
+      else if (dom === 'rx' && l !== null && l <= since) { t.stale++; out.push(tag([r.patient_id, 'No record since', code, name, f, l], ['MedicationRequest', r.ids])); }
     }
   }
   const lab = new Map();
@@ -1701,13 +1703,13 @@ async function changedV4(params, ctx) {
     if (!hasCode(r.code) || r.v === null || r.v === undefined || !Number.isFinite(Number(r.v))) continue;
     const k = JSON.stringify([r.patient_id, String(r.code), text(r.code_system), text(r.unit)]);
     const e = lab.get(k) || { id: r.patient_id, code: String(r.code), sys: text(r.code_system), unit: text(r.unit), days: new Map() }; lab.set(k, e);
-    const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += Number(r.v) * r.n; x.n += r.n; e.days.set(d, x);
+    const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += Number(r.v) * r.n; x.n += r.n; x.ids = more(x.ids, r.ids); e.days.set(d, x);
   }
   const res = [];
   for (const e of [...lab.values()].sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || cmp(a.code, b.code) || cmp(a.sys || '', b.sys || '') || cmp(a.unit || '', b.unit || ''))) {
     const ds = [...e.days.keys()].sort(), then = ds.filter(d => d <= since).pop() ?? null, now = ds.filter(d => d > since).pop() ?? null; if (now === null) continue;
     const mean = d => round4(e.days.get(d).sum / e.days.get(d).n), v0 = then === null ? null : mean(then), v1 = mean(now);
-    st.get(e.id).nl++; res.push([e.id, e.code, e.sys, (!e.sys || e.sys === T.SYSTEMS.loinc ? LAB_NAMES.get(e.code) : null) || null, e.unit, then, v0, now, v1, v0 === null ? null : round4(v1 - v0) + 0, ds.filter(d => d > since).reduce((a, d) => a + e.days.get(d).n, 0)]);
+    st.get(e.id).nl++; res.push(tag([e.id, e.code, e.sys, (!e.sys || e.sys === T.SYSTEMS.loinc ? LAB_NAMES.get(e.code) : null) || null, e.unit, then, v0, now, v1, v0 === null ? null : round4(v1 - v0) + 0, ds.filter(d => d > since).reduce((a, d) => a + e.days.get(d).n, 0)], ['Observation', then === null ? [] : e.days.get(then).ids], ['Observation', e.days.get(now).ids]));
   }
   for (const id of ids) {
     const t = st.get(id);
@@ -1883,7 +1885,7 @@ const ANALYTICS = [
 ];
 
 // D03: analytics whose rows carry source references. Later tasks (D03c) add the rest.
-const LINKED = new Set(['case-snapshot', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends']);
+const LINKED = new Set(['case-snapshot', 'problem-list', 'comorbidity-burden', 'chronic-control', 'care-gaps', 'encounter-history', 'case-pathway', 'what-changed', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends']);
 const withRefs = a => (LINKED.has(a.id) ? { ...a, ...Object.fromEntries(['v1', 'v3', 'v4'].filter(f => a[f]).map(f => [f, linked(a[f])])) } : a);
 
 function registerAll(engine) {
