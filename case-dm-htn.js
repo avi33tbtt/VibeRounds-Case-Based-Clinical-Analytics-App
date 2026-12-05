@@ -143,28 +143,30 @@ const thresholdNote = on => (on
 
 // ---- Analytic: dm2-hba1c-control ----
 const LIMIT = `LIMIT ${MAX_ROWS + 1}`;
-const labelSql = view => `SELECT patient_id, COALESCE(NULLIF(btrim(display), ''), NULLIF(left(btrim(note), 120), '')) AS label, COUNT(*)::int AS n FROM ${view} GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`;
+const IDSQ = '(array_agg(fhir_resource_id ORDER BY fhir_resource_id))[1:50] AS ids';   // D03e: record ids (ids only) for the V1 and V2 reads
+const labelSql = view => `SELECT patient_id, COALESCE(NULLIF(btrim(display), ''), NULLIF(left(btrim(note), 120), '')) AS label, COUNT(*)::int AS n, ${IDSQ} FROM ${view} GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`;
 const HBA1C_IN = `code = '${LAB.hba1c.code}'`;      // dictionary constant only
 const SQL = {
   dx1: labelSql('dx'),
   ob1: labelSql('ob'),
   // Row IR11b: lab label for the V1 readers of HbA1c and blood pressure. A coded lab record has a display with no number, and its narrative holds the
   // value ("Hemoglobin A1c: 7.4 %"), so the narrative is read first and the display only when there is none.
-  obv1: `SELECT patient_id, COALESCE(NULLIF(left(btrim(note), 120), ''), NULLIF(btrim(display), '')) AS label, COUNT(*)::int AS n FROM ob GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
-  dx2: `SELECT patient_id, code, code_system, COUNT(*)::int AS n FROM dx GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 ${LIMIT}`,
-  ob2: `SELECT patient_id, code, code_system, unit, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${HBA1C_IN} GROUP BY patient_id, code, code_system, unit, value ORDER BY patient_id, value, unit ${LIMIT}`,
+  obv1: `SELECT patient_id, COALESCE(NULLIF(left(btrim(note), 120), ''), NULLIF(btrim(display), '')) AS label, COUNT(*)::int AS n, ${IDSQ} FROM ob GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
+  dx2: `SELECT patient_id, code, code_system, COUNT(*)::int AS n, ${IDSQ} FROM dx GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 ${LIMIT}`,
+  ob2: `SELECT patient_id, code, code_system, unit, value::float8 AS v, COUNT(*)::int AS n, ${IDSQ} FROM ob WHERE value IS NOT NULL AND ${HBA1C_IN} GROUP BY patient_id, code, code_system, unit, value ORDER BY patient_id, value, unit ${LIMIT}`,
   dx4: `SELECT patient_id, code, code_system, COUNT(*)::int AS n FROM dx WHERE onset_date IS NULL OR $2::date IS NULL OR onset_date::date <= $2::date GROUP BY 1, 2, 3 ORDER BY 1, 2, 3 ${LIMIT}`,
   ob4: `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, (array_agg(fhir_resource_id ORDER BY fhir_resource_id))[1:50] AS ids FROM ob WHERE value IS NOT NULL AND ${HBA1C_IN} GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, effective_date::date, value ${LIMIT}`
 };
 const TITLE = 'Type 2 diabetes: HbA1c control';
 const section = (id, title, cols, rows) => ({ id, title, kind: 'table', cols, rows });
+const dr = (drill, sec) => { if (drill.some(l => l.length)) sec.drill = drill; return sec; };   // D03e: one list of source records per row, only when some row has one
 const group = rows => { const m = new Map(); for (const r of rows) { if (!m.has(r.patient_id)) m.set(r.patient_id, []); m.get(r.patient_id).push(r); } return m; };
 const countDx = rows => rows.filter(r => hasCondition(r, CONDITION.dm2)).reduce((a, r) => a + r.n, 0);
 
 async function hba1cV1(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.obv1), notes, 'lab'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
     const c = (dx.get(id) || []).filter(r => mention(r.label, CONDITION.dm2.terms) !== null).reduce((a, r) => a + r.n, 0);
     const values = []; let named = 0, other = 0;
@@ -172,45 +174,45 @@ async function hba1cV1(params, ctx) {
       const after = mention(r.label, LAB.hba1c.terms); if (after === null) continue;
       named += r.n; const w = writtenValue(after); if (!w) continue;
       if (w.unit && !sameUnit(w.unit, LAB.hba1c)) { other += r.n; continue; }
-      values.push(w.value); detail.push([id, w.value, w.unit, ...(on ? [bandOf(w.value)] : []), r.n]);
+      values.push(w.value); detail.push([id, w.value, w.unit, ...(on ? [bandOf(w.value)] : []), r.n]); drill.push(refsOf('Observation', r.ids));
     }
     overview.push([id, c, named, values.length, values.length ? Math.min(...values) : null, values.length ? Math.max(...values) : null, other, values.length ? 'values written in text' : 'not enough data in text']);
   }
   notes.unshift('V1 reads text only (the display name, and for a coded lab record its narrative, where the value is written): diabetes and HbA1c are found by demo dictionary words, and a number counts only when written straight after the test word (a number without a unit is assumed to be %). No codes and no dates, so there is no latest value, trend or days since the last test.', thresholdNote(on));
   return { sections: [
     section('overview', TITLE, ['Case', 'Records naming diabetes', 'Records naming HbA1c', 'Distinct written values', 'Lowest written', 'Highest written', 'Records in another unit (not read)', 'Data status'], overview),
-    section('detail', 'HbA1c values written in text (no time order)', ['Case', 'Value', 'Unit (as written)', ...(on ? ['Band (demo)'] : []), 'Records'], detail)
+    dr(drill, section('detail', 'HbA1c values written in text (no time order)', ['Case', 'Value', 'Unit (as written)', ...(on ? ['Band (demo)'] : []), 'Records'], detail))
   ], notes };
 }
 
 // Bars for the V2 value chart (docs/REPORT-V2.md section 2): records per whole percentage point, labelled plainly; no band, no judgement. More than 40 bars: no chart.
-function distributionBars(hist, step = 1) {   // hist keys are the lower ends of the steps
+function distributionBars(hist, step = 1, ids = null) {   // hist keys are the lower ends of the steps
   if (!hist.size) return null;
   const lo = Math.min(...hist.keys()), hi = Math.max(...hist.keys()); if ((hi - lo) / step > 40) return null;
-  const out = []; for (let b = lo; b <= hi; b += step) out.push({ x: `${b} to under ${b + step}`, y: hist.get(b) || 0 });
+  const out = []; for (let b = lo; b <= hi; b += step) out.push({ x: `${b} to under ${b + step}`, y: hist.get(b) || 0, ...(ids && ids.get(b) && ids.get(b).length ? { ref: refsOf('Observation', ids.get(b)) } : {}) });
   return out;
 }
 
 async function hba1cV2(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.ob2), notes, 'lab'));
-  const overview = [], detail = [], hist = new Map();
+  const overview = [], detail = [], hist = new Map(), histIds = new Map(), drill = [];
   for (const id of ctx.cases) {
     let n = 0, other = 0; const values = [];
     for (const r of ob.get(id) || []) {
       if (!isLab(r, LAB.hba1c)) continue;
       if (!sameUnit(r.unit, LAB.hba1c)) { other += r.n; continue; }
-      const v = Number(r.v); n += r.n; values.push(v); detail.push([id, v, ...(on ? [bandOf(v)] : []), r.n]);
-      if (Number.isFinite(v)) hist.set(Math.floor(v), (hist.get(Math.floor(v)) || 0) + r.n);
+      const v = Number(r.v); n += r.n; values.push(v); detail.push([id, v, ...(on ? [bandOf(v)] : []), r.n]); drill.push(refsOf('Observation', r.ids));
+      if (Number.isFinite(v)) { hist.set(Math.floor(v), (hist.get(Math.floor(v)) || 0) + r.n); histIds.set(Math.floor(v), (histIds.get(Math.floor(v)) || []).concat(r.ids || [])); }
     }
     overview.push([id, countDx(dx.get(id) || []), n, values.length ? Math.min(...values) : null, values.length ? Math.max(...values) : null, other, n ? 'coded results found' : NOT_ENOUGH]);
   }
   notes.unshift('V2 uses codes only: no record dates are read, so there is no latest value, trend or days since the last test (V4 reads dates). Only LOINC 4548-4 results in % are read.', thresholdNote(on));
   const sections = [
     section('overview', TITLE, ['Case', 'Coded type 2 diabetes records', 'HbA1c results', 'Lowest', 'Highest', 'Results in another unit or none (not read)', 'Data status'], overview),
-    section('detail', 'HbA1c values (no time order)', ['Case', 'Value (%)', ...(on ? ['Band (demo)'] : []), 'Records'], detail)
+    dr(drill, section('detail', 'HbA1c values (no time order)', ['Case', 'Value (%)', ...(on ? ['Band (demo)'] : []), 'Records'], detail))
   ];
-  const bars = distributionBars(hist);
+  const bars = distributionBars(hist, 1, histIds);
   if (bars) { sections.push({ id: 'detail-chart', title: 'HbA1c values, all cases together (chart)', kind: 'series', chart: 'bar', unit: '%', xLabel: 'HbA1c (%)', yLabel: 'Records', pairedWith: 'detail', series: [{ name: 'Records', points: bars }] }); notes.push('The bar chart counts records in steps of 1 percentage point, all cases together. It has no time order and implies no trend; it judges nothing.'); }
   return { sections, notes };
 }
@@ -306,7 +308,7 @@ const treatmentThresholdNote = on => (on
 const EGFR = T.LABS.egfr;
 Object.assign(SQL, {
   rx1: labelSql('rx'),
-  rx2: `SELECT patient_id, medication_code AS code, COUNT(*)::int AS n FROM rx GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
+  rx2: `SELECT patient_id, medication_code AS code, COUNT(*)::int AS n, ${IDSQ} FROM rx GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
   rx4: `SELECT patient_id, medication_code AS code, to_char(MIN(prescribed_date::date), 'YYYY-MM-DD') AS first, to_char(MAX(prescribed_date::date), 'YYYY-MM-DD') AS last, COUNT(*)::int AS n, (array_agg(fhir_resource_id ORDER BY prescribed_date, fhir_resource_id))[1:50] AS ids FROM rx WHERE prescribed_date IS NULL OR $2::date IS NULL OR prescribed_date::date <= $2::date GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`,
   pt4: "SELECT patient_id, to_char(birth_date::date, 'YYYY-MM-DD') AS birth FROM p ORDER BY patient_id",
   eg4: `SELECT DISTINCT ON (patient_id) patient_id, value::float8 AS v FROM ob WHERE value IS NOT NULL AND code = '${EGFR.code}' AND unit = '${EGFR.unit}' AND effective_date IS NOT NULL AND ($2::date IS NULL OR effective_date::date <= $2::date) ORDER BY patient_id, effective_date DESC, value`
@@ -318,39 +320,39 @@ const records = rows => rows.reduce((a, r) => a + r.n, 0);
 async function treatV1(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
-    const meds = rx.get(id) || [], found = new Map();
+    const meds = rx.get(id) || [], found = new Map(), fids = new Map();
     for (const r of meds) for (const cls of GLUCOSE_CLASSES)
-      if (DRUG_CLASSES[cls].some(d => mention(r.label, d.terms) !== null)) found.set(cls, (found.get(cls) || 0) + r.n);
+      if (DRUG_CLASSES[cls].some(d => mention(r.label, d.terms) !== null)) { found.set(cls, (found.get(cls) || 0) + r.n); fids.set(cls, (fids.get(cls) || []).concat(r.ids || [])); }
     const ind = indicationsOf(dx.get(id) || [], (r, c) => mention(r.label, c.terms) !== null);
-    for (const cls of GLUCOSE_CLASSES) if (found.has(cls)) detail.push([id, CLASS_NAMES[cls], found.get(cls)]);
+    for (const cls of GLUCOSE_CLASSES) if (found.has(cls)) { detail.push([id, CLASS_NAMES[cls], found.get(cls)]); drill.push(refsOf('MedicationRequest', fids.get(cls))); }
     overview.push([id, records(meds), classList(found), found.size ? (found.has('metformin') ? 'named' : 'not named') : null, ind.join(', ') || null,
       found.size ? cardioRenal(ind, found) : null, found.size ? 'drug names found in text' : 'not enough data in text']);
   }
   notes.unshift('V1 reads text only: drug classes and CKD / HF / ASCVD are found by demo dictionary words. A mention is not proof of current use. No dates, so inertia is not judged (V4 reads dates).', treatmentThresholdNote(false));
   return { sections: [
     section('overview', TREAT_TITLE, ['Case', 'Medication records', 'Glucose-lowering classes named', 'Metformin (first line)', 'CKD / HF / ASCVD named', 'SGLT2i or GLP1-RA where indicated', 'Data status'], overview),
-    section('detail', 'Glucose-lowering classes named in text', ['Case', 'Class', 'Records'], detail)
+    dr(drill, section('detail', 'Glucose-lowering classes named in text', ['Case', 'Class', 'Records'], detail))
   ], notes: on ? [...notes, 'V1 sets no target: the demo thresholds setting has no effect on this analytic in text mode.'] : notes };
 }
 
 async function treatV2(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
-    const meds = rx.get(id) || [], coded = codedRows(meds), found = new Map();
-    for (const r of coded) { const cls = drugClass({ code: r.code }); if (GLUCOSE_CLASSES.includes(cls)) found.set(cls, (found.get(cls) || 0) + r.n); }
+    const meds = rx.get(id) || [], coded = codedRows(meds), found = new Map(), fids = new Map();
+    for (const r of coded) { const cls = drugClass({ code: r.code }); if (GLUCOSE_CLASSES.includes(cls)) { found.set(cls, (found.get(cls) || 0) + r.n); fids.set(cls, (fids.get(cls) || []).concat(r.ids || [])); } }
     const dxRows = codedRows(dx.get(id) || []), ind = indicationsOf(dxRows, hasCondition), ok = coded.length > 0;
-    for (const cls of GLUCOSE_CLASSES) if (found.has(cls)) detail.push([id, CLASS_NAMES[cls], found.get(cls)]);
+    for (const cls of GLUCOSE_CLASSES) if (found.has(cls)) { detail.push([id, CLASS_NAMES[cls], found.get(cls)]); drill.push(refsOf('MedicationRequest', fids.get(cls))); }
     overview.push([id, records(coded), records(meds) - records(coded), ok ? classList(found) : null, ok ? (found.has('metformin') ? 'recorded' : 'not recorded') : null,
       dxRows.length ? ind.join(', ') || 'none coded' : null, ok && dxRows.length ? cardioRenal(ind, found) : NOT_ENOUGH, ok ? 'coded medications found' : NOT_ENOUGH]);
   }
   notes.unshift('V2 uses codes only (demo RxNorm list; other codes and strengths are not recognised). A recorded class may be past use. A record without a code is not read, so "not recorded" is not proof of absence. No dates, so inertia is not judged (V4 reads dates).', treatmentThresholdNote(false));
   return { sections: [
     section('overview', TREAT_TITLE, ['Case', 'Coded medication records', 'Medication records without a code', 'Glucose-lowering classes recorded', 'Metformin (first line)', 'CKD / HF / ASCVD coded', 'SGLT2i or GLP1-RA where indicated', 'Data status'], overview),
-    section('detail', 'Glucose-lowering classes (no time order)', ['Case', 'Class', 'Records'], detail)
+    dr(drill, section('detail', 'Glucose-lowering classes (no time order)', ['Case', 'Class', 'Records'], detail))
   ], notes: on ? [...notes, 'V2 sets no target: the demo thresholds setting has no effect on this analytic without dates.'] : notes };
 }
 
@@ -412,7 +414,7 @@ const SCREENS = [                                  // domain: where the record i
 ];
 // One group per screening code; every other coded record falls into 'other' so that a coded domain can be told from an uncoded one.
 const screenCode = domain => `CASE WHEN NULLIF(btrim(code), '') IS NULL THEN NULL WHEN btrim(code) IN (${SCREENS.filter(s => s.domain === domain).flatMap(s => s.codes).map(c => `'${c}'`).join(', ')}) THEN btrim(code) ELSE 'other' END`;   // constants only
-const screen2 = d => `SELECT patient_id, ${screenCode(d)} AS code, COUNT(*)::int AS n FROM ${d} GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`;
+const screen2 = d => `SELECT patient_id, ${screenCode(d)} AS code, COUNT(*)::int AS n, ${IDSQ} FROM ${d} GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`;
 const screen4 = (d, c) => `SELECT patient_id, ${screenCode(d)} AS code, COUNT(*)::int AS n, to_char(MAX(${c}::date) FILTER (WHERE $2::date IS NULL OR ${c}::date <= $2::date), 'YYYY-MM-DD') AS last, COUNT(*) FILTER (WHERE ${c} IS NULL)::int AS n_undated, (array_agg(fhir_resource_id ORDER BY ${c}, fhir_resource_id) FILTER (WHERE ${c} IS NOT NULL AND ($2::date IS NULL OR ${c}::date <= $2::date)))[1:50] AS ids FROM ${d} GROUP BY 1, 2 ORDER BY 1, 2 ${LIMIT}`;
 Object.assign(SQL, { pr1: labelSql('pr'), sob2: screen2('ob'), spr2: screen2('pr'), sob4: screen4('ob', 'effective_date'), spr4: screen4('pr', 'performed_date') });
 
@@ -433,21 +435,21 @@ const ITEM_NOTE = 'Items: UACR, eGFR, retinal exam, foot exam, lipid panel (any 
 async function screenV1(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dom = { ob: await domainRows(ctx, SQL.ob1, undefined, notes, 'lab'), pr: await domainRows(ctx, SQL.pr1, undefined, notes, 'procedure') };
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
     let named = 0, unknown = 0;
     const cells = SCREENS.map(s => {
-      const { rows } = dom[s.domain](id), n = records(rows.filter(r => mention(r.label, s.terms) !== null));
+      const { rows } = dom[s.domain](id), hit = rows.filter(r => mention(r.label, s.terms) !== null), n = records(hit);
       const status = n ? 'named' : rows.length ? 'not named' : 'not enough data in text';
       if (n) named++; else if (!rows.length) unknown++;
-      detail.push([id, s.name, n, status]); return status;
+      detail.push([id, s.name, n, status]); drill.push(refsOf(s.domain === 'ob' ? 'Observation' : 'Procedure', hit.flatMap(r => r.ids || []))); return status;
     });
     overview.push([id, ...cells, named, unknown === SCREENS.length ? 'not enough data in text' : 'text read']);
   }
   notes.unshift(`V1 reads text only: an item counts when a demo dictionary word names it. ${ITEM_NOTE} A mention is not proof the test was done. No dates, so nothing is judged overdue (V4 reads dates).`, screenNote(false));
   return { sections: [
     section('overview', SCREEN_TITLE, ['Case', ...SCREENS.map(s => s.name), 'Items named', 'Data status'], overview),
-    section('detail', 'Screening items named in text', ['Case', 'Item', 'Records', 'Status'], detail)
+    dr(drill, section('detail', 'Screening items named in text', ['Case', 'Item', 'Records', 'Status'], detail))
   ], notes: on ? [...notes, 'V1 judges no interval: the demo thresholds setting has no effect in text mode.'] : notes };
 }
 
@@ -490,7 +492,7 @@ async function screenCoded(params, ctx, dated) {
       if (status === NOT_ENOUGH) unknown++;
       else if (['overdue', 'never recorded', 'not recorded'].includes(status)) gaps++;
       else if (['recorded', 'done within interval'].includes(status)) done++;
-      drill.push(dated && last ? refsOf(s.domain === 'ob' ? 'Observation' : 'Procedure', hits.flatMap(r => (Array.isArray(r.ids) ? r.ids : []))) : []);   // IR6b3
+      drill.push(!dated || last ? refsOf(s.domain === 'ob' ? 'Observation' : 'Procedure', hits.flatMap(r => (Array.isArray(r.ids) ? r.ids : []))) : []);   // IR6b3, D03e (V2 links every record with the code)
       detail.push(dated ? [id, s.name, last, since, on && last ? addDays(last, THRESHOLDS.screenDays) : null, status] : [id, s.name, coded ? n : null, status]);
       return status;
     });
@@ -508,7 +510,7 @@ async function screenCoded(params, ctx, dated) {
       'Items not assessable', 'Lab records without a code', 'Procedure records without a code', 'Data status'], overview),
     section('detail', 'Screening by item', dated ? ['Case', 'Item', 'Last recorded', 'Days since', 'Next due (demo)', 'Status'] : ['Case', 'Item', 'Records', 'Status'], detail),
   ];
-  if (dated && drill.some(l => l.length)) sections[1].drill = drill;   // IR6b3: one list of source records per row
+  if (drill.some(l => l.length)) sections[1].drill = drill;   // IR6b3: one list of source records per row
   if (dated) sections.push(...screenTimelines(detail, ctx.cases, notes, drill));
   return { sections, notes };
 }
@@ -563,13 +565,13 @@ async function safetyV2(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
   const egfr = new Map((await ctx.query(SQL.eg2)).map(r => [r.patient_id, Number(r.v)]));
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
-    const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0, found = new Map();
-    for (const r of coded) { const cls = drugClass({ code: r.code }); if (SAFETY_CLASSES.includes(cls)) found.set(cls, (found.get(cls) || 0) + r.n); }
+    const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0, found = new Map(), fids = new Map();
+    for (const r of coded) { const cls = drugClass({ code: r.code }); if (SAFETY_CLASSES.includes(cls)) { found.set(cls, (found.get(cls) || 0) + r.n); fids.set(cls, (fids.get(cls) || []).concat(r.ids || [])); } }
     const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id);
     const advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim()));
-    for (const cls of SAFETY_CLASSES) if (found.has(cls)) detail.push([id, CLASS_NAMES[cls], found.get(cls)]);
+    for (const cls of SAFETY_CLASSES) if (found.has(cls)) { detail.push([id, CLASS_NAMES[cls], found.get(cls)]); drill.push(refsOf('MedicationRequest', fids.get(cls))); }
     const undated = t => (t ? t.replace(/^contraindicated \(/, 'possible contraindication, undated (').replace(/^review dose/, 'possible dose review, undated') : t);
     const status = ok && found.has('metformin') ? (on && advanced ? 'possible contraindication, undated (advanced CKD coded): review' : undated(metforminCheck(on, e, advanced))) : on ? (ok ? 'metformin not recorded' : NOT_ENOUGH) : null;
     overview.push([id, records(coded), records(meds) - records(coded), ...SAFETY_CLASSES.map(c => (ok ? yn(found.has(c)) : null)),
@@ -582,7 +584,7 @@ async function safetyV2(params, ctx) {
   else notes.push(`DEMO thresholds are ON for the metformin check only: below eGFR ${THRESHOLDS.metforminStopEgfr} or advanced CKD coded (ICD-10 N18.4-N18.6) = possible contraindication; below ${THRESHOLDS.metforminReviewEgfr} = possible dose review.`);
   return { sections: [
     section('overview', SAFETY_TITLE, ['Case', 'Coded medication records', 'Medication records without a code', 'Metformin recorded', 'Sulfonylurea recorded', 'Insulin recorded', 'CKD coded', 'Advanced CKD coded', 'Hypoglycaemia coded records', 'Lowest eGFR recorded (undated)', ...(on ? ['Metformin and eGFR (demo, undated)'] : []), 'Data status'], overview),
-    section('detail', 'Metformin, sulfonylurea and insulin records (no time order)', ['Case', 'Class', 'Records'], detail)
+    dr(drill, section('detail', 'Metformin, sulfonylurea and insulin records (no time order)', ['Case', 'Class', 'Records'], detail))
   ], notes };
 }
 
@@ -732,21 +734,23 @@ const complNamed = dxRows => COMPL.filter(x => dxRows.some(r => hasCondition(r, 
 async function complV1(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication')), ob = group(capRows(await ctx.query(SQL.ob1), notes, 'lab'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
     const meds = rx.get(id) || [], dxRows = dx.get(id) || [], obRows = ob.get(id) || [];
+    const cRefs = n => refsOf('Condition', dxRows.filter(r => mention(r.label, COMPL.find(x => x.name === n).c.terms) !== null).flatMap(r => r.ids || []));
+    const dRefs = c => refsOf('MedicationRequest', meds.filter(r => DRUG_CLASSES[c].some(d => mention(r.label, d.terms) !== null)).flatMap(r => r.ids || []));
     const found = COMPL.filter(x => dxRows.some(r => mention(r.label, x.c.terms) !== null)).map(x => x.name);
     const drugs = CV_CLASSES.filter(c => meds.some(r => DRUG_CLASSES[c].some(d => mention(r.label, d.terms) !== null)));
     const values = [];
     for (const r of obRows) { const after = mention(r.label, EGFR.terms); const w = after === null ? null : writtenValue(after); if (w && !w.unit) values.push(w.value); }
-    for (const n of found) detail.push([id, 'complication', n]);
-    for (const c of drugs) detail.push([id, 'drug', CLASS_NAMES[c]]);
+    for (const n of found) { detail.push([id, 'complication', n]); drill.push(cRefs(n)); }
+    for (const c of drugs) { detail.push([id, 'drug', CLASS_NAMES[c]]); drill.push(dRefs(c)); }
     const text = meds.length || dxRows.length || obRows.length;
     overview.push([id, dxRows.length ? found.join(', ') || 'none named' : null, meds.length ? drugs.map(c => CLASS_NAMES[c]).join(', ') || 'none named' : null, values.length ? Math.min(...values) : null, text ? 'text read' : 'not enough data in text']);
   }
   notes.unshift(`V1 reads text only: complications and drugs are found by demo dictionary words; an eGFR counts only when a number is written straight after the word. ${COMPL_ITEMS} No codes and no dates, so nothing is judged (V4 reads dates). A mention is not proof of a diagnosis or of current use.`, complNote(false));
   return { sections: [section('overview', COMPL_TITLE, ['Case', 'Complications named', 'Cardiovascular drugs named', 'Lowest eGFR written', 'Data status'], overview),
-    section('detail', 'Complications and drugs named in text', ['Case', 'Kind', 'Name'], detail)],
+    dr(drill, section('detail', 'Complications and drugs named in text', ['Case', 'Kind', 'Name'], detail))],
   notes: on ? [...notes, 'V1 judges nothing: the demo thresholds setting has no effect in text mode.'] : notes };
 }
 
@@ -754,13 +758,13 @@ async function complV2(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
   const egfr = new Map((await ctx.query(SQL.eg2)).map(r => [r.patient_id, Number(r.v)])), uacr = new Map((await ctx.query(SQL.uc2)).map(r => [r.patient_id, Number(r.v)]));
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
     const meds = rx.get(id) || [], coded = codedRows(meds), ok = coded.length > 0, found = new Set();
     for (const r of coded) { const c = drugClass({ code: r.code }); if (CV_CLASSES.includes(c)) found.add(c); }
     const dxRows = codedRows(dx.get(id) || []), has = dxRows.length > 0, e = egfr.get(id), u = uacr.get(id), named = complNamed(dxRows);
-    for (const n of named) detail.push([id, 'complication', n]);
-    for (const c of CV_CLASSES) if (found.has(c)) detail.push([id, 'drug', CLASS_NAMES[c]]);
+    for (const n of named) { detail.push([id, 'complication', n]); drill.push(refsOf('Condition', dxRows.filter(r => hasCondition(r, COMPL.find(x => x.name === n).c)).flatMap(r => r.ids || []))); }
+    for (const c of CV_CLASSES) if (found.has(c)) { detail.push([id, 'drug', CLASS_NAMES[c]]); drill.push(refsOf('MedicationRequest', coded.filter(r => drugClass({ code: r.code }) === c).flatMap(r => r.ids || []))); }
     const row = [id, has ? named.join(', ') || 'none coded' : null, ok ? CV_CLASSES.filter(c => found.has(c)).map(c => CLASS_NAMES[c]).join(', ') || 'none recorded' : null, e === undefined ? null : e, u === undefined ? null : u];
     if (on) row.push(ckdStage(e), albCategory(u), ...cvRow({ ...judgeCv({ medOk: ok, hasDx: has, has: found, dxRows, e, u, ldl: undefined, age: undefined }), ldl: 'needs dates: V4' }));
     row.push(has || ok || e !== undefined || u !== undefined ? 'coded data found' : NOT_ENOUGH);
@@ -770,7 +774,7 @@ async function complV2(params, ctx) {
   if (on) notes.push('DEMO thresholds are ON: the CKD stage and albuminuria category come from the worst undated value and are a prompt to look, not a stage; the LDL goal is not judged without dates.');
   return { sections: [section('overview', COMPL_TITLE, ['Case', 'Complications coded', 'Cardiovascular drugs recorded', 'Lowest eGFR (undated)', 'Highest UACR (undated, mg/g)',
     ...(on ? ['CKD stage by eGFR (demo, undated)', 'Albuminuria category (demo, undated)', ...CV_COLS] : []), 'Data status'], overview),
-  section('detail', 'Complications and cardiovascular drugs (no time order)', ['Case', 'Kind', 'Name'], detail)], notes };
+  dr(drill, section('detail', 'Complications and cardiovascular drugs (no time order)', ['Case', 'Kind', 'Name'], detail))], notes };
 }
 
 async function complV4(params, ctx) {
@@ -828,7 +832,7 @@ Object.assign(THRESHOLDS, {
 });
 const SBP = T.LABS.sbp, DBP = T.LABS.dbp, BP_IN = `code IN ('${SBP.code}', '${DBP.code}')`;   // dictionary constants only
 Object.assign(SQL, {
-  bp2: `SELECT patient_id, code, code_system, unit, value::float8 AS v, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND ${BP_IN} GROUP BY patient_id, code, code_system, unit, value ORDER BY patient_id, code, value ${LIMIT}`,
+  bp2: `SELECT patient_id, code, code_system, unit, value::float8 AS v, COUNT(*)::int AS n, ${IDSQ} FROM ob WHERE value IS NOT NULL AND ${BP_IN} GROUP BY patient_id, code, code_system, unit, value ORDER BY patient_id, code, value ${LIMIT}`,
   bp4: `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, (array_agg(fhir_resource_id ORDER BY fhir_resource_id))[1:50] AS ids FROM ob WHERE value IS NOT NULL AND ${BP_IN} GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, effective_date::date, code, value ${LIMIT}`
 });
 const BP_TITLE = 'Hypertension: blood pressure control';
@@ -901,14 +905,14 @@ async function bpV1(params, ctx) {
 async function bpV2(params, ctx) {
   const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params), g = THRESHOLDS.bpGoals[goal]; await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.bp2), notes, 'lab'));
-  const overview = [], detail = [], hs = new Map(), hd = new Map();
+  const overview = [], detail = [], hs = new Map(), hd = new Map(), hsI = new Map(), hdI = new Map(), drill = [];
   for (const id of ctx.cases) {
     const v = { s: [], d: [] }; let other = 0, ns = 0, nd = 0, gs = 0, gd = 0;
     for (const r of ob.get(id) || []) {
       const lab = isLab(r, SBP) ? SBP : isLab(r, DBP) ? DBP : null; if (!lab) continue;
       if (!sameUnit(r.unit, lab)) { other += r.n; continue; }
-      const x = Number(r.v), k = lab === SBP ? 's' : 'd'; v[k].push(x); detail.push([id, k === 's' ? 'systolic' : 'diastolic', x, r.n]);
-      if (Number.isFinite(x)) { const bin = Math.floor(x / 10) * 10, h = k === 's' ? hs : hd; h.set(bin, (h.get(bin) || 0) + r.n); }
+      const x = Number(r.v), k = lab === SBP ? 's' : 'd'; v[k].push(x); detail.push([id, k === 's' ? 'systolic' : 'diastolic', x, r.n]); drill.push(refsOf('Observation', r.ids));
+      if (Number.isFinite(x)) { const bin = Math.floor(x / 10) * 10, h = k === 's' ? hs : hd, hI = k === 's' ? hsI : hdI; h.set(bin, (h.get(bin) || 0) + r.n); hI.set(bin, (hI.get(bin) || []).concat(r.ids || [])); }
       if (k === 's') { ns += r.n; if (x < g.s) gs += r.n; } else { nd += r.n; if (x < g.d) gd += r.n; }
     }
     const lo = a => (a.length ? Math.min(...a) : null), hi = a => (a.length ? Math.max(...a) : null), pct = (a, b) => (b ? Math.round(a / b * 100) : null);
@@ -919,9 +923,9 @@ async function bpV2(params, ctx) {
   const sections = [
     section('overview', BP_TITLE, ['Case', 'Coded hypertension records', 'Systolic results', 'Diastolic results', 'Lowest systolic', 'Highest systolic', 'Lowest diastolic', 'Highest diastolic', 'Results in another unit (not read)',
       ...(on ? ['Systolic readings at goal (%, demo)', 'Diastolic readings at goal (%, demo)'] : []), 'Data status'], overview),
-    section('detail', 'Blood pressure values (no time order)', ['Case', 'Kind', 'Value (mmHg)', 'Records'], detail)
+    dr(drill, section('detail', 'Blood pressure values (no time order)', ['Case', 'Kind', 'Value (mmHg)', 'Records'], detail))
   ];
-  const bs = distributionBars(hs, 10), bd = distributionBars(hd, 10);
+  const bs = distributionBars(hs, 10, hsI), bd = distributionBars(hd, 10, hdI);
   if (bs) sections.push(bpChart('systolic', 'bar', [{ name: 'Records', points: bs }]));
   if (bd) sections.push(bpChart('diastolic', 'bar', [{ name: 'Records', points: bd }]));
   if (bs || bd) notes.push('The bar charts count records in steps of 10 mmHg, all cases together, systolic and diastolic apart. They have no time order, pair no readings and judge nothing.');
@@ -982,33 +986,33 @@ const dualRaas = set => set.has('acei') && set.has('arb');
 async function htnTreatV1(params, ctx) {
   const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx1), notes, 'medication'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
-    const meds = rx.get(id) || [], found = new Map();
-    for (const r of meds) for (const c of HTN_CLASSES) if (DRUG_CLASSES[c].some(d => mention(r.label, d.terms) !== null)) found.set(c, (found.get(c) || 0) + r.n);
-    for (const c of HTN_CLASSES) if (found.has(c)) detail.push([id, CLASS_NAMES[c], found.get(c)]);
+    const meds = rx.get(id) || [], found = new Map(), fids = new Map();
+    for (const r of meds) for (const c of HTN_CLASSES) if (DRUG_CLASSES[c].some(d => mention(r.label, d.terms) !== null)) { found.set(c, (found.get(c) || 0) + r.n); fids.set(c, (fids.get(c) || []).concat(r.ids || [])); }
+    for (const c of HTN_CLASSES) if (found.has(c)) { detail.push([id, CLASS_NAMES[c], found.get(c)]); drill.push(refsOf('MedicationRequest', fids.get(c))); }
     overview.push([id, (dx.get(id) || []).filter(r => mention(r.label, HTN.terms) !== null).reduce((a, r) => a + r.n, 0), records(meds), classesOf(new Set(found.keys())), found.size, ...(on ? [found.size ? yn(dualRaas(found)) : null] : []), found.size ? 'drug names found in text' : meds.length ? 'no antihypertensive named' : 'not enough data in text']);
   }
   notes.unshift(`V1 reads text only: classes are found by demo dictionary words. ${HTN_ITEMS} A mention is not proof of current use. No codes and no dates, so resistance and inertia are not judged (V4 reads dates).`, htnTreatNote(false, goal));
   return { sections: [section('overview', HTN_TITLE, ['Case', 'Records naming hypertension', 'Medication records', 'Antihypertensive classes named', 'Number of classes', ...(on ? ['ACEi and ARB both named (demo)'] : []), 'Data status'], overview),
-    section('detail', 'Antihypertensive classes named in text', ['Case', 'Class', 'Records'], detail)], notes };
+    dr(drill, section('detail', 'Antihypertensive classes named in text', ['Case', 'Class', 'Records'], detail))], notes };
 }
 
 async function htnTreatV2(params, ctx) {
   const notes = [], on = thresholdsOn(params), goal = bpGoalOf(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx2), notes, 'problem')), rx = group(capRows(await ctx.query(SQL.rx2), notes, 'medication'));
-  const overview = [], detail = [];
+  const overview = [], detail = [], drill = [];
   for (const id of ctx.cases) {
-    const meds = rx.get(id) || [], coded = codedRows(meds), found = new Map(), ok = coded.length > 0;
-    for (const r of coded) { const c = drugClass({ code: r.code }); if (HTN_CLASSES.includes(c)) found.set(c, (found.get(c) || 0) + r.n); }
-    for (const c of HTN_CLASSES) if (found.has(c)) detail.push([id, CLASS_NAMES[c], found.get(c)]);
+    const meds = rx.get(id) || [], coded = codedRows(meds), found = new Map(), fids = new Map(), ok = coded.length > 0;
+    for (const r of coded) { const c = drugClass({ code: r.code }); if (HTN_CLASSES.includes(c)) { found.set(c, (found.get(c) || 0) + r.n); fids.set(c, (fids.get(c) || []).concat(r.ids || [])); } }
+    for (const c of HTN_CLASSES) if (found.has(c)) { detail.push([id, CLASS_NAMES[c], found.get(c)]); drill.push(refsOf('MedicationRequest', fids.get(c))); }
     overview.push([id, countHtn(codedRows(dx.get(id) || [])), records(coded), records(meds) - records(coded), ok ? classesOf(new Set(found.keys())) : null, ok ? found.size : null,
       ...(on ? [ok ? yn(dualRaas(found)) : NOT_ENOUGH] : []), ok ? 'coded medications found' : NOT_ENOUGH]);
   }
   notes.unshift(`V2 uses codes only (demo RxNorm list). ${HTN_ITEMS} A recorded class may be past use. A record without a code is not read, so "none" is not proof of absence. No dates, so resistance and inertia are not judged (V4 reads dates).`, htnTreatNote(false, goal));
   if (on) notes.push('DEMO thresholds are ON for dual blockade only (ACE inhibitor and ARB both recorded at any time, which may be a switch rather than overlap).');
   return { sections: [section('overview', HTN_TITLE, ['Case', 'Coded hypertension records', 'Coded medication records', 'Medication records without a code', 'Antihypertensive classes recorded', 'Number of classes', ...(on ? ['ACEi and ARB both recorded (demo)'] : []), 'Data status'], overview),
-    section('detail', 'Antihypertensive classes (no time order)', ['Case', 'Class', 'Records'], detail)], notes };
+    dr(drill, section('detail', 'Antihypertensive classes (no time order)', ['Case', 'Class', 'Records'], detail))], notes };
 }
 
 async function htnTreatV4(params, ctx) {

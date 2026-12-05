@@ -21,7 +21,7 @@ const KINDS = {
   ob: list(T.LABS).flatMap(x => [withText(x, { code_system: T.SYSTEMS.loinc, unit: x.unit || '%' })]),
   rx: list(T.MEDICATIONS).map(x => withText(x, { medication_code: String(x.code), code_system: T.SYSTEMS.rxnorm })),
   al: list(T.ALLERGENS).map(x => withText(x, { code_system: T.SYSTEMS.snomed, substance: x.display })),
-  pr: [{ code: '274795007', label: 'retinal exam' }], en: [{ code: 'AMB', encounter_type: 'AMB', label: 'office visit' }], im: [{ code: '140', vaccine_code: '140', label: 'influenza' }]
+  pr: [{ code: '274795007', label: 'retinal exam' }, ...Object.values(T.SCREENINGS || {}).map(d => T.PROCEDURES && T.PROCEDURES[d.proc]).filter(x => x && x.code).map(x => ({ code: String(x.code), label: String((x.terms && x.terms[0]) || x.display || x.code).toLowerCase() }))], en: [{ code: 'AMB', encounter_type: 'AMB', label: 'office visit' }], im: [{ code: '140', vaccine_code: '140', label: 'influenza' }]
 };
 function stub() {
   const client = { async query(sql) {
