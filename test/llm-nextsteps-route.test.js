@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const { createStub } = require('../llm-stub');
 
 const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
-const P = '/api/llm/next-steps', PRE = '/api/llm/case/preview';
+const CHECK = '/api/llm/case/check', P = '/api/llm/next-steps', PRE = '/api/llm/case/preview';
 const DETAIL = { conditions: [], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
 const table = rows => ({ id: 't', title: 'Problems', kind: 'table', cols: ['patient_id', 'code'], rows });
 const RESULT = (sections = [table([['pat-77', '44054006']])]) => ({ provider: 'case-query', runId: 'run-1', mode: 'v2', scope: { cases: ['pat-77', 'pat-78'], asOf: null }, sections, notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } });
@@ -50,17 +50,19 @@ test('switch off, bad tried lists and another feature preview send nothing', asy
 });
 
 test('suggestions come from the real catalog, never repeat tried ones, and tried questions are not sent', async t => {
-  const s = await start(t), p = (await s.call(PRE, BODY)).json; s.stub.queue(ANSWER);
-  const r = await s.call(P, { previewId: p.previewId, tried: { analytics: ['case-snapshot'], questions: ['zebrafish asked already'] } });
-  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-  assert.deepStrictEqual(r.json.suggestions.map(x => x.id || x.question), ['problem-list', 'What changed?']);
-  const sent = s.stub.calls[0].messages; assert.match(sent[0].content, /problem-list:/); assert.doesNotMatch(sent[0].content, /case-snapshot:/); assert.doesNotMatch(JSON.stringify(sent), /zebrafish|pat-77/i);
+  const s = await start(t), p = (await s.call(PRE, BODY)).json;
+  const g = await s.call(P, { previewId: p.previewId, tried: { analytics: ['case-snapshot'], questions: ['zebrafish asked already'] } });
+  assert.strictEqual(g.status, 200, JSON.stringify(g.json));
+  const sent = g.json.messages; assert.match(sent[0].content, /problem-list:/); assert.doesNotMatch(sent[0].content, /case-snapshot:/); assert.doesNotMatch(JSON.stringify(sent), /zebrafish|pat-77/i);
   assert.strictEqual(sent[1].content, 'Case data (JSON):\n' + JSON.stringify(p.payload));
+  const r = await s.call(CHECK, { ticket: g.json.ticket, reply: ANSWER }); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.deepStrictEqual(r.json.suggestions.map(x => x.id || x.question), ['problem-list', 'What changed?']);
   await new Promise(x => setTimeout(x, 100));
   assert.strictEqual(s.audit.filter(a => a.action === 'llm.case_data_sent').length, 1); assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|What changed|pat-7/i);
+  assert.strictEqual(s.stub.calls.length, 0);
 });
 
-test('an unreadable reply is 502, marked as sent, without the model text', async t => {
-  const s = await start(t), p = (await s.call(PRE, BODY)).json; s.stub.queue('free text secret');
-  const r = await s.call(P, { previewId: p.previewId }); assert.strictEqual(r.status, 502); assert.strictEqual(r.json.sent, true); assert.doesNotMatch(JSON.stringify(r.json), /secret/);
+test('an unreadable reply is 422 without the model text', async t => {
+  const s = await start(t), p = (await s.call(PRE, BODY)).json, g = await s.call(P, { previewId: p.previewId });
+  const r = await s.call(CHECK, { ticket: g.json.ticket, reply: 'free text secret' }); assert.strictEqual(r.status, 422); assert.doesNotMatch(JSON.stringify(r.json), /secret/);
 });

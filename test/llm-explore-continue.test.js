@@ -1,11 +1,11 @@
 'use strict';
-// Checks for row F6a4: one explorer round sent in the real server. The model is the F0 stub and the database a stub pool.
+// Checks for row F6a4: one explorer round sent in the real server. No model is called (TASKS.md A4): the stub only proves it; replies are posted back by the test. The F0 stub and the database a stub pool.
 const test = require('node:test');
 const assert = require('node:assert');
 const { createStub } = require('../llm-stub');
 
 const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
-const START = '/api/llm/explore/start', GO = '/api/llm/explore/continue', PRE = '/api/llm/case/preview';
+const CHECK = '/api/llm/explore/check', START = '/api/llm/explore/start', GO = '/api/llm/explore/continue', PRE = '/api/llm/case/preview';
 const DETAIL = { conditions: [], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
 const table = rows => ({ id: 't', title: 'Problems', kind: 'table', cols: ['patient_id', 'code'], rows });
 const RESULT = (sections = [table([['pat-77', '44054006']])]) => ({ provider: 'case-query', runId: 'run-1', mode: 'v2', scope: { cases: ['pat-77', 'pat-78'], asOf: null }, sections, notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } });
@@ -40,10 +40,10 @@ const SQL = 'SELECT code FROM dx ORDER BY code';
 async function open(t, rounds = 3) {
   const s = await start(t), id = (await s.call(START, { mode: 'v2', rounds })).json.session.id;
   const preview = async (exploreId = id) => (await s.call(PRE, { feature: 'explorer', exploreId, mode: 'v2', result: RESULT() })).json.previewId;
-  return { ...s, id, preview, go: (previewId, exploreId = id) => s.call(GO, { exploreId, previewId }) };
+  return { ...s, id, preview, go: (previewId, exploreId = id) => s.call(GO, { exploreId, previewId }), check: body => s.call(CHECK, { exploreId: id, ...body }) };
 }
 
-test('only the preview of this exploration is sent', async t => {
+test('only the preview of this exploration is released', async t => {
   const s = await open(t), other = (await s.call(START, { mode: 'v2', rounds: 2 })).json.session.id;
   assert.strictEqual((await s.go(FAKE)).status, 409);
   assert.strictEqual((await s.go(await s.preview(other))).status, 409);
@@ -51,21 +51,26 @@ test('only the preview of this exploration is sent', async t => {
   assert.strictEqual(s.stub.calls.length, 0);
 });
 
-test('a round sends the preview once; an analytic step is not repeated; an SQL step pauses and nothing is run', async t => {
-  const s = await open(t), first = await s.preview(); s.stub.queue(reply({ kind: 'analytic', id: 'problem-list' }));
-  const a = await s.go(first); assert.strictEqual(a.status, 200, JSON.stringify(a.json));
-  assert.deepStrictEqual([a.json.round, a.json.step, a.json.session.state, a.json.counts.verified], [1, 'analytic', 'ready', 1]);
-  assert.strictEqual((await s.go(first)).status, 409); assert.strictEqual(s.stub.calls.length, 1);
-  s.stub.queue(reply({ kind: 'sql', title: 'Codes', sql: SQL }));
-  const b = await s.go(await s.preview()); assert.strictEqual(b.json.session.state, 'awaiting-review'); assert.strictEqual(b.json.next.sql, SQL);
-  assert.doesNotMatch(s.stub.calls[1].messages[0].content, /problem-list =/);
+test('a round releases the preview once; an analytic step is not repeated; an SQL step pauses and nothing is run', async t => {
+  const s = await open(t), first = await s.preview();
+  const a = await s.go(first); assert.strictEqual(a.status, 200, JSON.stringify(a.json)); assert.strictEqual(a.json.session.busy, true); assert.strictEqual(a.json.messages.length, 2);
+  assert.strictEqual((await s.go(first)).status, 409);
+  const ac = await s.check({ ticket: a.json.ticket, reply: reply({ kind: 'analytic', id: 'problem-list' }) });
+  assert.deepStrictEqual([ac.json.round, ac.json.step, ac.json.session.state, ac.json.counts.verified], [1, 'analytic', 'ready', 1]);
+  assert.strictEqual((await s.check({ ticket: a.json.ticket, reply: reply(null) })).status, 409);
+  const b = await s.go(await s.preview()); assert.doesNotMatch(b.json.messages[0].content, /problem-list =/);
+  const bc = await s.check({ ticket: b.json.ticket, reply: reply({ kind: 'sql', title: 'Codes', sql: SQL }) });
+  assert.strictEqual(bc.json.session.state, 'awaiting-review'); assert.strictEqual(bc.json.next.sql, SQL);
   assert.strictEqual((await s.call(PRE, { feature: 'explorer', exploreId: s.id, mode: 'v2', result: RESULT() })).status, 409);
   await new Promise(x => setTimeout(x, 100));
   assert.strictEqual(s.audit.filter(e => e.action === 'llm.case_data_sent').length, 2); assert.doesNotMatch(JSON.stringify(s.audit), /Sent row|SELECT code|pat-7/);
+  assert.strictEqual(s.stub.calls.length, 0);
 });
 
-test('an unreadable reply uses the round, is marked sent and hides the model text', async t => {
-  const s = await open(t, 1); s.stub.queue('free text secret');
-  const r = await s.go(await s.preview()); assert.strictEqual(r.status, 502); assert.strictEqual(r.json.sent, true); assert.doesNotMatch(JSON.stringify(r.json), /secret/);
-  assert.strictEqual((await s.call(PRE, { feature: 'explorer', exploreId: s.id, mode: 'v2', result: RESULT() })).json.code, 'EXPLORE_NOT_READY');
+test('an unreadable reply or a reported failure uses the round and hides the model text', async t => {
+  for (const body of [{ reply: 'free text secret' }, { failed: true }]) {
+    const s = await open(t, 1), g = await s.go(await s.preview()), r = await s.check({ ticket: g.json.ticket, ...body });
+    assert.strictEqual(r.status, body.failed ? 200 : 422); assert.strictEqual(r.json.sent, true); assert.strictEqual(r.json.session.rounds, 1); assert.doesNotMatch(JSON.stringify(r.json), /secret/);
+    assert.strictEqual((await s.call(PRE, { feature: 'explorer', exploreId: s.id, mode: 'v2', result: RESULT() })).json.code, 'EXPLORE_NOT_READY');
+  }
 });

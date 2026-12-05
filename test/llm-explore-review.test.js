@@ -40,9 +40,10 @@ async function open(t, rounds = 3) {
   const id = (await call(START, { mode: 'v2', rounds })).json.session.id;
   // one round whose reply proposes SQL: the exploration now awaits review
   const propose = async (sql = SQL) => {
-    stub.queue(JSON.stringify({ findings: [{ text: 'Sent row.', evidence: [{ resource: 'section1', id: 1 }] }], next: { kind: 'sql', title: 'Codes', sql } }));
+    const reply = JSON.stringify({ findings: [{ text: 'Sent row.', evidence: [{ resource: 'section1', id: 1 }] }], next: { kind: 'sql', title: 'Codes', sql } });
     const pv = (await call(PRE, { feature: 'explorer', exploreId: id, mode: 'v2', result: RESULT() })).json.previewId;
-    return call(GO, { exploreId: id, previewId: pv });
+    const g = await call(GO, { exploreId: id, previewId: pv });
+    return call('/api/llm/explore/check', { exploreId: id, ticket: g.json.ticket, reply });
   };
   return { call, audit, stub, db, id, propose, review: (body, exploreId = id) => call(REV, { exploreId, ...body }) };
 }

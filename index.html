@@ -1928,7 +1928,7 @@ var uiBusy = (function () {
 })();
 </script>
 <script>
-  // LLM panel part 3 (row F3b5): the query box. Plan (POST /api/llm/query/plan) returns checked SQL; the person reviews or edits it; Run (POST
+  // LLM panel part 3 (row F3b5, TASKS.md A5b): the query box. Plan (POST /api/llm/query/plan, your LLM, then /api/llm/query/check) gives checked SQL; the person reviews or edits it; Run (POST
   // /api/llm/query/run) checks it again on the server and the Result goes to the Output tab through `result-ready`. Nothing runs without the Run click.
   // Model text is set with textContent or as a textarea value, never inner markup. Nothing is stored in the browser.
 (function () {
@@ -1948,12 +1948,23 @@ var uiBusy = (function () {
   }
   async function plan() {
     const question = $('llmQ').value.trim(); if (q.planning || !question) return;
-    drop(); const t = q.plan, mode = $('llmQMode').value; q.planning = true; gates(); say('Asking the AI model for a query...');
+    if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }
+    drop(); const t = q.plan, mode = $('llmQMode').value; q.planning = true; gates(); say('Asking your AI model for a query...');
     try {
-      const j = await api('/api/llm/query/plan', { method: 'POST', body: { question, mode } });
+      // plan -> your LLM -> check on the server; a refused query gets ONE repair round. A changed question or mode stops before the next call.
+      let g = await api('/api/llm/query/plan', { method: 'POST', body: { question, mode } }), j = null, model = '';
+      for (let repaired = false; ; repaired = true) {
+        if (t !== q.plan) return;
+        const r = await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens }); model = r.model;
+        if (t !== q.plan) return;
+        j = await api('/api/llm/query/check', { method: 'POST', body: { question, mode, reply: r.text, repaired } });
+        if (j.ok || repaired) break;
+        g = j; if (t === q.plan) say('The first query was refused: asking for a correction...');
+      }
       if (t !== q.plan) return;
+      if (!j.ok) throw new Error(j.error);
       q.mode = j.mode; $('llmQSql').value = j.sql;
-      $('llmQInfo').textContent = `${j.title}. ${j.explanation} (AI-written by ${j.model}, mode ${String(j.mode).toUpperCase()}${j.repaired ? ', corrected once' : ''}; not reviewed.)`;
+      $('llmQInfo').textContent = `${j.title}. ${j.explanation} (AI-written by ${model}, mode ${String(j.mode).toUpperCase()}${j.repaired ? ', corrected once' : ''}; not reviewed.)`;
       $('llmQReview').hidden = false; say(basket().length ? 'Check the SQL, then run it.' : 'Check the SQL. Add a case to the basket to run it.');
     } catch (e) { if (t === q.plan) say(e.message, true); }
     finally { if (t === q.plan) { q.planning = false; gates(); refocus('llmPlanBtn'); } }
@@ -2478,8 +2489,8 @@ var uiBusy = (function () {
   })();
 </script>
 <script>
-  // LLM panel part 4 (row F4b2): ask about this case. Sends the held `case-ask` preview id and the question (POST /api/llm/case/ask); the server sends
-  // exactly the previewed payload. Findings are shown with textContent only; a finding whose cited rows were not all sent is marked Unverified.
+  // LLM panel part 4 (row F4b2, TASKS.md A5a): ask about this case. The server releases the messages for the held `case-ask` preview (POST /api/llm/case/ask),
+  // this browser sends them to your LLM and posts the reply back to be checked (POST /api/llm/case/check). Findings are shown with textContent only; a finding whose cited rows were not all sent is marked Unverified.
 (function () {
   const a = { token: 0, sending: false };
   const say = (t, bad) => { const m = $('llmAskMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
@@ -2502,17 +2513,23 @@ var uiBusy = (function () {
   }
   async function send() {
     const p = held(), question = $('llmAskQ').value.trim(); if (a.sending || !p || question.length < 5) return;
+    if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }   // before the preview is used up
     const t = ++a.token; a.sending = true; gates(); wipe($('llmAskOut')); say('Sending...');
     const used = () => { if (S.llmPreview === p) S.llmPreview = null; };
+    let released = null;   // set once the server has released the case data to this page
     try {
-      const j = await api('/api/llm/case/ask', { method: 'POST', body: { previewId: p.previewId, question } });
-      used(); if (t !== a.token) return;
+      const model = LLMBrowser.settings().model, g = await api('/api/llm/case/ask', { method: 'POST', body: { previewId: p.previewId, question, model } });
+      used(); released = g.egress;
+      if (t === a.token) say('Waiting for your AI model...');
+      const r = await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens });   // browser -> your endpoint; the app server never calls it
+      const j = await api('/api/llm/case/check', { method: 'POST', body: { ticket: g.ticket, reply: r.text } });
+      if (t !== a.token) return;
       show(j, p); say(`${j.counts.total} finding(s), ${j.counts.unverified} unverified. The preview is used up: preview again to ask more.`);
     } catch (e) {
-      if (e.status !== 400) used();   // a 400 is refused before the preview is taken
+      if (!released && e.status !== 400) used();   // a 400 is refused before the preview is taken
       if (t !== a.token) return;
-      if (e.data && e.data.sent && e.data.egress) $('llmAskOut').appendChild(badge(e.data.egress, p));
-      say(e.message, true);
+      if (released) $('llmAskOut').appendChild(badge(released, p));
+      say(released ? e.message + ' The preview is used up: preview again to retry.' : e.message, true);
     } finally {
       if (t === a.token) {
         a.sending = false; gates();
@@ -2534,8 +2551,8 @@ var uiBusy = (function () {
 })();
 </script>
 <script>
-  // LLM panel part 5 (row F4c2): case summary. Sends only the held `case-summary` preview id (POST /api/llm/case/summary); the server sends exactly the
-  // previewed payload with fixed instructions. Findings are shown as in the ask box, with textContent only. Nothing is stored in the browser.
+  // LLM panel part 5 (row F4c2, TASKS.md A5a): case summary. The server releases the messages for the held `case-summary` preview (POST /api/llm/case/summary),
+  // this browser sends them to your LLM and posts the reply back (POST /api/llm/case/check). Findings are shown as in the ask box, with textContent only. Nothing is stored in the browser.
 (function () {
   const s = { token: 0, sending: false };
   const say = (t, bad) => { const m = $('llmSumMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
@@ -2558,17 +2575,23 @@ var uiBusy = (function () {
   }
   async function send() {
     const p = held(); if (s.sending || !p) return;
+    if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }   // before the preview is used up
     const t = ++s.token; s.sending = true; gates(); wipe($('llmSumOut')); say('Sending...');
     const used = () => { if (S.llmPreview === p) S.llmPreview = null; };
+    let released = null;   // set once the server has released the case data to this page
     try {
-      const j = await api('/api/llm/case/summary', { method: 'POST', body: { previewId: p.previewId } });
-      used(); if (t !== s.token) return;
+      const model = LLMBrowser.settings().model, g = await api('/api/llm/case/summary', { method: 'POST', body: { previewId: p.previewId, model } });
+      used(); released = g.egress;
+      if (t === s.token) say('Waiting for your AI model...');
+      const r = await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens });   // browser -> your endpoint; the app server never calls it
+      const j = await api('/api/llm/case/check', { method: 'POST', body: { ticket: g.ticket, reply: r.text } });
+      if (t !== s.token) return;
       show(j, p); say(`${j.counts.total} finding(s), ${j.counts.unverified} unverified. The preview is used up: preview again to send again.`);
     } catch (e) {
-      if (e.status !== 400) used();   // a 400 is refused before the preview is taken
+      if (!released && e.status !== 400) used();   // a 400 is refused before the preview is taken
       if (t !== s.token) return;
-      if (e.data && e.data.sent && e.data.egress) $('llmSumOut').appendChild(badge(e.data.egress, p));
-      say(e.message, true);
+      if (released) $('llmSumOut').appendChild(badge(released, p));
+      say(released ? e.message + ' The preview is used up: preview again to retry.' : e.message, true);
     } finally {
       if (t === s.token) {
         s.sending = false; gates();

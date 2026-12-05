@@ -659,6 +659,7 @@ const RULES = [
   ['POST',   /^\/api\/pico-templates$/, 'template.save', 'data'],
   ['PUT',    /^\/api\/enrichment\/([a-z]{2})\/[^/]+$/, 'enrichment.review', 'data'],              // approve / edit / reject one string (target = domain)
   ['POST',   /^\/api\/enrichment\/(bulk-approve)$/, 'enrichment.bulk_approve', 'data'],
+  ['POST',   /^\/api\/enrichment\/propose\/(check)$/, 'enrichment.propose_store', 'data'],  // stores the proposals read from the browser's model reply
   ['POST',   /^\/api\/enrichment\/(propose)$/, 'ai.request', 'external'],                          // strings (never patient data) go to an external model
   ['DELETE', /^\/api\/pico-templates\/([^/]+)$/, 'template.delete', 'data'],
   ['POST',   /^\/api\/llm\/settings$/, 'settings.llm_update', 'admin'],
@@ -729,7 +730,7 @@ const RULES = [
   ['POST',   /^\/api\/llm\/explore\/stop$/, 'llm.explore_stop', 'llm'],
   ['POST',   /^\/api\/llm\/explore\/review$/, 'llm.explore_review', 'analytics', { capture: 'explorev' }],   // F6a5: decision, number of cases and the SQL run (if edited or approved); never the result or patient ids
   ['POST',   /^\/api\/llm\/case\/preview$/, 'llm.preview', 'llm'],                // builds a payload, sends nothing
-  ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary|check)|query\/check|insights|next-steps|explore\/.*)$/, null, null],   // llm.case_data_sent is recorded by llm-send.js / llm-prepare.js; the checks change nothing
+  ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary|check)|query\/check|templates\/check|insights|next-steps|explore\/.*)$/, null, null],   // llm.case_data_sent is recorded by llm-send.js / llm-prepare.js; the checks change nothing
   // reads of aggregate data (counts, code lists): recorded, at most once per person and path every 30 s
   ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|enrichment\/proposals|db-overview|case-analytics\/catalog|templates|llm\/status)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
   // noise: previews and polling are not audited one by one (use AUDIT_LEVEL=verbose to see them)

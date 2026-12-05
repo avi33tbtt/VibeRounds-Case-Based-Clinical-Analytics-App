@@ -18,14 +18,14 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [x] **A1** Audit: list every server file, route, env var, table and test that touches an LLM; classify each as *delete*, *keep (pure, no network)* or *rewrite*. Output: the exact delete list.
 - [x] **A2** Browser LLM client (`llm-browser.js`): settings in localStorage (endpoint, key, model; presets OpenRouter / OpenAI-compatible / local Ollama), `chat()`, `test()`, safe error messages, key never logged.
 - [x] **A3** Connect tab: replace "AI settings (OpenRouter), admin only, saved on the server" with the browser settings card (save, clear, test, shows last 4 characters of the key).
-- [~] **A4** Server: change `/api/llm/*` so it only prepares things (payload preview, consent status) and returns messages to send. No outbound call, no key.
+- [x] **A4** Server: change `/api/llm/*` so it only prepares things (payload preview, consent status) and returns messages to send. No outbound call, no key.
   - [x] A4a case summary + ask-about-case
   - [x] A4b query plan and run (SQL guard stays on the server)
-  - [ ] A4c AI case explorer rounds
-  - [ ] A4d code-enrichment proposals + template recommend + next steps
-- [ ] **A5** Browser side of each feature in A4 (sends to the user's LLM, posts the reply back for validation where needed).
-  - [ ] A5a summary + ask
-  - [ ] A5b query
+  - [x] A4c AI case explorer rounds
+  - [x] A4d code-enrichment proposals + template recommend + next steps
+- [~] **A5** Browser side of each feature in A4 (sends to the user's LLM, posts the reply back for validation where needed).
+  - [x] A5a summary + ask
+  - [x] A5b query
   - [ ] A5c explorer
   - [ ] A5d enrichment proposals, template recommend, next steps
 - [ ] **A6** Delete server LLM code: `llm.js` network client, `llm-stub.js`, `llm-send.js`, settings and test routes, `OPENROUTER_*` in `.env.example`, `createClient` wiring in `server.js`. Give the final delete list.
@@ -69,3 +69,7 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | A3 | done | A2-A4b-changed-files.zip | test/llm-settings-ui.test.js |
 | A4a | done | A2-A4b-changed-files.zip | none. Note: `llm.case_data_sent` is written when the server releases the messages. Summary and ask buttons wait for A5a |
 | A4b | done | A2-A4b-changed-files.zip | none. Note: query buttons wait for A5b |
+| A4c | done | A4c-A5b-changed-files.zip | none. Explorer buttons wait for A5c |
+| A4d | done | A4c-A5b-changed-files.zip | none. Template AI suggestions and code proposals wait for A5d. Insights and next steps have no page buttons yet (E group / A5d) |
+| A5a | done | A4c-A5b-changed-files.zip | none |
+| A5b | done | A4c-A5b-changed-files.zip | none |
