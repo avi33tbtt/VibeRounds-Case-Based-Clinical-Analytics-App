@@ -164,6 +164,9 @@ const dr = (drill, sec) => { if (drill.some(l => l.length)) sec.drill = drill; r
 const group = rows => { const m = new Map(); for (const r of rows) { if (!m.has(r.patient_id)) m.set(r.patient_id, []); m.get(r.patient_id).push(r); } return m; };
 const countDx = rows => rows.filter(r => hasCondition(r, CONDITION.dm2)).reduce((a, r) => a + r.n, 0);
 
+const withEx = (s, e) => ({ ...s, explain: e });   // D04c: explain on a detail section
+const usedOf = detail => detail.reduce((a, r) => a + (Number.isInteger(r[r.length - 1]) ? r[r.length - 1] : 0), 0);
+const sumCol = (rows, i) => rows.reduce((a, r) => a + (Number.isInteger(r[i]) ? r[i] : 0), 0);
 async function hba1cV1(params, ctx) {
   const notes = [], on = thresholdsOn(params); await checkCases(ctx, notes);
   const dx = group(capRows(await ctx.query(SQL.dx1), notes, 'problem')), ob = group(capRows(await ctx.query(SQL.obv1), notes, 'lab'));
@@ -182,7 +185,8 @@ async function hba1cV1(params, ctx) {
   notes.unshift('V1 reads text only (the display name, and for a coded lab record its narrative, where the value is written): diabetes and HbA1c are found by demo dictionary words, and a number counts only when written straight after the test word (a number without a unit is assumed to be %). No codes and no dates, so there is no latest value, trend or days since the last test.', thresholdNote(on));
   return { sections: [
     section('overview', TITLE, ['Case', 'Records naming diabetes', 'Records naming HbA1c', 'Distinct written values', 'Lowest written', 'Highest written', 'Records in another unit (not read)', 'Data status'], overview),
-    dr(drill, section('detail', 'HbA1c values written in text (no time order)', ['Case', 'Value', 'Unit (as written)', ...(on ? ['Band (demo)'] : []), 'Records'], detail))
+    withEx(dr(drill, section('detail', 'HbA1c values written in text (no time order)', ['Case', 'Value', 'Unit (as written)', ...(on ? ['Band (demo)'] : []), 'Records'], detail)),
+      explainOf('One row per case and written value: a number counts only when written straight after the HbA1c words (no unit means %). No dates are read, so there is no latest value.', usedOf(detail), [{ count: sumCol(overview, 6), reason: 'written in another unit (not read)' }], ['Observation'], undefined, null))
   ], notes };
 }
 
@@ -211,7 +215,8 @@ async function hba1cV2(params, ctx) {
   notes.unshift('V2 uses codes only: no record dates are read, so there is no latest value, trend or days since the last test (V4 reads dates). Only LOINC 4548-4 results in % are read.', thresholdNote(on));
   const sections = [
     section('overview', TITLE, ['Case', 'Coded type 2 diabetes records', 'HbA1c results', 'Lowest', 'Highest', 'Results in another unit or none (not read)', 'Data status'], overview),
-    dr(drill, section('detail', 'HbA1c values (no time order)', ['Case', 'Value (%)', ...(on ? ['Band (demo)'] : []), 'Records'], detail))
+    withEx(dr(drill, section('detail', 'HbA1c values (no time order)', ['Case', 'Value (%)', ...(on ? ['Band (demo)'] : []), 'Records'], detail)),
+      explainOf('One row per case and distinct HbA1c value: coded results (LOINC 4548-4) in %. No dates are read, so there is no latest value or trend.', usedOf(detail), [{ count: sumCol(overview, 5), reason: 'in another unit or without a number (not read)' }], ['Observation'], ['4548-4'], null))
   ];
   const bars = distributionBars(hist, 1, histIds);
   if (bars) { sections.push({ id: 'detail-chart', title: 'HbA1c values, all cases together (chart)', kind: 'series', chart: 'bar', unit: '%', xLabel: 'HbA1c (%)', yLabel: 'Records', pairedWith: 'detail', series: [{ name: 'Records', points: bars }] }); notes.push('The bar chart counts records in steps of 1 percentage point, all cases together. It has no time order and implies no trend; it judges nothing.'); }
@@ -901,7 +906,8 @@ async function bpV1(params, ctx) {
   notes.unshift('V1 reads text only: hypertension is found by demo dictionary words; a blood pressure counts when written as "bp 150/90" (or "blood pressure ...") or as a number straight after the word systolic or diastolic. No codes and no dates, so there is no latest value, mean, trend or time to control (V4 reads dates).', bpNote(on, goal));
   return { sections: [
     section('overview', BP_TITLE, ['Case', 'Records naming hypertension', 'Records naming blood pressure', 'Lowest systolic written', 'Highest systolic written', 'Lowest diastolic written', 'Highest diastolic written', 'Data status'], overview),
-    section('detail', 'Blood pressures written as systolic/diastolic (no time order)', ['Case', 'Systolic', 'Diastolic', ...(on ? ['At goal (demo)'] : []), 'Records'], detail)
+    withEx(section('detail', 'Blood pressures written as systolic/diastolic (no time order)', ['Case', 'Systolic', 'Diastolic', ...(on ? ['At goal (demo)'] : []), 'Records'], detail),
+      explainOf('One row per case and written pair "systolic/diastolic" (for example bp 150/90). Separate systolic or diastolic numbers written in text are in the overview only. No dates are read.', usedOf(detail), [], ['Observation'], undefined, null))
   ], notes };
 }
 
@@ -926,7 +932,8 @@ async function bpV2(params, ctx) {
   const sections = [
     section('overview', BP_TITLE, ['Case', 'Coded hypertension records', 'Systolic results', 'Diastolic results', 'Lowest systolic', 'Highest systolic', 'Lowest diastolic', 'Highest diastolic', 'Results in another unit (not read)',
       ...(on ? ['Systolic readings at goal (%, demo)', 'Diastolic readings at goal (%, demo)'] : []), 'Data status'], overview),
-    dr(drill, section('detail', 'Blood pressure values (no time order)', ['Case', 'Kind', 'Value (mmHg)', 'Records'], detail))
+    withEx(dr(drill, section('detail', 'Blood pressure values (no time order)', ['Case', 'Kind', 'Value (mmHg)', 'Records'], detail)),
+      explainOf('One row per case, kind and distinct value: coded systolic (LOINC 8480-6) and diastolic (8462-4) results in mm[Hg]. No dates are read, so readings are not paired.', usedOf(detail), [{ count: sumCol(overview, 8), reason: 'in another unit (not read)' }], ['Observation'], ['8480-6', '8462-4'], null))
   ];
   const bs = distributionBars(hs, 10, hsI), bd = distributionBars(hd, 10, hdI);
   if (bs) sections.push(bpChart('systolic', 'bar', [{ name: 'Records', points: bs }]));

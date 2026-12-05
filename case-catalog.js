@@ -1618,19 +1618,31 @@ async function careGapsV1(params, ctx) {
 }
 
 // ---- Analytic 11: Case pathway (D6a1: V4 only) ----
+// D03g: the first dated, coded record per case and domain (ties: lowest id), so that the pathway events "first coded problem / drug" can be linked.
+// Same filters as SQL4N: a real code, a date on or before the as-of date.
+const SQL_FIRST = {
+  dx: `SELECT DISTINCT ON (patient_id) patient_id, fhir_resource_id AS id, to_char(onset_date::date, 'YYYY-MM-DD') AS d FROM dx WHERE onset_date IS NOT NULL AND ${inAsOf('onset_date')} AND NULLIF(btrim(code), '') IS NOT NULL ORDER BY patient_id, onset_date::date, fhir_resource_id`,
+  rx: `SELECT DISTINCT ON (patient_id) patient_id, fhir_resource_id AS id, to_char(prescribed_date::date, 'YYYY-MM-DD') AS d FROM rx WHERE prescribed_date IS NOT NULL AND ${inAsOf('prescribed_date')} AND NULLIF(btrim(medication_code), '') IS NOT NULL ORDER BY patient_id, prescribed_date::date, fhir_resource_id`
+};
 // Lane events from dates as stored, for the swimlane drawing (row D8c). Lanes: first coded problem, first coded drug (first prescribed date), lab and vital records
 // (first and last dated record) and admissions (class code exactly IMP, each start date). Dates only: no cause, no sequence of care is claimed. V2 has no dates and V1
 // has no order to read, so only V4 is offered (D6a2).
 const LANES = ['Problem', 'Drug', 'Labs', 'Admission'];
 async function pathwayV4(params, ctx) {
   const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
-  const st = new Map(ids.map(id => [id, { dx: null, rx: null, lo: null, hi: null, adm: new Set(), loIds: [], hiIds: [], admIds: new Map(), after: 0, undated: 0 }]));
+  const st = new Map(ids.map(id => [id, { dx: null, rx: null, lo: null, hi: null, adm: new Set(), loIds: [], hiIds: [], admIds: new Map(), dxId: null, rxId: null, after: 0, undated: 0 }]));
   const early = (cur, d) => (d !== null && (cur === null || d < cur) ? d : cur);
   for (const [dom, sql] of [['dx', SQL4N.dx], ['rx', SQL4N.rx]]) {
     for (const r of capRows((await ctx.query(sql, [asOf])).slice().sort(cmpCase), notes, dom === 'dx' ? 'problem' : 'drug')) {
       const t = st.get(r.patient_id); if (!t) continue;
       t.after += r.n_after; t.undated += r.n_undated;
       if (hasCode(r.code) && r.n_asof > 0) t[dom] = early(t[dom], realDate(r.first_date));
+    }
+  }
+  for (const [dom, key] of [['dx', 'dxId'], ['rx', 'rxId']]) {      // D03g: link only a record whose date is the date shown
+    for (const r of await ctx.query(SQL_FIRST[dom], [asOf])) {
+      const t = st.get(r.patient_id); if (!t || !r.id || realDate(r.d) !== t[dom]) continue;
+      if (t[key] === null || r.id < t[key]) t[key] = String(r.id);
     }
   }
   for (const r of capRows((await ctx.query(SQL_OB4)).slice().sort(cmpCase), notes, 'lab and vital')) {
@@ -1652,8 +1664,8 @@ async function pathwayV4(params, ctx) {
   const overview = [], events = [];
   for (const id of ids) {
     const t = st.get(id), ev = [];
-    if (t.dx) ev.push([t.dx, 0, 'First coded problem']);
-    if (t.rx) ev.push([t.rx, 1, 'First coded drug prescribed']);
+    if (t.dx) ev.push([t.dx, 0, 'First coded problem', ...(t.dxId ? [['Condition', [t.dxId]]] : [])]);
+    if (t.rx) ev.push([t.rx, 1, 'First coded drug prescribed', ...(t.rxId ? [['MedicationRequest', [t.rxId]]] : [])]);
     if (t.lo) ev.push([t.lo, 2, 'First lab or vital record', ['Observation', t.loIds]]);
     if (t.hi && t.hi > t.lo) ev.push([t.hi, 2, 'Last lab or vital record', ['Observation', t.hiIds]]);
     for (const s of t.adm) ev.push([s, 3, 'Admission start (class IMP)', ['Encounter', t.admIds.get(s)]]);
@@ -1886,7 +1898,29 @@ const ANALYTICS = [
 
 // D03: analytics whose rows carry source references. Later tasks (D03c) add the rest.
 const LINKED = new Set(['case-snapshot', 'problem-list', 'comorbidity-burden', 'chronic-control', 'care-gaps', 'encounter-history', 'case-pathway', 'what-changed', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends']);
-const withRefs = a => (LINKED.has(a.id) ? { ...a, ...Object.fromEntries(['v1', 'v3', 'v4'].filter(f => a[f]).map(f => [f, linked(a[f])])) } : a);
+// D04c: `explain` for the per-case summary tables, care gaps and data quality. Text and counts only; no record values. These tables hold counts, so the
+// explanation says what was counted and what was searched instead of linking one record. V3 / V5 are left alone (enrichment keeps its own sections).
+const EX_TYPES = { 'case-snapshot': ['Condition', 'MedicationRequest', 'AllergyIntolerance'], 'problem-list': ['Condition'], 'comorbidity-burden': ['Condition'], 'medication-history': ['MedicationRequest'],
+  'medication-safety': ['MedicationRequest'], 'allergy-profile': ['AllergyIntolerance'], 'lab-trends': ['Observation'], 'chronic-control': ['Condition', 'Observation'], 'encounter-history': ['Encounter'],
+  'care-gaps': ['Procedure'], 'case-pathway': ['Condition', 'MedicationRequest', 'Observation', 'Encounter'], 'what-changed': ['Condition', 'MedicationRequest', 'Observation'],
+  'data-quality': ['Condition', 'Observation', 'MedicationRequest', 'Procedure', 'Encounter', 'AllergyIntolerance'] };
+const EX_MODE = { v1: 'V1 reads text only, so only text and counts of text are used.', v2: 'V2 reads codes and counts, and shows no date.', v4: 'V4 reads dates as stored; records after the as-of date, and records with no usable date, are counted in their own columns.' };
+const EX_DQ = { overview: 'One row per case: all records of the case counted once per quality measure; a percentage is the count divided by the records of that case.',
+  domains: 'One row per case and record type: each record is counted once under its record type.', years: 'One row per case, record type and calendar year of the record date; only records with a real date are counted.' };
+function explainFor(id, mode, sec, ctx) {
+  const types = EX_TYPES[id]; if (!types || !EX_MODE[mode]) return null;
+  const to = (ctx && ctx.asOf) || null;
+  if (id === 'care-gaps' && sec === 'screenings') {
+    const codes = [...new Set(Object.values(T.SCREENINGS).map(d => T.PROCEDURES && T.PROCEDURES[d.proc] && T.PROCEDURES[d.proc].code).filter(Boolean).map(String))];
+    return { rule: 'One row per case and demo screening rule. A screening counts as recorded only when a procedure record of this case has one of the listed codes (or, in V1, names it in text); no record means "not found in the data", not "not done". ' + EX_MODE[mode], searched: { types: ['Procedure'], ...(mode === 'v1' ? {} : { codes }), ...(mode === 'v4' ? { to } : {}) } };
+  }
+  if (id === 'data-quality' && EX_DQ[sec]) return { rule: EX_DQ[sec] + ' ' + EX_MODE[mode], searched: { types, ...(mode === 'v4' ? { to } : {}) } };
+  if (sec === 'overview') return { rule: 'One row per case. Each number counts the records of that case in the selected batch, with the filter named in its column heading, so it is a count and no single source record is linked. ' + EX_MODE[mode], searched: { types, ...(mode === 'v4' ? { to } : {}) } };
+  return null;
+}
+const explained = (id, fn) => async (params, ctx) => { const out = await fn(params, ctx); const mode = ctx && ctx.mode; if (!EX_MODE[mode]) return out;   // V3 / V5 keep their own sections
+  return { ...out, sections: out.sections.map(x => { if (x.kind !== 'table' || x.explain !== undefined) return x; const e = explainFor(id, mode, x.id, ctx); return e ? { ...x, explain: e } : x; }) }; };
+const withRefs = a => { const b = LINKED.has(a.id) ? { ...a, ...Object.fromEntries(['v1', 'v3', 'v4'].filter(f => a[f]).map(f => [f, linked(a[f])])) } : a; return { ...b, ...Object.fromEntries(['v1', 'v3', 'v4'].filter(f => b[f]).map(f => [f, explained(a.id, b[f])])) }; };
 
 function registerAll(engine) {
   if (!engine || typeof engine.register !== 'function') throw new Error('registerAll needs an engine with register()');

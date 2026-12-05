@@ -4,9 +4,12 @@ Written by `node scripts/drill-coverage.js --write` (IMPROVE_PLAN D01). Do not e
 
 Made-up rows from a stub pool; no database. V3 and V5 are left out: the drill route refuses them (task D11).
 
-Sections: 72 covered, 4 partial, 67 gap, 13 not exercised, 0 not run.
+Sections: 74 covered, 3 partial, 66 gap, 13 not exercised, 0 not run.
 
-A summary table with one row per case holds counts, so it stays without references until "how was this derived" (task D04).
+A summary table with one row per case holds counts, so it has no references; since task D04c it carries an `explain` (rule, what was searched) instead.
+
+`explain` today (V1, V2, V4): the overview of every per-case summary, care gaps (screenings, with codes searched), data quality (all tables), HbA1c and blood pressure detail tables.
+Still without `explain` (open): row-level explain, the other DM2 / HTN tables (treatment, screening, complications, metformin safety), and the what-changed / case-pathway event tables.
 
 | Analytic | Mode | Section | Status | Linked / items |
 |---|---|---|---|---|
@@ -88,7 +91,7 @@ A summary table with one row per case holds counts, so it stays without referenc
 | care-gaps | V4 | overview | gap | 0 / 1 |
 | care-gaps | V4 | screenings | covered | 2 / 2 |
 | case-pathway | V4 | overview | gap | 0 / 1 |
-| case-pathway | V4 | events | partial | 2 / 4 |
+| case-pathway | V4 | events | covered | 4 / 4 |
 | what-changed | V4 | overview | gap | 0 / 1 |
 | what-changed | V4 | problems | not exercised | 0 / 0 |
 | what-changed | V4 | drugs | not exercised | 0 / 0 |
@@ -132,7 +135,7 @@ A summary table with one row per case holds counts, so it stays without referenc
 | dm2-complications | V1 | detail | covered | 9 / 9 |
 | dm2-complications | V2 | overview | gap | 0 / 1 |
 | dm2-complications | V2 | detail | covered | 9 / 9 |
-| dm2-complications | V4 | overview | gap | 0 / 1 |
+| dm2-complications | V4 | overview | covered | 1 / 1 |
 | dm2-complications | V4 | detail | covered | 13 / 13 |
 | dm2-complications | V4 | detail-timeline-1 | covered | 5 / 5 |
 | htn-bp-control | V1 | overview | gap | 0 / 1 |

@@ -10,13 +10,15 @@ const dx = (id, code, first, o = {}) => ({ patient_id: id, code, code_system: nu
 const ob = (id, d, n = 1) => ({ patient_id: id, code: '4548-4', code_system: null, unit: '%', d, v: 7, n });
 const en = (id, cls, s, e = null, n = 1) => ({ patient_id: id, cls, s, e, n });
 
-function stub({ dxr = [], rxr = [], obr = [], enr = [], p = P } = {}) {
+function stub({ dxr = [], rxr = [], obr = [], enr = [], p = P, fdx = [], frx = [] } = {}) {
   const log = [];
   const client = { async query(sql, params) {
     log.push({ sql, params });
     if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
     if (/DISTINCT patient_id FROM p$/.test(sql)) return { rows: p.map(r => ({ patient_id: r.patient_id })) };
     if (/ FROM p ORDER BY patient_id$/.test(sql)) return { rows: p };
+    if (/ FROM dx WHERE onset_date IS NOT NULL/.test(sql)) return { rows: fdx };
+    if (/ FROM rx WHERE prescribed_date IS NOT NULL/.test(sql)) return { rows: frx };
     if (/ FROM dx GROUP BY/.test(sql)) return { rows: dxr };
     if (/ FROM rx GROUP BY/.test(sql)) return { rows: rxr };
     if (/ FROM ob GROUP BY/.test(sql)) return { rows: obr };
@@ -86,4 +88,16 @@ test('without as-of nothing is cut; queries are the existing scoped views and bi
   const q = s.log.filter(x => / FROM (dx|rx|ob|en) GROUP BY/.test(x.sql));
   assert.strictEqual(q.length, 4);
   for (const x of q) assert.ok(!/json_content|;/.test(x.sql));
+});
+
+// D03g: the first coded problem and drug events are linked to the first dated record, only when its date is the date shown.
+test('D03g: first problem and first drug events carry a reference to the first dated record', async () => {
+  const rx = (id, code, first) => ({ patient_id: id, code, n_asof: 1, n_undated: 0, n_after: 0, n_active: 0, n_ended: 0, first_date: first, last_date: first });
+  const r = await run(stub({ dxr: [dx('p1', '44054006', '2020-02-01')], rxr: [rx('p1', '860975', '2021-03-01')],
+    fdx: [{ patient_id: 'p1', id: 'c1', d: '2020-02-01' }], frx: [{ patient_id: 'p1', id: 'm1', d: '2020-09-09' }] }));
+  const ev = r.sections.find(s => s.id === 'events'), i = r.sections.indexOf(ev), drill = ev.drill || [];
+  assert.ok(i >= 0 && ev.rows.length === 2);
+  const at = label => ev.rows.findIndex(x => x[4] === label);
+  assert.deepStrictEqual(drill[at('First coded problem')], [{ resource: 'Condition', id: 'c1' }]);
+  assert.deepStrictEqual(drill[at('First coded drug prescribed')] || [], [], 'a record with another date is not linked');
 });
