@@ -1,16 +1,13 @@
 'use strict';
-// Checks for row G2a1: enrichment-propose.js prompt, reply check and one batch call. Model calls go to the F0 stub; no database, no network.
+// Checks for row G2a1: enrichment-propose.js prompt and reply check. Pure: no model, no database, no network.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createStub } = require('../llm-stub');
-const { createClient, LlmError } = require('../llm');
+const { LlmError } = require('../llm');
 const P = require('../enrichment-propose');
 
 const cand = (code, display, extra = {}) => ({ system: 'http://snomed.info/sct', code, display, score: 0.9, source: 'terminology', in_data: true, ...extra });
 const items = () => [{ text: 'sugar diabetes', candidates: [cand('44054006', 'Diabetes mellitus type 2'), cand('73211009', 'Diabetes mellitus')] }, { text: 'htn', candidates: [cand('38341003', 'Hypertensive disorder')] }, { text: 'zzz', candidates: [cand('1', 'One')] }];
 const reply = results => JSON.stringify({ results });
-const CFG = { apiKey: 'sk-test-12345678', model: 'vendor/model-x' };
-async function withStub(t) { const stub = await createStub(); t.after(() => stub.close()); return { stub, client: createClient({ fetchImpl: stub.fetch }) }; }
 const bad = (fn, code) => assert.throws(fn, e => e instanceof LlmError && (code === undefined || e.status === code), String(fn).slice(0, 80));
 
 test('buildMessages: rules in the system message, items as data; only item number, text, candidate code and display go out', () => {
@@ -55,23 +52,7 @@ test('cleanReply: fenced JSON and surrounding text are read; anything else is LL
   }
 });
 
-test('proposeBatch: one stub call carries only strings and candidate codes; rows follow the item order', async t => {
-  const { stub, client } = await withStub(t);
-  stub.queue(reply([{ i: 2, code: '1', assertion: 'confirmed', confidence: 0.6 }, { i: 0, code: '73211009', assertion: 'suspected', confidence: 0.8 }]));
-  const r = await P.proposeBatch({ client, cfg: CFG, domain: 'dx', items: items() });
-  assert.deepStrictEqual(r.rows.map(x => [x.text, x.outcome, x.code || null]), [['sugar diabetes', 'picked', '73211009'], ['htn', 'no_pick', null], ['zzz', 'picked', '1']]);
-  assert.strictEqual(stub.calls.length, 1); assert.ok(stub.calls[0].maxTokens > 0 && stub.calls[0].maxTokens <= 8000); assert.strictEqual(stub.calls[0].model, 'vendor/model-x');
-  const user = stub.calls[0].messages[1].content; assert.doesNotMatch(user, /score|source|in_data|snomed\.info/); assert.ok(!JSON.stringify(stub.calls[0]).includes('sk-test'));
-  assert.strictEqual(r.model, 'vendor/model-x');
-});
-
-test('proposeBatch: nothing is sent for bad input; client failures pass through safely; a bad reply is LLM_BAD_REPLY', async t => {
-  const { stub, client } = await withStub(t);
-  await assert.rejects(P.proposeBatch({ client, cfg: CFG, domain: 'dx', items: [{ text: 'x', candidates: [] }] }), e => e.status === 400);
-  await assert.rejects(P.proposeBatch({ client, cfg: CFG, domain: 'zz', items: items() }), e => e.status === 400);
-  await assert.rejects(P.proposeBatch({ cfg: CFG, domain: 'dx', items: items() }), e => e instanceof LlmError);
-  assert.strictEqual(stub.calls.length, 0);
-  stub.queue({ status: 500 }); await assert.rejects(P.proposeBatch({ client, cfg: CFG, domain: 'dx', items: items() }), e => e instanceof LlmError && e.status === 502 && !/sk-test/.test(e.message));
-  stub.queue('I cannot help with that'); await assert.rejects(P.proposeBatch({ client, cfg: CFG, domain: 'dx', items: items() }), e => e.code === 'LLM_BAD_REPLY');
-  await assert.rejects(P.proposeBatch({ client, cfg: { model: 'vendor/model-x' }, domain: 'dx', items: items() }), e => e.code === 'LLM_NO_KEY');
+test('the server no longer makes the model call: proposeBatch and proposeCodes are gone', () => {
+  assert.strictEqual(P.proposeBatch, undefined); assert.strictEqual(P.proposeCodes, undefined);
+  assert.strictEqual(typeof P.prepareProposals, 'function'); assert.strictEqual(typeof P.storeReply, 'function');
 });

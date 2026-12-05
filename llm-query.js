@@ -4,11 +4,7 @@
 //                                                         demo dictionary. NO patient data, no ids, no record text (CD-7, plan 7.2 "Query" tier).
 //   checkQuery(sql, mode)                              -> { ok: true, sql } | { ok: false, error }   the validator that enforces the mode rules.
 //   parseReply(text)                                   -> { title, explanation, sql }   throws LlmError LLM_BAD_REPLY (502) if the reply is not the JSON asked for.
-//   generateQuery({ client, cfg, question, mode, asOf?, repair?, maxTokens? })
-//                                                      -> { ok: true, title, explanation, sql, mode, model, usage } or { ok: false, error, reply, mode, model }
-//      One model call. A query that fails the validator is NOT thrown: it comes back with ok:false, the error and the model's reply, so F3b can make its one
-//      automatic repair (pass `repair: { reply, error }`). The reply text is for that repair only; it must not be logged.
-//   planQuery({ client, cfg, question, mode, asOf?, maxTokens? })  (F3b1) generateQuery plus at most ONE automatic repair; never returns the reply text.
+//   The model call is made by the browser (TASKS.md A5b); the server only builds the messages, validates the reply and runs the checked query.
 //   QUERY_ALIASES, VIEW_OPTIONS                        what F3b must give `buildScopedViews`: `{ aliases: QUERY_ALIASES, text: true }`. The query may start with
 //                                                         SELECT or WITH; F3b has to merge its own CTEs with the scoped-view WITH clause (F3a does not run anything).
 // Rules in the validator (all on the query text with string literals blanked out):
@@ -162,26 +158,7 @@ function parseReply(text) {
   return { title: clip(j.title, 80) || 'Custom query', explanation: clip(j.explanation, 500), sql: j.sql.trim() };
 }
 
-async function generateQuery({ client, cfg, question, mode, asOf, repair, maxTokens = 800 } = {}) {
-  if (!client || typeof client.chat !== 'function') throw bad('client is required', 500, 'LLM_BAD_QUERY');
-  const m = cleanMode(mode), messages = buildMessages(question, m, { asOf, repair });
-  const r = await client.chat(cfg, messages, { maxTokens });
-  const p = parseReply(r.text), c = checkQuery(p.sql, m);
-  if (!c.ok) return { ok: false, error: c.error, reply: r.text, mode: m, model: r.model };
-  return { ok: true, title: p.title, explanation: p.explanation, sql: c.sql, mode: m, model: r.model, usage: r.usage };
-}
-
-// Row F3b1: one question, at most TWO model calls. If the validator refuses the first query, ONE repair call carries the error back; no more.
-// -> { ok: true, title, explanation, sql, mode, model, repaired } | { ok: false, error, mode, repaired }   (the model's reply text is never returned)
-async function planQuery({ client, cfg, question, mode, asOf, maxTokens } = {}) {
-  const first = await generateQuery({ client, cfg, question, mode, asOf, maxTokens });
-  if (first.ok) return { ok: true, title: first.title, explanation: first.explanation, sql: first.sql, mode: first.mode, model: first.model, repaired: false };
-  const second = await generateQuery({ client, cfg, question, mode, asOf, maxTokens, repair: { reply: first.reply, error: first.error } });
-  if (second.ok) return { ok: true, title: second.title, explanation: second.explanation, sql: second.sql, mode: second.mode, model: second.model, repaired: true };
-  return { ok: false, error: second.error, mode: second.mode, repaired: true };
-}
-
-module.exports = { planQuery, MODES, MAX_Q, MAX_SQL, QUERY_ALIASES, VIEW_OPTIONS, COLUMNS, buildMessages, checkQuery, parseReply, generateQuery };
+module.exports = { MODES, MAX_Q, MAX_SQL, QUERY_ALIASES, VIEW_OPTIONS, COLUMNS, buildMessages, checkQuery, parseReply };
 
 module.exports.selftest = () => {
   const assert = require('assert'), ok = (s, m) => assert.ok(checkQuery(s, m).ok, `should pass in ${m}: ${s} -> ${JSON.stringify(checkQuery(s, m))}`), no = (s, m) => assert.ok(!checkQuery(s, m).ok, `should be refused in ${m}: ${s}`);

@@ -1,10 +1,8 @@
 'use strict';
-// Checks for row F7a1: llm-recommend.js (concept cleaning, prompt, reply check, one model call with the F0 stub). No case data, no database.
+// Checks for row F7a1: llm-recommend.js (concept cleaning, prompt, reply check, no model call). No case data, no database.
 const test = require('node:test');
 const assert = require('node:assert');
 const R = require('../llm-recommend');
-const { createStub } = require('../llm-stub');
-const { createClient } = require('../llm');
 
 const CATALOG = [
   { key: 'diabetes', title: 'Diabetes review', appliesWhen: { conditions: ['diabetes', 't2dm'], minData: ['problems'] }, steps: [{ analytic: 'case-snapshot' }, { analytic: 'lab-trends' }, { analytic: 'lab-trends' }], narrative: 'SECRET-NARRATIVE' },
@@ -12,7 +10,6 @@ const CATALOG = [
   { key: 'generic', title: 'Generic review', steps: [] },
   { key: 'ckd', title: 'CKD review', steps: [{ analytic: 'case-snapshot' }] }
 ];
-const CFG = { apiKey: 'sk-test-12345678', model: 'vendor/model-x' };
 const reply = (...keys) => JSON.stringify({ recommendations: keys.map(key => ({ key, reason: 'Fits.' })) });
 
 test('cleanConcepts trims, collapses spaces, drops repeats and refuses identifiers and bad shapes', () => {
@@ -50,15 +47,8 @@ test('parseReply throws LLM_BAD_REPLY 502 on an unreadable reply and never echoe
   }
 });
 
-test('recommend makes one model call with the stub and returns keys, mode and model; bad input makes no call', async t => {
-  const stub = await createStub(); t.after(() => stub.close());
-  const client = createClient({ fetchImpl: stub.fetch });
-  await assert.rejects(R.recommend({ client, cfg: CFG, concepts: [], catalog: CATALOG, mode: 'v2' }), e => e.status === 400);
-  await assert.rejects(R.recommend({ client, cfg: CFG, concepts: ['a'], catalog: CATALOG, mode: 'v3' }), e => e.status === 400);
-  assert.strictEqual(stub.calls.length, 0);
-  stub.queue(reply('generic', 'nope'));
-  const r = await R.recommend({ client, cfg: CFG, concepts: ['diabetes'], catalog: CATALOG, mode: 'v1' });
-  assert.deepStrictEqual([r.recommendations.map(x => x.key), r.mode, r.model, r.notes.length], [['generic'], 'v1', 'vendor/model-x', 1]);
-  assert.strictEqual(stub.calls.length, 1); assert.ok(stub.calls[0].maxTokens > 0);
-  stub.queue('free text'); await assert.rejects(R.recommend({ client, cfg: CFG, concepts: ['diabetes'], catalog: CATALOG, mode: 'v2' }), e => e.code === 'LLM_BAD_REPLY');
+test('the server no longer makes the model call: recommend is gone, and bad input is refused before anything is released', () => {
+  assert.strictEqual(R.recommend, undefined);
+  assert.throws(() => R.buildMessages({ concepts: ['a'], mode: 'v3', catalog: CATALOG }), e => e.status === 400);
+  assert.throws(() => R.cleanConcepts([]), e => e.status === 400);
 });

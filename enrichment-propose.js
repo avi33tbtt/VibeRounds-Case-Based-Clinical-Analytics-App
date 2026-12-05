@@ -96,6 +96,7 @@ const guarded = async fn => { try { return await fn(); } catch (e) { if (e insta
 async function prepareProposals({ pool, domain, strings, lookup, batch = BATCH } = {}) {
   if (!pool || typeof pool.query !== 'function') throw new EngineError(500, 'INTERNAL', 'prepareProposals needs a pool.');
   checkDomain(domain);
+  if (!Number.isInteger(batch) || batch < 1 || batch > BATCH) throw bad(`batch must be 1 to ${BATCH}.`);
   if (!Array.isArray(strings) || !strings.length || strings.length > MAX_STRINGS) throw bad(`strings must be a list of 1 to ${MAX_STRINGS} texts.`);
   const keys = [], seen = new Set(); let unusable = 0;
   for (const x of strings) {
