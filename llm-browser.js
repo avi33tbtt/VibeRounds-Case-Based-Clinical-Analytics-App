@@ -12,6 +12,7 @@
     openai: { label: 'OpenAI-compatible', endpoint: 'https://api.openai.com/v1', needsKey: true },
     ollama: { label: 'Local Ollama', endpoint: 'http://localhost:11434/v1', needsKey: false }
   });
+  const TEST_TOKENS = 512;   // reasoning models spend tokens before the first word, so a tiny limit gives an empty reply
   const MODEL_RE = /^[A-Za-z0-9._:/-]{1,100}$/, KEY_RE = /^[\x21-\x7e]{8,500}$/, LOCAL = ['localhost', '127.0.0.1', '[::1]'];
   const HTTP_MSG = { 401: 'Unauthorized: the endpoint rejected the API key', 402: 'Payment required: the account has no credits for this model', 403: 'Forbidden: the API key is not allowed to use this model (a local server may also be refusing this page\'s origin)', 404: 'Not found: check the endpoint and the model name', 408: 'The endpoint timed out', 429: 'Rate limited: try again in a minute' };
   class LlmBrowserError extends Error { constructor(message, code) { super(message); this.name = 'LlmBrowserError'; this.code = code; } }
@@ -63,7 +64,10 @@
         if (!r.ok) throw fail(HTTP_MSG[r.status] || 'The endpoint returned HTTP ' + Number(r.status), 'LLM_HTTP');
         let j = null; try { j = await r.json(); } catch { /* below */ }
         if (j && j.error) throw fail('The endpoint reported an error: check the model name and your account', 'LLM_UPSTREAM');
-        const text = j && Array.isArray(j.choices) && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : undefined;
+        const choice = j && Array.isArray(j.choices) ? j.choices[0] : null;
+        let text = choice && choice.message ? choice.message.content : undefined;
+        if (Array.isArray(text)) { const parts = text.filter(p => p && p.type === 'text' && typeof p.text === 'string'); text = parts.length ? parts.map(p => p.text).join('') : null; }   // some endpoints answer in parts
+        if ((typeof text !== 'string' || !text.trim()) && choice && choice.finish_reason === 'length') throw fail('The model reached the token limit before writing an answer (common with reasoning models): try another model', 'LLM_CUT_OFF');
         if (typeof text !== 'string') throw fail('The reply had no completion', 'LLM_BAD_REPLY');
         const u = j.usage && typeof j.usage === 'object' ? j.usage : {};
         return { text, model: typeof j.model === 'string' ? j.model : s.model, usage: { promptTokens: Number.isInteger(u.prompt_tokens) ? u.prompt_tokens : null, completionTokens: Number.isInteger(u.completion_tokens) ? u.completion_tokens : null } };
@@ -75,8 +79,10 @@
     }
     async function test() {
       const t0 = Date.now(), model = read().model;
-      try { await chat([{ role: 'user', content: 'Reply OK' }], { maxTokens: 5, timeoutMs: 15000 }); return { ok: true, ms: Date.now() - t0, model }; }
-      catch (err) { return { ok: false, ms: Date.now() - t0, model, error: err instanceof LlmBrowserError ? err.message : 'The test failed' }; }
+      try { await chat([{ role: 'user', content: 'Reply OK' }], { maxTokens: TEST_TOKENS, timeoutMs: 30000 }); return { ok: true, ms: Date.now() - t0, model }; }
+      catch (err) {
+        if (err instanceof LlmBrowserError && err.code === 'LLM_CUT_OFF') return { ok: true, ms: Date.now() - t0, model };   // the endpoint, key and model all answered
+        return { ok: false, ms: Date.now() - t0, model, error: err instanceof LlmBrowserError ? err.message : 'The test failed' }; }
     }
     return { settings, save, clear, isConfigured: () => configured(read()), chat, test };
   }

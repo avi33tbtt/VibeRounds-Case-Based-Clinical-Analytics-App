@@ -47,3 +47,15 @@ test('works in memory when storage throws', () => {
   const no = () => { throw new Error('blocked'); }, c = create({ storage: { getItem: no, setItem: no, removeItem: no } });
   assert.strictEqual(c.save({ model: 'v/m', apiKey: KEY }).persisted, false); assert.strictEqual(c.isConfigured(), true);
 });
+
+test('reasoning models: test() leaves room to answer, a cut-off reply still proves the connection, chat() says why', async () => {
+  let sent; const cut = { choices: [{ finish_reason: 'length', message: { content: null } }] };
+  const c = create({ storage: mem(), fetchImpl: async (u, o) => { sent = JSON.parse(o.body); return ok(cut)(); } }); c.save({ model: 'v/m', apiKey: KEY });
+  assert.strictEqual((await c.test()).ok, true); assert.ok(sent.max_tokens >= 256);
+  await assert.rejects(c.chat([{ role: 'user', content: 'hi' }]), /token limit/);
+});
+
+test('a reply in text parts is joined', async () => {
+  const c = create({ storage: mem(), fetchImpl: ok({ choices: [{ message: { content: [{ type: 'text', text: 'O' }, { type: 'text', text: 'K' }] } }] }) }); c.save({ model: 'v/m', apiKey: KEY });
+  assert.strictEqual((await c.chat([{ role: 'user', content: 'hi' }])).text, 'OK');
+});
