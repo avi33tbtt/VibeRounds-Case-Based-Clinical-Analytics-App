@@ -92,6 +92,21 @@ function markSources(sections, appendix) {
     for (const [why, rows] of none) unlinked.push(`${s.title}: No source record linked for row(s) ${ranges(rows)}: ${why}.`);
   }
   appendix.unlinked = unlinked;
+  appendix.without = withoutMarkers(sections);
+}
+// D12d: the export says which sections have no source markers at all, and how many marks of a chart or timeline have none.
+function withoutMarkers(sections) {
+  const none = [], some = [], KIND = { table: 'table', series: 'chart', timeline: 'timeline' };
+  for (const s of sections) {
+    if (!KIND[s.kind]) continue;
+    const groups = s.kind === 'series' ? s.series : s.lanes, key = s.kind === 'series' ? 'points' : 'events';
+    const items = s.kind === 'table' ? s.marks : [].concat(groups || []).flatMap(g => (g && Array.isArray(g[key]) ? g[key] : [])).map(x => x && x.marks);
+    if (!items.length) continue;
+    const bare = items.filter(m => !m || !m.length).length;
+    if (bare === items.length) none.push(`${s.title} (${KIND[s.kind]})`);
+    else if (bare && s.kind !== 'table') some.push(`${s.title}: ${bare} of ${items.length} ${s.kind === 'series' ? 'point(s)' : 'event(s)'} have no source marker.`);
+  }
+  return [...(none.length ? [`Sections with no source markers: ${none.join('; ')}.`] : []), ...some];
 }
 
 function assembleReport(result, { template, appendix } = {}) {
@@ -183,7 +198,7 @@ function appendixHtml(a) {
   const source = appendixTable([...a.cols, ...keys.map(k => heads[k])], a.rows.map((r, i) => [...r, ...keys.map(k => a.info[i][k])]), 0);
   const added = a.enriched ? `<h3>${esc(a.enriched.title)}</h3>${appendixTable(a.enriched.cols, a.enriched.rows, a.rows.length)}` : '';
   const rules = a.rules ? `<h3>How the values were derived</h3><ul>${a.rules.map(x => `<li><strong>${esc(x.section)}</strong>: ${esc(ruleText(x))}</li>`).join('')}</ul>` : '';
-  return `<section><h2>Appendix: source records</h2><p class="warn">${esc(a.warning)}</p>${source}${added}${rules}${[...(a.unlinked || []), ...a.notes].map(n => `<p class="note">${esc(n)}</p>`).join('')}</section>`;
+  return `<section><h2>Appendix: source records</h2><p class="warn">${esc(a.warning)}</p>${source}${added}${rules}${[...(a.without || []), ...(a.unlinked || []), ...a.notes].map(n => `<p class="note">${esc(n)}</p>`).join('')}</section>`;
 }
 
 function toHtml(report) {

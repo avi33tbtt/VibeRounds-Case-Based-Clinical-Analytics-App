@@ -3157,7 +3157,7 @@ var uiBusy = (function () {
       for (const g of s.lanes || []) for (const e of g.events || []) take(e.ref, seen);
     }
     if (!seen.size && !used.size) throw new Error('This result has no source references. Untick the source records box to download.');
-    const notes = new Set();
+    const notes = new Set(), limits = [];   // D12d: what the limits leave out is said first, so the note cap can never drop it
     // D12c: source rows of a V3 / V5 result are read through the V2 / V4 drill; enriched values through the enriched drill (D11b).
     async function readAll(map, drillMode, enriched) {
       const refs = [...map.values()], rows = [], info = []; let cols = null, hasInfo = false;
@@ -3172,14 +3172,15 @@ var uiBusy = (function () {
         for (const n of d.notes || []) notes.add(n);
       }
       const what = enriched ? 'enriched ' : '';
-      if (refs.length > REFS_MAX) notes.add(`Only the first ${REFS_MAX} of ${refs.length} ${what}references were read.`);
-      if (rows.length > REFS_MAX) notes.add(`Only the first ${REFS_MAX} ${what}rows are listed.`);
+      if (refs.length > REFS_MAX) limits.push(`${refs.length - REFS_MAX} of ${refs.length} ${what}references were left out: the appendix reads at most ${REFS_MAX}.`);
+      if (rows.length > REFS_MAX) limits.push(`${rows.length - REFS_MAX} ${what}row(s) were left out: the appendix lists at most ${REFS_MAX}.`);
       return { cols: cols || ['Case', 'Record type', 'Record id'], rows: rows.slice(0, REFS_MAX), info: hasInfo ? info.slice(0, REFS_MAX) : undefined };
     }
     const source = await readAll(seen, enrichedMode ? (mode === 'v3' ? 'v2' : 'v4') : mode, false);
     const added = used.size ? await readAll(used, mode, true) : null;
-    return { cols: source.cols, rows: source.rows, info: source.info, enriched: added ? { cols: added.cols, rows: added.rows } : undefined, notes: [...notes].slice(0, 50) };
+    return { cols: source.cols, rows: source.rows, info: source.info, enriched: added ? { cols: added.cols, rows: added.rows } : undefined, notes: capNotes([...limits, ...notes]) };
   }
+  const capNotes = list => (list.length <= 50 ? list : [...list.slice(0, 49), `${list.length - 49} more note(s) were left out: the appendix holds at most 50.`]);
   async function download(fmt) {
     if (!rp.report || !rp.result) return;
     const t = rp.token, result = rp.result, box = $('repSrc'), withSrc = !!(box && box.checked);
@@ -3190,7 +3191,8 @@ var uiBusy = (function () {
       if (t !== rp.token) return;
       const url = URL.createObjectURL(new Blob([text], { type: fmt === 'html' ? 'text/html' : 'application/json' }));
       const a = document.createElement('a'); a.href = url; a.download = 'case-report-' + String(rp.result.runId).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) + '.' + fmt; a.click(); URL.revokeObjectURL(url);
-      say('Downloaded the report as ' + fmt.toUpperCase() + (withSrc ? ' with source records (case-level data).' : '.'));
+      const left = appendix ? appendix.notes.filter(n => / left out: the appendix /.test(n)) : [];
+      say('Downloaded the report as ' + fmt.toUpperCase() + (withSrc ? ' with source records (case-level data).' : '.') + (left.length ? ' ' + left.join(' ') : ''));
     } catch (e) { say(e.message, true); }
   }
   document.addEventListener('DOMContentLoaded', () => {
