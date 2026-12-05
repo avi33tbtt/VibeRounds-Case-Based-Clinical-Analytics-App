@@ -303,14 +303,18 @@ var uiBusy = (function () {
   <table id="connTable" class="tbl"><thead><tr><th align="left">Resource</th><th align="right">Records</th></tr></thead><tbody></tbody></table>
   </div>
   <details class="card fold">
-  <summary class="bkh">AI settings (OpenRouter)</summary>
-  <p class="muted">Admin only. Saved on the server; a value saved here is used instead of the one in .env. Leave a field empty to keep its current value. Whether case data may be sent at all is set on the server (LLM_CASE_DATA_ENABLED), not here.</p>
+  <summary class="bkh">AI settings (this browser)</summary>
+  <p class="muted">Saved in this browser only (local storage); the server never receives your key. AI calls go from this browser straight to the endpoint you choose. Do not save a key on a shared computer. Whether case data may be prepared at all is set on the server (LLM_CASE_DATA_ENABLED), not here.</p>
   <p id="aiSetNow" class="muted">Loading...</p>
   <div class="exrow">
-    <label>API key <input id="aiSetKey" type="password" autocomplete="new-password" maxlength="500" spellcheck="false"></label>
-    <label>Model slug <input id="aiSetModel" type="text" maxlength="100" placeholder="provider/model-name" spellcheck="false"></label>
+    <label>Preset <select id="aiSetPreset"><option value="openrouter">OpenRouter</option><option value="openai">OpenAI-compatible</option><option value="ollama">Local Ollama</option></select></label>
+    <label>Endpoint <input id="aiSetUrl" type="url" maxlength="300" spellcheck="false"></label>
   </div>
-  <div class="exrow"><button id="aiSetSave" type="button">Save AI settings</button><button id="aiSetTest" type="button">Test saved settings</button></div>
+  <div class="exrow">
+    <label>API key <input id="aiSetKey" type="password" autocomplete="new-password" maxlength="500" spellcheck="false"></label>
+    <label>Model <input id="aiSetModel" type="text" maxlength="100" placeholder="provider/model-name" spellcheck="false"></label>
+  </div>
+  <div class="exrow"><button id="aiSetSave" type="button">Save in this browser</button><button id="aiSetTest" type="button">Test saved settings</button><button id="aiSetClear" type="button">Clear</button></div>
   <p id="aiSetMsg" class="muted" role="status"></p>
   </details>
 </section>
@@ -357,42 +361,38 @@ var uiBusy = (function () {
   });
 })();
 </script>
+<script id="llm-browser" src="/llm-browser.js"></script>
 <script>
-  // AI settings (row F8b): GET/POST /api/llm/settings and POST /api/llm/test, admin only. The key is write-only: the server returns at most its last 4
-  // characters, and the field is cleared as soon as it is sent. Text only. Nothing is stored in the browser.
+  // AI settings (TASKS.md A3): the browser's own LLM settings (llm-browser.js). Nothing here calls the app server. The key field is cleared on save and
+  // only the last 4 characters of the saved key are ever shown. Text only.
 (function () {
   let busy = false;
   const say = (t, bad, good) => { const m = $('aiSetMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
-  const from = s => (s === 'saved' ? 'saved here' : s === 'env' ? 'from .env' : 'not set');
-  function show(j) {
-    $('aiSetNow').textContent = `API key: ${j.hasKey ? (j.keyLast4 ? 'ends in ' + j.keyLast4 : 'set') : 'none'} (${from(j.keySource)}). Model: ${j.model || 'none'} (${from(j.modelSource)}).`;
+  function show() {
+    const s = LLMBrowser.settings();
+    $('aiSetPreset').value = s.preset; $('aiSetUrl').value = s.endpoint; $('aiSetModel').value = s.model;
+    $('aiSetNow').textContent = `API key: ${s.hasKey ? (s.keyLast4 ? 'ends in ' + s.keyLast4 : 'set') : 'none'}. Model: ${s.model || 'none'}.`;
   }
-  async function load() {
-    try { show(await api('/api/llm/settings')); }
-    catch (e) { $('aiSetNow').textContent = e.status === 403 ? 'Only an admin can see or change the AI settings.' : e.message; }
+  function save() {
+    if (busy) return;
+    try {
+      const r = LLMBrowser.save({ preset: $('aiSetPreset').value, endpoint: $('aiSetUrl').value, model: $('aiSetModel').value, apiKey: $('aiSetKey').value });
+      $('aiSetKey').value = ''; show();
+      say(r.keyDropped ? 'Saved. The endpoint changed, so the old key was removed: enter the key for this endpoint.' : r.persisted ? 'Saved in this browser.' : 'This browser refused storage: the settings last until the page is closed.', r.keyDropped, !r.keyDropped && r.persisted);
+    } catch (e) { say(e.message, true); }
   }
-  async function guard(fn) {
-    if (busy) return; busy = true; $('aiSetSave').disabled = $('aiSetTest').disabled = true;
-    try { await fn(); } catch (e) { say(e.message, true); }
-    finally { busy = false; $('aiSetSave').disabled = $('aiSetTest').disabled = false; }
+  function clear() { if (busy) return; LLMBrowser.clear(); $('aiSetKey').value = ''; show(); say('Cleared: no key or model is kept in this browser.', false, true); }
+  async function check() {
+    if (busy) return; busy = true; const lock = v => { for (const id of ['aiSetSave', 'aiSetTest', 'aiSetClear']) $(id).disabled = v; }; lock(true); say('Testing...');
+    try { const j = await LLMBrowser.test(); say(j.ok ? `The model ${j.model} answered in ${j.ms} ms.` : `Test failed: ${j.error}`, !j.ok, j.ok); }
+    finally { busy = false; lock(false); }
   }
-  const save = () => guard(async () => {
-    const apiKey = $('aiSetKey').value.trim(), model = $('aiSetModel').value.trim(), body = {};
-    if (apiKey) body.apiKey = apiKey;
-    if (model) body.model = model;
-    if (!apiKey && !model) { say('Enter a model slug, an API key, or both.', true); return; }
-    $('aiSetKey').value = ''; say('Saving...');
-    show(await api('/api/llm/settings', { method: 'POST', body })); $('aiSetModel').value = ''; say('Saved.', false, true);
-  });
-  const check = () => guard(async () => {
-    say('Testing...');
-    const j = await api('/api/llm/test', { method: 'POST', body: {} });
-    say(j.ok ? `The model ${j.model} answered in ${j.ms} ms.` : `Test failed: ${j.error}`, !j.ok, j.ok);
-  });
+  const preset = () => { const p = LLMBrowser.PRESETS[$('aiSetPreset').value]; if (p) $('aiSetUrl').value = p.endpoint; };
   document.addEventListener('DOMContentLoaded', () => {
-    $('aiSetSave').addEventListener('click', save); $('aiSetTest').addEventListener('click', check);
-    document.querySelector('#tabBar [data-tab="connect"]').addEventListener('click', load);
-    return load();
+    $('aiSetSave').addEventListener('click', save); $('aiSetTest').addEventListener('click', check); $('aiSetClear').addEventListener('click', clear);
+    $('aiSetPreset').addEventListener('change', preset);
+    document.querySelector('#tabBar [data-tab="connect"]').addEventListener('click', show);
+    show();
   });
 })();
 </script>
@@ -1789,7 +1789,7 @@ var uiBusy = (function () {
     const tb = $('tpAi'); if (tb) tb.hidden = !on;   // the AI template suggestions in the Templates panel (row F7a3)
     if (!st) { disc.hidden = true; return; }
     if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
-    if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' for this session.' + (st.configured ? '' : ' No AI model is set up yet.')); return; }
+    if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' for this session.' + (typeof LLMBrowser === 'undefined' || LLMBrowser.isConfigured() ? '' : ' No AI model is set up yet (Connect tab).')); return; }
     disc.hidden = false; $('llmVer').textContent = st.disclaimerVersion || DISC;
     accept.disabled = !tick.checked;
     say('Read the disclaimer and tick the box to use the AI features in this session.');

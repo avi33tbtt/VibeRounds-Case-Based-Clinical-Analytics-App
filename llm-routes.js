@@ -1,7 +1,7 @@
 'use strict';
 // LLM consent API (tracker row F2a1): status, consent, and the gate every case-data LLM route must pass. Not mounted yet (row F2a2).
-//   GET  /api/llm/status    { success, caseDataEnabled, disclaimerVersion, consented, configured }
-//                           consented = this user accepted THIS disclaimer version in THIS session; configured = a key and a model exist (never the key itself).
+//   GET  /api/llm/status    { success, caseDataEnabled, disclaimerVersion, consented }   (no key or model: those live in the browser)
+//                           consented = this user accepted THIS disclaimer version in THIS session.
 //   POST /api/llm/consent   body { attested: true, version: "DISC-1" } -> status. attested must be exactly true; another version is 409; the master switch off is 403.
 //   requireCaseData({ pool, env })   express middleware for every case-data route: 403 LLM_DISABLED (switch off), then 403 LLM_NO_CONSENT. Fails closed:
 //                           a database error answers 500, never "allowed". The model is never called here.
@@ -11,18 +11,14 @@
 //                           behind requireCaseData. Builds the de-identified payload and keeps it in the preview store (app.locals.llmPreviewStore); sends NOTHING.
 //                           Reply { success, previewId, feature, mode, alias, payload, bytes, payloadHash, categories, counts, notes, cases: 1 }.
 //                           loadCase(req, caseKey) -> case record (Explorer shape) or null (404). Not mounted yet (row F2c3).
-//   POST /api/llm/query/plan     (row F3b3) body { question, mode: "v1"|"v2"|"v4", asOf? } behind requireCaseData. Query tier: only the question, the mode and the
-//                           view and column names leave the server (llm-query.js); no patient data is read and nothing is run. At most two model calls (one repair).
-//                           Reply { success, title, explanation, sql, mode, model, repaired }; a query still refused after the repair is 422 LLM_QUERY_REFUSED
-//                           with the reason only. `client` is the llm.js client (tests give one that can only reach the stub).
+//   POST /api/llm/query/plan     (TASKS.md A4b) body { question, mode, asOf? } behind requireCaseData -> { messages, maxTokens, mode }. No model call, no patient data.
+//   POST /api/llm/query/check    body { question, mode, asOf?, reply, repaired? } -> the checked SQL, or one set of repair messages, or 422 LLM_QUERY_REFUSED.
 //   POST /api/llm/query/run      (row F3b4) body { cases: ["batch:x/p1", ...], mode, sql } behind requireCaseData (fails closed). The SQL (usually edited by the
 //                           person) is re-checked and run by query-runner.js on the read-only pool; nothing is sent to a model. Cases: the same basket rules as
 //                           /api/case-analytics/run, and every patient must exist (404). Reply { success, result, rowCount, truncated }; audited as llm.query_run.
-//   POST /api/llm/case/ask       (row F4b1; with the preview route) body { previewId, question } behind requireCaseData. Sends exactly the previewed `case-ask`
-//                           payload plus the question (llm-send.js), checks the cited evidence (llm-evidence.js) and replies { success, findings, counts, notes,
-//                           egress, preview }. The model's raw text is never returned. If the reply cannot be read after sending: error with sent: true and egress.
-//   POST /api/llm/case/summary   (row F4c1) body { previewId } behind requireCaseData. The same as ask for a `case-summary` preview, with fixed instructions;
-//                           no text from the caller is sent.
+//   POST /api/llm/case/ask       (TASKS.md A4a) body { previewId, question, model? } behind requireCaseData -> { ticket, messages, maxTokens, egress, preview };
+//   POST /api/llm/case/summary   body { previewId, model? }: the same with fixed instructions. The browser sends the messages to its own LLM (llm-prepare.js; audited on release).
+//   POST /api/llm/case/check     body { ticket, reply } -> { findings, counts, notes, egress, preview } (llm-evidence.js). Unreadable reply: 422, the ticket stays.
 //   Insights on a result (row F5a). Preview: POST /api/llm/case/preview with { feature: "insights", result, mode, dateShift? } and no `case`: `result` is the Result
 //   on screen (same mode); only its tables are kept, case ids become CASE-n, rows are capped (llm.js). Table cells must be plain values. Send:
 //   POST /api/llm/insights  body { previewId } behind requireCaseData: an `insights` preview only, fixed instructions, same reply as ask.
@@ -53,7 +49,8 @@
 
 const crypto = require('crypto');
 const { caseDataEnabled, getConfig, publicView, cleanSave, saveSettings, buildPayload, createClient } = require('./llm');
-const { planQuery } = require('./llm-query');
+const { buildMessages: queryMessages, parseReply: parseQuery, checkQuery } = require('./llm-query');
+const { release, createTicketStore } = require('./llm-prepare');
 const { recommend } = require('./llm-recommend');
 const { proposeCodes } = require('./enrichment-propose');
 const { EVIDENCE_FORMAT, verifyFindings } = require('./llm-evidence');
@@ -93,7 +90,7 @@ function requireCaseData({ pool, env = process.env } = {}) {
 }
 
 const PREVIEW_FEATURES = ['case-summary', 'case-ask'], RESULT_FEATURES = ['insights', 'next-steps', 'explorer'], PREVIEW_MODES = ['v1', 'v2', 'v4'];
-const MAX_ASK = 600;
+const MAX_ASK = 600, MAX_REPLY = 60000, QUERY_TOKENS = 800;
 const reminder = (round, max) => `Round ${round} of ${max}: nothing has been sent. Sending this round sends the data shown in its preview to an external AI service, under the disclaimer you accepted. Preview and check every round.`;
 const INSIGHT_INSTRUCTIONS = 'You explain the result tables of one analytics run on de-identified case data to a clinical analyst. Give short findings about what the tables show, using only those tables. Say what cannot be read from them. Rows may have been cut off. Do not diagnose or recommend treatment. ' + EVIDENCE_FORMAT;
 // A table cell that is an object or list would skip the id aliasing in llm.js, so such a result is not prepared.
@@ -104,8 +101,7 @@ const ASK_INSTRUCTIONS = 'You help a clinical analyst look at one de-identified 
 function register(app, { pool, env = process.env, loadCase, store, client = createClient() } = {}) {
   const logErr = (m, err) => { const l = app.locals && app.locals.logger || console; if (l.error) l.error(m, err.message); };
   async function status(req) {
-    const cfg = await getConfig(pool, env).catch(() => ({ apiKey: '', model: '' }));
-    return { success: true, caseDataEnabled: caseDataEnabled(env), disclaimerVersion: DISCLAIMER_VERSION, consented: await hasConsent(pool, req), configured: !!(cfg.apiKey && cfg.model) };
+    return { success: true, caseDataEnabled: caseDataEnabled(env), disclaimerVersion: DISCLAIMER_VERSION, consented: await hasConsent(pool, req) };
   }
   app.get('/api/llm/status', async (req, res) => {
     try { res.set('Cache-Control', 'no-store'); res.json(await status(req)); } catch (err) { logErr('LLM status failed:', err); res.status(500).json({ success: false, error: 'The AI status could not be read.' }); }
@@ -140,20 +136,29 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
       res.status(500).json({ success: false, error: err.code === '42P01' ? 'llm_consent table is missing: run Initialize Schema first' : 'The consent could not be saved.' });
     }
   });
-  app.post('/api/llm/query/plan', requireCaseData({ pool, env }), async (req, res) => {
+  // Query planning for a browser-side model (TASKS.md A4b). Nothing here calls a model or reads patient data.
+  //   plan  { question, mode, asOf? } -> { messages, maxTokens, mode }
+  //   check { question, mode, asOf?, reply, repaired? } -> ok: true with the checked SQL; or, the first time, ok: false with the repair messages; a refused repair is 422.
+  const queryRoute = (path, act) => app.post(path, requireCaseData({ pool, env }), (req, res) => {
     const b = req.body, no = (code, c, error, extra) => res.status(code).json({ success: false, code: c, error, ...extra });
     if (!b || typeof b !== 'object' || Array.isArray(b)) return no(400, 'BAD_REQUEST', 'Request body must be a JSON object.');
-    try {
-      const cfg = await getConfig(pool, env);
-      const r = await planQuery({ client, cfg, question: b.question, mode: b.mode, asOf: b.asOf });
-      res.set('Cache-Control', 'no-store');
-      if (!r.ok) return no(422, 'LLM_QUERY_REFUSED', r.error, { mode: r.mode, repaired: r.repaired });
-      res.json({ success: true, title: r.title, explanation: r.explanation, sql: r.sql, mode: r.mode, model: r.model, repaired: r.repaired });
-    } catch (err) {
+    try { res.set('Cache-Control', 'no-store'); act(b, res, no); }
+    catch (err) {
       if (err && err.name === 'LlmError') return no(err.status, err.code, err.message);
-      logErr('LLM query plan failed:', err || {});
+      logErr('LLM query planning failed:', err || {});
       no(500, 'PLAN_FAILED', 'The query could not be planned.');
     }
+  });
+  const modeOf = b => String(b.mode).toLowerCase();
+  queryRoute('/api/llm/query/plan', (b, res) => { const messages = queryMessages(b.question, b.mode, { asOf: b.asOf }); res.json({ success: true, messages, maxTokens: QUERY_TOKENS, mode: modeOf(b) }); });
+  queryRoute('/api/llm/query/check', (b, res, no) => {
+    if (typeof b.reply !== 'string' || b.reply.length > MAX_REPLY) return no(400, 'BAD_REQUEST', `reply must be text of at most ${MAX_REPLY} characters.`);
+    if (b.repaired !== undefined && typeof b.repaired !== 'boolean') return no(400, 'BAD_REQUEST', 'repaired must be true or false.');
+    queryMessages(b.question, b.mode, { asOf: b.asOf });   // the same input checks as plan
+    const p = parseQuery(b.reply), c = checkQuery(p.sql, b.mode), mode = modeOf(b), repaired = b.repaired === true;
+    if (c.ok) return res.json({ success: true, ok: true, title: p.title, explanation: p.explanation, sql: c.sql, mode, repaired });
+    if (repaired) return no(422, 'LLM_QUERY_REFUSED', c.error, { mode, repaired });
+    res.json({ success: true, ok: false, error: c.error, mode, messages: queryMessages(b.question, b.mode, { asOf: b.asOf, repair: { reply: b.reply, error: c.error } }), maxTokens: QUERY_TOKENS });
   });
   // Template recommender (row F7a2), query tier: only the typed concepts and the template catalog (starters plus the caller's saved templates, as `user:<key>`) go to the model.
   // Row G2a3: AI code proposals for record text. Only the strings and their candidate codes go out (never case ids, dates or values); proposals are stored as `proposed`.
@@ -234,8 +239,43 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
         res.status(500).json({ success: false, code: failCode, error: failText, ...extra });
       }
     });
-    sendRoute({ path: '/api/llm/case/ask', feature: 'case-ask', instructions: ASK_INSTRUCTIONS, ask: true, failCode: 'ASK_FAILED', failText: 'The question could not be answered.' });
-    sendRoute({ path: '/api/llm/case/summary', feature: 'case-summary', instructions: SUMMARY_INSTRUCTIONS, ask: false, failCode: 'SUMMARY_FAILED', failText: 'The summary could not be made.' });
+    // Ask and summary for a browser-side model (TASKS.md A4a): release the messages for a held preview, then check the reply the browser posts back.
+    const tickets = createTicketStore(), who = req => ({ userId: userIdOf(req), sessionHash: sessionHash(req) });
+    const releaseRoute = ({ path, feature, instructions, ask }) => app.post(path, requireCaseData({ pool, env }), (req, res) => {
+      const b = req.body;
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return refuse(res, 400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+      if (typeof b.previewId !== 'string' || !/^[0-9a-f]{32}$/.test(b.previewId)) return refuse(res, 400, 'BAD_REQUEST', 'previewId is required: preview what will be sent first.');
+      let question;
+      if (ask) {
+        question = typeof b.question === 'string' ? b.question.replace(/\s+/g, ' ').trim() : '';
+        if (question.length < 5 || question.length > MAX_ASK) return refuse(res, 400, 'BAD_REQUEST', `Write your question in 5 to ${MAX_ASK} characters.`);
+      }
+      try {
+        const out = release({ previews, tickets, audit: req.app.locals.audit, req, owner: who(req), disclaimerVersion: DISCLAIMER_VERSION, previewId: b.previewId, feature, instructions, question, model: b.model });
+        res.set('Cache-Control', 'no-store'); res.json({ success: true, ...out });
+      } catch (err) {
+        if (err && err.name === 'LlmError') return refuse(res, err.status, err.code, err.message);
+        logErr(`LLM ${feature} release failed:`, err || {}); refuse(res, 500, 'PREPARE_FAILED', 'The request could not be prepared.');
+      }
+    });
+    releaseRoute({ path: '/api/llm/case/ask', feature: 'case-ask', instructions: ASK_INSTRUCTIONS, ask: true });
+    releaseRoute({ path: '/api/llm/case/summary', feature: 'case-summary', instructions: SUMMARY_INSTRUCTIONS, ask: false });
+    // { ticket, reply } -> { findings, counts, notes, egress, preview }. An unreadable reply keeps the ticket, so the person can try the model again.
+    app.post('/api/llm/case/check', requireCaseData({ pool, env }), (req, res) => {
+      const b = req.body;
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return refuse(res, 400, 'BAD_REQUEST', 'Request body must be a JSON object.');
+      if (typeof b.reply !== 'string' || b.reply.length > MAX_REPLY) return refuse(res, 400, 'BAD_REQUEST', `reply must be text of at most ${MAX_REPLY} characters.`);
+      const held = tickets.get(b.ticket, who(req));
+      if (!held) return refuse(res, 409, 'TICKET_NOT_FOUND', 'There is nothing waiting for this reply: preview and send again.');
+      try {
+        const c = verifyFindings(b.reply, held.json, held.refs);
+        tickets.delete(b.ticket); res.set('Cache-Control', 'no-store');
+        res.json({ success: true, findings: c.findings, counts: c.counts, notes: c.notes, egress: held.egress, preview: held.preview });
+      } catch (err) {
+        if (err && err.name === 'LlmError') return refuse(res, err.status === 502 ? 422 : err.status, err.code, err.message);
+        logErr('LLM reply check failed:', err || {}); refuse(res, 500, 'CHECK_FAILED', 'The reply could not be checked.');
+      }
+    });
     sendRoute({ path: '/api/llm/insights', feature: 'insights', instructions: INSIGHT_INSTRUCTIONS, ask: false, failCode: 'INSIGHTS_FAILED', failText: 'The insights could not be made.' });
     const nextPlan = (req, b) => {
       const tried = cleanTried(b.tried), engine = req.app.locals.caseAnalytics, catalog = engine ? engine.list() : [];

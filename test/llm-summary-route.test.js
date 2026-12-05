@@ -1,5 +1,5 @@
 'use strict';
-// Checks for row F4c1: POST /api/llm/case/summary in the real server. The model is the F0 stub and the database a stub pool.
+// Checks for row F4c1: POST /api/llm/case/summary in the real server. No model is called (TASKS.md A4a): the stub only proves it. The database is a stub pool.
 const test = require('node:test');
 const assert = require('node:assert');
 const { createStub } = require('../llm-stub');
@@ -34,31 +34,32 @@ async function start(t, env = ON, { consent = true } = {}) {
 
 const FAKE = 'a'.repeat(32);
 
-test('switch off, no consent, bad input and no preview send nothing', async t => {
+const CHECK = '/api/llm/case/check';
+
+test('switch off, no consent, bad input and no preview release nothing', async t => {
   const off = await start(t, { ...ON, LLM_CASE_DATA_ENABLED: 'false' });
   assert.strictEqual((await off.call(P, { previewId: FAKE })).json.code, 'LLM_DISABLED');
+  assert.strictEqual((await off.call(CHECK, { ticket: FAKE, reply: ANSWER })).json.code, 'LLM_DISABLED');
   const none = await start(t, ON, { consent: false });
   assert.strictEqual((await none.call(P, { previewId: FAKE })).json.code, 'LLM_NO_CONSENT');
   const s = await start(t);
   assert.strictEqual((await s.call(P, { previewId: 'x' })).status, 400);
+
   assert.strictEqual((await s.call(P, { previewId: FAKE })).status, 409);
-  assert.strictEqual(off.stub.calls.length + none.stub.calls.length + s.stub.calls.length, 0);
+  const w = await s.preview('case-ask'); assert.strictEqual((await s.call(P, { previewId: w.previewId })).json.code, 'PREVIEW_WRONG_FEATURE');
 });
 
-test('the previewed payload is sent once without any caller text; findings are checked; the audit holds no content', async t => {
-  const s = await start(t), p = await s.preview(); s.stub.queue(ANSWER);
-  const r = await s.call(P, { previewId: p.previewId, question: 'zebrafish should not travel' }); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-  assert.deepStrictEqual(r.json.findings.map(f => f.verified), [true, false]); assert.strictEqual(r.json.preview.feature, 'case-summary');
-  const sent = s.stub.calls[0].messages; assert.strictEqual(sent[1].content, 'Case data (JSON):\n' + JSON.stringify(p.payload)); assert.doesNotMatch(JSON.stringify(sent), /zebrafish/);
-  assert.strictEqual((await s.call(P, { previewId: p.previewId })).status, 409); assert.strictEqual(s.stub.calls.length, 1);
+test('the messages hold exactly the preview, once; the reply is checked; no key is needed and the audit holds no content', async t => {
+  const s = await start(t, { LLM_CASE_DATA_ENABLED: 'true' }), p = await s.preview();
+  const r = await s.call(P, { previewId: p.previewId, model: 'vendor/m' }); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.strictEqual(r.json.messages[1].content, 'Case data (JSON):\n' + JSON.stringify(p.payload));
+  assert.strictEqual(r.json.egress.model, 'vendor/m'); assert.strictEqual(r.json.preview.payloadHash, p.payloadHash); assert.strictEqual(r.json.refs, undefined);
+  assert.strictEqual((await s.call(P, { previewId: p.previewId })).status, 409);
+  const bad = await s.call(CHECK, { ticket: r.json.ticket, reply: 'free text secret' }); assert.strictEqual(bad.status, 422); assert.doesNotMatch(JSON.stringify(bad.json), /secret/);
+  const c = await s.call(CHECK, { ticket: r.json.ticket, reply: ANSWER }); assert.deepStrictEqual(c.json.findings.map(f => f.verified), [true, false]);
+  assert.strictEqual((await s.call(CHECK, { ticket: r.json.ticket, reply: ANSWER })).status, 409);
+  assert.strictEqual(s.stub.calls.length, 0);
   await new Promise(x => setTimeout(x, 100));
   assert.strictEqual(s.audit.filter(a => a.action === 'llm.case_data_sent').length, 1);
-  assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|Sent row|44054006|pat-77|sk-test-key|real-tok/);
-});
-
-test('a case-ask preview is refused; an unreadable reply is 502, marked as sent', async t => {
-  const s = await start(t), a = await s.preview('case-ask');
-  const r = await s.call(P, { previewId: a.previewId }); assert.strictEqual(r.json.code, 'PREVIEW_WRONG_FEATURE'); assert.strictEqual(s.stub.calls.length, 0);
-  const b = await s.preview(); s.stub.queue('free text secret');
-  const f = await s.call(P, { previewId: b.previewId }); assert.strictEqual(f.status, 502); assert.strictEqual(f.json.sent, true); assert.doesNotMatch(JSON.stringify(f.json), /secret/);
+  assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|Sent row|44054006|pat-77|real-tok/);
 });
