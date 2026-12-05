@@ -43,7 +43,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [ ] **B5** Tests.
 
 ## Group C: Project site link
-- [ ] **C1** Add a header chip linking to `https://avi33tbtt.github.io/` (new tab, `rel="noopener"`), same look as the "database: connected" chip, with working light/dark and mobile layout.
+- [x] **C1** Add a header chip linking to `https://avi33tbtt.github.io/` (new tab, `rel="noopener"`), same look as the "database: connected" chip, with working light/dark and mobile layout.
 
 ## Group D: Saved case sets visibility
 - [ ] **D1** Make "Saved case sets" a clearly visible card (not a collapsed fold): title, count badge, open by default when sets exist, strong contrast, empty-state text.
@@ -84,3 +84,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | A7b | done | A7b-changed-files.zip | none. Also removed `generateQuery` and `planQuery` from `llm-query.js` (unused leftovers) and restored the `batch` size check in `prepareProposals`. `test/drill-llm.test.js` D10c fails on the original repo too (vm cross-realm `deepStrictEqual`), not touched |
 | A7c | done | A7c-changed-files.zip | none. The 11 route tests only used the stub as a decoy, so it was removed. `vendor-pin.json` records the A6 edit to `security.js` (`--accept-local`). Other failing files (`case-compare-ui`, `first-run-cases`, `import-sources`, `llm-evidence`, `output-ui`, `ui-drill`, `drill-llm` D10c) fail on the original repo too |
 | A7d | done | A7d-changed-files.zip | none. Disclaimer wording changed but version still DISC-1 (decision noted in DECISIONS.md) |
+| C1 | done | C1-changed-files.zip | none. `test/ui-shell.test.js` now allows this one external link (navigation only, no loaded resource) |
