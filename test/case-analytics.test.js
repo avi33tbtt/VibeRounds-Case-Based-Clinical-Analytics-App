@@ -121,3 +121,12 @@ test('validateResult reports every problem it finds, not just the first', () => 
   assert.strictEqual(v.ok, false);
   assert.ok(v.errors.length >= 3, v.errors.join('; '));
 });
+
+// ---- D11a1: `enriched` on a table section ----
+test('D11a1 validateResult: enriched is one reference list per row and never on a row that also has drill', () => {
+  const { validateResult } = require('../case-analytics'), r = (e, d) => ({ provider: 'p', runId: 'r', mode: 'v3', scope: { cases: ['p1'], asOf: null }, notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null },
+    sections: [{ id: 'a', title: 't', kind: 'table', cols: ['x'], rows: [['1'], ['2']], ...(d ? { drill: d } : {}), enriched: e }] }), ref = id => ({ resource: 'Condition', id });
+  assert.ok(validateResult(r([[], [ref('b')]], [[ref('a')], []])).ok);
+  assert.ok(!validateResult(r([[ref('z')], [ref('b')]], [[ref('a')], []])).ok);
+  assert.ok(!validateResult(r([[]])).ok); assert.ok(!validateResult(r([[], [{ resource: 'Condition' }]])).ok);
+});

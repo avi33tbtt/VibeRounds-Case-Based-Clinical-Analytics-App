@@ -42,9 +42,17 @@ function refsOf(...groups) {                                       // [resource,
   }
   return out;
 }
+const ENR = new WeakMap();   // D11a1: rows that used an approved or edited, confirmed decision; their record references go to `section.enriched`, never to `drill`
+const tagEnriched = (row, ...groups) => { ENR.set(row, refsOf(...groups)); return row; };
 const tag = (row, ...groups) => { REFS.set(row, refsOf(...groups)); return row; };
 const more = (a, b) => (b && b.length ? (a || []).concat(b) : a || []);
-const withDrill = sections => sections.map(s => (s.kind === 'table' && s.drill === undefined && s.rows.some(r => (REFS.get(r) || []).length) ? { ...s, drill: s.rows.map(r => REFS.get(r) || []) } : s));
+const withDrill = sections => sections.map(s => {
+  if (s.kind !== 'table') return s;
+  let o = s;
+  if (o.drill === undefined && o.rows.some(r => (REFS.get(r) || []).length)) o = { ...o, drill: o.rows.map(r => REFS.get(r) || []) };
+  if (o.enriched === undefined && o.rows.some(r => (ENR.get(r) || []).length)) o = { ...o, enriched: o.rows.map(r => ((REFS.get(r) || []).length ? [] : ENR.get(r) || [])) };
+  return o;
+});
 const linked = fn => async (params, ctx) => { const out = await fn(params, ctx); return { ...out, sections: withDrill(out.sections) }; };
 
 const SQL = {

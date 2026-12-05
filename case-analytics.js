@@ -101,6 +101,7 @@ function validateResult(r) {
         else if (!Array.isArray(s.rows) || s.rows.some(row => !Array.isArray(row) || row.length !== s.cols.length)) bad(`sections[${i}].rows must be lists as long as cols`);
       }
       if (s.kind === 'table' && s.drill !== undefined && !(Array.isArray(s.drill) && Array.isArray(s.rows) && s.drill.length === s.rows.length && s.drill.every(okRefs))) bad(`sections[${i}].drill must be one list of { resource, id } per row (at most 50 each)`);
+      if (s.kind === 'table' && s.enriched !== undefined && !(Array.isArray(s.enriched) && Array.isArray(s.rows) && s.enriched.length === s.rows.length && s.enriched.every(okRefs) && (s.drill === undefined || s.enriched.every((l, k) => !l.length || !(s.drill[k] || []).length)))) bad(`sections[${i}].enriched must be one list of { resource, id } per row (at most 50 each), and never on a row that also has drill`);
       if (s.kind === 'table' && s.explain !== undefined && !okExplain(s.explain)) bad(`sections[${i}].explain must be { rule, used?, excluded?: [{ count, reason }], searched?: { types?, codes?, from?, to? } }`);
       if (s.kind === 'text' && typeof s.text !== 'string') bad(`sections[${i}].text must be text`);
       if (s.kind === 'series') {   // row IR3a (docs/REPORT-V2.md section 2); every field is optional, but a given one must have the right shape
@@ -241,8 +242,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       }
       const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query, enrich: m.enriched === true ? a.enrich.slice() : [] });
       const o = isObj(out) ? out : {};
-      // Drill-down shows source records only and refuses V3 / V5, so an enriched result carries no references (task D11 adds them).
-      if (m.enriched === true && Array.isArray(o.sections)) o.sections = o.sections.map(s => { if (!isObj(s) || s.drill === undefined) return s; const { drill, ...rest } = s; return rest; });
+      // D11a1: V3 / V5 keep `drill` (source rows) and `enriched` (rows that used an approved decision); the drill route decides what it shows (D11b).
       const result = { provider: 'case-analytics', runId: newRunId(), mode: m.mode, scope: { cases: views.params[0].slice(), asOf },
         sections: o.sections === undefined ? [] : o.sections, notes: o.notes === undefined ? [] : o.notes, evidence: o.evidence === undefined ? [] : o.evidence,
         egress: { sent: false, categories: [], bytes: 0, payloadHash: null } };
