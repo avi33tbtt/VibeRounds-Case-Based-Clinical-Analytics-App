@@ -2,10 +2,11 @@
 
 App: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App
 Reference (read only, the "cohort app"): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App
-Baseline (2026-12-05, after `npm ci`): `npm test` = 1277 tests, 1232 pass, **2 fail**, 43 skipped. Task T00 explains the 2 failures.
+Baseline (2026-12-05, after `npm ci`): `npm test` = 1277 tests, 1232 pass, **2 fail**, 43 skipped. Fixed by T00 (needs the deletion in SNAPSHOT).
 
 ## SNAPSHOT (update on every delivery)
-Done: 0 / 31. Next task: T00. Last zip: `plan-3.zip`.
+Done: 1 / 31. Next task: T01. Last zip: `imp-T00.zip`.
+Pending deletion (do once after extracting): `git rm -r test/first-run-cases.test.js modules CHANGES.txt`
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do T05`, `run test`, `status`, `split <id>`, `fix: <problem>`, `add: <new improvement>`.
@@ -66,7 +67,7 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 ## TASKS
 
 ### Fix the baseline
-- [ ] **T00 Make `npm test` green.** (a) `test/first-run-cases.test.js` needs `jsdom`, `./html`, and tests `modules/50-cases.js`: these and `CHANGES.txt` look like files from a different project committed by mistake. Confirm nothing refers to them, then list `test/first-run-cases.test.js`, `modules/`, `CHANGES.txt` for deletion with the exact `git rm` command (ask me first if any reference exists). (b) `test/ui-wsnav.test.js` U17 expects `class="wsfold"` but the page has `class="wsfold card"` since U23: update the assertion to accept extra classes. Run `npm test`.
+- [x] (tested) **T00 Make `npm test` green.** (a) `test/first-run-cases.test.js` needs `jsdom`, `./html`, and tests `modules/50-cases.js`: these and `CHANGES.txt` look like files from a different project committed by mistake. Confirm nothing refers to them, then list `test/first-run-cases.test.js`, `modules/`, `CHANGES.txt` for deletion with the exact `git rm` command (ask me first if any reference exists). (b) `test/ui-wsnav.test.js` U17 expects `class="wsfold"` but the page has `class="wsfold card"` since U23: update the assertion to accept extra classes. Run `npm test`.
 
 ### Header
 - [ ] **T01 Sign out in the header.** Add `<button id="hdrSignout">Sign out</button>` right after `#basketChip` (order: Mode, "N cases", Sign out), at the far right on desktop. At 600px and below it stays on the Mode/cases row. Use the same logout logic as `signOut()` (shared function). Hide it when no one is signed in (check how `#userBadge` learns the user, including `AUTH_DISABLED`). Remove the "Session" card on Connect but keep `connSignout` only if tests need it; prefer removing it and updating `test/connect-login.test.js` (ids list and the click near line 94). Print view must not show it. Test: new `test/ui-signout.test.js`, `node --test test/ui-signout.test.js test/connect-login.test.js test/ui-shell.test.js test/ui-guide.test.js`.
@@ -114,5 +115,6 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - (none yet)
 
 ## LOG (newest first)
+- 2026-12-05 T00: U17 accepts extra classes on `wsfold`; stray files `test/first-run-cases.test.js`, `modules/50-cases.js`, `CHANGES.txt` listed for deletion (nothing else refers to them). With them deleted, `npm test`: 1276 tests, 1233 pass, 0 fail, 43 skipped.
 - 2026-12-05 Added drill-down tasks D01 to D12 ("Where did this information come from?"). No app code changed.
 - 2026-12-05 Plan written. No app code changed.
