@@ -827,11 +827,18 @@ var uiBusy = (function () {
   <aside id="exDrawer" class="exdrawer" aria-label="Patient record preview" hidden>
     <div class="exrow"><strong id="exDrawerTitle">Patient</strong><button id="exClose" type="button">Close</button></div>
     <div class="exrow"><button id="exAdd" type="button" disabled>Add to basket</button><button id="exOpen" type="button" disabled>Open as single case</button><span id="exBasketMsg" class="muted" role="status"></span><button id="nextWorkspace" class="hidden" type="button" data-go="workspace">Next: open Case workspace</button></div>
-    <div id="exTimeline" class="extable" role="group" aria-label="Timeline of dated records"></div>
-    <p id="exTimeNote" class="muted"></p>
+    <div class="exrow" role="tablist" aria-label="Preview views"><button id="exViewRecord" type="button" role="tab" aria-selected="true" aria-controls="exRecordView">Record</button><button id="exViewGraph" type="button" role="tab" aria-selected="false" aria-controls="exGraphView" tabindex="-1">Knowledge graph</button></div>
     <p id="exRecMsg" class="muted" role="status"></p>
-    <div id="exTabs" class="exrow" role="tablist" aria-label="Record domains"></div>
-    <div class="extable"><table><thead><tr id="exRecHead"></tr></thead><tbody id="exRecBody"></tbody></table></div>
+    <div id="exRecordView" role="tabpanel" aria-labelledby="exViewRecord">
+      <div id="exTimeline" class="extable" role="group" aria-label="Timeline of dated records"></div>
+      <p id="exTimeNote" class="muted"></p>
+      <div id="exTabs" class="exrow" role="tablist" aria-label="Record domains"></div>
+      <div class="extable"><table><thead><tr id="exRecHead"></tr></thead><tbody id="exRecBody"></tbody></table></div>
+    </div>
+    <div id="exGraphView" role="tabpanel" aria-labelledby="exViewGraph" hidden>
+      <p id="exGraphMsg" class="muted" role="status"></p>
+      <div id="exGraph"></div>
+    </div>
   </aside>
 </section>
 <style>
@@ -902,6 +909,23 @@ var uiBusy = (function () {
     if (to === undefined) return;
     e.preventDefault(); pickTab(TABS[to][0]);
   }
+  // Preview views (TASKS.md B3): the record, or the knowledge graph of the same record. The chosen view stays when another patient is opened.
+  // The graph is built from dr.rec only (no further request) and drawn only while its view is open, because a hidden canvas has no size.
+  let view = 'record', graphView = null;
+  const VIEWS = [['record', 'exViewRecord', 'exRecordView'], ['graph', 'exViewGraph', 'exGraphView']];
+  function dropGraph() { if (graphView) graphView.destroy(); graphView = null; if ($('exGraphMsg')) $('exGraphMsg').textContent = ''; }
+  function drawGraph() {
+    if (view !== 'graph' || graphView || !$('exGraph')) return;
+    if (!dr.rec) { $('exGraphMsg').textContent = ''; return; }
+    try { graphView = window.PatientGraphView.create($('exGraph'), window.PatientGraph.build(dr.rec, window.TerminologyData)); $('exGraphMsg').textContent = ''; }
+    catch (e) { $('exGraphMsg').textContent = 'The knowledge graph could not be drawn.'; }
+  }
+  function showView() {
+    for (const [name, tab, panel] of VIEWS) { const b = $(tab); if (!b) return; b.setAttribute('aria-selected', String(name === view)); b.tabIndex = name === view ? 0 : -1; $(panel).hidden = name !== view; }
+    $('exRecMsg').hidden = view === 'graph' && !!dr.rec;   // the per-domain notes belong to the record view
+    drawGraph();
+  }
+  function pickView(name, focus) { view = name; showView(); const v = VIEWS.find(x => x[0] === name); if (focus && $(v[1]).focus) $(v[1]).focus(); }
   function drawRecords() {
     drawTabs();
     const [k, , cols] = TABS.find(t => t[0] === dr.tab), head = $('exRecHead'), body = $('exRecBody'); clear(head); clear(body);
@@ -952,16 +976,16 @@ var uiBusy = (function () {
     setBasket([...S.basket, key]); mark(); bmsg(`Added. ${S.basket.length} in the basket.`); return true;
   }
   function openSingle() { const key = keyOf(); if (!key) { bmsg('This patient cannot be opened as a case (id not usable as a case key).'); return; } setBasket([key]); mark(); bmsg('Opened as a single case.'); showTab('workspace'); }
-  function closeDrawer() { dr.token++; ex.openRow = null; mark(); $('exDrawer').hidden = true; const f = dr.from; dr.from = null; if (f && f.focus) { f.focus({ preventScroll: true }); if (f.scrollIntoView) f.scrollIntoView({ block: 'nearest' }); } }
+  function closeDrawer() { dropGraph(); dr.token++; ex.openRow = null; mark(); $('exDrawer').hidden = true; const f = dr.from; dr.from = null; if (f && f.focus) { f.focus({ preventScroll: true }); if (f.scrollIntoView) f.scrollIntoView({ block: 'nearest' }); } }
   async function openPatient(p, scope, from) {
     const t = ++dr.token, i = scope.indexOf(':'), q = new URLSearchParams();
     q.set('id', p.patientId); q.set(scope.slice(0, i) === 'group' ? 'batchGroup' : 'batchId', scope.slice(i + 1));
     if (scope.slice(0, i) === 'group' && p.batch) q.set('batch', p.batch);
-    dr.from = from || null; ex.openRow = dr.from; mark(); $('exDrawer').hidden = false; if ($('exClose').focus) $('exClose').focus({ preventScroll: true }); if ($('exDrawer').scrollIntoView) $('exDrawer').scrollIntoView({ block: 'start' }); $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; $('exAdd').disabled = true; $('exOpen').disabled = true;
+    dr.from = from || null; ex.openRow = dr.from; mark(); $('exDrawer').hidden = false; if ($('exClose').focus) $('exClose').focus({ preventScroll: true }); if ($('exDrawer').scrollIntoView) $('exDrawer').scrollIntoView({ block: 'start' }); $('exDrawerTitle').textContent = 'Patient ' + p.patientId; $('exRecMsg').textContent = 'Loading...'; clear($('exTabs')); clear($('exRecHead')); clear($('exRecBody')); clear($('exTimeline')); $('exTimeNote').textContent = ''; bmsg(''); dr.rec = null; dropGraph(); showView(); $('exAdd').disabled = true; $('exOpen').disabled = true;
     try {
       const r = await api('/api/explorer/patient?' + q.toString());
       if (t !== dr.token) return;                 // a newer click won
-      dr.rec = r; dr.tab = 'conditions'; drawRecords(); drawTimeline(r); $('exAdd').disabled = !keyOf(); $('exOpen').disabled = !keyOf();
+      dr.rec = r; dr.tab = 'conditions'; drawRecords(); drawTimeline(r); showView(); $('exAdd').disabled = !keyOf(); $('exOpen').disabled = !keyOf();
     } catch (e) { if (t === dr.token) $('exRecMsg').textContent = e.message; }
   }
   const say = (t, bad) => { const m = $('exMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
@@ -1053,6 +1077,11 @@ var uiBusy = (function () {
     document.addEventListener('basket-changed', () => { el('exListMsg').textContent = ''; mark(); }); $('exOpen').addEventListener('click', openSingle);
     $('exClose').addEventListener('click', closeDrawer);
     $('exDrawer').addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+    for (const [name, tab] of VIEWS) {
+      const b = $(tab); if (!b) continue;
+      b.addEventListener('click', () => pickView(name));
+      b.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); pickView(name === 'record' ? 'graph' : 'record', true); });
+    }
     $('exScope').addEventListener('change', search);
     for (const id of FILTERS) $(id).addEventListener('change', auto);
     for (const id of ['exQ', 'exConcept', 'exAgeMin', 'exAgeMax']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); return search(); } });
