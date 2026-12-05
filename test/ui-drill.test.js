@@ -88,3 +88,24 @@ test('D08: Open in Explorer and Copy source reference; an item without a record 
   assert.match(y.els.drMsg.textContent, /^No source record linked/); assert.strictEqual(y.calls.length, 0); assert.strictEqual(y.els.drNav.hidden, true);
   assert.ok(dd(y).some(s => /Searched: record types Observation; codes 4548-4/.test(s)));
 });
+
+// D09a: one result of every section kind; every drawn value of a run result opens the panel (with a reason when it has no record); only an unknown kind says "not drawn yet"
+test('D09a: text, table, chart and timeline values all open; an unknown section kind is a note, not a value', async () => {
+  const x = boot(), r = result(); r.sections.unshift({ id: 'x', title: 'Note', kind: 'text', text: 'Explained here.' }); r.sections.push({ id: 'g', title: 'G', kind: 'graph' });
+  x.sb.window.showOutput(r);
+  assert.deepStrictEqual(openers(x).map(n => n.tag), ['pre', 'tr', 'tr', 'circle', 'circle']);
+  openers(x)[0].fire('click'); assert.match(x.els.drMsg.textContent, /^No source record linked\. This is a text section/); assert.strictEqual(x.calls.length, 0);
+  assert.ok(walk(x.els.outSections).some(n => /not drawn yet/.test(n.textContent)));
+  assert.ok(openers(x).every(n => n.attrs['aria-label'] && n.attrs.tabindex === '0'));
+});
+
+// D09b: the Compare drawer's timelines open the same panel, each with the mode of the comparison; drawing without a context opens nothing
+test('D09b: drawSection with a result context makes events openable and sends the basket, mode and references; without one nothing opens', async () => {
+  const x = boot(), sec = { id: 't', title: 'CASE-1: dated records', kind: 'timeline', lanes: [{ name: 'a', events: [{ date: '2024-01-01', label: 'x', ref: [ref('o9')] }, { date: '2024-02-01', label: 'y (not in the other case)' }] }] };
+  const host = x.sb.document.createElement('div'), none = x.sb.document.createElement('div');
+  assert.strictEqual(x.sb.window.drawSection(sec, host, { result: { mode: 'v2', scope: { cases: ['p1', 'p2'], asOf: '2024-07-01' } } }), true); x.sb.window.drawSection(sec, none);
+  const ops = walk(host).filter(n => n.attrs.tabindex === '0' && n.listeners.click); assert.strictEqual(ops.length, 2); assert.strictEqual(walk(none).filter(n => n.attrs.tabindex === '0').length, 0);
+  ops[0].fire('click'); assert.deepStrictEqual(x.calls[0].body, { cases: ['batch:x/p1', 'batch:x/p2'], mode: 'v2', refs: [ref('o9')], context: { asOf: '2024-07-01' } });
+  ops[1].fire('click'); assert.match(x.els.drMsg.textContent, /^No source record linked/); assert.strictEqual(x.calls.length, 1);
+  assert.strictEqual(x.sb.window.drawSection({ kind: 'table' }, host), false);
+});

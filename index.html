@@ -2338,16 +2338,17 @@ var uiBusy = (function () {
       if (typeof window === 'undefined' || typeof window.drawSection !== 'function') return;
       const key = (l, e) => [l.name, e.date, e.label].join('\u0001');
       if (tl) {
+        const idOf = k => String(k).slice(String(k).indexOf('/') + 1), ctx = { result: { mode: res.mode, scope: { cases: [$('ccA').value, $('ccB').value].map(idOf), asOf: (S.context || {}).asOf } } };   // D09b: lets the marks open the source panel
         const sets = tl.map(t => new Set(t.section.lanes.flatMap(l => (l.events || []).map(e => key(l, e))))), row = el('div', undefined, 'cmpcols');
         row.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap';
         tl.forEach((t, i) => {
           const other = sets[1 - i], marked = [];
           const sec = { ...t.section, lanes: t.section.lanes.map(l => ({ name: l.name, events: (l.events || []).map(e => {
             if (other.has(key(l, e))) return e;
-            marked.push(`${l.name}, ${e.date}: ${e.label}`); return { date: e.date, label: `${e.label} (not in the other case)` };
+            marked.push(`${l.name}, ${e.date}: ${e.label}`); return { date: e.date, label: `${e.label} (not in the other case)`, ...(e.ref ? { ref: e.ref } : {}) };
           }) })) };
           const col = el('div'), host = el('div'); col.style.cssText = 'flex:1 1 320px;min-width:0';
-          col.appendChild(el('h4', `${t.alias}: ${marked.length} event(s) not in the other case`, 'bkh')); window.drawSection(sec, host); col.appendChild(host);
+          col.appendChild(el('h4', `${t.alias}: ${marked.length} event(s) not in the other case`, 'bkh')); window.drawSection(sec, host, ctx); col.appendChild(host);
           for (const m of marked.slice(0, 20)) col.appendChild(el('div', `Only here: ${m}`, 'muted'));
           if (marked.length > 20) col.appendChild(el('div', `${marked.length - 20} more not listed.`, 'muted'));
           row.appendChild(col);
@@ -2705,7 +2706,7 @@ var uiBusy = (function () {
   }
   function body(sec) {
     curSec = sec; const b = el('div', undefined, 'outbody');
-    if (sec.kind === 'text') { b.appendChild(el('pre', sec.text)); return b; }
+    if (sec.kind === 'text') { const pre = el('pre', sec.text); openable(pre, null, `${sec.title}, text`, 'This is a text section (a note or an explanation). It is not a value drawn from records.'); b.appendChild(pre); return b; }   // D09a
     if (sec.kind === 'table') {
       const t = el('table'), th = el('thead'), hr = el('tr');
       for (const c of sec.cols) { const h = el('th', c); h.setAttribute('scope', 'col'); hr.appendChild(h); }
@@ -2723,11 +2724,13 @@ var uiBusy = (function () {
     return b;
   }
   // H2b3c: the Compare box draws with the same two drawers. Only series and timeline sections are drawn; anything else returns false and draws nothing.
-  window.drawSection = function (section, host) {
+  // D09b: an optional third argument { result } (mode and scope.cases / asOf of the run being drawn) makes the marks openable in the source panel; without it nothing opens.
+  window.drawSection = function (section, host, ctx) {
     if (!section || typeof section !== 'object' || !host || typeof host.appendChild !== 'function') return false;
-    if (section.kind === 'series') { chart(host, section); return true; }
-    if (section.kind === 'timeline') { lanes(host, section); return true; }
-    return false;
+    if (section.kind !== 'series' && section.kind !== 'timeline') return false;
+    const prev = opening, prevSec = curSec; opening = ctx && ctx.result ? ctx.result : null; curSec = section;
+    try { if (section.kind === 'series') chart(host, section); else lanes(host, section); } finally { opening = prev; curSec = prevSec; }
+    return true;
   };
   function setShown(sec, node, shown) { node.classList.toggle('hidden', !shown); sec.btn.textContent = shown ? 'Hide' : 'Show'; sec.btn.setAttribute('aria-expanded', String(shown)); sec.btn.setAttribute('aria-label', `${sec.btn.textContent} section: ${sec.title}`); }
 
