@@ -858,6 +858,8 @@ var uiBusy = (function () {
 #tab-explorer input, #tab-explorer select, #tab-explorer button { border-color:var(--muted); }
 @media (prefers-color-scheme: dark) { .tl-condition { fill:#f85149; } .tl-medication { fill:#58a6ff; } .tl-lab { fill:#3fb950; } .tl-procedure { fill:#e3b341; } .tl-encounter { fill:#bc8cff; } .tl-immunization { fill:#39c5cf; } }
 @media (max-width: 600px), (pointer: coarse) { #tab-explorer input, #tab-explorer select, #tab-explorer button { min-height:44px; min-width:44px; } #exTable th, #exTable td { padding:12px 8px; } }
+.pgraph-canvas:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+@media (max-width: 600px), (pointer: coarse) { #tab-explorer .pgraph-key { min-height:44px; min-width:44px; } #tab-explorer .pgraph-key input { min-height:24px; min-width:24px; } }
 @media (max-width: 600px) { #tab-explorer { padding:10px; } #tab-explorer .exrow label { flex:1 1 140px; } #tab-explorer .exrow input, #tab-explorer .exrow select { width:100%; font-size:16px; } #exTimeline svg { min-width:560px; } }
 </style>
 <script>
