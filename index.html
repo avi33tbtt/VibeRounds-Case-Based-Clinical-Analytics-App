@@ -2596,14 +2596,14 @@ var uiBusy = (function () {
   }
   // IR6c: rows, points and events that carry source references can be opened (click, Enter or Space). This part only announces the choice; the
   // panel (PANEL:drill) asks the server. `opening` is set only while a run result is drawn, never for a loaded file or the Compare and Report drawers.
-  let opening = null;
+  let opening = null, curSec = null;   // D08: the section being drawn, so the source panel can say how its values were derived
   // D02: in a run result every row, point and event opens. One without a reference says so and why; the reason is never guessed beyond what the result shows.
   function openable(node, ref, label, absent) {
     if (!opening) return;
     const enriched = !['v1', 'v2', 'v4'].includes(opening.mode);
     const refs = enriched ? [] : (Array.isArray(ref) ? ref : ref ? [ref] : []).filter(r => r && r.resource && r.id);
     const reason = refs.length ? '' : enriched ? 'Source records are not offered for the enriched modes (V3 and V5) yet.' : absent || 'This item carries no record reference: it may be a count or a derived value, or its analytic does not record references yet.';
-    const result = opening, open = () => document.dispatchEvent(new CustomEvent('drill-open', { detail: { refs, reason, label, result, from: node } }));
+    const result = opening, section = curSec ? { title: curSec.title, explain: curSec.explain || null } : null, open = () => document.dispatchEvent(new CustomEvent('drill-open', { detail: { refs, reason, label, result, section, from: node } }));
     node.setAttribute('tabindex', '0'); node.setAttribute('class', refs.length ? 'outopen' : 'outopen outnosrc'); node.setAttribute('aria-label', refs.length ? `${label}: show source records` : `${label}: no source record linked`);
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
@@ -2704,7 +2704,7 @@ var uiBusy = (function () {
     if (nt.length) b.appendChild(el('p', nt.join(' '), 'muted'));
   }
   function body(sec) {
-    const b = el('div', undefined, 'outbody');
+    curSec = sec; const b = el('div', undefined, 'outbody');
     if (sec.kind === 'text') { b.appendChild(el('pre', sec.text)); return b; }
     if (sec.kind === 'table') {
       const t = el('table'), th = el('thead'), hr = el('tr');
@@ -2838,12 +2838,19 @@ var uiBusy = (function () {
 <aside id="drPanel" class="drpanel" aria-label="Source records" hidden>
   <div class="exrow"><strong id="drTitle">Source records</strong><button id="drClose" type="button">Close</button></div>
   <p id="drMsg" class="muted" role="status"></p>
+  <nav id="drCrumb" class="muted" aria-label="Where this source sits"></nav>
   <div class="extable"><table aria-label="Source records"><thead><tr id="drHead"></tr></thead><tbody id="drBody"></tbody></table></div>
   <div id="drNotes" class="muted"></div>
+  <section id="drDetail" aria-label="Where this information came from" hidden>
+    <div id="drNav" class="exrow"><button id="drPrev" type="button">Previous</button><span id="drPos" role="status"></span><button id="drNext" type="button">Next</button></div>
+    <dl id="drQ"></dl>
+    <div class="exrow"><button id="drOrigBtn" type="button">Show original record</button><button id="drExp" type="button">Open in Explorer</button><button id="drCopy" type="button">Copy source reference</button></div>
+    <dl id="drOrig"></dl>
+  </section>
 </aside>
 <style>
 .drpanel { position:fixed; right:8px; bottom:8px; width:min(640px, calc(100vw - 16px)); max-height:70vh; overflow:auto; z-index:20; border:1px solid var(--muted); border-radius:8px; padding:10px 12px; background:var(--panel); }
-.drpanel th, .drpanel td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); } .drpanel button { min-height:44px; min-width:44px; } .outopen { cursor:pointer; } tr.outopen td:first-child { text-decoration:underline dotted; text-underline-offset:3px; } tr.outnosrc { cursor:help; } tr.outnosrc td:first-child { text-decoration:none; color:var(--muted); } circle.outnosrc, rect.outnosrc { cursor:help; fill-opacity:.45; }
+.drpanel th, .drpanel td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); } .drpanel button { min-height:44px; min-width:44px; } .drpanel dt { font-weight:600; margin-top:8px; } .drpanel dd { margin:2px 0 0 12px; } .drpanel button[disabled] { opacity:.5; } .outopen { cursor:pointer; } tr.outopen td:first-child { text-decoration:underline dotted; text-underline-offset:3px; } tr.outnosrc { cursor:help; } tr.outnosrc td:first-child { text-decoration:none; color:var(--muted); } circle.outnosrc, rect.outnosrc { cursor:help; fill-opacity:.45; }
 @media (pointer: coarse) { tr.outopen td { height:44px; } }
 </style>
 <script>
@@ -2853,7 +2860,44 @@ var uiBusy = (function () {
   const st = { token: 0, from: null };
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); return e; };
   const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
-  const wipe = () => { clear($('drHead')); clear($('drBody')); clear($('drNotes')); };
+  const wipe = () => { clear($('drHead')); clear($('drBody')); clear($('drNotes')); clear($('drCrumb')); clear($('drQ')); clear($('drOrig')); $('drDetail').hidden = true; st.r = null; };
+  // D08: the four questions. Which records? Where from? How was it derived? Can I check the original?
+  const qa = (dl, q, lines) => { dl.appendChild(el('dt', q)); for (const t of lines) dl.appendChild(el('dd', t)); };
+  function derived(d) {
+    const x = d.section && d.section.explain, res = d.result || {}, sc = res.scope || {}, o = [`Mode ${String(res.mode || '').toUpperCase()}${sc.asOf ? `, as of ${sc.asOf}` : ''}.`];
+    if (!x) { o.push('No derivation rule is recorded for this item.'); return o; }
+    o.push(`Rule: ${x.rule}`); if (x.used !== undefined) o.push(`Records used: ${x.used}.`);
+    for (const e of x.excluded || []) o.push(`Left out: ${e.count}, ${e.reason}.`);
+    const s = x.searched; if (s) o.push('Searched: ' + [s.types && s.types.length ? 'record types ' + s.types.join(', ') : '', s.codes && s.codes.length ? 'codes ' + s.codes.join(', ') : '', s.from || s.to ? `period ${s.from || 'start'} to ${s.to || 'the as-of date'}` : ''].filter(Boolean).join('; ') + '.');
+    return o;
+  }
+  const refOf = i => `${st.r.rows[i][1]}/${st.r.rows[i][2]}`;
+  function show(i) {
+    const r = st.r, d = st.d, row = r.rows[i], inf = (r.info && r.info[i]) || {}, lb = r.infoLabels || {}, m = /^CASE-(\d+)$/.exec(row[0]);
+    st.i = i; st.key = m ? st.keys[Number(m[1]) - 1] : undefined; clear($('drQ')); clear($('drOrig')); clear($('drCrumb'));
+    $('drDetail').hidden = false; $('drNav').hidden = false; $('drOrigBtn').hidden = false; $('drCopy').hidden = false; $('drExp').hidden = !st.key;
+    $('drCrumb').textContent = ['Result ' + String(d.result.mode).toUpperCase(), d.section && d.section.title, d.label, refOf(i)].filter(Boolean).join(' > ');
+    $('drPos').textContent = `Record ${i + 1} of ${r.rows.length}`; $('drPrev').disabled = i === 0; $('drNext').disabled = i === r.rows.length - 1;
+    qa($('drQ'), 'Which record?', [`${row[0]}, ${refOf(i)}`, ...r.cols.slice(3).map((c, k) => [c, row[k + 3]]).filter(x => x[1] !== null && x[1] !== undefined && x[1] !== '').map(x => `${x[0]}: ${x[1]}`), ...(inf.display ? [`${lb.display || 'Name'}: ${inf.display}`] : [])]);
+    qa($('drQ'), 'Where from?', [`${lb.batch || 'Batch'}: ${inf.batch || 'not recorded'}`, `${lb.source || 'Source'}: ${inf.source || 'not recorded'}`, ...(inf.importedAt ? [`${lb.importedAt || 'Imported'}: ${inf.importedAt}`] : [])]);
+    qa($('drQ'), 'How was it derived?', derived(d)); qa($('drQ'), 'Can I check the original?', ['Show the stored record below (allowed fields only), or open it in the Explorer.']);
+  }
+  async function original() {
+    const t = st.token, i = st.i, row = st.r.rows[i], ref = { resource: row[1], id: row[2] }; clear($('drOrig')); $('drMsg').textContent = 'Loading the original record...';
+    try {
+      const body = { cases: st.keys, mode: st.d.result.mode, record: true, refs: [ref] }, sc = st.d.result.scope || {}; if (sc.asOf) body.context = { asOf: sc.asOf };
+      const q = (await api('/api/case-drill', { method: 'POST', body })).result;
+      if (t !== st.token || i !== st.i) return;
+      qa($('drOrig'), 'Original record', q.fields.length ? q.fields.map(f => `${f.label}: ${f.value}`) : ['Nothing to show in this mode.']);
+      for (const n of q.notes || []) $('drOrig').appendChild(el('dd', n));
+      $('drMsg').textContent = '';
+    } catch (e) { if (t === st.token) $('drMsg').textContent = e.message; }
+  }
+  function copyRef() {
+    const text = `${st.r.rows[st.i][0]}: ${refOf(st.i)}`;
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => { $('drMsg').textContent = 'Source reference copied.'; }, () => { $('drMsg').textContent = 'Copy failed. The reference is ' + text; });
+    else $('drMsg').textContent = 'Copy is not available here. The reference is ' + text;
+  }
   function close(back) {
     st.token++; wipe(); $('drMsg').textContent = ''; $('drPanel').hidden = true;
     const f = st.from; st.from = null; if (back && f && f.focus) f.focus();
@@ -2861,7 +2905,11 @@ var uiBusy = (function () {
   async function open(d) {
     const t = ++st.token, keys = S.basket.slice(), idOf = k => k.slice(k.indexOf('/') + 1), sc = (d.result && d.result.scope) || {}, cases = sc.cases || [];
     wipe(); st.from = d.from || null; $('drPanel').hidden = false; $('drTitle').textContent = 'Source records: ' + d.label; if ($('drClose').focus) $('drClose').focus();
-    if (!d.refs.length) { $('drMsg').textContent = 'No source record linked. ' + (d.reason || ''); return; }
+    if (!d.refs.length) {
+      $('drMsg').textContent = 'No source record linked. ' + (d.reason || ''); st.d = d; $('drDetail').hidden = false; $('drNav').hidden = true; $('drOrigBtn').hidden = true; $('drCopy').hidden = true; $('drExp').hidden = true;
+      $('drCrumb').textContent = ['Result ' + String((d.result || {}).mode || '').toUpperCase(), d.section && d.section.title, d.label].filter(Boolean).join(' > ');
+      qa($('drQ'), 'Which record?', ['No source record linked.']); qa($('drQ'), 'How was it derived?', derived(d)); return;
+    }
     if (!cases.length || cases.some(c => !keys.some(k => idOf(k) === c))) { $('drMsg').textContent = 'The basket no longer holds the cases of this result. Run it again to open source records.'; return; }
     $('drMsg').textContent = 'Loading...';
     try {
@@ -2873,14 +2921,19 @@ var uiBusy = (function () {
         const tr = el('tr'), m = /^CASE-(\d+)$/.exec(row[0]), key = m ? keys[Number(m[1]) - 1] : undefined;
         row.forEach((v, i) => tr.appendChild(el('td', i === 0 && key ? `${v} (${idOf(key)})` : v === null || v === undefined ? '' : v)));
         const td = el('td'); if (key) { const b = el('button', 'Open record'); b.type = 'button'; b.addEventListener('click', () => { close(false); return window.openExplorerRecord(key); }); td.appendChild(b); }
+        const det = el('button', 'Details'); det.type = 'button'; const ix = $('drBody').children.length; det.addEventListener('click', () => show(ix)); td.appendChild(det);
         tr.appendChild(td); $('drBody').appendChild(tr);
       }
+      st.r = r; st.d = d; st.keys = keys; if (r.rows.length) show(0);
       for (const n of r.notes || []) $('drNotes').appendChild(el('div', n));
       $('drMsg').textContent = r.rows.length ? `${r.rows.length} record(s).` : 'No source records found.';
     } catch (e) { if (t === st.token) $('drMsg').textContent = e.message; }
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('drClose').addEventListener('click', () => close(true));
+    $('drPrev').addEventListener('click', () => { if (st.r && st.i > 0) show(st.i - 1); }); $('drNext').addEventListener('click', () => { if (st.r && st.i < st.r.rows.length - 1) show(st.i + 1); });
+    $('drOrigBtn').addEventListener('click', () => { if (st.r) original(); }); $('drCopy').addEventListener('click', () => { if (st.r) copyRef(); });
+    $('drExp').addEventListener('click', () => { if (st.r && st.key) { const k = st.key; close(false); return window.openExplorerRecord(k); } });
     $('drPanel').addEventListener('keydown', e => { if (e.key === 'Escape') close(true); });
     $('tabBar').addEventListener('click', () => close(false));
     document.addEventListener('drill-open', e => open(e.detail));

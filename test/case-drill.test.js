@@ -7,13 +7,15 @@ const express = require('express');
 const D = require('../case-drill');
 
 // stub pool: records every statement; rows come from `data` by the view named after FROM
-function makePool(data, { suffixes = ['demo'], leak = false, prov = [], provFails = false } = {}) {
+function makePool(data, { suffixes = ['demo'], leak = false, prov = [], provFails = false, json = {} } = {}) {
   const log = [];
   const client = { released: false,
     async query(sql, params) {
       log.push({ sql, params });
       if (/information_schema\.tables/.test(sql)) return { rows: suffixes.map(s => ({ suffix: s })) };
       if (/FROM import_sources/.test(sql)) { if (provFails) throw new Error('no such table'); return { rows: prov }; }
+      const jm = /SELECT json_content FROM "(fhir_\w+)_(\w+)" WHERE/.exec(sql);
+      if (jm) return { rows: json[params[0]] && params[1] === json[params[0]].pid ? [{ json_content: json[params[0]].j }] : [] };
       const m = /FROM (dx|ob|rx|pr|en|al|im) WHERE/.exec(sql);
       if (m) {   // like the database: only the columns of the final SELECT come back
         const cols = sql.slice(sql.lastIndexOf(' SELECT fhir_resource_id') + 8, sql.lastIndexOf(' FROM ')).split(',').map(x => x.trim()), ids = params[1];
@@ -151,4 +153,28 @@ test('D06: a database without the sources table still drills; several batches ar
   const m = await D.drill(makePool(DATA, { suffixes: ['imp_1', 'imp_2'], prov }), { scope: 'group:imp', patientIds: ['p1'], mode: 'v2', refs: [{ resource: 'Observation', id: 'o1' }] });
   assert.strictEqual(m.info[0].batch, 'imp_1, imp_2'); assert.strictEqual(m.info[0].source, 'imp_1.json, imp_2.json');
   assert.strictEqual(D.displayOf('Observation', '4548-4'), 'Hemoglobin A1c'); assert.strictEqual(D.displayOf('Observation', 'nope'), null); assert.strictEqual(D.displayOf('Encounter', 'AMB'), null);
+});
+
+// D07: one original record through an allowlist; planted names, identifiers and references never appear
+const NAME = 'Zelda Plantname';
+const PLANT = { resourceType: 'Observation', id: 'o1', status: 'final', subject: { reference: 'Patient/p1', display: NAME }, identifier: [{ value: 'MRN-9981' }], performer: [{ display: NAME }], note: [{ text: NAME }], extension: [{ valueString: NAME }],
+  category: [{ coding: [{ display: 'Laboratory' }] }], code: { coding: [{ system: 'LOINC', code: '4548-4', display: 'HbA1c' }] }, valueQuantity: { value: 9.1, unit: '%' }, referenceRange: [{ low: { value: 4 }, high: { value: 5.6 } }],
+  interpretation: [{ coding: [{ code: 'H' }] }], effectiveDateTime: '2024-03-01T08:00:00Z', text: { div: '<div>Seen by ' + NAME + '</div>' } };
+const rec = (mode, j = PLANT, extra = {}) => D.record(makePool(DATA, { json: { o1: { pid: 'p1', j } } }), { ...base, mode, resource: 'Observation', id: 'o1', ...extra });
+test('D07: V2 shows coded fields without dates or free text; V4 adds dates; V1 shows names and narrative only; no planted name, identifier or reference leaks', async () => {
+  const v2 = await rec('v2'), v4 = await rec('v4'), v1 = await rec('v1'), get = (r, l) => (r.fields.find(f => f.label === l) || {}).value;
+  assert.strictEqual(get(v2, 'Value'), '9.1'); assert.strictEqual(get(v2, 'Range high'), '5.6'); assert.strictEqual(get(v2, 'Interpretation'), 'H'); assert.strictEqual(get(v2, 'Effective'), undefined); assert.strictEqual(get(v2, 'Narrative'), undefined);
+  assert.strictEqual(get(v4, 'Effective'), '2024-03-01'); assert.strictEqual(get(v1, 'Value'), undefined); assert.ok(/Seen by/.test(get(v1, 'Narrative')));
+  for (const r of [v1, v2, v4]) { const s = JSON.stringify(r); assert.ok(!/Plantname|MRN-9981|Patient\/p1|"p1"/.test(s.replace(/Seen by Zelda Plantname/, '')) || r.mode === 'v1', r.mode); assert.strictEqual(r.case, 'CASE-1'); }
+  for (const r of [v2, v4]) assert.ok(!JSON.stringify(r).includes('Plantname'));
+  assert.ok(!JSON.stringify(v1).replace('Seen by ' + NAME, '').includes('Plantname'), 'V1 shows the narrative only, nothing else with the name');
+});
+test('D07: a free-text-only record says so in V2; an unknown or out-of-basket record is 404; the route needs exactly one reference and the pool is read only', async () => {
+  const r = await rec('v2', { resourceType: 'Observation', text: { div: '<p>' + NAME + '</p>' } }); assert.deepStrictEqual(r.fields, []); assert.ok(r.notes.some(n => /free text only/.test(n)));
+  await assert.rejects(D.record(makePool(DATA), { ...base, mode: 'v2', resource: 'Observation', id: 'zz' }), e => e.status === 404 && e.code === 'NOT_FOUND');
+  await assert.rejects(D.record(makePool(DATA), { scope: 'batch:demo', patientIds: ['p2'], mode: 'v2', resource: 'Observation', id: 'o1' }), e => e.status === 404);
+  const pool = makePool(DATA, { json: { o1: { pid: 'p1', j: PLANT } } }); await D.record(pool, { ...base, mode: 'v2', resource: 'Observation', id: 'o1' });
+  assert.ok(pool.log.some(x => /BEGIN READ ONLY/.test(x.sql)) && pool.log.some(x => x.sql === 'ROLLBACK'));
+  const ro = await call(makePool(DATA, { json: { o1: { pid: 'p1', j: PLANT } } }), { cases: ['batch:demo/p1'], mode: 'v2', record: true, refs: [{ resource: 'Observation', id: 'o1' }] }); assert.strictEqual(ro.status, 200); assert.strictEqual(ro.json.result.fields[0].label, 'Status');
+  const two = await call(makePool(DATA), { cases: ['batch:demo/p1'], mode: 'v2', record: true, refs: [{ resource: 'Observation', id: 'o1' }, { resource: 'Condition', id: 'c1' }] }); assert.strictEqual(two.status, 400);
 });
