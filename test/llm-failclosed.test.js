@@ -15,8 +15,8 @@ const DETAIL = { conditions: [{ code: '44054006', system: 'http://snomed.info/sc
 
 // Every route behind `requireCaseData` (llm-routes.js). The inventory test below fails when the source has a gated route that is not listed here.
 const GATED = [
-  '/api/llm/query/plan', '/api/llm/query/run', '/api/llm/templates/recommend', '/api/enrichment/propose',
-  '/api/llm/case/preview', '/api/llm/case/ask', '/api/llm/case/summary', '/api/llm/insights', '/api/llm/next-steps',
+  '/api/llm/query/plan', '/api/llm/query/check', '/api/llm/query/run', '/api/llm/templates/recommend', '/api/enrichment/propose',
+  '/api/llm/case/preview', '/api/llm/case/ask', '/api/llm/case/summary', '/api/llm/case/check', '/api/llm/insights', '/api/llm/next-steps',
   '/api/llm/explore/start', '/api/llm/explore/stop', '/api/llm/explore/continue', '/api/llm/explore/review',
 ];
 // The routes that call the model with a held preview: without a preview they answer 409 and send nothing.
@@ -57,13 +57,13 @@ test('inventory: every route behind requireCaseData in llm-routes.js is in the l
   const found = new Set();
   for (const m of src.matchAll(/app\.post\('([^']+)',\s*requireCaseData/g)) found.add(m[1]);
   for (const m of src.matchAll(/\bpath:\s*'([^']+)'/g)) found.add(m[1]);
-  for (const m of src.matchAll(/exploreRoute\('([^']+)'/g)) found.add(m[1]);
+  for (const m of src.matchAll(/(?:exploreRoute|queryRoute)\('([^']+)'/g)) found.add(m[1]);
   assert.deepStrictEqual([...found].sort(), [...GATED].sort());
   // Each route is registered with the gate, not beside it: no gated path is registered on a line without `requireCaseData`.
   for (const p of GATED) {
-    const lines = src.split('\n').filter(l => l.includes(`'${p}'`) && /\bapp\.(get|post|put|delete)\(|sendRoute\(|exploreRoute\(/.test(l));
+    const lines = src.split('\n').filter(l => l.includes(`'${p}'`) && /\bapp\.(get|post|put|delete)\(|sendRoute\(|releaseRoute\(|exploreRoute\(|queryRoute\(/.test(l));
     assert.ok(lines.length >= 1, p + ' is not registered');
-    for (const l of lines) assert.ok(/requireCaseData|sendRoute\(|exploreRoute\(/.test(l), p + ' is registered without the gate');
+    for (const l of lines) assert.ok(/requireCaseData|sendRoute\(|releaseRoute\(|exploreRoute\(|queryRoute\(/.test(l), p + ' is registered without the gate');
   }
 });
 
@@ -154,7 +154,7 @@ test('no API key or no model saved: the send is refused before anything leaves a
   for (const [env, code] of [[noKey, 'LLM_NO_KEY'], [noModel, 'LLM_NO_MODEL']]) {
     const s = await start(t, env); await s.consent();
     const p = await s.preview(); assert.ok(p.previewId, JSON.stringify(p));
-    const r = await s.call('/api/llm/case/ask', { previewId: p.previewId, question: 'Is there anything about zebrafish?' });
+    const r = await s.call('/api/llm/insights', { previewId: p.previewId });
     assert.strictEqual(r.status, 400, code); assert.strictEqual(r.json.code, code);
     await s.nothingSent();
   }

@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "1dce4517157cbf9047468db6208de40198d09a4920ad2a6f46c971b2df39b977",
-      "localEdit": "H2b1: case.run_multi audit rule also covers POST /api/case-analytics/compare-cases; H3b: case.report_build audit rule also covers POST /api/report/case-set; IR6a2: phi.view audit rule for POST /api/case-drill (counts only)"
+      "local": "2566feb995aa213c6ef3832d81aded896959c4ff7416c6b1dbcf4642c587b395",
+      "localEdit": "H2b1: case.run_multi audit rule also covers POST /api/case-analytics/compare-cases; H3b: case.report_build audit rule also covers POST /api/report/case-set; IR6a2: phi.view audit rule for POST /api/case-drill (counts only); A4a: the case-data LLM audit ignore rule also covers /api/llm/case/check and /api/llm/query/check"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",

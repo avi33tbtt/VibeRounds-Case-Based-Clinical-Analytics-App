@@ -28,15 +28,14 @@ async function setup(t, { env = { LLM_CASE_DATA_ENABLED: 'true' }, pool = stubPo
 }
 const OK = { attested: true, version: 'DISC-1' };
 
-test('status with the switch off: disabled, not consented, not configured, and no key anywhere', async t => {
+test('status with the switch off: disabled, not consented, and no key anywhere', async t => {
   const { call } = await setup(t, { env: { OPENROUTER_API_KEY: 'sk-secret-123456789' } }), r = await call('GET', '/api/llm/status');
-  assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json, { success: true, caseDataEnabled: false, disclaimerVersion: 'DISC-1', consented: false, configured: false });
+  assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json, { success: true, caseDataEnabled: false, disclaimerVersion: 'DISC-1', consented: false });
 });
 
-test('status: configured needs a key AND a model; neither the key nor the model name is returned', async t => {
+test('status says nothing about a server key or model: the AI settings live in the browser', async t => {
   const a = await setup(t, { env: { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-secret-123456789', OPENROUTER_MODEL: 'vendor/model-x' } }), r = await a.call('GET', '/api/llm/status');
-  assert.strictEqual(r.json.configured, true); assert.ok(!/sk-secret|model-x/.test(JSON.stringify(r.json)));
-  const b = await setup(t, { env: { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-secret-123456789' } }); assert.strictEqual((await b.call('GET', '/api/llm/status')).json.configured, false);
+  assert.strictEqual(r.json.configured, undefined); assert.ok(!/sk-secret|model-x/.test(JSON.stringify(r.json)));
 });
 
 test('consent is refused when the switch is off, and nothing is written', async t => {
@@ -124,7 +123,7 @@ async function realServer(t, env, pool) {
 test('real server: status and consent are mounted and audited (data.view, llm.consent); the key and the consent body are not recorded', async t => {
   const pool = Object.assign(stubPool(), { connect: async () => { throw new Error('no db'); } });
   const { call, audit } = await realServer(t, { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-secret-123456789', OPENROUTER_MODEL: 'vendor/model-x' }, pool);
-  const s1 = await call('GET', '/api/llm/status'); assert.strictEqual(s1.status, 200); assert.deepStrictEqual(s1.json, { success: true, caseDataEnabled: true, disclaimerVersion: 'DISC-1', consented: false, configured: true });
+  const s1 = await call('GET', '/api/llm/status'); assert.strictEqual(s1.status, 200); assert.deepStrictEqual(s1.json, { success: true, caseDataEnabled: true, disclaimerVersion: 'DISC-1', consented: false });
   const c = await call('POST', '/api/llm/consent', { attested: true, version: 'DISC-1' }); assert.strictEqual(c.status, 200); assert.strictEqual(c.json.consented, true);
   assert.strictEqual((await call('GET', '/api/llm/status')).json.consented, true); assert.strictEqual(pool.inserts, 1);
   await new Promise(r => setTimeout(r, 100));

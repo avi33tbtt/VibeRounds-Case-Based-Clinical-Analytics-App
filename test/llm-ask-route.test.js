@@ -1,5 +1,5 @@
 'use strict';
-// Checks for row F4b1: POST /api/llm/case/ask in the real server. The model is the F0 stub and the database a stub pool.
+// Checks for row F4b1: POST /api/llm/case/ask in the real server. No model is called (TASKS.md A4a): the stub only proves it. The database is a stub pool.
 const test = require('node:test');
 const assert = require('node:assert');
 const { createStub } = require('../llm-stub');
@@ -33,44 +33,33 @@ async function start(t, env = ON, { consent = true } = {}) {
 }
 const FAKE = 'a'.repeat(32);
 
-test('switch off and no consent are 403 and the model is not called', async t => {
+const CHECK = '/api/llm/case/check';
+
+test('switch off, no consent, bad input and no preview release nothing', async t => {
   const off = await start(t, { ...ON, LLM_CASE_DATA_ENABLED: 'false' });
   assert.strictEqual((await off.call(P, { previewId: FAKE, question: Q })).json.code, 'LLM_DISABLED');
+  assert.strictEqual((await off.call(CHECK, { ticket: FAKE, reply: ANSWER })).json.code, 'LLM_DISABLED');
   const none = await start(t, ON, { consent: false });
   assert.strictEqual((await none.call(P, { previewId: FAKE, question: Q })).json.code, 'LLM_NO_CONSENT');
-  assert.strictEqual(off.stub.calls.length + none.stub.calls.length, 0);
+  const s = await start(t);
+  assert.strictEqual((await s.call(P, { previewId: 'x', question: Q })).status, 400);
+  const p = await s.preview(); for (const body of [{ previewId: p.previewId }, { previewId: p.previewId, question: 'hi' }, { previewId: p.previewId, question: 'y'.repeat(601) }]) assert.strictEqual((await s.call(P, body)).status, 400);
+  assert.strictEqual((await s.call(P, { previewId: p.previewId, question: Q })).status, 200);
+  assert.strictEqual((await s.call(P, { previewId: FAKE, question: Q })).status, 409);
+  const w = await s.preview('case-summary'); assert.strictEqual((await s.call(P, { previewId: w.previewId, question: Q })).json.code, 'PREVIEW_WRONG_FEATURE');
 });
 
-test('the previewed payload and question are sent once; findings are checked; the audit holds neither', async t => {
-  const s = await start(t), p = await s.preview(); s.stub.queue(ANSWER);
-  const r = await s.call(P, { previewId: p.previewId, question: Q }); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-  assert.deepStrictEqual(r.json.findings.map(f => f.verified), [true, false]); assert.strictEqual(r.json.egress.model, 'stub/model'); assert.strictEqual(r.json.preview.payloadHash, p.payloadHash);
-  assert.strictEqual(r.json.text, undefined); assert.strictEqual(r.json.sentJson, undefined);
-  assert.ok(s.stub.calls[0].messages[1].content.includes(JSON.stringify(p.payload)) && s.stub.calls[0].messages[1].content.includes(Q));
-  const again = await s.call(P, { previewId: p.previewId, question: Q }); assert.strictEqual(again.status, 409); assert.strictEqual(s.stub.calls.length, 1);
+test('the messages hold exactly the preview, once; the reply is checked; no key is needed and the audit holds no content', async t => {
+  const s = await start(t, { LLM_CASE_DATA_ENABLED: 'true' }), p = await s.preview();
+  const r = await s.call(P, { previewId: p.previewId, question: Q, model: 'vendor/m' }); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.strictEqual(r.json.messages[1].content, 'Case data (JSON):\n' + JSON.stringify(p.payload) + '\n\nQuestion: ' + Q);
+  assert.strictEqual(r.json.egress.model, 'vendor/m'); assert.strictEqual(r.json.preview.payloadHash, p.payloadHash); assert.strictEqual(r.json.refs, undefined);
+  assert.strictEqual((await s.call(P, { previewId: p.previewId, question: Q })).status, 409);
+  const bad = await s.call(CHECK, { ticket: r.json.ticket, reply: 'free text secret' }); assert.strictEqual(bad.status, 422); assert.doesNotMatch(JSON.stringify(bad.json), /secret/);
+  const c = await s.call(CHECK, { ticket: r.json.ticket, reply: ANSWER }); assert.deepStrictEqual(c.json.findings.map(f => f.verified), [true, false]);
+  assert.strictEqual((await s.call(CHECK, { ticket: r.json.ticket, reply: ANSWER })).status, 409);
+  assert.strictEqual(s.stub.calls.length, 0);
   await new Promise(x => setTimeout(x, 100));
   assert.strictEqual(s.audit.filter(a => a.action === 'llm.case_data_sent').length, 1);
-  assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|Sent row|44054006|pat-77|sk-test-key|real-tok/);
-});
-
-test('no preview and a case-summary preview are 409 and nothing is sent', async t => {
-  const s = await start(t);
-  assert.strictEqual((await s.call(P, { previewId: FAKE, question: Q })).status, 409);
-  const p = await s.preview('case-summary');
-  const r = await s.call(P, { previewId: p.previewId, question: Q }); assert.strictEqual(r.status, 409); assert.strictEqual(r.json.code, 'PREVIEW_WRONG_FEATURE');
-  assert.strictEqual(s.stub.calls.length, 0);
-});
-
-test('bad input is 400 and does not use up the preview', async t => {
-  const s = await start(t), p = await s.preview();
-  for (const body of [{ question: Q }, { previewId: 'x', question: Q }, { previewId: p.previewId }, { previewId: p.previewId, question: 'hi' }, { previewId: p.previewId, question: 'y'.repeat(601) }]) assert.strictEqual((await s.call(P, body)).status, 400);
-  s.stub.queue(ANSWER); assert.strictEqual((await s.call(P, { previewId: p.previewId, question: Q })).status, 200);
-});
-
-test('an unreadable reply or a model failure after sending is 502 without the model text', async t => {
-  const s = await start(t);
-  const a = await s.preview(); s.stub.queue('free text secret');
-  const r = await s.call(P, { previewId: a.previewId, question: Q }); assert.strictEqual(r.status, 502); assert.strictEqual(r.json.sent, true); assert.ok(r.json.egress.sentAt); assert.doesNotMatch(JSON.stringify(r.json), /secret/);
-  const b = await s.preview(); s.stub.queue({ status: 500 });
-  const f = await s.call(P, { previewId: b.previewId, question: Q }); assert.strictEqual(f.status, 502); assert.doesNotMatch(JSON.stringify(f.json), /sk-test-key/);
+  assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|Sent row|44054006|pat-77|real-tok/);
 });
