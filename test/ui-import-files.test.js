@@ -79,3 +79,30 @@ test('a wrong password stops after one request', async () => {
   assert.strictEqual(t.el('impMsg').textContent, 'Wrong import password.');
   assert.strictEqual(t.el('impResult').textContent, '');
 });
+
+test('Cancel stops after the current chunk and says what was saved', async () => {
+  let t;
+  t = boot(() => { t.el('impCancel').on.click(); return { imported: { patients: 1 }, batchSuffix: 'b' }; });
+  t.pick(file('a.json', '{"resourceType":"Patient","id":"1"}'), file('b.json', '{"resourceType":"Patient","id":"2"}'));
+  t.fill();
+  await t.el('impGo').on.click();
+  assert.strictEqual(t.calls.length, 1);
+  assert.match(t.el('impMsg').textContent, /^Cancelled\. 1 resource/);
+  assert.match(text(t.el('impReport')), /Import report: cancelled/);
+});
+
+test('Retry failed sends only the failed file and needs the password again', async () => {
+  const t = boot(n => { if (n === 2) throw Object.assign(new Error('boom'), { status: 500 }); return { imported: { patients: 1 }, batchSuffix: 'b' }; });
+  t.pick(file('a.json', '{"resourceType":"Patient","id":"1"}'), file('b.json', '{"resourceType":"Patient","id":"2"}'));
+  t.fill();
+  await t.el('impGo').on.click();
+  assert.ok(!t.el('impRetry').cls.has('hidden'));
+  await t.el('impRetry').on.click();
+  assert.strictEqual(t.calls.length, 2);
+  t.el('impPw').value = 'pw';
+  await t.el('impRetry').on.click();
+  assert.strictEqual(t.calls.length, 3);
+  assert.strictEqual(t.calls[2][1].body.bundle.entry[0].resource.id, '2');
+  assert.ok(t.el('impRetry').cls.has('hidden'));
+  assert.strictEqual(t.el('impResult').textContent, 'Batch b: patients 2');
+});
