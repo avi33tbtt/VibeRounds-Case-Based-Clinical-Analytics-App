@@ -35,7 +35,8 @@ test('header has the db badge, user, mode selector V1 to V5 (V2 default), basket
 
 test('safe by construction: no browser storage, no external resources, prototype banner present, page is self-contained', () => {
   assert.doesNotMatch(html, /localStorage|sessionStorage|indexedDB/);
-  assert.doesNotMatch(html, /(src|href)="https?:/);
+  // C1: the one allowed external reference is the project-site link (navigation, not a loaded resource)
+  assert.doesNotMatch(html.replace(/<a id="siteChip"[^>]*>/, ''), /(src|href)="https?:/);
   assert.doesNotMatch(html, /innerHTML|document\.write|eval\(/);
   assert.match(html, /Not for clinical use/);
 });
