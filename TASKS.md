@@ -47,7 +47,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 
 ## Group D: Saved case sets visibility
 - [x] **D1** Make "Saved case sets" a clearly visible card (not a collapsed fold): title, count badge, open by default when sets exist, strong contrast, empty-state text.
-- [ ] **D2** Show the same list as a compact picker on the Explorer/Workspace so it is never hidden; keep Open / Rename / Delete actions visible.
+- [x] **D2** Show the same list as a compact picker on the Explorer/Workspace so it is never hidden; keep Open / Rename / Delete actions visible.
 
 ## Group E: AI insights on Output tab
 - [ ] **E1** Insight prompt builder in the browser (like the Clinical Analytics app): strips patient-id columns, caps rows, keeps the SQL/analytic name and parameters.
@@ -86,3 +86,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | A7d | done | A7d-changed-files.zip | none. Disclaimer wording changed but version still DISC-1 (decision noted in DECISIONS.md) |
 | C1 | done | C1-changed-files.zip | none. `test/ui-shell.test.js` now allows this one external link (navigation only, no loaded resource) |
 | D1 | done | D1-changed-files.zip | none. Saved case sets is now always-visible card (`div#wsSaved`) with a count badge, an accent border when sets exist and an empty-state text; `ui-wsnav` and `ui-wsempty` tests updated (it is no longer a fold) |
+| D2 | done | D2-changed-files.zip | none. Picker is on the Patient Data Explorer; the Case workspace already shows the full list since D1 |

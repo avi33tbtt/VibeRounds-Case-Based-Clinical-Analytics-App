@@ -785,6 +785,12 @@ var uiBusy = (function () {
     <h2>Patient Data Explorer</h2>
     <p>Find and choose cases. Every list is recorded in the audit log as a patient-data read.</p>
   </div>
+  <div id="setPicker" class="card sets-card setpick" role="region" aria-labelledby="pkTitle">
+    <h3 id="pkTitle" class="sets-title">Saved case sets <span id="pkCount" class="chip sets-count" aria-label="0 saved case sets">0</span></h3>
+    <p id="pkEmpty" class="sets-msg">No saved case sets yet. Pick cases below, then save the basket in the Case workspace.</p>
+    <ul id="pkList" class="pklist" aria-label="Saved case sets"></ul>
+    <p id="pkMsg" class="muted" role="status"></p>
+  </div>
   <div class="card">
   <div class="exrow">
     <label>Scope <select id="exScope"><option value="">Choose a batch or group</option></select></label>
@@ -1320,6 +1326,8 @@ var uiBusy = (function () {
 .sets-card { border-color:var(--line); } .sets-card.has-sets { border-color:var(--accent); border-left-width:4px; }
 .sets-title { display:flex; align-items:center; gap:var(--space-2); margin:0 0 var(--space-2); font-size:15px; color:var(--text); }
 .sets-count { font-weight:700; color:var(--accent); background:var(--accent-tint); border-color:var(--accent); } .sets-msg { margin:0 0 var(--space-2); color:var(--text); }
+.pklist { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-2); } .pklist li { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); padding:var(--space-2) 0; border-top:1px solid var(--line); } .pklist li:first-child { border-top:0; }
+.pklist .pkname { font-weight:600; margin-right:auto; overflow-wrap:anywhere; } .pklist .pkn { color:var(--muted); font-size:12px; } .pklist input { min-width:0; flex:1 1 12em; }
 .bkh { margin:14px 0 6px; font-size:14px; } .bklist { list-style:none; margin:6px 0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
 .bklist li { display:flex; gap:6px; align-items:center; border:1px solid var(--line); border-radius:6px; padding:2px 6px; background:var(--bg); }
 #bkTable { border-collapse:collapse; width:100%; } #bkTable th, #bkTable td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); } #bkTable td button { margin-right:4px; }
@@ -1346,7 +1354,7 @@ var uiBusy = (function () {
   // case sets are stored, on the server. A saved set holds patient ids only, never names, dates or record content. Page text via textContent.
   const scopeOf = k => k.slice(0, k.indexOf('/')), idOf = k => k.slice(k.indexOf('/') + 1);
   const bk = { sets: [], current: null, loadedKeys: [], confirm: null, rename: null, token: 0 };
-  const say = (t, bad) => { const m = $('bkMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+  const say = (t, bad) => { const m = $('bkMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; const p = $('pkMsg'); if (p) { p.textContent = t; p.className = bad ? 'chip bad' : 'muted'; } };
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
   const btn = (text, label, fn) => { const b = el('button', text); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
   const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); };
@@ -1374,7 +1382,32 @@ var uiBusy = (function () {
     $('bkLoaded').textContent = bk.current ? `Loaded case set: ${bk.current.name}${same(S.basket, bk.loadedKeys) ? '.' : ' (the basket has changed since; not saved).'}` : 'No saved case set loaded.';
   }
 
+  // D2: the same list as a compact picker on the Explorer, so saved sets are never hidden. Same state (bk.rename, bk.confirm) and same actions as the table.
+  const focusPick = (id, text) => { const li = $('pkList') && $('pkList').children[bk.sets.findIndex(s => s.id === id)]; focus(li && Array.from(li.children).find(b => b.textContent === text)); };
+  function renderPicker() {
+    const list = $('pkList'); if (!list) return; clear(list);
+    const n = bk.sets.length, cnt = $('pkCount'); cnt.textContent = String(n); cnt.setAttribute('aria-label', n === 1 ? '1 saved case set' : n + ' saved case sets');
+    $('pkEmpty').hidden = n > 0; $('setPicker').classList.toggle('has-sets', n > 0);
+    for (const s of bk.sets) {
+      const li = el('li');
+      if (bk.rename === s.id) {
+        const inp = el('input'); inp.value = s.name; inp.maxLength = 255; inp.setAttribute('aria-label', 'New name for ' + s.name);
+        const stop = () => { bk.rename = null; renderSets(); focusPick(s.id, 'Rename'); };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); return rename(s, inp.value); } if (e.key === 'Escape') stop(); });
+        li.appendChild(inp); li.appendChild(btn('Save name', 'Save the new name', () => rename(s, inp.value))); li.appendChild(btn('Cancel', 'Cancel renaming', stop));
+      } else {
+        li.appendChild(el('span', s.name)).className = 'pkname'; li.appendChild(el('span', `${s.patientCount} case${s.patientCount === 1 ? '' : 's'}`)).className = 'pkn';
+        li.appendChild(btn('Open', 'Open ' + s.name + ' into the basket', () => load(s)));
+        li.appendChild(btn('Rename', 'Rename ' + s.name, () => { bk.rename = s.id; bk.confirm = null; renderSets(); focus($('pkList').children[bk.sets.indexOf(s)].children[0]); }));
+        if (bk.confirm === s.id) { li.appendChild(btn('Confirm delete', 'Confirm deleting ' + s.name, () => remove(s))); li.appendChild(btn('Cancel', 'Cancel deleting', () => { bk.confirm = null; renderSets(); focusPick(s.id, 'Delete'); })); }
+        else li.appendChild(btn('Delete', 'Delete ' + s.name, () => { bk.confirm = s.id; renderSets(); focusPick(s.id, 'Cancel'); }));   // focus starts on the safe choice
+      }
+      list.appendChild(li);
+    }
+  }
+
   function renderSets() {
+    renderPicker();
     const body = $('bkBody'); clear(body);
     const n = bk.sets.length, cnt = $('bkSetsCount'), card = $('wsSaved'), tbl = $('bkTable');
     $('bkSetsMsg').textContent = n ? '' : 'No saved case sets yet. Add cases to the basket above, give the set a name and choose Save as new.';
@@ -1445,6 +1478,7 @@ var uiBusy = (function () {
     $('basketChip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPanel(); } });
     document.addEventListener('basket-changed', renderBasket);
     document.querySelector('#tabBar [data-tab="workspace"]').addEventListener('click', refreshSets);
+    const ex = document.querySelector('#tabBar [data-tab="explorer"]'); if (ex) ex.addEventListener('click', refreshSets);
     renderBasket(); return refreshSets();
   });
 })();
