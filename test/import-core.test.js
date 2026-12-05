@@ -106,3 +106,35 @@ test('unknown CSV names are reported, and missing columns are an error', async (
   assert.match(u.stats.reason, /not imported/);
   await assert.rejects(() => csv('conditions.csv', 'FOO\n1\n'), /Missing column\(s\): PATIENT, CODE/);
 });
+
+const entries = (n, type = 'Observation') => Array.from({ length: n }, (_, i) => ({ resource: { resourceType: type, id: type + i } }));
+const fail = (message, status) => Object.assign(new Error(message), { status });
+
+test('sendInChunks: splits by count and size, patients first, sums counts', async () => {
+  const sent = [];
+  const post = async c => { sent.push(c); return { imported: { observations: c.length }, batchSuffix: 'b' }; };
+  const r = await C.sendInChunks([{ name: 'a', entries: [...entries(4), ...entries(1, 'Patient')] }], { post, size: 2 });
+  assert.deepStrictEqual(sent.map(c => c.length), [2, 2, 1]);
+  assert.strictEqual(sent[0][0].resource.resourceType, 'Patient');
+  assert.deepStrictEqual([r.sent, r.imported.observations, r.batchSuffix], [5, 5, 'b']);
+  sent.length = 0;
+  await C.sendInChunks([{ name: 'a', entries: entries(3) }], { post, maxBytes: 10 });
+  assert.deepStrictEqual(sent.map(c => c.length), [1, 1, 1]);
+});
+
+test('sendInChunks: network retry once, failed chunks collected, fatal errors stop, cancel', async () => {
+  let n = 0;
+  let r = await C.sendInChunks([{ name: 'a', entries: entries(1) }], { post: async () => { if (!n++) throw new Error('fetch failed'); return {}; } });
+  assert.deepStrictEqual([n, r.sent, r.failed.length], [2, 1, 0]);
+  n = 0;
+  r = await C.sendInChunks([{ name: 'a', entries: entries(2) }], { size: 1, post: async () => { if (!n++) throw fail('boom', 500); return {}; } });
+  assert.deepStrictEqual([r.sent, r.failed[0].offset, r.failed[0].message], [1, 0, 'boom']);
+  for (const status of [401, 403, 429]) {
+    n = 0;
+    r = await C.sendInChunks([{ name: 'a', entries: entries(2) }, { name: 'b', entries: entries(1) }], { size: 1, post: async () => { n++; throw fail('no', status); } });
+    assert.deepStrictEqual([n, r.stopped], [1, 'no']);
+  }
+  const signal = { aborted: false };
+  r = await C.sendInChunks([{ name: 'a', entries: entries(3) }], { size: 1, signal, post: async () => { signal.aborted = true; return {}; } });
+  assert.deepStrictEqual([r.sent, r.cancelled], [1, true]);
+});

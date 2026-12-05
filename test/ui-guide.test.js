@@ -90,5 +90,5 @@ test('on phones the title takes its own row and Mode sits beside the basket chip
   const css = html.slice(html.indexOf('U24: phone header'), html.indexOf('</style>', html.indexOf('U24: phone header')));
   assert.match(css, /max-width: 600px/);
   assert.match(css, /header h1 \{ flex:1 0 100%/);
-  assert.match(css, /header label\.mode, header #basketChip \{ order:2/);
+  assert.match(css, /header label\.mode, header #basketChip, header #hdrSignout \{ order:2/);
 });
