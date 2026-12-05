@@ -1,0 +1,66 @@
+# VibeRounds Case-Based Clinical Analytics App: task list
+
+Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Analytics app is the reference for the knowledge graph and AI insights).
+
+## How we work
+- Say **do next** and I do the first task marked `[ ]`, then mark it `[x]`.
+- Every task ends with a zip of the **changed files only**, a list of **files to delete** (if any), and the question: **run tests, or do next?**
+- A task that turns out too big is split into `a / b / c` sub-tasks here before work starts.
+- `[~]` = in progress, `[x]` = done, `[!]` = blocked (reason noted).
+
+## Decisions I am assuming (tell me if any is wrong)
+1. **The LLM runs from the browser.** The key, model and endpoint are saved in this browser (localStorage) on the Connect tab and every AI call goes browser -> your LLM. The server never holds a key and never calls an LLM.
+2. **Server keeps only non-LLM safety code**: building and previewing the payload (whitelist, de-identification, caps, hash) and the SQL guard. Those protect patient data, they do not call a model. Everything that talks to a model is removed from the server.
+3. **Saved outputs** are stored on the server per signed-in user (like case sets), because outputs can be large and patient-level. Download/load of .json stays.
+4. The project site `https://avi33tbtt.github.io/` could not be fetched from my sandbox, so the header link is built as a plain external link styled like the database chip.
+
+## Group A: Browser-side LLM, server LLM removed
+- [ ] **A1** Audit: list every server file, route, env var, table and test that touches an LLM; classify each as *delete*, *keep (pure, no network)* or *rewrite*. Output: the exact delete list.
+- [ ] **A2** Browser LLM client (`llm-browser.js`): settings in localStorage (endpoint, key, model; presets OpenRouter / OpenAI-compatible / local Ollama), `chat()`, `test()`, safe error messages, key never logged.
+- [ ] **A3** Connect tab: replace "AI settings (OpenRouter), admin only, saved on the server" with the browser settings card (save, clear, test, shows last 4 characters of the key).
+- [ ] **A4** Server: change `/api/llm/*` so it only prepares things (payload preview, consent status) and returns messages to send. No outbound call, no key.
+  - [ ] A4a case summary + ask-about-case
+  - [ ] A4b query plan and run (SQL guard stays on the server)
+  - [ ] A4c AI case explorer rounds
+  - [ ] A4d code-enrichment proposals + template recommend + next steps
+- [ ] **A5** Browser side of each feature in A4 (sends to the user's LLM, posts the reply back for validation where needed).
+  - [ ] A5a summary + ask
+  - [ ] A5b query
+  - [ ] A5c explorer
+  - [ ] A5d enrichment proposals, template recommend, next steps
+- [ ] **A6** Delete server LLM code: `llm.js` network client, `llm-stub.js`, `llm-send.js`, settings and test routes, `OPENROUTER_*` in `.env.example`, `createClient` wiring in `server.js`. Give the final delete list.
+- [ ] **A7** Fix tests (replace stub-gateway tests with browser-client tests), update README, DECISIONS, docs, About tab.
+
+## Group B: Knowledge graph on Patient Data Explorer
+- [ ] **B1** Build the per-patient graph data (patient, conditions, medications, labs, procedures, encounters; links from co-timing and the terminology relations) from the already-loaded patient record.
+- [ ] **B2** Port the canvas graph from the Clinical Analytics app (`KGC`): drag, zoom, hover, node-type colours, focus on a node.
+- [ ] **B3** Add a "Knowledge graph" tab inside the patient preview drawer; it redraws for the selected patient.
+- [ ] **B4** Filters (node types, link types), download PNG and JSON, keyboard and mobile behaviour.
+- [ ] **B5** Tests.
+
+## Group C: Project site link
+- [ ] **C1** Add a header chip linking to `https://avi33tbtt.github.io/` (new tab, `rel="noopener"`), same look as the "database: connected" chip, with working light/dark and mobile layout.
+
+## Group D: Saved case sets visibility
+- [ ] **D1** Make "Saved case sets" a clearly visible card (not a collapsed fold): title, count badge, open by default when sets exist, strong contrast, empty-state text.
+- [ ] **D2** Show the same list as a compact picker on the Explorer/Workspace so it is never hidden; keep Open / Rename / Delete actions visible.
+
+## Group E: AI insights on Output tab
+- [ ] **E1** Insight prompt builder in the browser (like the Clinical Analytics app): strips patient-id columns, caps rows, keeps the SQL/analytic name and parameters.
+- [ ] **E2** "AI insights" button on every analytic section of the output (table + chart aware).
+- [ ] **E3** "Overall insights" button that analyses all sections together (uses the per-section insights when present).
+- [ ] **E4** Show results under each section and at the top, with a "not medical advice / AI-written" label, retry and copy; keep insights with the saved output.
+- [ ] **E5** Tests.
+
+## Group F: Save / open saved outputs
+- [ ] **F1** Server table + routes `saved_outputs` (per user: list, save, open, rename, delete; size limit; audit entry).
+- [ ] **F2** Output tab UI: "Save output", "Saved outputs" list, "Open", "Rename", "Delete"; saving includes insights from E.
+- [ ] **F3** Keep the existing Download JSON / Load .json working with the same format (version field).
+- [ ] **F4** Tests.
+
+## Order I suggest
+A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and F depend on A2).
+
+## Log
+| Task | Status | Zip | Files to delete |
+|------|--------|-----|-----------------|
