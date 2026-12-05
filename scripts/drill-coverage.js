@@ -1,0 +1,73 @@
+'use strict';
+// IMPROVE_PLAN D01: which parts of each analytic result can be traced to source records. Runs every registered analytic in every offered mode
+// against a stub pool (made-up rows, no database) and counts table rows, chart points and timeline events with and without `drill` / `ref`.
+//   node scripts/drill-coverage.js --write    rewrites docs/DRILL-COVERAGE.md and test/drill-coverage.allow.json
+// A section the made-up rows leave empty is reported as "not exercised": nothing is claimed about it.
+const fs = require('node:fs');
+const path = require('node:path');
+const E = require('../case-analytics');
+const C = require('../case-catalog');
+const T = require('../terminology');
+
+const DATE = '2024-01-01', LATER = '2024-05-01';
+const base = (p, i, o) => ({ patient_id: p, gender: 'female', age_years: 50, n: 2, n_num: 2, lo: 7, hi: 8, v: 7 + i % 3, value: 7 + i % 3, d: i % 2 ? LATER : DATE,
+  n_asof: 2, n_undated: 0, n_after: 0, n_active: 1, n_ended: 0, n_total: 2, first_date: DATE, last_date: LATER, first: DATE, last: LATER, recorded_date: DATE,
+  date: DATE, start_date: DATE, end_date: LATER, status: 'active', source: 'name', reaction: 'rash', severity: 'mild', flag: 'H', min_gap: 30, max_gap: 90,
+  n_after_supply: 0, n_overlap: 0, ids: [`x${i}`, `y${i}`], ...o });
+const list = o => Object.values(o || {}).filter(x => x && x.code);
+const withText = (x, o) => ({ code: String(x.code), label: String(x.display || x.code).toLowerCase(), display: x.display, ...o });
+const KINDS = {
+  dx: list(T.CONDITIONS).map(x => withText(x, { code_system: T.SYSTEMS.snomed })),
+  ob: list(T.LABS).flatMap(x => [withText(x, { code_system: T.SYSTEMS.loinc, unit: x.unit || '%' })]),
+  rx: list(T.MEDICATIONS).map(x => withText(x, { medication_code: String(x.code), code_system: T.SYSTEMS.rxnorm })),
+  al: list(T.ALLERGENS).map(x => withText(x, { code_system: T.SYSTEMS.snomed, substance: x.display })),
+  pr: [{ code: '274795007', label: 'retinal exam' }], en: [{ code: 'AMB', encounter_type: 'AMB', label: 'office visit' }], im: [{ code: '140', vaccine_code: '140', label: 'influenza' }]
+};
+function stub() {
+  const client = { async query(sql) {
+    if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+    const from = [...sql.matchAll(/\bFROM (p|dx|ob|rx|pr|en|al|im)(?:_e)?\b/g)].pop();
+    if (!from) return { rows: [] };
+    const kinds = from[1] === 'p' ? [{}] : KINDS[from[1]];
+    return { rows: kinds.flatMap((k, i) => [base('p1', i, k), base('p1', i + 1, { ...k, d: LATER })]) };
+  }, release() {} };
+  const eng = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(eng); return eng;
+}
+const has = r => (Array.isArray(r) ? r.length > 0 : !!r);
+function measure(s) {
+  if (s.kind === 'table') return [s.rows.length, s.rows.filter((r, i) => has(s.drill && s.drill[i])).length];
+  const items = s.kind === 'series' ? (s.series || []).flatMap(x => x.points) : s.kind === 'timeline' ? (s.lanes || []).flatMap(x => x.events) : null;
+  return items && [items.length, items.filter(x => has(x.ref)).length];
+}
+async function coverage() {
+  const eng = stub(), out = [];
+  for (const a of eng.list()) for (const mode of a.modes) {
+    if (mode === 'v3' || mode === 'v5') continue;   // drill refuses enriched modes (task D11)
+    let r;
+    try { r = await eng.run({ analyticId: a.id, scope: 'batch:demo', patientIds: ['p1'], mode, asOf: '2024-07-01', params: a.id === 'what-changed' ? { since: '2024-02-01' } : {} }); }
+    catch (e) { out.push({ analytic: a.id, mode, section: '*', status: 'not run', total: 0, linked: 0 }); continue; }
+    for (const s of r.sections) {
+      const m = measure(s); if (!m) continue;
+      const [total, linked] = m;
+      out.push({ analytic: a.id, mode, section: s.id, total, linked, status: !total ? 'not exercised' : linked === total ? 'covered' : linked ? 'partial' : 'gap' });
+    }
+  }
+  return out;
+}
+const keyOf = x => `${x.analytic}|${x.mode}|${x.section}`;
+const open = rows => rows.filter(x => x.status !== 'covered').map(x => `${keyOf(x)}|${x.status}`).sort();
+function report(rows) {
+  const n = s => rows.filter(x => x.status === s).length;
+  return ['# Drill-down coverage', '', 'Written by `node scripts/drill-coverage.js --write` (IMPROVE_PLAN D01). Do not edit by hand.', '',
+    'Made-up rows from a stub pool; no database. V3 and V5 are left out: the drill route refuses them (task D11).', '',
+    `Sections: ${n('covered')} covered, ${n('partial')} partial, ${n('gap')} gap, ${n('not exercised')} not exercised, ${n('not run')} not run.`, '',
+    'A summary table with one row per case holds counts, so it stays without references until "how was this derived" (task D04).', '',
+    '| Analytic | Mode | Section | Status | Linked / items |', '|---|---|---|---|---|',
+    ...rows.map(x => `| ${x.analytic} | ${x.mode.toUpperCase()} | ${x.section} | ${x.status} | ${x.linked} / ${x.total} |`), ''].join('\n');
+}
+module.exports = { coverage, open, report };
+if (require.main === module) coverage().then(rows => {
+  if (!process.argv.includes('--write')) { console.log(report(rows)); return; }
+  fs.writeFileSync(path.join(__dirname, '..', 'docs', 'DRILL-COVERAGE.md'), report(rows));
+  fs.writeFileSync(path.join(__dirname, '..', 'test', 'drill-coverage.allow.json'), JSON.stringify(open(rows), null, 1) + '\n');
+});

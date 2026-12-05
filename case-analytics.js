@@ -236,6 +236,8 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       }
       const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query, enrich: m.enriched === true ? a.enrich.slice() : [] });
       const o = isObj(out) ? out : {};
+      // Drill-down shows source records only and refuses V3 / V5, so an enriched result carries no references (task D11 adds them).
+      if (m.enriched === true && Array.isArray(o.sections)) o.sections = o.sections.map(s => { if (!isObj(s) || s.drill === undefined) return s; const { drill, ...rest } = s; return rest; });
       const result = { provider: 'case-analytics', runId: newRunId(), mode: m.mode, scope: { cases: views.params[0].slice(), asOf },
         sections: o.sections === undefined ? [] : o.sections, notes: o.notes === undefined ? [] : o.notes, evidence: o.evidence === undefined ? [] : o.evidence,
         egress: { sent: false, categories: [], bytes: 0, payloadHash: null } };

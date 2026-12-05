@@ -45,6 +45,7 @@ async function boot() {
   const anchors = []; const mkA = d.doc.createElement; d.doc.createElement = tag => { const e = mkA(tag); if (tag === 'a') { e.click = () => anchors.push({ href: e.href, download: e.download }); } return e; };
   return { d, sb, anchors, show: (r, s) => sb.window.showOutput(r, s) };
 }
+// D02: opening rows without a reference is covered in drill-panel.test.js.
 const result = (over = {}) => ({ provider: 'case-analytics', runId: 'r1', mode: 'v2', scope: { cases: ['batch:x/p1'], asOf: null },
   sections: [{ id: 't', title: 'Problems', kind: 'table', cols: ['Code', 'Records'], rows: [['44054006', 3], ['x', null]] }, { id: 'n', title: 'Note', kind: 'text', text: 'Plain <b>text</b>' }],
   notes: ['Demo dictionary'], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, ...over });

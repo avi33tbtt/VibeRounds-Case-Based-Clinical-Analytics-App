@@ -50,11 +50,13 @@ test('static: the panel has its own markers, text only, no storage', () => {
   assert.match(part('<!-- BEGIN:explorer -->', '<!-- END:explorer -->'), /window\.openExplorerRecord/);
 });
 
-test('rows, points and events with references can be opened; rows without, loaded files and V3 cannot', () => {
+test('every row, point and event of a run result opens; unlinked ones are marked; loaded files cannot', () => {
   const x = boot();
-  x.sb.window.showOutput(result()); assert.deepStrictEqual(openers(x).map(n => n.tag), ['tr', 'circle', 'circle']);
+  x.sb.window.showOutput(result()); assert.deepStrictEqual(openers(x).map(n => n.tag), ['tr', 'tr', 'circle', 'circle']);
+  assert.deepStrictEqual(openers(x).map(n => n.attrs.class), ['outopen', 'outopen outnosrc', 'outopen', 'outopen']);
   x.sb.window.showOutput(result(), 'file'); assert.strictEqual(openers(x).length, 0);
-  x.sb.window.showOutput(result({ mode: 'v3' })); assert.strictEqual(openers(x).length, 0);
+  x.sb.window.showOutput(result({ mode: 'v3' })); assert.ok(openers(x).every(n => n.attrs.class === 'outopen outnosrc'));
+  openers(x)[0].fire('click'); assert.match(x.els.drMsg.textContent, /^No source record linked\. .*V3 and V5/); assert.strictEqual(x.calls.length, 0);
 });
 
 test('Enter opens the panel: basket, mode, as-of and refs are sent; records are text with the case id and an Explorer link', async () => {
@@ -70,7 +72,7 @@ test('Enter opens the panel: basket, mode, as-of and refs are sent; records are 
 
 test('stale replies are dropped: a newer click wins, and Close or a basket change discards the answer', async () => {
   const x = boot(); x.sb.window.showOutput(result());
-  const [a, b] = openers(x);
+  const [a, , b] = openers(x);
   a.fire('click'); b.fire('click');
   x.replies[1]({ ...reply, rows: [['CASE-1', 'Observation', 'new']] }); await tick(); await tick();
   x.replies[0](reply); await tick(); await tick();
