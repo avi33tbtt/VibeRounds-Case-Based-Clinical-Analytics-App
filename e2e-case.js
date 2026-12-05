@@ -1,9 +1,10 @@
 'use strict';
-// End-to-end walk (tracker I1): import the demo pack, choose a case, run a template, ask a stubbed LLM question, compare two cases.
+// End-to-end walk (tracker I1): import the demo pack, choose a case, run a template, ask a case question with a browser stand-in, compare two cases.
 // One `ok` line per step; the first failed step stops the walk. Not part of `npm test`. Synthetic data only.
 // Needs SMOKE_DATABASE_URL: a PostgreSQL database you can write to (creates the app tables if missing, imports a temporary batch and
-// deletes it and its own consent row; never drops tables). The model is the F0 stub: nothing leaves this machine. The server runs
-// in this process with sign-in off, the LLM switch on and a dummy key; the audit goes to memory.
+// deletes it and its own consent row; never drops tables). The server never calls a model (TASKS.md A6): the test plays the browser,
+// takes the released messages and posts a canned reply back. Nothing leaves this machine. The server runs
+// in this process with sign-in off and the LLM switch on; the audit goes to memory.
 // Run:  SMOKE_DATABASE_URL=postgres://... node e2e-case.js          Self-test (no database):  node e2e-case.js --selftest
 const crypto = require('crypto');
 
@@ -19,9 +20,9 @@ function checkTemplate(result, mode) {
   // case-pathway and what-changed are V4 only, so in V2 the skipped steps must be listed
   must(mode !== 'v2' || result.sections.some(s => s.id === 'steps-not-run'), 'skipped steps are not listed');
 }
-function checkAnswer(reply, calls, patientId) {
-  must(calls.length === 1, `the stub was called ${calls.length} times, expected 1`);
-  must(!JSON.stringify(calls[0].messages).includes(patientId), 'the patient id was sent to the model');
+function checkAnswer(reply, released, patientId) {
+  must(released && Array.isArray(released.messages) && released.messages.length > 0 && typeof released.ticket === 'string', 'the server released no messages and ticket');
+  must(!JSON.stringify(released.messages).includes(patientId), 'the patient id is in the messages released for the model');
   must(Array.isArray(reply.findings) && reply.findings.length === 1 && reply.findings[0].verified === true, 'the finding was not verified against the sent data');
   must(reply.egress && reply.egress.model, 'the reply has no egress record');
 }
@@ -35,8 +36,8 @@ async function main(env = process.env, out = console.log) {
   const url = env.SMOKE_DATABASE_URL;
   if (!url) { out('e2e: SMOKE_DATABASE_URL is not set, so nothing was run. Point it at a PostgreSQL database you can write to.'); return 2; }
   const { Pool } = require('pg'), S = require('./server'), { buildDemoPack } = require('./demo-pack'), { validateResult } = require('./case-analytics');
-  const { createStub } = require('./llm-stub'), { sessionHash, DISCLAIMER_VERSION } = require('./llm-routes');
-  const pool = new Pool({ connectionString: url }), stub = await createStub(), quiet = { log() {}, info() {}, warn() {}, error() {} };
+  const { sessionHash, DISCLAIMER_VERSION } = require('./llm-routes');
+  const pool = new Pool({ connectionString: url }), quiet = { log() {}, info() {}, warn() {}, error() {} };
   const pw = 'e2e-' + crypto.randomBytes(8).toString('hex'), cookie = 'vr_session=e2e-' + crypto.randomBytes(16).toString('hex');
   const batch = 'e2e_' + Date.now().toString(36);
   let srv = null, base = '', imported = false, consented = false, passed = 0, failed = 0, step = 'start the server';
@@ -48,8 +49,8 @@ async function main(env = process.env, out = console.log) {
   };
   const ok = text => { passed++; out(`ok   ${text}`); };
   try {
-    const app = S.createApp({ pool, llmFetch: stub.fetch, logger: quiet, auditStore: { async init() {}, async append() {} },
-      env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: pw, LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-e2e-stub-key', OPENROUTER_MODEL: 'stub/model' } });
+    const app = S.createApp({ pool, logger: quiet, auditStore: { async init() {}, async append() {} },
+      env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: pw, LLM_CASE_DATA_ENABLED: 'true' } });
     srv = await new Promise((res, rej) => { const x = app.listen(0, '127.0.0.1', () => res(x)); x.on('error', rej); });
     base = `http://127.0.0.1:${srv.address().port}`;
 
@@ -74,14 +75,13 @@ async function main(env = process.env, out = console.log) {
     checkTemplate(run.result, 'v2');
     ok('run template (generic, V2): nothing sent, skipped steps listed');
 
-    step = 'ask a stubbed LLM question';
+    step = 'ask a case question with a browser stand-in';
     await call('/api/llm/consent', { attested: true, version: DISCLAIMER_VERSION }); consented = true;
     const preview = await call('/api/llm/case/preview', { case: first.caseKey, feature: 'case-ask', mode: 'v2' });
-    must(stub.calls.length === 0, 'the preview called the model');
-    stub.queue(ANSWER);
-    const reply = await call('/api/llm/case/ask', { previewId: preview.previewId, question: QUESTION });
-    checkAnswer(reply, stub.calls, first.patientId);
-    ok('stub LLM question: preview, one call to the stub, finding verified');
+    const released = await call('/api/llm/case/ask', { previewId: preview.previewId, question: QUESTION, model: 'stub/model' });
+    const reply = await call('/api/llm/case/check', { ticket: released.ticket, reply: ANSWER });   // the browser would send released.messages to its own LLM; the canned ANSWER stands in for the model's reply
+    checkAnswer(reply, released, first.patientId);
+    ok('case question: preview, messages released, canned reply checked, finding verified');
 
     step = 'compare two cases';
     const diff = await call('/api/case-analytics/compare-cases', { id: 'case-snapshot', cases: [first.caseKey, second.caseKey], mode: 'v2' });
@@ -94,7 +94,7 @@ async function main(env = process.env, out = console.log) {
     if (consented) await pool.query('DELETE FROM llm_consent WHERE session_hash = $1', [sessionHash({ headers: { cookie } })]).catch(() => warn('the consent row was not deleted'));
     if (imported) await call(`/api/batches/${batch}`, undefined, 'DELETE').then(() => out(`ok   temporary batch ${batch} deleted`), () => warn(`batch ${batch} was not deleted`));
     if (srv) await new Promise(r => srv.close(r));
-    await stub.close(); await pool.end();
+    await pool.end();
   }
   out(`e2e: ${passed} steps ok, ${failed} failed`);
   return failed ? 1 : 0;
@@ -108,9 +108,10 @@ module.exports.selftest = () => {
   checkTemplate(res, 'v2');
   assert.throws(() => checkTemplate({ ...res, sections: [res.sections[0]] }, 'v2'), /skipped steps/);
   const good = { findings: [{ verified: true }], egress: { model: 'stub/model' } };
-  checkAnswer(good, [{ messages: [] }], 'pat-1');
-  assert.throws(() => checkAnswer(good, [{ messages: [{ content: 'pat-1' }] }], 'pat-1'), /patient id/);
-  assert.throws(() => checkAnswer(good, [], 'pat-1'), /0 times/);
+  const rel = { ticket: 't', messages: [{ role: 'user', content: 'x' }] };
+  checkAnswer(good, rel, 'pat-1');
+  assert.throws(() => checkAnswer(good, { ...rel, messages: [{ content: 'pat-1' }] }, 'pat-1'), /patient id/);
+  assert.throws(() => checkAnswer(good, { ticket: 't', messages: [] }, 'pat-1'), /no messages/);
   checkCompare({ a: 'CASE-1', b: 'CASE-2', tables: [{ same: 1 }] });
   assert.throws(() => checkCompare({ a: 'CASE-1', b: 'CASE-2', tables: [{ onlyA: [], same: 0 }] }), /empty/);
   console.log('e2e-case selftest ok');
