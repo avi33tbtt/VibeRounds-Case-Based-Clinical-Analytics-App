@@ -209,3 +209,10 @@ test('compare-cases also returns views, with aliases only and no patient ids', a
     assert.doesNotMatch(JSON.stringify(v), /\bp1\b|\bp10\b|batch:demo/);
   } finally { await new Promise(r => srv.close(r)); }
 });
+
+test('D09b: timeline events carry the references of their table row (none when the row has none)', () => {
+  const sec = (alias, drill) => ({ alias, key: 'batch:x/' + alias, sections: [{ id: 'dx', title: 'Problems', kind: 'table', cols: ['Case', 'Code', 'First recorded'], rows: [[alias, 'E11', '2020-01-01'], [alias, 'I10', '2021-02-02']], ...(drill ? { drill } : {}) }], notes: [] });
+  const r1 = { resource: 'Condition', id: 'c1' }, t = timelinesFor({ cases: [sec('CASE-1', [[r1], []]), sec('CASE-2')] }, 'CASE-1', 'CASE-2');
+  const ev = t.timelines[0].section.lanes[0].events; assert.deepStrictEqual(ev[0].ref, [r1]); assert.ok(!('ref' in ev[1]));
+  assert.ok(t.timelines[1].section.lanes[0].events.every(e => !('ref' in e)));
+});

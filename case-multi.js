@@ -12,7 +12,7 @@
 //   Basket rules as `run`. One engine run over the whole basket (read only, no model), then the data fit of each case from the read-only pool.
 //   POST /api/case-analytics/compare-cases (row H2b1): see `register`; exactly two cases, returns the differences of CASE-1 and CASE-2.
 //   compare-cases also returns `views` (row H2b3b): { timelines: [ { alias, section } x2 ] | null, notes } from timelinesFor (below), for drawing the two cases side by side.
-// timelinesFor(split, aliasA, aliasB) -> { timelines: [{ alias, section }, { alias, section }] | null, notes }   (pure)
+// timelinesFor(split, aliasA, aliasB) -> { timelines: [{ alias, section }, { alias, section }] | null, notes }   (pure). D09b: an event carries `ref` (the references of its table row) when the row has them.
 //   A table with a `First recorded` or `First prescribed` column becomes one lane (lane name = table title); each row with a real YYYY-MM-DD date there is an event
 //   labelled with the name, else the code, else "(no name)". Rows with no or an unreal date are counted in the notes, not drawn. Plain dates as stored: no claim is made.
 //   Both cases get the SAME lanes in the SAME order (first seen in CASE-A, then CASE-B), at most 8 lanes and 500 events per lane (the renderer's limits), events by date.
@@ -82,10 +82,11 @@ function timelinesFor(split, aliasA = 'CASE-1', aliasB = 'CASE-2') {
       let skipped = 0;
       if (s) {
         const di = s.cols.indexOf(l.dateCol), ni = NAME_COLS.map(n => s.cols.indexOf(n)).find(i => i >= 0), ki = CODE_COLS.map(n => s.cols.indexOf(n)).find(i => i >= 0);
-        for (const row of s.rows) {
+        for (const [n, row] of s.rows.entries()) {
           if (!realDate(row[di])) { skipped += 1; continue; }
           const name = ni !== undefined ? row[ni] : null, code = ki !== undefined ? row[ki] : null;
-          events.push({ date: row[di], label: String(name || code || '(no name)').slice(0, 80) });
+          const ref = Array.isArray(s.drill) && Array.isArray(s.drill[n]) ? s.drill[n].filter(r => r && r.resource && r.id) : [];   // D09b: the row's record references travel with its event
+          events.push({ date: row[di], label: String(name || code || '(no name)').slice(0, 80), ...(ref.length ? { ref } : {}) });
         }
       }
       events.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.label < y.label ? -1 : x.label > y.label ? 1 : 0));
