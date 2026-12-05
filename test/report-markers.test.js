@@ -25,3 +25,15 @@ test('without an appendix there are no markers, and marks sent by the caller are
   assert.ok(r.sections.every(s => s.marks === undefined));
   assert.ok(!R.toHtml(r).includes('#src-'));
 });
+
+test('D12b: chart points and timeline events get the same numbers; a point without a reference gets none', () => {
+  const res = result();
+  res.sections.push({ id: 's', title: 'S', kind: 'series', chart: 'line', series: [{ name: 'p1', points: [{ x: '2024-01-01', y: 1, ref: [{ resource: 'Observation', id: 'o2' }] }, { x: '2024-02-01', y: 2, marks: [9] }] }] },
+    { id: 'l', title: 'L', kind: 'timeline', lanes: [{ name: '<a>', events: [{ date: '2024-01-01', label: 'x', ref: { resource: 'Observation', id: 'o1' } }] }] });
+  const r = R.assembleReport(res, { appendix: appendix() }), html = R.toHtml(r);
+  assert.deepStrictEqual(r.sections[2].series[0].points.map(p => p.marks), [[2], undefined]);
+  assert.deepStrictEqual(r.sections[3].lanes[0].events[0].marks, [1]);
+  assert.ok(html.includes('2024-01-01 = 1 <sup><a href="#src-2">[2]</a></sup>') && html.includes('&lt;a&gt;: x, 2024-01-01 <sup><a href="#src-1">[1]</a></sup>') && !html.includes('src-9'));
+  assert.ok(!R.toHtml(R.assembleReport(res)).includes('#src-'));
+  assert.deepStrictEqual(res.sections[2].series[0].points[1].marks, [9], 'the input is not changed');
+});

@@ -42,15 +42,27 @@ function checkAppendix(a, result) {
 // a row with none gets [] and is named, with the reason, in `appendix.unlinked`. Numbers follow the appendix order, so they are stable within one report.
 const NO_TABLE_REFS = 'this table does not carry record references', NO_ROW_REFS = 'the row is a count or derived value, or no record id was returned for it', NOT_LISTED = 'its records are not listed in this appendix (see the appendix notes)';
 const ranges = list => list.reduce((out, n) => { const l = out[out.length - 1]; if (l && n === l[1] + 1) l[1] = n; else out.push([n, n]); return out; }, []).map(([a, b]) => (a === b ? String(a) : `${a} to ${b}`)).join(', ');
-function markSources(sections, appendix) {
-  const type = appendix.cols.indexOf('Record type'), id = appendix.cols.indexOf('Record id'), at = new Map(), unlinked = [];
+const refList = x => [].concat(x || []).filter(r => r && r.resource && r.id);
+function numberer(appendix) {   // one numbering for table rows, chart points and timeline events: references -> appendix row numbers
+  const type = appendix.cols.indexOf('Record type'), id = appendix.cols.indexOf('Record id'), at = new Map();
   if (type >= 0 && id >= 0) appendix.rows.forEach((r, i) => { const k = r[type] + '/' + r[id]; if (!at.has(k)) at.set(k, []); at.get(k).push(i + 1); });
+  return refs => [...new Set(refList(refs).flatMap(r => at.get(r.resource + '/' + r.id) || []))].sort((a, b) => a - b);
+}
+// D12b: points and events are copied (the caller's objects are never changed); `marks` sent by the caller is dropped; it is set only where a number exists.
+function markItems(s, numsFor) {
+  const item = x => { if (!x || typeof x !== 'object') return x; const { marks, ...o } = x, n = numsFor ? numsFor(o.ref) : []; return n.length ? { ...o, marks: n } : o; };
+  const group = (list, key) => (Array.isArray(list) ? list.map(g => (g && Array.isArray(g[key]) ? { ...g, [key]: g[key].map(item) } : g)) : list);
+  if (s.kind === 'series') s.series = group(s.series, 'points');
+  if (s.kind === 'timeline') s.lanes = group(s.lanes, 'events');
+}
+function markSources(sections, appendix) {
+  const numsFor = numberer(appendix), unlinked = [];
   for (const s of sections) {
+    markItems(s, numsFor);
     if (s.kind !== 'table') continue;
     const none = new Map();
     s.marks = s.rows.map((_, i) => {
-      const refs = [].concat((Array.isArray(s.drill) && s.drill[i]) || []).filter(r => r && r.resource && r.id);
-      const nums = [...new Set(refs.flatMap(r => at.get(r.resource + '/' + r.id) || []))].sort((a, b) => a - b);
+      const refs = refList(Array.isArray(s.drill) && s.drill[i]), nums = numsFor(refs);
       if (!nums.length) { const why = refs.length ? NOT_LISTED : Array.isArray(s.drill) ? NO_ROW_REFS : NO_TABLE_REFS; if (!none.has(why)) none.set(why, []); none.get(why).push(i + 1); }
       return nums;
     });
@@ -67,7 +79,7 @@ function assembleReport(result, { template, appendix } = {}) {
   const sections = result.sections.filter(s => s !== summary && s !== skip).map(({ marks, ...s }) => ({ ...s }));   // `marks` is only ever made here
   const title = (template && typeof template.title === 'string' && template.title) || (summary && summary.title) || 'Case report';
   const extra = appendix === undefined ? {} : { appendix: checkAppendix(appendix, result) };
-  if (extra.appendix) markSources(sections, extra.appendix);
+  if (extra.appendix) markSources(sections, extra.appendix); else for (const s of sections) markItems(s, null);
   return {
     ...extra,
     title: title.slice(0, 200), status: template && template.status ? template.status : null, mode: result.mode, modeName: MODE_NAMES[result.mode] || String(result.mode).toUpperCase(), modeNote: modeNote(result.mode), asOf: result.scope.asOf || null,
@@ -79,7 +91,7 @@ function assembleReport(result, { template, appendix } = {}) {
 
 const toJson = report => JSON.stringify(report, null, 2);
 
-const { seriesHtml, timelineHtml } = require('./report-charts');
+const { seriesHtml, timelineHtml, markHtml } = require('./report-charts');
 const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const para = t => String(t).split('\n').map(l => `<p>${esc(l)}</p>`).join('');
 
@@ -92,7 +104,6 @@ function viewPairs(sections) {
   return { charts, withChart };
 }
 
-const markHtml = nums => (Array.isArray(nums) && nums.length ? ` <sup>${nums.map(n => `<a href="#src-${Number(n)}">[${Number(n)}]</a>`).join('')}</sup>` : '');
 function sectionHtml(s, cls) {
   const head = `<h2>${esc(s.title)}</h2>`, open = cls ? `<section class="${cls}">` : '<section>';
   if (s.kind === 'text') return `${open}${head}${para(s.text)}</section>`;
