@@ -582,6 +582,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Row F3b3 adds POST /api/llm/query/plan (question and column names only; audited as llm.query_request). `llmFetch` is for tests (the stub gateway).
   require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key), client: require('./llm').createClient({ fetchImpl: llmFetch || undefined }) });
 
+  // Page script for imports (IMPROVE_PLAN T02): plain parsing code, no data
+  app.get('/import-core.js', (req, res) => res.sendFile(path.join(__dirname, 'import-core.js')));
+
   // The one-page UI arrives with rows B4 and C3; until then say so instead of a blank 404
   app.get(['/', '/index.html'], (req, res) => {
     const f = path.join(__dirname, 'index.html');
