@@ -5,6 +5,7 @@
 // D06: `info[i]` describes rows[i]: { display (code name from the demo dictionaries; none in V1), batch, source (file base name, FHIR server host or "demo generator"; "not recorded"
 // for an import made before D05), importedAt (V4 only; when the record was loaded here, NOT a clinical date) }. Text only; never a patient name, address or identifier.
 //   register(app, { pool })  POST /api/case-drill  { cases: ["batch:x/p1", ...], mode?, refs: [{ resource, id }], context?, record? }  ->  { success, result }
+// D11b: with `enriched: true` and mode v3 / v5 the answer comes from case-drill-enrich.js (enrichment, not source data); without it V3 and V5 stay refused here.
 // D07: with `record: true` and exactly one ref the result is one original record (see record() below), through the same route, audit (phi.view) and scope rules.
 // Rules: read only (one READ ONLY transaction, always rolled back, on the read-only pool when there is one); case-scoped views only, so a reference
 // outside the basket finds nothing (it is counted as "not found in these cases", never explained further); at most 200 distinct references and 500 rows.
@@ -180,6 +181,10 @@ function register(app, { pool } = {}) {
     let ctx = {}; if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context || {}; }
     try {
       const db = (app.locals.readonly && app.locals.readonly.pool) || pool;
+      if (b.enriched === true) {   // D11b: enriched values (V3 / V5): the server checks that each record really is enriched by an approved decision
+        const mode = b.mode !== undefined ? b.mode : ctx.mode;
+        return res.json({ success: true, result: await require('./case-drill-enrich').drillEnriched(db, { scope: basket.scope, patientIds: basket.patientIds, mode, asOf: ctx.asOf || null, refs: b.refs }) });
+      }
       if (b.record === true) {   // D07: one original record
         if (!Array.isArray(b.refs) || b.refs.length !== 1) return bad(res, 'A record view takes exactly one reference.');
         const p1 = parseRefs(b.refs); if (p1.error) return bad(res, p1.error);
