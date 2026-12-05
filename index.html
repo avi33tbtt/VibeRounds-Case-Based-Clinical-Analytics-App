@@ -2597,11 +2597,14 @@ var uiBusy = (function () {
   // IR6c: rows, points and events that carry source references can be opened (click, Enter or Space). This part only announces the choice; the
   // panel (PANEL:drill) asks the server. `opening` is set only while a run result is drawn, never for a loaded file or the Compare and Report drawers.
   let opening = null;
-  function openable(node, ref, label) {
-    const refs = (Array.isArray(ref) ? ref : ref ? [ref] : []).filter(r => r && r.resource && r.id);
-    if (!opening || !refs.length) return;
-    const result = opening, open = () => document.dispatchEvent(new CustomEvent('drill-open', { detail: { refs, label, result, from: node } }));
-    node.setAttribute('tabindex', '0'); node.setAttribute('class', 'outopen'); node.setAttribute('aria-label', `${label}: show source records`);
+  // D02: in a run result every row, point and event opens. One without a reference says so and why; the reason is never guessed beyond what the result shows.
+  function openable(node, ref, label, absent) {
+    if (!opening) return;
+    const enriched = !['v1', 'v2', 'v4'].includes(opening.mode);
+    const refs = enriched ? [] : (Array.isArray(ref) ? ref : ref ? [ref] : []).filter(r => r && r.resource && r.id);
+    const reason = refs.length ? '' : enriched ? 'Source records are not offered for the enriched modes (V3 and V5) yet.' : absent || 'This item carries no record reference: it may be a count or a derived value, or its analytic does not record references yet.';
+    const result = opening, open = () => document.dispatchEvent(new CustomEvent('drill-open', { detail: { refs, reason, label, result, from: node } }));
+    node.setAttribute('tabindex', '0'); node.setAttribute('class', refs.length ? 'outopen' : 'outopen outnosrc'); node.setAttribute('aria-label', refs.length ? `${label}: show source records` : `${label}: no source record linked`);
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
   // Series section (D8b): { kind:'series', chart:'line'|'bar', xLabel, yLabel, series:[{ name, points:[{ x, y }] }] }. Plain SVG, no library.
@@ -2638,7 +2641,7 @@ var uiBusy = (function () {
     const yp = v => T + ph - (v - y0) / (y1 - y0) * ph;
     let x0 = 0, x1 = 1; if (numeric) { x0 = Math.min(...all.map(xv)); x1 = Math.max(...all.map(xv)); if (x0 === x1) { x0 -= 1; x1 += 1; } }
     const xp = p => numeric ? L + (xv(p) - x0) / (x1 - x0) * pw : L + (cats.indexOf(String(p.x)) + 0.5) / cats.length * pw;
-    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: opening && data.some(d => d.pts.some(p => p.ref)) ? 'group' : 'img', 'aria-label': String(sec.title) + ' (' + kind + ' chart)' });
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: opening ? 'group' : 'img', 'aria-label': String(sec.title) + ' (' + kind + ' chart)' });
     svg.appendChild(sv('line', { x1: L, y1: T, x2: L, y2: T + ph, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
     svg.appendChild(sv('line', { x1: L, y1: T + ph, x2: L + pw, y2: T + ph, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
     for (let k = 0; k <= 4; k++) { const v = y0 + (y1 - y0) * k / 4, y = yp(v); svg.appendChild(sv('line', { x1: L, y1: y, x2: L + pw, y2: y, stroke: 'currentColor', 'stroke-opacity': 0.12 })); svg.appendChild(sv('text', { x: L - 4, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, fmt(v))); }
@@ -2682,7 +2685,7 @@ var uiBusy = (function () {
       const days = all.map(e => e.d).concat(asOf === null ? [] : [asOf]);
       let d0 = Math.min(...days), d1 = Math.max(...days); if (d0 === d1) { d0 -= 1; d1 += 1; }
       const W = 640, LM = 120, RM = 14, TM = 10, ROW = 30, H = TM + L.length * ROW + 30, pw = W - LM - RM, xp = d => LM + (d - d0) / (d1 - d0) * pw;
-      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: opening && all.some(e => e.ref) ? 'group' : 'img', 'aria-label': String(sec.title) + (L.length > 1 ? ' (swimlane)' : ' (timeline)') });
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: opening ? 'group' : 'img', 'aria-label': String(sec.title) + (L.length > 1 ? ' (swimlane)' : ' (timeline)') });
       for (const l of L) {
         const y = TM + l.i * ROW + ROW / 2, col = PALETTE[l.i];
         svg.appendChild(sv('line', { x1: LM, y1: y, x2: LM + pw, y2: y, stroke: 'currentColor', 'stroke-opacity': 0.15 }));
@@ -2708,7 +2711,7 @@ var uiBusy = (function () {
       for (const c of sec.cols) { const h = el('th', c); h.setAttribute('scope', 'col'); hr.appendChild(h); }
       th.appendChild(hr); t.appendChild(th);
       const tb = el('tbody');
-      (sec.rows || []).forEach((row, i) => { const tr = el('tr'); for (const v of row) tr.appendChild(el('td', cell(v))); openable(tr, Array.isArray(sec.drill) ? sec.drill[i] : null, `${sec.title}, row ${i + 1}`); tb.appendChild(tr); });
+      (sec.rows || []).forEach((row, i) => { const tr = el('tr'); for (const v of row) tr.appendChild(el('td', cell(v))); openable(tr, Array.isArray(sec.drill) ? sec.drill[i] : null, `${sec.title}, row ${i + 1}`, Array.isArray(sec.drill) ? 'This row has no record reference: it is a count or derived value, or no record id was returned for it.' : 'This table does not carry record references yet.'); tb.appendChild(tr); });
       t.appendChild(tb); b.appendChild(t);
       b.setAttribute('tabindex', '0'); b.setAttribute('role', 'region'); b.setAttribute('aria-label', `Table: ${sec.title}`);   // a wide table can be scrolled by keyboard
       if (!(sec.rows || []).length) b.appendChild(el('p', 'No rows.', 'muted'));
@@ -2758,7 +2761,7 @@ var uiBusy = (function () {
     for (const n of notes) $('outNotes').appendChild(el('div', n));
     $('outNotes').classList.toggle('hidden', notes.length === 0); noteFold(notes.length);
     if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('drill-close'));
-    opening = source === 'file' || !['v1', 'v2', 'v4'].includes(result.mode) ? null : result;
+    opening = source === 'file' ? null : result;
     for (const s of result.sections) {
       const box = el('div', undefined, 'outsec'), head = el('div', undefined, 'outhead'), btn = el('button', 'Hide');
       const name = el('strong', s.title); name.setAttribute('role', 'heading'); name.setAttribute('aria-level', '3');
@@ -2840,7 +2843,8 @@ var uiBusy = (function () {
 </aside>
 <style>
 .drpanel { position:fixed; right:8px; bottom:8px; width:min(640px, calc(100vw - 16px)); max-height:70vh; overflow:auto; z-index:20; border:1px solid var(--muted); border-radius:8px; padding:10px 12px; background:var(--panel); }
-.drpanel th, .drpanel td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); } .drpanel button { min-height:44px; min-width:44px; } .outopen { cursor:pointer; }
+.drpanel th, .drpanel td { text-align:left; padding:3px 8px; border-bottom:1px solid var(--line); } .drpanel button { min-height:44px; min-width:44px; } .outopen { cursor:pointer; } tr.outopen td:first-child { text-decoration:underline dotted; text-underline-offset:3px; } tr.outnosrc { cursor:help; } tr.outnosrc td:first-child { text-decoration:none; color:var(--muted); } circle.outnosrc, rect.outnosrc { cursor:help; fill-opacity:.45; }
+@media (pointer: coarse) { tr.outopen td { height:44px; } }
 </style>
 <script>
 (() => {
@@ -2857,6 +2861,7 @@ var uiBusy = (function () {
   async function open(d) {
     const t = ++st.token, keys = S.basket.slice(), idOf = k => k.slice(k.indexOf('/') + 1), sc = (d.result && d.result.scope) || {}, cases = sc.cases || [];
     wipe(); st.from = d.from || null; $('drPanel').hidden = false; $('drTitle').textContent = 'Source records: ' + d.label; if ($('drClose').focus) $('drClose').focus();
+    if (!d.refs.length) { $('drMsg').textContent = 'No source record linked. ' + (d.reason || ''); return; }
     if (!cases.length || cases.some(c => !keys.some(k => idOf(k) === c))) { $('drMsg').textContent = 'The basket no longer holds the cases of this result. Run it again to open source records.'; return; }
     $('drMsg').textContent = 'Loading...';
     try {
