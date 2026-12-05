@@ -44,3 +44,39 @@ test('a bad reply is LLM_BAD_REPLY; an empty list is allowed; a missing payload 
   assert.strictEqual(E.verifyFindings(reply([]), built().payload).counts.total, 0);
   for (const p of [undefined, 'nope', {}]) assert.throws(() => E.verifyFindings(reply([]), p), e => e.code === 'LLM_BAD_PAYLOAD');
 });
+
+// ---- D10a / D10b: source references next to the payload (never in it) ----
+const refResult = (drill) => ({ provider: 'x', mode: 'v4', scope: { cases: ['batch:d/p1'] }, id: 'r', title: 't', asOf: null, notes: [], sections: [
+  { id: 's0', title: 'Text', kind: 'text', text: 'hi' },
+  { id: 's1', title: 'Labs', kind: 'table', cols: ['a', 'b'], rows: [['x', '1'], ['y', '2'], ['z', '3']], ...(drill ? { drill } : {}) }] });
+const resBuilt = (drill, caps) => buildPayload({ feature: 'insights', mode: 'v4', result: refResult(drill), caps });
+
+test('D10a refs: the k-th table section maps rows to references; not in the payload, the hash or JSON', () => {
+  const plain = resBuilt(null), b = resBuilt([[{ resource: 'Observation', id: 'o1' }], [], [{ resource: 'Observation', id: 'o3' }, { resource: 'Observation', id: 'o4' }]]);
+  assert.deepStrictEqual(b.refs.sections, [[[{ resource: 'Observation', id: 'o1' }], [], [{ resource: 'Observation', id: 'o3' }, { resource: 'Observation', id: 'o4' }]]]);
+  assert.strictEqual(b.payloadHash, plain.payloadHash); assert.ok(!JSON.stringify(b).includes('o1') && !('refs' in JSON.parse(JSON.stringify(b))));
+  assert.deepStrictEqual(plain.refs.sections, [[[], [], []]]);
+  assert.deepStrictEqual(resBuilt([[{ resource: 'X', id: 'i'.repeat(65) }], [{ id: 5 }], []]).refs.sections[0].slice(0, 2), [[], []], 'bad references are dropped');
+  assert.strictEqual(resBuilt(null, { maxRecords: 2 }).refs.sections[0].length, 2, 'refs follow the row cut');
+});
+
+test('D10a verify: ref and linked only for a found, verified position; a bad position gets none', () => {
+  const b = resBuilt([[{ resource: 'Observation', id: 'o1' }], [], [{ resource: 'Observation', id: 'o3' }]]);
+  const r = E.verifyFindings(reply([f(ref('section1', 1)), f(ref('section1', 2)), f(ref('section1', 1), ref('section1', 2)), f(ref('section1', 9)), f(ref('section2', 1))]), b.payload, b.refs);
+  assert.deepStrictEqual(r.findings.map(x => x.linked === true), [true, false, false, false, false]);
+  assert.deepStrictEqual(r.findings[0].evidence[0].ref, [{ resource: 'Observation', id: 'o1' }]);
+  assert.ok(!('ref' in r.findings[3].evidence[0]) && !('ref' in r.findings[4].evidence[0]) && !('ref' in r.findings[1].evidence[0]));
+  assert.deepStrictEqual(E.verifyFindings(reply([f(ref('section1', 1))]), b.payload).findings[0], { text: 't', evidence: [{ resource: 'section1', id: '1', found: true }], verified: true }, 'without refs nothing changes');
+});
+
+test('D10b refs: case rows keep their reference through the V2 sort, dropped rows and the caps', () => {
+  const row = (rid, code, date) => ({ code, date, display: code }), recR = { patient: { ageYears: 50 }, conditions: [row(0, 'C', '2018-01-01'), { code: '', display: '' }, row(0, 'A', '2019-01-01'), row(0, 'B', '2020-01-01')] };
+  Object.defineProperty(recR, 'refs', { value: { conditions: ['c1', 'c2', 'c3', 'c4'].map(id => [{ resource: 'Condition', id }]) } });
+  const v2 = buildPayload({ feature: 'case-ask', mode: 'v2', caseRecord: recR });
+  assert.deepStrictEqual(v2.payload.records.conditions.map(x => x.code), ['A', 'B', 'C']); assert.deepStrictEqual(v2.refs.records.conditions.map(x => x[0].id), ['c3', 'c4', 'c1']);
+  const v4 = buildPayload({ feature: 'case-ask', mode: 'v4', caseRecord: recR, caps: { maxRecords: 2 } });
+  assert.deepStrictEqual(v4.payload.records.conditions.map(x => x.code), ['A', 'B']); assert.deepStrictEqual(v4.refs.records.conditions.map(x => x[0].id), ['c3', 'c4']);
+  assert.ok(!JSON.stringify(v4.payload).includes('c3') && v4.payloadHash === buildPayload({ feature: 'case-ask', mode: 'v4', caseRecord: { ...recR }, caps: { maxRecords: 2 } }).payloadHash);
+  const r = E.verifyFindings(reply([f(ref('conditions', 1)), f(ref('patient', 'age'))]), v2.payload, v2.refs);
+  assert.deepStrictEqual(r.findings.map(x => x.linked === true), [true, false]);
+});

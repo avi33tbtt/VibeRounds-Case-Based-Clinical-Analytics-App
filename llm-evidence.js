@@ -6,8 +6,10 @@
 //   result payload   resource = "section1", "section2", ... (order of `sections`), id = row number in that section, from 1
 //   EVIDENCE_FORMAT                       the reply instructions the feature rows (F4b, F4c) put in their prompt
 //   parseFindings(text)                -> [{ text, evidence: [{ resource, id }] }], dropped   throws LlmError LLM_BAD_REPLY (502)
-//   verifyFindings(reply, payload)     -> { findings: [{ text, evidence: [{ resource, id, found }], verified }], counts: { total, verified, unverified }, notes }
+//   verifyFindings(reply, payload, refs?)     -> { findings: [{ text, evidence: [{ resource, id, found, ref? }], verified, linked? }], counts: { total, verified, unverified }, notes }
 //      payload = the object, or the exact JSON text, that was sent. A finding is verified only if it cites at least one reference and EVERY one exists.
+//      D10: `refs` (the map kept next to the payload, never in it) adds `ref` (a list of { resource, id }) to an evidence entry that was found and has one; `linked: true` on a finding that is verified and whose every
+//      evidence has a `ref`. A position with no reference, or no `refs`, changes nothing.
 // "Verified" means only that the cited rows exist in what was sent, NOT that they support the sentence or that it is true.
 // Self-test:  node llm-evidence.js --selftest
 
@@ -47,14 +49,24 @@ function exists(payload, resource, id) {
   return !!sec && row(sec.rows);
 }
 
-function verifyFindings(reply, payload) {
+// D10a/D10b: the source references of a cited position, from the map kept next to the payload (never from the payload). [] when there is none.
+function refOf(refs, resource, id) {
+  if (!isObj(refs)) return [];
+  const n = Number(id), pick = l => (Array.isArray(l) && Array.isArray(l[n - 1]) ? l[n - 1] : []);
+  if (isObj(refs.records)) return own(refs.records, resource) ? pick(refs.records[resource]) : [];
+  const s = /^section([1-9][0-9]{0,2})$/.exec(resource);
+  return s && Array.isArray(refs.sections) ? pick(refs.sections[Number(s[1]) - 1]) : [];
+}
+
+function verifyFindings(reply, payload, refs) {
   let p = payload;
   if (typeof p === 'string') { try { p = JSON.parse(p); } catch { p = null; } }
   if (!isObj(p) || !(isObj(p.records) || Array.isArray(p.sections))) throw new LlmError('The sent payload is missing, so nothing can be checked', 'LLM_BAD_PAYLOAD', 500);
   const parsed = parseFindings(reply);
   const findings = parsed.findings.map(f => {
-    const evidence = f.evidence.map(e => ({ resource: e.resource, id: e.id, found: exists(p, e.resource, e.id) }));
-    return { text: f.text, evidence, verified: !f.cut && evidence.length > 0 && evidence.every(e => e.found) };
+    const evidence = f.evidence.map(e => { const found = exists(p, e.resource, e.id), ref = found ? refOf(refs, e.resource, e.id) : []; return { resource: e.resource, id: e.id, found, ...(ref.length ? { ref } : {}) }; });
+    const ok = !f.cut && evidence.length > 0 && evidence.every(e => e.found);
+    return { text: f.text, evidence, verified: ok, ...(ok && evidence.every(e => e.ref) ? { linked: true } : {}) };
   });
   const verified = findings.filter(f => f.verified).length;
   const notes = ['"Verified" means only that the cited rows exist in what was sent. It does not mean they support the statement: check it against the record.'];

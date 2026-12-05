@@ -1993,6 +1993,7 @@ var uiBusy = (function () {
     for (const f of j.findings) {
       const li = el('li'); li.appendChild(el('span', f.verified ? 'References found' : 'Unverified', f.verified ? 'chip' : 'chip bad')); li.appendChild(el('span', ' ' + f.text));
       li.appendChild(el('div', f.evidence.length ? 'Cites: ' + f.evidence.map(e => `${e.resource} ${e.id}${e.found ? '' : ' (not in what was sent)'}`).join('; ') : 'Cites nothing.', 'muted'));
+      if (window.findingSource) window.findingSource(li, f, x.sent);   // D10c: Source records, or why there is none
       ul.appendChild(li);
     }
     out.appendChild(ul);
@@ -2028,12 +2029,12 @@ var uiBusy = (function () {
   async function preview() {
     if (x.busy || x.state !== 'ready' || !S.result) return; drop(); wipe($('llmXOut')); say('Preparing the preview...');
     const j = await call('/api/llm/case/preview', { feature: 'explorer', exploreId: x.id, mode: x.mode, result: S.result }); if (!j) return;
-    x.previewId = j.previewId; showPreview(j); say('This is exactly what Send round would use. It can be used once.'); gates();
+    x.previewId = j.previewId; x.pending = { mode: x.mode, cases: (S.result.scope && S.result.scope.cases) || [], asOf: (S.result.scope && S.result.scope.asOf) || null }; showPreview(j); say('This is exactly what Send round would use. It can be used once.'); gates();
   }
   async function send() {
     const id = x.previewId; if (x.busy || !active() || !id) return; wipe($('llmXOut')); say('Sending this round...');
     const j = await call('/api/llm/explore/continue', { exploreId: x.id, previewId: id }, e => { if (e.status !== 400 && e.status !== 409) { x.previewId = null; wipe($('llmXPrev')); } }); if (!j) return;
-    x.previewId = null; wipe($('llmXPrev')); mark(j); showAnswer(j); showStep(j.next);
+    x.sent = x.pending || null; x.previewId = null; wipe($('llmXPrev')); mark(j); showAnswer(j); showStep(j.next);
     say(j.session.state === 'awaiting-review' ? 'A query is waiting for your review below: approve (it runs read-only on the basket) or reject it.' : j.session.state === 'done' ? 'All rounds are used.' : `${j.counts.total} finding(s), ${j.counts.unverified} unverified. Preview the next round when ready.`);
     gates();
   }
@@ -2415,6 +2416,7 @@ var uiBusy = (function () {
     for (const f of j.findings) {
       const li = el('li'); li.appendChild(el('span', f.verified ? 'References found' : 'Unverified', f.verified ? 'chip' : 'chip bad')); li.appendChild(el('span', ' ' + f.text));
       li.appendChild(el('div', f.evidence.length ? 'Cites: ' + f.evidence.map(e => `${e.resource} ${e.id}${e.found ? '' : ' (not in what was sent)'}`).join('; ') : 'Cites nothing.', 'muted'));
+      if (window.findingSource) window.findingSource(li, f, p && p.case ? { mode: p.mode, cases: [p.case.slice(p.case.indexOf('/') + 1)] } : null);
       ul.appendChild(li);
     }
     out.appendChild(ul);
@@ -2470,6 +2472,7 @@ var uiBusy = (function () {
     for (const f of j.findings) {
       const li = el('li'); li.appendChild(el('span', f.verified ? 'References found' : 'Unverified', f.verified ? 'chip' : 'chip bad')); li.appendChild(el('span', ' ' + f.text));
       li.appendChild(el('div', f.evidence.length ? 'Cites: ' + f.evidence.map(e => `${e.resource} ${e.id}${e.found ? '' : ' (not in what was sent)'}`).join('; ') : 'Cites nothing.', 'muted'));
+      if (window.findingSource) window.findingSource(li, f, p && p.case ? { mode: p.mode, cases: [p.case.slice(p.case.indexOf('/') + 1)] } : null);
       ul.appendChild(li);
     }
     out.appendChild(ul);
@@ -2727,6 +2730,20 @@ var uiBusy = (function () {
     b.appendChild(el('p', `This ${sec.kind} section is drawn by row ${KINDS_LATER[sec.kind] || 'D8b'}; not drawn yet.`, 'muted'));
     return b;
   }
+  // D10c: under an AI statement, "Source records" (when the server linked it: `f.linked`, record references in `f.evidence[].ref`) or the reason there is none.
+  // scope = { mode, cases: [patient ids], asOf? } of what was sent. A link is never built from a cited position, only from the references the server returned.
+  window.findingSource = function (li, f, scope) {
+    const say = t => { const d = document.createElement('div'); d.textContent = t; d.className = 'muted'; li.appendChild(d); };
+    const refs = [], seen = {};
+    for (const e of (f && f.evidence) || []) for (const r of (e && Array.isArray(e.ref) ? e.ref : [])) { const k = r && r.resource + '/' + r.id; if (r && r.resource && r.id && !seen[k] && refs.length < 200) { seen[k] = 1; refs.push({ resource: String(r.resource), id: String(r.id) }); } }
+    const why = !f.evidence || !f.evidence.length ? 'it cites nothing' : f.evidence.some(e => !e.found) ? 'a cited position is not in what was sent' : !f.verified ? 'its citations could not all be checked'
+      : !scope || !['v1', 'v2', 'v4'].includes(scope.mode) ? 'source records are not offered for this mode' : !scope.cases || !scope.cases.length ? 'the cases of what was sent are not known here' : !f.linked || !refs.length ? 'no record links for the rows it cites' : '';
+    if (why) { say('Not supported by a source record: ' + why + '.'); return; }
+    const b = document.createElement('button'), label = String(f.text).slice(0, 60);
+    b.type = 'button'; b.textContent = 'Source records'; b.setAttribute('aria-label', 'Source records for: ' + label);
+    b.addEventListener('click', () => document.dispatchEvent(new CustomEvent('drill-open', { detail: { refs, reason: '', label, result: { mode: scope.mode, scope: { cases: scope.cases.slice(), asOf: scope.asOf || null } }, section: null, from: b } })));
+    li.appendChild(b);
+  };
   // H2b3c: the Compare box draws with the same two drawers. Only series and timeline sections are drawn; anything else returns false and draws nothing.
   // D09c / D09d: other views (Compare, case-set report) make their own rows openable with this: ctx = { result: { mode, scope: { cases, asOf } }, section?: { title, explain? } }. No ctx: nothing opens.
   window.makeOpenable = function (node, ref, label, absent, ctx) {

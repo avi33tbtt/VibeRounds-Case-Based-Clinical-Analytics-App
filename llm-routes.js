@@ -220,7 +220,7 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
       let sent = null;
       try {
         // `plan` (row F5b) builds this request's instructions and reads the reply; without it the reply is evidence-linked findings.
-        const own = plan ? plan(req, b) : { instructions, read: s => { const c = verifyFindings(s.text, s.sentJson); return { findings: c.findings, counts: c.counts, notes: c.notes }; } };
+        const own = plan ? plan(req, b) : { instructions, read: s => { const c = verifyFindings(s.text, s.sentJson, s.refs); return { findings: c.findings, counts: c.counts, notes: c.notes }; } };
         const { sendPreview } = require('./llm-send');   // here, not at the top: llm-send.js requires this file
         const cfg = await getConfig(pool, env);
         sent = await sendPreview({ client, cfg, store: previews, audit: req.app.locals.audit, req, previewId: b.previewId, feature, instructions: own.instructions, question, env, maxTokens: 2000 });
@@ -271,7 +271,7 @@ function register(app, { pool, env = process.env, loadCase, store, client = crea
         const instructions = buildRoundInstructions({ catalog, mode: s.mode, round: claim.round, maxRounds: s.maxRounds, tried });
         const { sendPreview } = require('./llm-send');
         sent = await sendPreview({ client, cfg, store: previews, audit: req.app.locals.audit, req, previewId: b.previewId, feature: 'explorer', instructions, env, maxTokens: 2000 });
-        const r = parseRound(sent.text, sent.sentJson, { catalog, mode: s.mode, tried });
+        const r = parseRound(sent.text, sent.sentJson, { catalog, mode: s.mode, tried, refs: sent.refs });
         const session = explores.finish(s.id, owner, claim.round, { ok: true, findings: r.counts.total, unverified: r.counts.unverified, step: r.step });
         memory.set(s.id, { analytics: r.step === 'analytic' ? [...tried.analytics, r.next.id] : tried.analytics, queries: r.step === 'sql' ? [...tried.queries, r.next.sql] : tried.queries, pending: session.state === 'awaiting-review' ? r.next : null });
         res.set('Cache-Control', 'no-store');
