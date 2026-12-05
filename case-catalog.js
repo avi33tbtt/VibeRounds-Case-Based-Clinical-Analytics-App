@@ -68,7 +68,7 @@ const allergenName = r => (hasCode(r.code) && (!text(r.code_system) || r.code_sy
 const inAsOf = c => `($2::date IS NULL OR ${c}::date <= $2::date)`;
 const inWin = c => `(${c} IS NULL OR ${inAsOf(c)})`;           // the as-of window for status: dated up to the as-of date, or undated (kept)
 const statusCount = (c, list) => `COUNT(*) FILTER (WHERE ${inWin(c)} AND lower(status) IN (${list.map(x => `'${x}'`).join(', ')}))::int`;   // constants only
-const datedSql = (sel, from, grp, c, active, ended) => `SELECT patient_id, ${sel}, COUNT(*) FILTER (WHERE ${c} IS NOT NULL AND ${inAsOf(c)})::int AS n_asof, COUNT(*) FILTER (WHERE ${c} IS NULL)::int AS n_undated, COUNT(*) FILTER (WHERE ${c}::date > $2::date)::int AS n_after, ${active ? `${statusCount(c, active)} AS n_active, ${statusCount(c, ended)} AS n_ended, ` : ''}to_char(MIN(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS first_date, to_char(MAX(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS last_date${from === 'dx' || from === 'rx' ? `, ${IDS(`${c} IS NULL OR ${inAsOf(c)}`)}` : ''} FROM ${from} GROUP BY patient_id, ${grp} ORDER BY patient_id, ${grp} LIMIT ${MAX_ROWS + 1}`;
+const datedSql = (sel, from, grp, c, active, ended) => `SELECT patient_id, ${sel}, COUNT(*) FILTER (WHERE ${c} IS NOT NULL AND ${inAsOf(c)})::int AS n_asof, COUNT(*) FILTER (WHERE ${c} IS NULL)::int AS n_undated, COUNT(*) FILTER (WHERE ${c}::date > $2::date)::int AS n_after, ${active ? `${statusCount(c, active)} AS n_active, ${statusCount(c, ended)} AS n_ended, ` : ''}to_char(MIN(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS first_date, to_char(MAX(${c}::date) FILTER (WHERE ${inAsOf(c)}), 'YYYY-MM-DD') AS last_date${from === 'dx' || from === 'rx' || /^(dx|rx|ob|pr|al)_e\b/.test(from) ? `, ${IDS(`${c} IS NULL OR ${inAsOf(c)}`)}` : ''} FROM ${from} GROUP BY patient_id, ${grp} ORDER BY patient_id, ${grp} LIMIT ${MAX_ROWS + 1}`;
 const SQL4 = {
   dx: datedSql('code, code_system', 'dx', 'code, code_system', 'onset_date', ['active', 'recurrence', 'relapse'], ['resolved', 'inactive', 'remission']),
   rx: datedSql('medication_code AS code', 'rx', 'medication_code', 'prescribed_date', ['active'], ['completed', 'stopped', 'cancelled']),
@@ -278,7 +278,7 @@ async function problemsV4(params, ctx) {
 // The source-coded tables are exactly those of V2 and V4 (they read `dx`, never `dx_e`). A problem record with NO source code and an approved, confirmed
 // enrichment decision is listed in its own table, marked as enriched; the code and the name come from the decision, never from the source. Enrichment never
 // makes a date: V3 reads no date; V5 shows the record's own source dates (cut at the as-of date, as V4). Source code always wins (the lookup is empty for a coded record).
-const SQL_DXE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n FROM dx_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
+const SQL_DXE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n, ${IDS()} FROM dx_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
 const SQL_DXE4 = datedSql('enrich_code AS code, enrich_system AS code_system, enrich_display AS display', 'dx_e WHERE enrich_code IS NOT NULL', 'enrich_code, enrich_system, enrich_display', 'onset_date');
 const withExtra = (sec, col, per) => ({ ...sec, cols: [...sec.cols, col], rows: sec.rows.map(r => [...r, per.get(r[0]) || 0]) });
 const ENR_WORDS = 'ENRICHED: a code from an approved, confirmed decision of the Code review box, given to a problem record that has no code in the source. It is not source data and is kept apart from the source-coded table.';
@@ -290,7 +290,7 @@ async function problemsV3(params, ctx) {
   for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} problem record(s) without a source code were coded by approved enrichment; they are listed apart and are not in the source-coded counts.`);
   notes.unshift(`V3 is V2 (source codes, unchanged) plus a separate table of problems coded by enrichment. ${ENR_WORDS} No record dates are read, so there is no order in time. The name is the one on the decision.`);
   return { sections: [withExtra(out.sections[0], 'Problem records coded by enrichment', per), out.sections[1],
-    { id: 'enriched', title: 'Problems coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => [x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched']) }], notes };
+    { id: 'enriched', title: 'Problems coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => tagEnriched([x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched'], ['Condition', x.ids])) }], notes };
 }
 
 async function problemsV5(params, ctx) {
@@ -308,7 +308,7 @@ async function problemsV5(params, ctx) {
   }
   notes.unshift(`V5 is V4 (source codes, unchanged) plus a separate table of problems coded by enrichment. ${ENR_WORDS} The dates are the records' own source dates (cut at the as-of date as in V4); enrichment never adds a date, and an undated record stays undated.`);
   return { sections: [withExtra(out.sections[0], 'Enriched problem codes', per), out.sections[1],
-    { id: 'enriched', title: 'Problems coded by enrichment (not in the source), by first recorded date', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'First recorded', 'Last recorded', 'Records (on or before as-of)', 'Undated records', 'Source of the code'], rows: list.map(x => [x.patient_id, String(x.code), text(x.code_system), text(x.display), x.first_date || null, x.last_date || null, x.n_asof, x.n_undated, 'enriched']) }], notes };
+    { id: 'enriched', title: 'Problems coded by enrichment (not in the source), by first recorded date', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'First recorded', 'Last recorded', 'Records (on or before as-of)', 'Undated records', 'Source of the code'], rows: list.map(x => tagEnriched([x.patient_id, String(x.code), text(x.code_system), text(x.display), x.first_date || null, x.last_date || null, x.n_asof, x.n_undated, 'enriched'], ['Condition', x.ids])) }], notes };
 }
 const problemsMid = (p, ctx) => (ctx.mode === 'v3' ? problemsV3 : problemsV2)(p, ctx);     // the engine runs this function for V2 and V3
 const problemsDated = (p, ctx) => (ctx.mode === 'v5' ? problemsV5 : problemsV4)(p, ctx);   // and this one for V4 and V5
@@ -437,8 +437,8 @@ async function enrichedChronic(ctx, notes, sql, params, dated) {
     const c = chronicOf(r.code, r.code_system); if (!c) continue;
     const n = dated ? r.n_asof : r.n, und = dated ? r.n_undated : 0;
     if (n + und === 0) { gone.set(r.patient_id, gone.get(r.patient_id) + 1); continue; }
-    const e = m.get(c.key) || { c, code: String(r.code), n: 0, und: 0, first: null, last: null };
-    e.n += n; e.und += und; if (dated) { if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; if (r.last_date && (e.last === null || r.last_date > e.last)) e.last = r.last_date; }
+    const e = m.get(c.key) || { c, code: String(r.code), n: 0, und: 0, first: null, last: null, ids: [] };
+    e.ids = more(e.ids, r.ids); e.n += n; e.und += und; if (dated) { if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; if (r.last_date && (e.last === null || r.last_date > e.last)) e.last = r.last_date; }
     m.set(c.key, e);
   }
   return { by, gone };
@@ -456,7 +456,7 @@ async function comorbidV3(params, ctx) {
   const out = await comorbidV2(params, ctx), ids = ctx.cases, notes = out.notes.slice(), src = new Map(ids.map(id => [id, new Set()]));
   for (const r of out.sections[1].rows) if (src.has(r[0])) src.get(r[0]).add(r[2]);
   const { by } = await enrichedChronic(ctx, notes, SQL_DXE3, [], false), rows = [];
-  for (const id of ids) for (const e of [...by.get(id).values()].sort((a, b) => b.n - a.n || cmp(a.code, b.code))) rows.push([id, e.code, e.c.display, e.n, 'enriched']);
+  for (const id of ids) for (const e of [...by.get(id).values()].sort((a, b) => b.n - a.n || cmp(a.code, b.code))) rows.push(tagEnriched([id, e.code, e.c.display, e.n, 'enriched'], ['Condition', e.ids]));
   notes.unshift(`V3 is V2 (source codes, unchanged) plus a separate table of chronic conditions that approved enrichment found. ${ENR_WORDS} No record dates are read.`);
   return { sections: [withEnrichedBurden(out, ids, src, by, notes), out.sections[1], out.sections[2],
     { id: 'enriched', title: 'Chronic conditions found through enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'Condition (demo dictionary)', 'Records', 'Source of the code'], rows }], notes };
@@ -467,7 +467,7 @@ async function comorbidV5(params, ctx) {
   const { by, gone } = await enrichedChronic(ctx, notes, SQL_DXE4, [asOf], true), rows = [];
   for (const id of ids) {
     const l = [...by.get(id).values()].sort((a, b) => (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code));
-    for (const e of l) rows.push([id, e.code, e.c.display, e.first, e.last, e.n, e.und, 'enriched']);
+    for (const e of l) rows.push(tagEnriched([id, e.code, e.c.display, e.first, e.last, e.n, e.und, 'enriched'], ['Condition', e.ids]));
     if (gone.get(id) > 0) notes.push(`${id}: ${gone.get(id)} enriched chronic code(s) have records only after ${asOf}, so they are left out.`);
   }
   notes.unshift(`V5 is V4 (source codes, unchanged) plus a separate table of chronic conditions that approved enrichment found. ${ENR_WORDS} The dates are the records' own source dates (cut at the as-of date as in V4); enrichment never adds a date.`);
@@ -579,7 +579,7 @@ async function medsV4(params, ctx) {
 // The source-coded tables are those of V2 and V4 (they read `rx`, never `rx_e`). A drug record with NO source code and an approved, confirmed decision is listed
 // in the `enriched` section, marked as enriched. V3 reads no date; V5 shows the record's own prescribed dates (cut at the as-of date). No status, gaps or
 // assumed supply are worked out for enriched drugs, and no drug class is shown (CD-8).
-const SQL_RXE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n FROM rx_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
+const SQL_RXE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n, ${IDS()} FROM rx_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
 const SQL_RXE5 = datedSql('enrich_code AS code, enrich_system AS code_system, enrich_display AS display', 'rx_e WHERE enrich_code IS NOT NULL', 'enrich_code, enrich_system, enrich_display', 'prescribed_date');
 const ENR_RX_WORDS = 'ENRICHED: a code from an approved, confirmed decision of the Code review box, given to a drug record that has no code in the source. It is not source data and is kept apart from the source-coded table.';
 
@@ -590,7 +590,7 @@ async function medsV3(params, ctx) {
   for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} drug record(s) without a source code were coded by approved enrichment; they are listed apart and are not in the source-coded counts.`);
   notes.unshift(`V3 is V2 (source codes, unchanged) plus a separate table of drugs coded by enrichment. ${ENR_RX_WORDS} No record dates are read, so there is no order in time. The name is the one on the decision.`);
   return { sections: [withExtra(out.sections[0], 'Drug records coded by enrichment', per), out.sections[1],
-    { id: 'enriched', title: 'Drugs coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => [x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched']) }], notes };
+    { id: 'enriched', title: 'Drugs coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => tagEnriched([x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched'], ['MedicationRequest', x.ids])) }], notes };
 }
 
 async function medsV5(params, ctx) {
@@ -608,7 +608,7 @@ async function medsV5(params, ctx) {
   }
   notes.unshift(`V5 is V4 (source codes, unchanged) plus a separate table of drugs coded by enrichment. ${ENR_RX_WORDS} The dates are the records' own prescribed dates as stored (cut at the as-of date as in V4); enrichment never adds a date, and an undated record stays undated. No status, gaps or assumed supply are worked out for enriched drugs.`);
   return { sections: [withExtra(out.sections[0], 'Enriched drug codes', per), ...out.sections.slice(1),
-    { id: 'enriched', title: 'Drugs coded by enrichment (not in the source), by first prescribed date', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'First prescribed', 'Last prescribed', 'Records (on or before as-of)', 'Undated records', 'Source of the code'], rows: list.map(x => [x.patient_id, String(x.code), text(x.code_system), text(x.display), x.first_date || null, x.last_date || null, x.n_asof, x.n_undated, 'enriched']) }], notes };
+    { id: 'enriched', title: 'Drugs coded by enrichment (not in the source), by first prescribed date', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'First prescribed', 'Last prescribed', 'Records (on or before as-of)', 'Undated records', 'Source of the code'], rows: list.map(x => tagEnriched([x.patient_id, String(x.code), text(x.code_system), text(x.display), x.first_date || null, x.last_date || null, x.n_asof, x.n_undated, 'enriched'], ['MedicationRequest', x.ids])) }], notes };
 }
 const medsMid = (p, ctx) => (ctx.mode === 'v3' ? medsV3 : medsV2)(p, ctx);
 const medsDated = (p, ctx) => (ctx.mode === 'v5' ? medsV5 : medsV4)(p, ctx);
@@ -746,15 +746,15 @@ function drugSide(rows, enriched, dated) {                         // per case: 
   for (const r of rows) {
     if (!hasCode(r.code) || (enriched && r.code_system !== T.SYSTEMS.rxnorm)) continue;
     const m = MEDS.get(String(r.code).trim()); if (!m || (dated && r.n_asof + r.n_undated === 0)) continue;
-    const c = out.get(r.patient_id) || new Map(), d = c.get(m.key) || { n: 0, first: null, last: null };
-    d.n += dated ? r.n_asof : r.n; if (dated && r.first_date && (d.first === null || r.first_date < d.first)) d.first = r.first_date; if (dated && r.last_date && (d.last === null || r.last_date > d.last)) d.last = r.last_date;
+    const c = out.get(r.patient_id) || new Map(), d = c.get(m.key) || { n: 0, first: null, last: null, ids: [] };
+    d.ids = more(d.ids, r.ids); d.n += dated ? r.n_asof : r.n; if (dated && r.first_date && (d.first === null || r.first_date < d.first)) d.first = r.first_date; if (dated && r.last_date && (d.last === null || r.last_date > d.last)) d.last = r.last_date;
     c.set(m.key, d); out.set(r.patient_id, c);
   }
   return out;
 }
 function mergeDrugs(a = new Map(), b = new Map()) {
   const out = new Map([...a].map(([k, d]) => [k, { ...d }]));
-  for (const [k, d] of b) { const e = out.get(k); if (!e) { out.set(k, { ...d }); continue; } e.n += d.n; if (d.first && (!e.first || d.first < e.first)) e.first = d.first; if (d.last && (!e.last || d.last > e.last)) e.last = d.last; }
+  for (const [k, d] of b) { const e = out.get(k); if (!e) { out.set(k, { ...d }); continue; } e.n += d.n; e.ids = more(e.ids, d.ids); if (d.first && (!e.first || d.first < e.first)) e.first = d.first; if (d.last && (!e.last || d.last > e.last)) e.last = d.last; }
   return out;
 }
 function allergyHit(rows, c, asOf, dated) {                        // null when this allergy is not usable; else { at: earliest usable recorded date or null }
@@ -779,13 +779,15 @@ async function safetyEnriched(params, ctx, dated) {
     for (const p of pairsOf(new Set(all.keys()))) {
       if (!usable(all, p.ak) || !usable(all, p.bk) || (usable(s, p.ak) && usable(s, p.bk))) continue;
       const dep = dependsOn([[!usable(s, p.ak), 'drug A'], [!usable(s, p.bk), 'drug B']]), a = all.get(p.ak), b = all.get(p.bk); np++;
-      pairs.push(dated ? [id, p.a.display, p.b.display, a.first, a.last, b.first, b.last, dep, p.note] : [id, p.a.display, p.b.display, dep, p.note]);
+      const row = dated ? [id, p.a.display, p.b.display, a.first, a.last, b.first, b.last, dep, p.note] : [id, p.a.display, p.b.display, dep, p.note];   // D11a3: only the sides that depend on enrichment link their records
+      pairs.push(tagEnriched(row, ...[[!usable(s, p.ak), e.get(p.ak)], [!usable(s, p.bk), e.get(p.bk)]].filter(x => x[0] && x[1]).map(x => ['MedicationRequest', x[1].ids])));
     }
     for (const c of CONFLICTS) {
       const d = all.get(c.dk), hit = allergyHit([...mine, ...extra], c, asOf, dated); if (!d || !hit) continue;
       const own = allergyHit(mine, c, asOf, dated); if (s.has(c.dk) && own) continue;
       const dep = dependsOn([[!s.has(c.dk), 'the drug'], [!own, 'the allergy']]); nc++;
-      conflicts.push(dated ? [id, c.al.display, c.drug.display, hit.at, d.first, d.last, dep, c.note] : [id, c.al.display, c.drug.display, dep, c.note]);
+      const crow = dated ? [id, c.al.display, c.drug.display, hit.at, d.first, d.last, dep, c.note] : [id, c.al.display, c.drug.display, dep, c.note];
+      conflicts.push(tagEnriched(crow, ...(!s.has(c.dk) && e.get(c.dk) ? [['MedicationRequest', e.get(c.dk).ids]] : []), ...(!own ? [['AllergyIntolerance', extra.filter(r => allergenIs(r, c)).flatMap(r => r.ids || [])]] : [])));
     }
     per.set(id, [np, nc]);
     if (np + nc > 0) notes.push(`${id}: ${np} risky pair(s) and ${nc} allergy conflict(s) depend on approved enrichment; they are listed apart from the source-coded findings.`);
@@ -909,8 +911,8 @@ async function allergyV4(params, ctx) {
 // ---- G3b4: Allergy profile V3 and V5 = V2 and V4 plus allergens coded by APPROVED ENRICHMENT (separate layer, as problem-list) ----
 // The source-coded tables are those of V2 and V4 (they read `al`, never `al_e`). An allergy record with NO source code and an approved, confirmed decision is
 // listed in the `enriched` section. V3 reads no date. V5 shows the record's own recorded dates; as in V4 the date is text, never cast in SQL, and cut here.
-const SQL_ALE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n FROM al_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
-const SQL_ALE5 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, recorded_date, COUNT(*)::int AS n FROM al_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display, recorded_date ORDER BY patient_id, enrich_code, enrich_system, recorded_date LIMIT ${MAX_ROWS + 1}`;
+const SQL_ALE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n, ${IDS()} FROM al_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
+const SQL_ALE5 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, recorded_date, COUNT(*)::int AS n, ${IDS()} FROM al_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display, recorded_date ORDER BY patient_id, enrich_code, enrich_system, recorded_date LIMIT ${MAX_ROWS + 1}`;
 const ENR_AL_WORDS = 'ENRICHED: a code from an approved, confirmed decision of the Code review box, given to an allergy record that has no code in the source. It is not source data and is kept apart from the source-coded table. An empty list is not a statement that there is no allergy.';
 
 async function allergyV3(params, ctx) {
@@ -920,7 +922,7 @@ async function allergyV3(params, ctx) {
   for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} allergy record(s) without a source code were coded by approved enrichment; they are listed apart and are not in the source-coded counts.`);
   notes.unshift(`V3 is V2 (source codes, unchanged) plus a separate table of allergens coded by enrichment. ${ENR_AL_WORDS} No record dates are read. The name is the one on the decision.`);
   return { sections: [withExtra(out.sections[0], 'Allergy records coded by enrichment', per), ...out.sections.slice(1),
-    { id: 'enriched', title: 'Allergens coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => [x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched']) }], notes };
+    { id: 'enriched', title: 'Allergens coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => tagEnriched([x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched'], ['AllergyIntolerance', x.ids])) }], notes };
 }
 
 async function allergyV5(params, ctx) {
@@ -928,16 +930,16 @@ async function allergyV5(params, ctx) {
   for (const r of capRows((await ctx.query(SQL_ALE5)).slice().sort(cmpCase), notes, 'enriched allergy')) {
     const m = by.get(r.patient_id); if (!m || !hasCode(r.code)) continue;
     const key = JSON.stringify([String(r.code), text(r.code_system), text(r.display)]), d = realDate(r.recorded_date);
-    const e = m.get(key) || { code: String(r.code), sys: text(r.code_system), display: text(r.display), n: 0, und: 0, first: null, last: null };
+    const e = m.get(key) || { code: String(r.code), sys: text(r.code_system), display: text(r.display), n: 0, und: 0, first: null, last: null, ids: [] };
     m.set(key, e);
-    if (d === null) e.und += r.n;
-    else if (asOf === null || d <= asOf) { e.n += r.n; if (e.first === null || d < e.first) e.first = d; if (e.last === null || d > e.last) e.last = d; }
+    if (d === null) { e.und += r.n; e.ids = more(e.ids, r.ids); }
+    else if (asOf === null || d <= asOf) { e.n += r.n; e.ids = more(e.ids, r.ids); if (e.first === null || d < e.first) e.first = d; if (e.last === null || d > e.last) e.last = d; }
   }
   const per = new Map(), rows = [];
   for (const id of ids) {
     const all = [...by.get(id).values()], list = all.filter(e => e.n + e.und > 0).sort((a, b) => (a.first === null) - (b.first === null) || cmp(a.first || '', b.first || '') || cmp(a.code, b.code));
     per.set(id, list.length);
-    for (const e of list) rows.push([id, e.code, e.sys, e.display, e.first, e.last, e.n, e.und, 'enriched']);
+    for (const e of list) rows.push(tagEnriched([id, e.code, e.sys, e.display, e.first, e.last, e.n, e.und, 'enriched'], ['AllergyIntolerance', e.ids]));
     if (list.length > 0) notes.push(`${id}: ${list.length} allergen code(s) came from approved enrichment (records without a source code); they are listed apart.`);
     if (all.length > list.length) notes.push(`${id}: ${all.length - list.length} enriched allergen code(s) have records only after ${asOf}, so they are left out.`);
   }
@@ -1100,7 +1102,7 @@ async function labsV1(params, ctx) {
 // The source-coded tables are those of V2 and V4 (they read `ob`, never `ob_e`). An observation with NO source code and an approved, confirmed decision is listed
 // in the `enriched` section by code and name only: no value, unit, flag or trend is read or invented for it. V3 reads no date; V5 shows the record's own
 // observation dates (cut at the as-of date).
-const SQL_OBE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n FROM ob_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
+const SQL_OBE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, enrich_display AS display, COUNT(*)::int AS n, ${IDS()} FROM ob_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, enrich_display ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
 const SQL_OBE5 = datedSql('enrich_code AS code, enrich_system AS code_system, enrich_display AS display', 'ob_e WHERE enrich_code IS NOT NULL', 'enrich_code, enrich_system, enrich_display', 'effective_date');
 const ENR_OB_WORDS = 'ENRICHED: a code from an approved, confirmed decision of the Code review box, given to a lab or vital record that has no code in the source. It is not source data and is kept apart from the source-coded tables. Only the code and name are listed: no value, unit or flag.';
 
@@ -1111,7 +1113,7 @@ async function labsV3(params, ctx) {
   for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} lab or vital record(s) without a source code were coded by approved enrichment; they are listed apart and are not in the source-coded counts.`);
   notes.unshift(`V3 is V2 (source codes, unchanged) plus a separate table of lab and vital tests coded by enrichment. ${ENR_OB_WORDS} No record dates are read, so there is no order in time. The name is the one on the decision.`);
   return { sections: [withExtra(out.sections[0], 'Records coded by enrichment', per), ...out.sections.slice(1),
-    { id: 'enriched', title: 'Tests coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => [x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched']) }], notes };
+    { id: 'enriched', title: 'Tests coded by enrichment (not in the source)', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'Records', 'Source of the code'], rows: list.map(x => tagEnriched([x.patient_id, String(x.code), text(x.code_system), text(x.display), x.n, 'enriched'], ['Observation', x.ids])) }], notes };
 }
 
 async function labsV5(params, ctx) {
@@ -1129,7 +1131,7 @@ async function labsV5(params, ctx) {
   }
   notes.unshift(`V5 is V4 (source codes, unchanged) plus a separate table of lab and vital tests coded by enrichment. ${ENR_OB_WORDS} The dates are the records' own observation dates (cut at the as-of date as in V4); enrichment never adds a date, and an undated record stays undated. No trend is worked out for enriched tests.`);
   return { sections: [withExtra(out.sections[0], 'Enriched test codes', per), ...out.sections.slice(1),
-    { id: 'enriched', title: 'Tests coded by enrichment (not in the source), by first observation date', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'First observed', 'Last observed', 'Records (on or before as-of)', 'Undated records', 'Source of the code'], rows: list.map(x => [x.patient_id, String(x.code), text(x.code_system), text(x.display), x.first_date || null, x.last_date || null, x.n_asof, x.n_undated, 'enriched']) }], notes };
+    { id: 'enriched', title: 'Tests coded by enrichment (not in the source), by first observation date', kind: 'table', cols: ['Case', 'Code (enriched)', 'System (enriched)', 'Name (from the decision)', 'First observed', 'Last observed', 'Records (on or before as-of)', 'Undated records', 'Source of the code'], rows: list.map(x => tagEnriched([x.patient_id, String(x.code), text(x.code_system), text(x.display), x.first_date || null, x.last_date || null, x.n_asof, x.n_undated, 'enriched'], ['Observation', x.ids])) }], notes };
 }
 const labsMid = (p, ctx) => (ctx.mode === 'v3' ? labsV3 : labsV2)(p, ctx);
 const labsDated = (p, ctx) => (ctx.mode === 'v5' ? labsV5 : labsV4)(p, ctx);
@@ -1240,8 +1242,8 @@ async function controlV4(params, ctx) {
 // dictionary unit. No goal is ever applied in this section, even with params.demoThresholds (CD-8).
 const OBE_SEL = 'patient_id, enrich_code AS code, enrich_system AS code_system, unit';
 const OBE_GRP = 'patient_id, enrich_code, enrich_system, unit';
-const SQL_CTLE3 = `SELECT ${OBE_SEL}, value::float8 AS v, COUNT(*)::int AS n FROM ob_e WHERE value IS NOT NULL AND enrich_code IS NOT NULL GROUP BY ${OBE_GRP}, value ORDER BY ${OBE_GRP}, value LIMIT ${MAX_ROWS + 1}`;
-const SQL_CTLE5 = `SELECT ${OBE_SEL}, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n FROM ob_e WHERE value IS NOT NULL AND enrich_code IS NOT NULL GROUP BY ${OBE_GRP}, effective_date::date, value ORDER BY ${OBE_GRP}, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
+const SQL_CTLE3 = `SELECT ${OBE_SEL}, value::float8 AS v, COUNT(*)::int AS n, ${IDS()} FROM ob_e WHERE value IS NOT NULL AND enrich_code IS NOT NULL GROUP BY ${OBE_GRP}, value ORDER BY ${OBE_GRP}, value LIMIT ${MAX_ROWS + 1}`;
+const SQL_CTLE5 = `SELECT ${OBE_SEL}, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, ${IDS()} FROM ob_e WHERE value IS NOT NULL AND enrich_code IS NOT NULL GROUP BY ${OBE_GRP}, effective_date::date, value ORDER BY ${OBE_GRP}, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
 const strictCond = (r, m) => r.code_system === T.SYSTEMS.snomed && condOf(r, m);
 const strictLab = (r, m) => r.code_system === T.SYSTEMS.loinc && labOf(r, m);
 
@@ -1249,19 +1251,19 @@ async function controlEnriched(params, ctx, dated) {
   const out = await (dated ? controlV4 : controlV2)(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), cmpCase = caseOrder(ids), dx = new Map(), res = new Map();
   for (const r of capRows((await ctx.query(dated ? SQL_DXE4 : SQL_DXE3, dated ? [asOf] : undefined)).slice().sort(cmpCase), notes, 'enriched problem')) {
     for (const m of MEASURES) if (strictCond(r, m)) {
-      const e = dx.get(ck(r.patient_id, m.key)) || { n: 0, undated: 0, first: null }; dx.set(ck(r.patient_id, m.key), e);
+      const e = dx.get(ck(r.patient_id, m.key)) || { n: 0, undated: 0, first: null, ids: [] }; dx.set(ck(r.patient_id, m.key), e); e.ids = more(e.ids, r.ids);
       if (!dated) e.n += r.n; else { e.n += r.n_asof; e.undated += r.n_undated; if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; }
     }
   }
   for (const r of capRows((await ctx.query(dated ? SQL_CTLE5 : SQL_CTLE3)).slice().sort(cmpCase), notes, 'enriched lab and vital')) {
     for (const m of MEASURES) if (strictLab(r, m)) {
-      const e = res.get(ck(r.patient_id, m.key)) || { n: 0, lo: null, hi: null, days: new Map(), after: 0, undated: 0, other: 0 }; res.set(ck(r.patient_id, m.key), e);
+      const e = res.get(ck(r.patient_id, m.key)) || { n: 0, lo: null, hi: null, days: new Map(), after: 0, undated: 0, other: 0, ids: [] }; res.set(ck(r.patient_id, m.key), e);
       const v = Number(r.v), d = dated ? realDate(r.d) : null;
       if (!unitIs(r.unit, m)) e.other += r.n;
-      else if (!dated) { e.n += r.n; e.lo = e.lo === null || v < e.lo ? v : e.lo; e.hi = e.hi === null || v > e.hi ? v : e.hi; }
+      else if (!dated) { e.ids = more(e.ids, r.ids); e.n += r.n; e.lo = e.lo === null || v < e.lo ? v : e.lo; e.hi = e.hi === null || v > e.hi ? v : e.hi; }
       else if (d === null) e.undated += r.n;
       else if (asOf !== null && d > asOf) e.after += r.n;
-      else { const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += v * r.n; x.n += r.n; e.days.set(d, x); }
+      else { e.ids = more(e.ids, r.ids); const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += v * r.n; x.n += r.n; e.days.set(d, x); }
     }
   }
   const rows = [], per = new Map(ids.map(id => [id, 0]));
@@ -1273,10 +1275,11 @@ async function controlEnriched(params, ctx, dated) {
     const state = stateOf(srcCond || eCond, srcRes || eRes), differs = state !== stateOf(srcCond, srcRes);
     if (differs) per.set(id, per.get(id) + 1);
     const shown = state === null ? null : differs ? `${state} (depends on enrichment)` : state;
-    const x = c || { n: 0, undated: 0, first: null }, y = e || { n: 0, lo: null, hi: null, days: new Map(), after: 0, undated: 0, other: 0 };
-    if (!dated) { rows.push([id, m.label, x.n, y.n, y.lo, y.hi, y.other, shown, 'enriched']); continue; }
+    const x = c || { n: 0, undated: 0, first: null, ids: [] }, y = e || { n: 0, lo: null, hi: null, days: new Map(), after: 0, undated: 0, other: 0, ids: [] };
+    const tg = row => { rows.push(tagEnriched(row, ['Condition', x.ids], ['Observation', y.ids])); };
+    if (!dated) { tg([id, m.label, x.n, y.n, y.lo, y.hi, y.other, shown, 'enriched']); continue; }
     const ds = [...y.days.keys()].sort(), last = ds[ds.length - 1] || null, value = last ? round4(y.days.get(last).sum / y.days.get(last).n) : null;
-    rows.push([id, m.label, x.n, x.first, x.undated, ds.length, ds[0] || null, last, value, last && asOf !== null ? Math.round(days(last, asOf) / 30.4375 * 10) / 10 : null, y.after, y.undated, y.other, shown, 'enriched']);
+    tg([id, m.label, x.n, x.first, x.undated, ds.length, ds[0] || null, last, value, last && asOf !== null ? Math.round(days(last, asOf) / 30.4375 * 10) / 10 : null, y.after, y.undated, y.other, shown, 'enriched']);
   }
   for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: the state of ${per.get(id)} measure(s) differs once approved enrichment is included; the source-coded tables are unchanged.`);
   const mode = dated ? 'V5' : 'V3', base = dated ? 'V4' : 'V2';
@@ -1536,19 +1539,19 @@ async function careGapsV4(params, ctx) {
 // ---- G3b7: Care gaps V3 and V5 = V2 and V4 plus screenings seen by an APPROVED ENRICHED procedure code (domain pr) ----
 // Source tables are those of V2 and V4. A procedure record with NO source code and an approved, confirmed SNOMED CT decision that matches a demo screening rule is
 // listed in the `enriched` section; any status there is labelled as depending on enrichment. V3 reads no date; V5 uses the record's own performed dates.
-const SQL_PRE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, COUNT(*)::int AS n FROM pr_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
-const SQL_PRE5 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, to_char(performed_date::date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n FROM pr_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, performed_date::date ORDER BY patient_id, enrich_code, enrich_system, performed_date::date LIMIT ${MAX_ROWS + 1}`;
+const SQL_PRE3 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, COUNT(*)::int AS n, ${IDS()} FROM pr_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system ORDER BY patient_id, enrich_code, enrich_system LIMIT ${MAX_ROWS + 1}`;
+const SQL_PRE5 = `SELECT patient_id, enrich_code AS code, enrich_system AS code_system, to_char(performed_date::date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n, ${IDS()} FROM pr_e WHERE enrich_code IS NOT NULL GROUP BY patient_id, enrich_code, enrich_system, performed_date::date ORDER BY patient_id, enrich_code, enrich_system, performed_date::date LIMIT ${MAX_ROWS + 1}`;
 const enrichedRule = r => (hasCode(r.code) && r.code_system === T.SYSTEMS.snomed ? SCREEN_RULES.find(x => x.code === String(r.code).trim()) || null : null);
 
 async function careGapsV3(params, ctx) {
-  const out = await careGapsV2(params, ctx), ids = ctx.cases, notes = out.notes.slice(), cmpCase = caseOrder(ids), rec = new Map();
-  for (const r of capRows((await ctx.query(SQL_PRE3)).slice().sort(cmpCase), notes, 'enriched procedure')) { const rule = enrichedRule(r); if (rule) rec.set(r.patient_id + '|' + rule.key, (rec.get(r.patient_id + '|' + rule.key) || 0) + r.n); }
+  const out = await careGapsV2(params, ctx), ids = ctx.cases, notes = out.notes.slice(), cmpCase = caseOrder(ids), rec = new Map(), recIds = new Map();
+  for (const r of capRows((await ctx.query(SQL_PRE3)).slice().sort(cmpCase), notes, 'enriched procedure')) { const rule = enrichedRule(r); if (rule) { const k = r.patient_id + '|' + rule.key; rec.set(k, (rec.get(k) || 0) + r.n); recIds.set(k, more(recIds.get(k), r.ids)); } }
   const rows = [], per = new Map(ids.map(id => [id, 0]));
   for (const id of ids) for (const rule of SCREEN_RULES) {
     const n = rec.get(id + '|' + rule.key); if (!n) continue;
     const src = out.sections[1].rows.find(x => x[0] === id && x[1] === rule.label), only = src[4] === 'no';
     if (only && src[2] === 'yes') per.set(id, per.get(id) + 1);
-    rows.push([id, rule.label, src[2], n, src[4], only ? 'recorded only through enrichment (depends on enrichment)' : 'also recorded with a source code', 'enriched']);
+    rows.push(tagEnriched([id, rule.label, src[2], n, src[4], only ? 'recorded only through enrichment (depends on enrichment)' : 'also recorded with a source code', 'enriched'], ['Procedure', recIds.get(id + '|' + rule.key)]));
   }
   for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} eligible screening(s) are recorded only through approved enrichment; the source-coded table still shows no record.`);
   notes.unshift('V3 is V2 (source codes, unchanged) plus a separate table of screenings seen by an enriched procedure code. ENRICHED: a SNOMED CT code from an approved, confirmed decision of the Code review box, given to a procedure record that has no code in the source. It is not source data. No record dates are read.');
@@ -1561,8 +1564,8 @@ async function careGapsV5(params, ctx) {
   const out = await careGapsV4(params, ctx), ids = ctx.cases, asOf = ctx.asOf || null, notes = out.notes.slice(), cmpCase = caseOrder(ids), rec = new Map();
   for (const r of capRows((await ctx.query(SQL_PRE5)).slice().sort(cmpCase), notes, 'enriched procedure')) {
     const rule = enrichedRule(r); if (!rule) continue;
-    const k = r.patient_id + '|' + rule.key, e = rec.get(k) || { used: 0, after: 0, undated: 0, last: null }; rec.set(k, e); e.ids = more(e.ids, r.ids); const d = realDate(r.d);
-    if (d === null) e.undated += r.n; else if (asOf !== null && d > asOf) e.after += r.n; else { e.used += r.n; if (e.last === null || d > e.last) e.last = d; }
+    const k = r.patient_id + '|' + rule.key, e = rec.get(k) || { used: 0, after: 0, undated: 0, last: null }; rec.set(k, e); const d = realDate(r.d);
+    if (d === null) e.undated += r.n; else if (asOf !== null && d > asOf) e.after += r.n; else { e.ids = more(e.ids, r.ids); e.used += r.n; if (e.last === null || d > e.last) e.last = d; }
   }
   const rows = [], per = new Map(ids.map(id => [id, 0]));
   for (const id of ids) for (const rule of SCREEN_RULES) {
@@ -1577,7 +1580,7 @@ async function careGapsV5(params, ctx) {
     }
     const depends = el === 'yes' && (status !== src[7] || last !== srcLast);
     if (el === 'yes' && status !== src[7]) per.set(id, per.get(id) + 1);
-    rows.push([id, rule.label, el, e.used, e.last, srcLast, due, depends ? `${status} (depends on enrichment)` : status, e.after, e.undated, 'enriched']);
+    rows.push(tagEnriched([id, rule.label, el, e.used, e.last, srcLast, due, depends ? `${status} (depends on enrichment)` : status, e.after, e.undated, 'enriched'], ['Procedure', e.ids]));
   }
   for (const id of ids) if (per.get(id) > 0) notes.push(`${id}: ${per.get(id)} screening status(es) differ once approved enrichment is included; the source-coded table is unchanged.`);
   notes.unshift(`V5 is V4 (source codes, unchanged) plus a separate table of screenings seen by an enriched procedure code. ENRICHED: a SNOMED CT code from an approved, confirmed decision of the Code review box, given to a procedure record that has no code in the source. It is not source data. Dates are the records' own performed dates${asOf ? `, cut at ${asOf}` : ''}; enrichment never adds a date. The status and next due date there use source and enriched dates together, by the same demo rules.`);
@@ -1869,7 +1872,8 @@ async function snapshotEnriched(params, ctx, dated) {
       if (hasDates && r.n_asof + r.n_undated === 0) { gone.set(r.patient_id, gone.get(r.patient_id) + 1); continue; }
       c[k] += k === 2 ? r.n : 1;                                   // problems and drugs count codes, allergies count records (as the source columns do)
       const base = [r.patient_id, kind, String(r.code), text(r.code_system), text(r.display)];
-      rows.push(dated ? [...base, hasDates ? r.first_date || null : null, hasDates ? r.last_date || null : null, hasDates ? r.n_asof : r.n, hasDates ? r.n_undated : null, 'enriched'] : [...base, r.n, 'enriched']);
+      const row = dated ? [...base, hasDates ? r.first_date || null : null, hasDates ? r.last_date || null : null, hasDates ? r.n_asof : r.n, hasDates ? r.n_undated : null, 'enriched'] : [...base, r.n, 'enriched'];
+      rows.push(tagEnriched(row, [['Condition', 'MedicationRequest', 'AllergyIntolerance'][k], r.ids]));
     }
   }
   rows.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }));   // stable: kind, then code order, is kept within a case
