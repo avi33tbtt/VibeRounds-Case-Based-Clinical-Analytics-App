@@ -13,7 +13,7 @@ const ENV = { ADMIN_EMAIL: 'admin@example.org', ADMIN_PASSWORD: PW, IMPORT_PASSW
 
 // public: no sign-in needed | me: own 401 | app (includes change-password): needs app:access | app: needs app:access | admin: needs '*' | page: html page, redirects when anonymous
 const POLICY = {
-  'GET /login': 'public', 'GET /llm-browser.js': 'public', 'GET /import-core.js': 'public', 'GET /import-ui.js': 'public', 'GET /patient-graph.js': 'public', 'GET /terminology-data.js': 'public', 'POST /api/auth/login': 'public', 'POST /api/auth/logout': 'public', 'GET /api/auth/me': 'me',
+  'GET /login': 'public', 'GET /llm-browser.js': 'public', 'GET /import-core.js': 'public', 'GET /import-ui.js': 'public', 'GET /patient-graph.js': 'public', 'GET /patient-graph-view.js': 'public', 'GET /terminology-data.js': 'public', 'POST /api/auth/login': 'public', 'POST /api/auth/logout': 'public', 'GET /api/auth/me': 'me',
   'POST /api/auth/change-password': 'app',
   'GET /api/audit': 'admin', 'GET /api/audit/facets': 'admin', 'GET /api/audit/verify': 'admin', 'GET /api/audit/export.csv': 'admin',
   'GET /api/db-info': 'app', 'GET /api/db-overview': 'app', 'GET /api/explorer/patients': 'app', 'GET /api/explorer/patient': 'app', 'GET /api/populations/:value/case-sets': 'app',
