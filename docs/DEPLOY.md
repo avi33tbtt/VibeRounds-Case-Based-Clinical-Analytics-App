@@ -48,7 +48,6 @@ Set these on the service; do not upload a `.env` file.
 | `SESSION_HOURS` | `12` (default) | |
 | `AUDIT_LEVEL` | `standard` or `verbose` | |
 | `LLM_CASE_DATA_ENABLED` | `false` | set `true` only after reading `docs/SECURITY-REVIEW.md` |
-| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | empty unless AI is used | a value saved in the AI settings wins |
 | `EHR_BASE_URL` | optional | default FHIR server for fetch |
 | `EHR_ALLOWED_HOSTS` | comma-separated host names | recommended: without it any FHIR server address can be named |
 | `IMPORT_MAX_BYTES` | optional, default `512mb` | lower it on a small instance |

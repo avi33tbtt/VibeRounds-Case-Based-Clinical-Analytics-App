@@ -6,7 +6,6 @@
 //        The model only CHOOSES: a code that is not one of that item's candidates is `invalid_pick` and carries no code. System and display always come from the
 //        candidate. assertion is confirmed, suspected or negated (anything else: suspected, the cautious one: it counts nowhere until a person decides).
 //        confidence is clamped to 0 to 1 (not a number: 0). An unreadable reply throws LlmError LLM_BAD_REPLY (502); it never includes the reply text.
-//   proposeBatch({ client, cfg, domain, items: [{ text, candidates }] }) -> { rows, model, usage }: numbers the items, one `client.chat`, `cleanReply`.
 //        LlmError from the client passes through (safe messages, no key).
 // Same prompt idea and reply format as the cohort app's `enrich-v1`, without the free-text reason (nothing stores it). Strings are record text: send only
 // strings that have candidates, and no case ids, dates or values. A proposal is a lead for a person to check, never a decision (it is stored as `proposed`, row G2a2).
@@ -73,14 +72,6 @@ function cleanReply(text, items) {
   });
 }
 
-async function proposeBatch({ client, cfg, domain, items } = {}) {
-  if (!client || typeof client.chat !== 'function') throw new LlmError('proposeBatch needs a client.', 'BAD_REQUEST', 500);
-  checkDomain(domain); checkItems(items);
-  const numbered = items.map((it, i) => ({ i, text: it.text, candidates: it.candidates }));
-  const r = await client.chat(cfg, buildMessages(domain, numbered), { maxTokens: MAX_TOKENS });
-  return { rows: cleanReply(r.text, numbered), model: r.model, usage: r.usage };
-}
-
 const MAX_STRINGS = 100;
 const UPSERT = `INSERT INTO code_enrichment (domain, text_key, system, code, display, assertion, status, confidence, model, prompt_version, llm_pick)
 VALUES ($1, $2, $3, $4, $5, $6, 'proposed', $7, $8, $9, $10::jsonb)
@@ -93,47 +84,6 @@ async function store(pool, domain, key, r, model) {
   const pick = picked ? JSON.stringify({ system: r.system, code: r.code, display: r.display, assertion: r.assertion, confidence: r.confidence }) : null;
   const res = await pool.query(UPSERT, [domain, key, picked ? r.system : null, picked ? r.code : null, picked ? r.display : null, picked ? r.assertion : 'confirmed', picked ? r.confidence : null, r ? model : null, r ? PROMPT_VERSION : null, pick]);
   return res.rowCount > 0;
-}
-
-async function proposeCodes({ pool, client, cfg, domain, strings, lookup, batch = BATCH } = {}) {
-  if (!pool || typeof pool.query !== 'function') throw new EngineError(500, 'INTERNAL', 'proposeCodes needs a pool.');
-  checkDomain(domain);
-  if (!Number.isInteger(batch) || batch < 1 || batch > BATCH) throw bad(`batch must be 1 to ${BATCH}.`);
-  if (!Array.isArray(strings) || !strings.length || strings.length > MAX_STRINGS) throw bad(`strings must be a list of 1 to ${MAX_STRINGS} texts.`);
-  const keys = [], seen = new Set(); let unusable = 0;
-  for (const x of strings) {
-    const t = isObj(x) ? x.text : x;
-    if (typeof t !== 'string' || t.length > MAX_TEXT) throw bad(`Every string must be text of at most ${MAX_TEXT} characters.`);
-    const k = normText(t); if (!k) { unusable++; continue; } if (!seen.has(k)) { seen.add(k); keys.push(k); }
-  }
-  if (!keys.length) throw bad('strings has no usable text.');
-  const counts = { strings: keys.length, unusable, decidedSkipped: 0, noCandidate: 0, sent: 0, picked: 0, noPick: 0, invalidPick: 0, stored: 0, notStored: 0 }, notes = [], out = new Map();
-  let model = null, stopped = false;
-  const guard = async fn => { try { return await fn(); } catch (e) { if (e instanceof EngineError || e instanceof LlmError) throw e; throw new EngineError(500, 'INTERNAL', 'The enrichment store failed.'); } };
-  const decided = new Map((await guard(() => pool.query('SELECT text_key, status FROM code_enrichment WHERE domain = $1 AND text_key = ANY($2::text[])', [domain, keys]))).rows.map(x => [x.text_key, x.status]));
-  const open = keys.filter(k => { if (DECIDED.includes(decided.get(k))) { counts.decidedSkipped++; out.set(k, { text: k, outcome: 'decided', status: decided.get(k) }); return false; } return true; });
-  const lk = open.length ? await lookupCandidates({ pool, domain, strings: open, lookup }) : { results: [] }, byKey = new Map(lk.results.map(x => [x.text, x]));
-  const withC = [], without = [];
-  for (const k of open) { const c = byKey.get(k); (c && c.candidates.length ? withC : without).push(c && c.candidates.length ? { text: k, candidates: c.candidates } : k); }
-  for (let i = 0; i < withC.length; i += batch) {
-    const part = withC.slice(i, i + batch);
-    let r; try { r = await proposeBatch({ client, cfg, domain, items: part }); } catch (e) {
-      if (i === 0) throw e;
-      stopped = true; notes.push(`The model failed after ${i} of ${withC.length} string(s) were answered; the rest were not sent.`); break;
-    }
-    model = r.model; counts.sent += part.length;
-    for (const row of r.rows) {
-      counts[row.outcome === 'picked' ? 'picked' : row.outcome === 'no_pick' ? 'noPick' : 'invalidPick']++;
-      const ok = await guard(() => store(pool, domain, row.text, row, model)); counts[ok ? 'stored' : 'notStored']++;
-      out.set(row.text, ok ? { ...row, status: 'proposed' } : { ...row, status: 'not_stored' });
-    }
-  }
-  if (stopped) for (const x of withC.slice(counts.sent)) out.set(x.text, { text: x.text, outcome: 'not_sent', status: 'none' });
-  for (const k of without) { counts.noCandidate++; const ok = await guard(() => store(pool, domain, k, null, null)); counts[ok ? 'stored' : 'notStored']++; out.set(k, { text: k, outcome: 'no_candidate', status: ok ? 'proposed' : 'not_stored' }); }
-  if (counts.noCandidate) notes.push(`${counts.noCandidate} string(s) have no candidate code: stored without a code, not sent to the model.`);
-  if (counts.decidedSkipped) notes.push(`${counts.decidedSkipped} string(s) already have a decision and were left alone.`);
-  if (counts.notStored) notes.push(`${counts.notStored} proposal(s) were not stored because a decision was made meanwhile.`);
-  return { domain, model, prompt_version: PROMPT_VERSION, counts, results: keys.map(k => out.get(k)), notes, stopped };
 }
 
 // Browser-side model (TASKS.md A4d): the same work in two halves, with no model call here.
@@ -188,18 +138,14 @@ async function storeReply({ pool, state, index, reply, model } = {}) {
   return { index, domain: state.domain, model, prompt_version: PROMPT_VERSION, counts, results, remaining: state.parts.length - state.done.size };
 }
 
-module.exports = { prepareProposals, storeReply, buildMessages, cleanReply, proposeBatch, proposeCodes, PROMPT_VERSION, BATCH, DOMAIN_NAMES };
+module.exports = { prepareProposals, storeReply, buildMessages, cleanReply, PROMPT_VERSION, BATCH, DOMAIN_NAMES };
 
 module.exports.selftest = async () => {
-  const assert = require('assert'), { createStub } = require('./llm-stub'), { createClient } = require('./llm');
-  const items = [{ text: 'sugar diabetes', candidates: [{ system: 'S', code: '44054006', display: 'Diabetes mellitus type 2', score: 0.9, source: 'terminology' }] }, { text: 'zzz', candidates: [{ system: 'S', code: '1', display: 'One' }] }];
-  const stub = await createStub();
-  try {
-    stub.queue(JSON.stringify({ results: [{ i: 0, code: '44054006', assertion: 'Confirmed', confidence: 1.4 }, { i: 1, code: '999', assertion: 'confirmed', confidence: 0.9 }] }));
-    const r = await proposeBatch({ client: createClient({ fetchImpl: stub.fetch }), cfg: { apiKey: 'sk-test-12345678', model: 'vendor/model-x' }, domain: 'dx', items });
-    assert.deepStrictEqual(r.rows.map(x => x.outcome), ['picked', 'invalid_pick']); assert.deepStrictEqual([r.rows[0].system, r.rows[0].confidence, r.rows[0].assertion], ['S', 1, 'confirmed']);
-    assert.ok(!/"score"|"source"|"system":/.test(stub.calls[0].messages[1].content), 'only code and display go out');
-  } finally { await stub.close(); }
+  const assert = require('assert');
+  const items = [{ i: 0, text: 'sugar diabetes', candidates: [{ system: 'S', code: '44054006', display: 'Diabetes mellitus type 2', score: 0.9, source: 'terminology' }] }, { i: 1, text: 'zzz', candidates: [{ system: 'S', code: '1', display: 'One' }] }];
+  const rows = cleanReply(JSON.stringify({ results: [{ i: 0, code: '44054006', assertion: 'Confirmed', confidence: 1.4 }, { i: 1, code: '999', assertion: 'confirmed', confidence: 0.9 }] }), items);
+  assert.deepStrictEqual(rows.map(x => x.outcome), ['picked', 'invalid_pick']); assert.deepStrictEqual([rows[0].system, rows[0].confidence, rows[0].assertion], ['S', 1, 'confirmed']);
+  assert.ok(!/"score"|"source"|"system":/.test(buildMessages('dx', items)[1].content), 'only code and display go out');
   console.log('enrichment-propose selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });

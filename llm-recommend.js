@@ -1,12 +1,11 @@
 'use strict';
-// Template recommender (tracker row F7a1, plan 7.1 and 7.2). Pure apart from the one `client.chat` call in `recommend`: no database, no case data.
+// Template recommender (tracker row F7a1, plan 7.1 and 7.2). Pure: no network, no database, no case data (the browser makes the model call).
 //   cleanConcepts(concepts)  -> [text]  1 to 10 typed concepts, each 1 to 40 characters and at most 5 words; throws LlmError 400 (BAD_REQUEST).
 //        Text that looks like an identifier (a long digit run, MRN, SSN, DOB, an e-mail address) is refused: a concept is a condition or a topic, never a person.
 //   buildMessages({ concepts, mode, catalog })  -> [{ role, content }]  the system prompt plus the typed concepts, the mode and, per template,
 //        key, title, conditions and analytic ids only. No steps' parameters, no case data, no records.
 //   parseReply(text, { catalog })  -> { recommendations: [{ key, title, reason, source: 'ai' }], notes }  only listed keys, at most 3, each once, reason cut at 300 characters.
 //        Unknown, repeated or beyond-three keys are dropped and counted in one note. Throws LlmError LLM_BAD_REPLY (502) on an unreadable reply (the reply text is never echoed).
-//   recommend({ client, cfg, concepts, catalog, mode })  -> { recommendations, notes, mode, model }  one `client.chat`; throws LlmError.
 // A recommendation is an AI suggestion to look at, never a selection: nothing is chosen or run here.
 // Self-test:  node llm-recommend.js --selftest
 
@@ -64,18 +63,10 @@ function parseReply(text, { catalog } = {}) {
   return { recommendations: out, notes };
 }
 
-async function recommend({ client, cfg, concepts, catalog, mode } = {}) {
-  if (!client || typeof client.chat !== 'function') throw new LlmError('recommend needs a client.', 'BAD_REQUEST', 500);
-  const messages = buildMessages({ concepts, mode, catalog });   // validates before anything leaves
-  const r = await client.chat(cfg, messages, { maxTokens: MAX_TOKENS });
-  const p = parseReply(r.text, { catalog });
-  return { recommendations: p.recommendations, notes: p.notes, mode, model: r.model };
-}
-
-module.exports = { cleanConcepts, buildMessages, parseReply, recommend, MODES, MAX_RECOMMENDATIONS };
+module.exports = { cleanConcepts, buildMessages, parseReply, MODES, MAX_RECOMMENDATIONS };
 
 module.exports.selftest = async () => {
-  const assert = require('assert'), { createStub } = require('./llm-stub'), { createClient } = require('./llm');
+  const assert = require('assert');
   const catalog = [{ key: 'diabetes', title: 'Diabetes review', appliesWhen: { conditions: ['diabetes'] }, steps: [{ analytic: 'case-snapshot' }, { analytic: 'lab-trends' }] }, { key: 'generic', title: 'Generic', steps: [] }];
   assert.deepStrictEqual(cleanConcepts([' type 2   diabetes ', 'Type 2 Diabetes']), ['type 2 diabetes']);
   for (const bad of [[], 'x', ['MRN 12345678'], ['a@b.c'], ['one two three four five six'], [''], new Array(11).fill('a')]) assert.throws(() => cleanConcepts(bad), e => e.status === 400);
@@ -85,8 +76,6 @@ module.exports.selftest = async () => {
   const p = parseReply('```json\n{"recommendations":[{"key":"diabetes","reason":"Fits."},{"key":"diabetes"},{"key":"nope"},{"key":"generic"}]}\n```', { catalog });
   assert.deepStrictEqual(p.recommendations.map(x => x.key), ['diabetes', 'generic']); assert.strictEqual(p.notes.length, 1);
   assert.throws(() => parseReply('free text', { catalog }), e => e.code === 'LLM_BAD_REPLY' && e.status === 502 && !/free text/.test(e.message));
-  const stub = await createStub(); stub.queue('{"recommendations":[{"key":"generic","reason":"Broad."}]}');
-  try { const r = await recommend({ client: createClient({ fetchImpl: stub.fetch }), cfg: { apiKey: 'sk-test-12345678', model: 'vendor/model-x' }, concepts: ['diabetes'], catalog, mode: 'v1' }); assert.deepStrictEqual([r.recommendations[0].key, r.mode, r.model], ['generic', 'v1', 'vendor/model-x']); } finally { await stub.close(); }
   console.log('llm-recommend selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest().catch(e => { console.error(e); process.exit(1); });
