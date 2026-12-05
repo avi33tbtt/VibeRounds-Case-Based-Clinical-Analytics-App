@@ -23,12 +23,15 @@ const KINDS = {
   al: list(T.ALLERGENS).map(x => withText(x, { code_system: T.SYSTEMS.snomed, substance: x.display })),
   pr: [{ code: '274795007', label: 'retinal exam' }, ...Object.values(T.SCREENINGS || {}).map(d => T.PROCEDURES && T.PROCEDURES[d.proc]).filter(x => x && x.code).map(x => ({ code: String(x.code), label: String((x.terms && x.terms[0]) || x.display || x.code).toLowerCase() }))], en: [{ code: 'AMB', encounter_type: 'AMB', label: 'office visit' }], im: [{ code: '140', vaccine_code: '140', label: 'influenza' }]
 };
-function stub() {
+// `bare` (D11d): the source views of drugs, allergies and procedures answer nothing, so that findings which exist only through enrichment appear.
+function stub(bare) {
   const client = { async query(sql) {
     if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+    if (/to_regclass/.test(sql)) return { rows: [{ ok: true }] };   // D11d: V3 / V5 read the enrichment table
+    if (/count\(\*\)::int AS n, COALESCE\(max/.test(sql)) return { rows: [{ n: 1, t: 't' }] };
     const from = [...sql.matchAll(/\bFROM (p|dx|ob|rx|pr|en|al|im)(?:_e)?\b/g)].pop();
-    if (!from) return { rows: [] };
-    const kinds = from[1] === 'p' ? [{}] : KINDS[from[1]];
+    if (!from || (bare && ['rx', 'al', 'pr'].includes(from[1]) && !/_e$/.test(from[0]))) return { rows: [] };
+    const kinds = from[1] === 'p' ? [{}] : from[0].endsWith('pr_e') ? KINDS.pr.map(k => ({ code_system: T.SYSTEMS.snomed, ...k })) : KINDS[from[1]];
     return { rows: kinds.flatMap((k, i) => [base('p1', i, k), base('p1', i + 1, { ...k, d: LATER })]) };
   }, release() {} };
   const eng = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(eng); return eng;
@@ -40,11 +43,17 @@ function measure(s) {
   return items && [items.length, items.filter(x => has(x.ref)).length];
 }
 async function coverage() {
-  const eng = stub(), out = [];
+  const eng = stub(), bare = stub(true), out = [];
   for (const a of eng.list()) for (const mode of a.modes) {
-    if (mode === 'v3' || mode === 'v5') continue;   // drill refuses enriched modes (task D11)
     let r;
-    try { r = await eng.run({ analyticId: a.id, scope: 'batch:demo', patientIds: ['p1'], mode, asOf: '2024-07-01', params: a.id === 'what-changed' ? { since: '2024-02-01' } : {} }); }
+    const req = { analyticId: a.id, scope: 'batch:demo', patientIds: ['p1'], mode, asOf: '2024-07-01', params: a.id === 'what-changed' ? { since: '2024-02-01' } : {} };
+    try {
+      r = await eng.run(req);
+      if (mode === 'v3' || mode === 'v5') {   // a section the first run leaves empty is taken from the run without source drugs, allergies and procedures
+        const other = (await bare.run(req)).sections, empty = s => { const m = measure(s); return m && !m[0]; };
+        r = { ...r, sections: r.sections.map(s => (empty(s) && other.find(x => x.id === s.id)) || s) };
+      }
+    }
     catch (e) { out.push({ analytic: a.id, mode, section: '*', status: 'not run', total: 0, linked: 0 }); continue; }
     for (const s of r.sections) {
       const m = measure(s); if (!m) continue;
@@ -56,16 +65,19 @@ async function coverage() {
 }
 const keyOf = x => `${x.analytic}|${x.mode}|${x.section}`;
 const open = rows => rows.filter(x => x.status !== 'covered').map(x => `${keyOf(x)}|${x.status}`).sort();
+const isEnriched = x => x.mode === 'v3' || x.mode === 'v5';
+const counts = rows => { const n = s => rows.filter(x => x.status === s).length; return `Sections: ${n('covered')} covered, ${n('partial')} partial, ${n('gap')} gap, ${n('not exercised')} not exercised, ${n('not run')} not run.`; };
+const table = rows => ['| Analytic | Mode | Section | Status | Linked / items |', '|---|---|---|---|---|', ...rows.map(x => `| ${x.analytic} | ${x.mode.toUpperCase()} | ${x.section} | ${x.status} | ${x.linked} / ${x.total} |`)];
 function report(rows) {
-  const n = s => rows.filter(x => x.status === s).length;
+  const source = rows.filter(x => !isEnriched(x)), enriched = rows.filter(isEnriched);
   return ['# Drill-down coverage', '', 'Written by `node scripts/drill-coverage.js --write` (IMPROVE_PLAN D01). Do not edit by hand.', '',
-    'Made-up rows from a stub pool; no database. V3 and V5 are left out: the drill route refuses them (task D11).', '',
-    `Sections: ${n('covered')} covered, ${n('partial')} partial, ${n('gap')} gap, ${n('not exercised')} not exercised, ${n('not run')} not run.`, '',
+    'Made-up rows from a stub pool; no database. First part: V1, V2 and V4. Second part: V3 and V5 (task D11d).', '',
+    '## V1, V2 and V4', '', counts(source), '',
     'A summary table with one row per case holds counts, so it has no references; since task D04c it carries an `explain` (rule, what was searched) instead.', '',
     '`explain` today (V1, V2, V4): the overview of every per-case summary, care gaps (screenings, with codes searched), data quality (all tables), HbA1c and blood pressure detail tables.',
     'Still without `explain` (open): row-level explain, the other DM2 / HTN tables (treatment, screening, complications, metformin safety), and the what-changed / case-pathway event tables.', '',
-    '| Analytic | Mode | Section | Status | Linked / items |', '|---|---|---|---|---|',
-    ...rows.map(x => `| ${x.analytic} | ${x.mode.toUpperCase()} | ${x.section} | ${x.status} | ${x.linked} / ${x.total} |`), ''].join('\n');
+    ...table(source), '', '## V3 and V5', '', counts(enriched), '',
+    'A row is linked by `drill` (a source-coded record) or `enriched` (a record that used an approved decision).', '', ...table(enriched), ''].join('\n');
 }
 module.exports = { coverage, open, report };
 if (require.main === module) coverage().then(rows => {

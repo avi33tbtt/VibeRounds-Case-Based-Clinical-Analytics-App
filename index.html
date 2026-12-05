@@ -2606,13 +2606,16 @@ var uiBusy = (function () {
   // panel (PANEL:drill) asks the server. `opening` is set only while a run result is drawn, never for a loaded file or the Compare and Report drawers.
   let opening = null, curSec = null;   // D08: the section being drawn, so the source panel can say how its values were derived
   // D02: in a run result every row, point and event opens. One without a reference says so and why; the reason is never guessed beyond what the result shows.
-  function openable(node, ref, label, absent) {
+  // D11c: in V3 / V5, `enr` (the item's `enriched` references) opens the enriched drill; source references (`ref`) open the V2 / V4 drill. Never built from a position or a text match.
+  function openable(node, ref, label, absent, enr) {
     if (!opening) return;
-    const enriched = !['v1', 'v2', 'v4'].includes(opening.mode);
-    const refs = enriched ? [] : (Array.isArray(ref) ? ref : ref ? [ref] : []).filter(r => r && r.resource && r.id);
-    const reason = refs.length ? '' : enriched ? 'Source records are not offered for the enriched modes (V3 and V5) yet.' : absent || 'This item carries no record reference: it may be a count or a derived value, or its analytic does not record references yet.';
-    const result = opening, section = curSec ? { title: curSec.title, explain: curSec.explain || null } : null, open = () => document.dispatchEvent(new CustomEvent('drill-open', { detail: { refs, reason, label, result, section, from: node } }));
-    node.setAttribute('tabindex', '0'); node.setAttribute('class', refs.length ? 'outopen' : 'outopen outnosrc'); node.setAttribute('aria-label', refs.length ? `${label}: show source records` : `${label}: no source record linked`);
+    const mode = opening.mode, enrichedMode = mode === 'v3' || mode === 'v5', known = enrichedMode || ['v1', 'v2', 'v4'].includes(mode);
+    const clean = x => (Array.isArray(x) ? x : x ? [x] : []).filter(r => r && r.resource && r.id);
+    const added = enrichedMode ? clean(enr).map(r => ({ resource: r.resource, id: r.id })) : [], enriched = added.length > 0;
+    const refs = !known ? [] : enriched ? added : clean(ref), sourceMode = enrichedMode && !enriched && refs.length ? (mode === 'v3' ? 'v2' : 'v4') : '';
+    const reason = refs.length ? '' : !known ? 'Source records are not offered for this mode.' : absent || 'This item carries no record reference: it may be a count or a derived value, or its analytic does not record references yet.';
+    const result = opening, section = curSec ? { title: curSec.title, explain: curSec.explain || null } : null, open = () => document.dispatchEvent(new CustomEvent('drill-open', { detail: { refs, enriched, sourceMode, reason, label, result, section, from: node } }));
+    node.setAttribute('tabindex', '0'); node.setAttribute('class', refs.length ? 'outopen' : 'outopen outnosrc'); node.setAttribute('aria-label', refs.length ? `${label}: show ${enriched ? 'enriched values' : 'source records'}` : `${label}: no source record linked`);
     node.addEventListener('click', open); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
   // Series section (D8b): { kind:'series', chart:'line'|'bar', xLabel, yLabel, series:[{ name, points:[{ x, y }] }] }. Plain SVG, no library.
@@ -2633,7 +2636,7 @@ var uiBusy = (function () {
     let skipped = 0, cut = 0;
     const data = list.slice(0, PALETTE.length).map((x, i) => {
       const pts = [];
-      for (const p of x.points) { if (!p || !num(p.y)) { skipped++; continue; } if (pts.length >= MAXPTS) { cut++; continue; } pts.push({ x: p.x, y: p.y, ref: p.ref }); }
+      for (const p of x.points) { if (!p || !num(p.y)) { skipped++; continue; } if (pts.length >= MAXPTS) { cut++; continue; } pts.push({ x: p.x, y: p.y, ref: p.ref, enriched: p.enriched }); }
       return { name: String(x.name === undefined ? 'Series ' + (i + 1) : x.name), pts, i };
     });
     const all = data.flatMap(d => d.pts);
@@ -2662,11 +2665,11 @@ var uiBusy = (function () {
       const col = PALETTE[d.i], pts = kind === 'line' && numeric ? d.pts.slice().sort((a, c) => xv(a) - xv(c)) : d.pts;
       if (kind === 'line') {
         if (pts.length > 1) svg.appendChild(sv('polyline', { points: pts.map(p => xp(p).toFixed(1) + ',' + yp(p.y).toFixed(1)).join(' '), fill: 'none', stroke: col, 'stroke-width': 2, 'stroke-dasharray': DASH[d.i] }));
-        for (const p of pts) { const c = sv('circle', { cx: xp(p).toFixed(1), cy: yp(p.y).toFixed(1), r: 3, fill: col }); c.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); openable(c, p.ref, `${d.name}: ${p.x}, ${p.y}`); svg.appendChild(c); }
+        for (const p of pts) { const c = sv('circle', { cx: xp(p).toFixed(1), cy: yp(p.y).toFixed(1), r: 3, fill: col }); c.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); openable(c, p.ref, `${d.name}: ${p.x}, ${p.y}`, undefined, p.enriched); svg.appendChild(c); }
       } else {
         const bw = Math.max(2, pw / cats.length / (data.length + 1)), zero = yp(0);
         for (const p of pts) { const cx = L + (cats.indexOf(String(p.x)) + 0.5) / cats.length * pw, x = cx - bw * data.length / 2 + d.i * bw, y = yp(p.y);
-          const r = sv('rect', { x: x.toFixed(1), y: Math.min(y, zero).toFixed(1), width: bw.toFixed(1), height: Math.abs(zero - y).toFixed(1), fill: col }); r.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); openable(r, p.ref, `${d.name}: ${p.x}, ${p.y}`); svg.appendChild(r); }
+          const r = sv('rect', { x: x.toFixed(1), y: Math.min(y, zero).toFixed(1), width: bw.toFixed(1), height: Math.abs(zero - y).toFixed(1), fill: col }); r.appendChild(sv('title', {}, `${d.name}: ${p.x}, ${p.y}`)); openable(r, p.ref, `${d.name}: ${p.x}, ${p.y}`, undefined, p.enriched); svg.appendChild(r); }
       }
     }
     b.appendChild(svg);
@@ -2682,7 +2685,7 @@ var uiBusy = (function () {
     let undated = 0, cut = 0;
     const L = raw.slice(0, MAXLANES).map((l, i) => {
       const ev = [];
-      for (const e of l.events) { const d = e && typeof e.date === 'string' ? dayOf(e.date) : null; if (d === null) { undated++; continue; } if (ev.length >= MAXEV) { cut++; continue; } ev.push({ d, date: e.date, label: String(e.label === undefined ? '' : e.label), ref: e.ref }); }
+      for (const e of l.events) { const d = e && typeof e.date === 'string' ? dayOf(e.date) : null; if (d === null) { undated++; continue; } if (ev.length >= MAXEV) { cut++; continue; } ev.push({ d, date: e.date, label: String(e.label === undefined ? '' : e.label), ref: e.ref, enriched: e.enriched }); }
       return { name: String(l.name === undefined ? 'Lane ' + (i + 1) : l.name), ev, i };
     });
     if (raw.length > MAXLANES) b.appendChild(el('p', `Only the first ${MAXLANES} lanes are drawn.`, 'muted'));
@@ -2698,7 +2701,7 @@ var uiBusy = (function () {
         const y = TM + l.i * ROW + ROW / 2, col = PALETTE[l.i];
         svg.appendChild(sv('line', { x1: LM, y1: y, x2: LM + pw, y2: y, stroke: 'currentColor', 'stroke-opacity': 0.15 }));
         svg.appendChild(sv('text', { x: LM - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, l.name.length > 18 ? l.name.slice(0, 17) + '\u2026' : l.name));
-        for (const e of l.ev) { const c = sv('circle', { cx: xp(e.d).toFixed(1), cy: y, r: 5, fill: col }); c.appendChild(sv('title', {}, `${l.name}: ${e.date}${e.label ? ': ' + e.label : ''}`)); openable(c, e.ref, `${l.name}: ${e.date}`); svg.appendChild(c); }
+        for (const e of l.ev) { const c = sv('circle', { cx: xp(e.d).toFixed(1), cy: y, r: 5, fill: col }); c.appendChild(sv('title', {}, `${l.name}: ${e.date}${e.label ? ': ' + e.label : ''}`)); openable(c, e.ref, `${l.name}: ${e.date}`, undefined, e.enriched); svg.appendChild(c); }
       }
       const ay = TM + L.length * ROW;
       svg.appendChild(sv('line', { x1: LM, y1: ay, x2: LM + pw, y2: ay, stroke: 'currentColor', 'stroke-opacity': 0.5 }));
@@ -2719,7 +2722,7 @@ var uiBusy = (function () {
       for (const c of sec.cols) { const h = el('th', c); h.setAttribute('scope', 'col'); hr.appendChild(h); }
       th.appendChild(hr); t.appendChild(th);
       const tb = el('tbody');
-      (sec.rows || []).forEach((row, i) => { const tr = el('tr'); for (const v of row) tr.appendChild(el('td', cell(v))); openable(tr, Array.isArray(sec.drill) ? sec.drill[i] : null, `${sec.title}, row ${i + 1}`, Array.isArray(sec.drill) ? 'This row has no record reference: it is a count or derived value, or no record id was returned for it.' : 'This table does not carry record references yet.'); tb.appendChild(tr); });
+      (sec.rows || []).forEach((row, i) => { const tr = el('tr'); for (const v of row) tr.appendChild(el('td', cell(v))); openable(tr, Array.isArray(sec.drill) ? sec.drill[i] : null, `${sec.title}, row ${i + 1}`, Array.isArray(sec.drill) || Array.isArray(sec.enriched) ? 'This row has no record reference: it is a count or derived value, or no record id was returned for it.' : 'This table does not carry record references yet.', Array.isArray(sec.enriched) ? sec.enriched[i] : null); tb.appendChild(tr); });
       t.appendChild(tb); b.appendChild(t);
       b.setAttribute('tabindex', '0'); b.setAttribute('role', 'region'); b.setAttribute('aria-label', `Table: ${sec.title}`);   // a wide table can be scrolled by keyboard
       if (!(sec.rows || []).length) b.appendChild(el('p', 'No rows.', 'muted'));
@@ -2909,14 +2912,24 @@ var uiBusy = (function () {
     $('drDetail').hidden = false; $('drNav').hidden = false; $('drOrigBtn').hidden = false; $('drCopy').hidden = false; $('drExp').hidden = !st.key;
     $('drCrumb').textContent = ['Result ' + String(d.result.mode).toUpperCase(), d.section && d.section.title, d.label, refOf(i)].filter(Boolean).join(' > ');
     $('drPos').textContent = `Record ${i + 1} of ${r.rows.length}`; $('drPrev').disabled = i === 0; $('drNext').disabled = i === r.rows.length - 1;
+    if (r.enrichment) return showEnriched(i);
     qa($('drQ'), 'Which record?', [`${row[0]}, ${refOf(i)}`, ...r.cols.slice(3).map((c, k) => [c, row[k + 3]]).filter(x => x[1] !== null && x[1] !== undefined && x[1] !== '').map(x => `${x[0]}: ${x[1]}`), ...(inf.display ? [`${lb.display || 'Name'}: ${inf.display}`] : [])]);
     qa($('drQ'), 'Where from?', [`${lb.batch || 'Batch'}: ${inf.batch || 'not recorded'}`, `${lb.source || 'Source'}: ${inf.source || 'not recorded'}`, ...(inf.importedAt ? [`${lb.importedAt || 'Imported'}: ${inf.importedAt}`] : [])]);
     qa($('drQ'), 'How was it derived?', derived(d)); qa($('drQ'), 'Can I check the original?', ['Show the stored record below (allowed fields only), or open it in the Explorer.']);
   }
+  // D11c: an enriched value. The original text and the approval come from the server; there is no stored-record view (D07 shows source data only).
+  function showEnriched(i) {
+    const r = st.r, row = r.rows[i], lb = r.labels || {}, v = n => { const k = r.cols.indexOf(n), x = k < 0 ? null : row[k]; return x === null || x === undefined || x === '' ? 'not recorded' : x; };
+    $('drOrigBtn').hidden = true;
+    qa($('drQ'), 'Which record?', [`${row[0]}, ${refOf(i)}`, ...(r.cols.includes('Date') ? [`Date: ${v('Date')}`] : [])]);
+    qa($('drQ'), 'Where from?', [lb.kind || 'Enrichment, not source data', `Original text: ${v('Original text')}`, `Approved code: ${v('Approved system')} ${v('Approved code')}`, `Approved name: ${v('Approved name')}`,
+      `Decision status: ${v('Decision status')}`, `Approved by: ${v('Approved by')}`, `${lb.approvedAt || 'Approved at (not a clinical date)'}: ${v('Approved at')}`]);
+    qa($('drQ'), 'How was it derived?', derived(st.d)); qa($('drQ'), 'Can I check the original?', ['The original text above is the record\'s own name. Open the record in the Explorer to see it in its case.']);
+  }
   async function original() {
     const t = st.token, i = st.i, row = st.r.rows[i], ref = { resource: row[1], id: row[2] }; clear($('drOrig')); $('drMsg').textContent = 'Loading the original record...';
     try {
-      const body = { cases: st.keys, mode: st.d.result.mode, record: true, refs: [ref] }, sc = st.d.result.scope || {}; if (sc.asOf) body.context = { asOf: sc.asOf };
+      const body = { cases: st.keys, mode: st.d.sourceMode || st.d.result.mode, record: true, refs: [ref] }, sc = st.d.result.scope || {}; if (sc.asOf) body.context = { asOf: sc.asOf };
       const q = (await api('/api/case-drill', { method: 'POST', body })).result;
       if (t !== st.token || i !== st.i) return;
       qa($('drOrig'), 'Original record', q.fields.length ? q.fields.map(f => `${f.label}: ${f.value}`) : ['Nothing to show in this mode.']);
@@ -2944,7 +2957,7 @@ var uiBusy = (function () {
     if (!cases.length || cases.some(c => !keys.some(k => idOf(k) === c))) { $('drMsg').textContent = 'The basket no longer holds the cases of this result. Run it again to open source records.'; return; }
     $('drMsg').textContent = 'Loading...';
     try {
-      const body = { cases: keys, mode: d.result.mode, refs: d.refs.slice(0, 200) }; if (sc.asOf) body.context = { asOf: sc.asOf };
+      const body = { cases: keys, mode: d.sourceMode || d.result.mode, refs: d.refs.slice(0, 200) }; if (d.enriched) body.enriched = true; if (sc.asOf) body.context = { asOf: sc.asOf };
       const r = (await api('/api/case-drill', { method: 'POST', body })).result;
       if (t !== st.token) return;                 // stale reply: closed, replaced or the basket changed
       const head = $('drHead'); for (const c of r.cols.concat('Explorer')) { const th = el('th', c); th.setAttribute('scope', 'col'); head.appendChild(th); }
@@ -2956,8 +2969,9 @@ var uiBusy = (function () {
         tr.appendChild(td); $('drBody').appendChild(tr);
       }
       st.r = r; st.d = d; st.keys = keys; if (r.rows.length) show(0);
+      if (d.sourceMode) $('drNotes').appendChild(el('div', `These are source-coded records of a ${String(d.result.mode).toUpperCase()} result, shown through the ${d.sourceMode.toUpperCase()} drill.`));
       for (const n of r.notes || []) $('drNotes').appendChild(el('div', n));
-      $('drMsg').textContent = r.rows.length ? `${r.rows.length} record(s).` : 'No source records found.';
+      $('drMsg').textContent = r.rows.length ? `${r.rows.length} record(s).${r.enrichment ? ' Enrichment, not source data.' : ''}` : r.enrichment ? 'No enriched records found.' : 'No source records found.';
     } catch (e) { if (t === st.token) $('drMsg').textContent = e.message; }
   }
   document.addEventListener('DOMContentLoaded', () => {

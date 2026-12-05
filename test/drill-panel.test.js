@@ -55,8 +55,21 @@ test('every row, point and event of a run result opens; unlinked ones are marked
   x.sb.window.showOutput(result()); assert.deepStrictEqual(openers(x).map(n => n.tag), ['tr', 'tr', 'circle', 'circle']);
   assert.deepStrictEqual(openers(x).map(n => n.attrs.class), ['outopen', 'outopen outnosrc', 'outopen', 'outopen']);
   x.sb.window.showOutput(result(), 'file'); assert.strictEqual(openers(x).length, 0);
-  x.sb.window.showOutput(result({ mode: 'v3' })); assert.ok(openers(x).every(n => n.attrs.class === 'outopen outnosrc'));
-  openers(x)[0].fire('click'); assert.match(x.els.drMsg.textContent, /^No source record linked\. .*V3 and V5/); assert.strictEqual(x.calls.length, 0);
+});
+
+test('D11c: V3 source rows open the V2 drill; enriched rows open the enriched drill and are marked as enrichment, with no original-record button', async () => {
+  const x = boot(), res = result({ mode: 'v3' });
+  res.sections.push({ id: 'e', title: 'E', kind: 'table', cols: ['Case'], rows: [['p1']], enriched: [[ref('e1')]] });
+  x.sb.window.showOutput(res);
+  openers(x)[0].fire('click'); assert.strictEqual(x.calls[0].body.mode, 'v2'); assert.strictEqual(x.calls[0].body.enriched, undefined);
+  openers(x)[1].fire('click'); assert.match(x.els.drMsg.textContent, /^No source record linked\./); assert.strictEqual(x.calls.length, 1);
+  openers(x)[4].fire('click'); assert.deepStrictEqual(x.calls[1].body, { cases: ['batch:x/p1', 'batch:x/p2'], mode: 'v3', refs: [ref('e1')], enriched: true, context: { asOf: '2024-07-01' } });
+  x.replies[1]({ enrichment: true, cols: ['Case', 'Record type', 'Record id', 'Original text', 'Approved system', 'Approved code', 'Approved name', 'Decision status', 'Approved by', 'Approved at'],
+    rows: [['CASE-1', 'Observation', 'e1', '<b>sugar</b>', 'S', 'C', 'Name', 'approved', 'dr', '2026-01-01T00:00:00.000Z']], labels: { kind: 'Enrichment, not source data' }, notes: [] });
+  await tick(); await tick();
+  const t = walk(x.els.drQ).map(n => n.textContent);
+  assert.ok(t.includes('Enrichment, not source data') && t.includes('Original text: <b>sugar</b>') && t.includes('Approved by: dr'));
+  assert.strictEqual(x.els.drOrigBtn.hidden, true);
 });
 
 test('Enter opens the panel: basket, mode, as-of and refs are sent; records are text with the case id and an Explorer link', async () => {

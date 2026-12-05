@@ -38,14 +38,36 @@ function checkAppendix(a, result) {
   return { warning: APPENDIX_WARNING, cols: a.cols.slice(), rows: a.rows.map(r => r.slice()), notes: a.notes.slice() };
 }
 
+// D12a: source markers. Only with an appendix: a table row of the report that has references gets `marks[i]`, the numbers (1-based appendix rows) of its records;
+// a row with none gets [] and is named, with the reason, in `appendix.unlinked`. Numbers follow the appendix order, so they are stable within one report.
+const NO_TABLE_REFS = 'this table does not carry record references', NO_ROW_REFS = 'the row is a count or derived value, or no record id was returned for it', NOT_LISTED = 'its records are not listed in this appendix (see the appendix notes)';
+const ranges = list => list.reduce((out, n) => { const l = out[out.length - 1]; if (l && n === l[1] + 1) l[1] = n; else out.push([n, n]); return out; }, []).map(([a, b]) => (a === b ? String(a) : `${a} to ${b}`)).join(', ');
+function markSources(sections, appendix) {
+  const type = appendix.cols.indexOf('Record type'), id = appendix.cols.indexOf('Record id'), at = new Map(), unlinked = [];
+  if (type >= 0 && id >= 0) appendix.rows.forEach((r, i) => { const k = r[type] + '/' + r[id]; if (!at.has(k)) at.set(k, []); at.get(k).push(i + 1); });
+  for (const s of sections) {
+    if (s.kind !== 'table') continue;
+    const none = new Map();
+    s.marks = s.rows.map((_, i) => {
+      const refs = [].concat((Array.isArray(s.drill) && s.drill[i]) || []).filter(r => r && r.resource && r.id);
+      const nums = [...new Set(refs.flatMap(r => at.get(r.resource + '/' + r.id) || []))].sort((a, b) => a - b);
+      if (!nums.length) { const why = refs.length ? NOT_LISTED : Array.isArray(s.drill) ? NO_ROW_REFS : NO_TABLE_REFS; if (!none.has(why)) none.set(why, []); none.get(why).push(i + 1); }
+      return nums;
+    });
+    for (const [why, rows] of none) unlinked.push(`${s.title}: No source record linked for row(s) ${ranges(rows)}: ${why}.`);
+  }
+  appendix.unlinked = unlinked;
+}
+
 function assembleReport(result, { template, appendix } = {}) {
   const v = validateResult(result); if (!v.ok) throw new TypeError('result is not valid: ' + v.errors[0]);
   const summary = result.sections.find(s => s.id === SUMMARY_ID && s.kind === 'text');
   const skip = result.sections.find(s => s.id === SKIP_ID && s.kind === 'table');
   const skipped = skip ? skip.rows.map(r => Object.fromEntries(skip.cols.map((c, i) => [c, r[i]]))) : [];
-  const sections = result.sections.filter(s => s !== summary && s !== skip).map(s => ({ ...s }));
+  const sections = result.sections.filter(s => s !== summary && s !== skip).map(({ marks, ...s }) => ({ ...s }));   // `marks` is only ever made here
   const title = (template && typeof template.title === 'string' && template.title) || (summary && summary.title) || 'Case report';
   const extra = appendix === undefined ? {} : { appendix: checkAppendix(appendix, result) };
+  if (extra.appendix) markSources(sections, extra.appendix);
   return {
     ...extra,
     title: title.slice(0, 200), status: template && template.status ? template.status : null, mode: result.mode, modeName: MODE_NAMES[result.mode] || String(result.mode).toUpperCase(), modeNote: modeNote(result.mode), asOf: result.scope.asOf || null,
@@ -70,12 +92,13 @@ function viewPairs(sections) {
   return { charts, withChart };
 }
 
+const markHtml = nums => (Array.isArray(nums) && nums.length ? ` <sup>${nums.map(n => `<a href="#src-${Number(n)}">[${Number(n)}]</a>`).join('')}</sup>` : '');
 function sectionHtml(s, cls) {
   const head = `<h2>${esc(s.title)}</h2>`, open = cls ? `<section class="${cls}">` : '<section>';
   if (s.kind === 'text') return `${open}${head}${para(s.text)}</section>`;
   if (s.kind === 'table') {
     const rows = s.rows.slice(0, HTML_ROWS), more = s.rows.length - rows.length;
-    return `${open}${head}<table><thead><tr>${s.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${more > 0 ? `<p class=\"note\">${more} more row(s) are in the JSON export.</p>` : ''}</section>`;
+    return `${open}${head}<table><thead><tr>${s.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, k) => `<td>${esc(c)}${k === 0 ? markHtml(s.marks && s.marks[i]) : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>${more > 0 ? `<p class=\"note\">${more} more row(s) are in the JSON export.</p>` : ''}</section>`;
   }
   if (s.kind === 'series' || s.kind === 'timeline') { const fig = figOf(s); if (fig) return `${open}${head}${fig}</section>`; }
   return `<section>${head}<p class=\"note\">This ${esc(s.kind)} section is drawn in the Output tab and is in the JSON export; it is not drawn here.</p></section>`;
@@ -112,7 +135,7 @@ function sectionsHtml(sections, under = new Map()) {
 
 function appendixHtml(a) {
   if (!a) return '';
-  return `<section><h2>Appendix: source records</h2><p class="warn">${esc(a.warning)}</p><table><thead><tr>${a.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${a.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${a.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}</section>`;
+  return `<section><h2>Appendix: source records</h2><p class="warn">${esc(a.warning)}</p><table><thead><tr><th>No.</th>${a.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${a.rows.map((r, i) => `<tr id="src-${i + 1}"><td>[${i + 1}]</td>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${[...(a.unlinked || []), ...a.notes].map(n => `<p class="note">${esc(n)}</p>`).join('')}</section>`;
 }
 
 function toHtml(report) {
