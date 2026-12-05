@@ -35,7 +35,7 @@ function stub() {
 }
 const has = r => (Array.isArray(r) ? r.length > 0 : !!r);
 function measure(s) {
-  if (s.kind === 'table') return [s.rows.length, s.rows.filter((r, i) => has(s.drill && s.drill[i])).length];
+  if (s.kind === 'table') return [s.rows.length, s.rows.filter((r, i) => has(s.drill && s.drill[i]) || has(s.enriched && s.enriched[i])).length];
   const items = s.kind === 'series' ? (s.series || []).flatMap(x => x.points) : s.kind === 'timeline' ? (s.lanes || []).flatMap(x => x.events) : null;
   return items && [items.length, items.filter(x => has(x.ref)).length];
 }
