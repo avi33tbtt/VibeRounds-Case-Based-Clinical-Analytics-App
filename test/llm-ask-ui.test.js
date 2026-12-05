@@ -17,14 +17,18 @@ const ANSWER = { success: true, egress: EGRESS, notes: ['A note.'], counts: { to
   { text: 'two', verified: false, evidence: [{ resource: 'conditions', id: '9', found: false }] }] };
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
 
-async function boot(responder) {
+const GIVEN = { success: true, ticket: 't1', messages: [{ role: 'user', content: 'M' }], maxTokens: 2000, egress: EGRESS };
+const flow = p => reply(200, p.endsWith('/check') ? ANSWER : GIVEN);
+
+async function boot(responder, opts = {}) {
+  const sent = [], LLMBrowser = { isConfigured: () => !opts.unset, settings: () => ({ model: 'stub/model' }), chat: async m => { sent.push(m); if (opts.fail) throw new Error(opts.fail); return { text: 'REPLY', model: 'stub/model' }; } };
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, hidden: false, children: [], listeners: {},
     appendChild(c) { this.children.push(c); }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); }, get firstChild() { return this.children[0] || null; },
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, async fire(t) { for (const f of this.listeners[t] || []) await f({}); } });
   const els = {}; for (const id of IDS) els[id] = mk();
   const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
-  const calls = [], sb = { document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
-    fetch: async (p, init = {}) => { calls.push({ path: p, body: init.body ? JSON.parse(init.body) : undefined }); return responder(); } };
+  const calls = [], sb = { LLMBrowser, window: {}, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
+    fetch: async (p, init = {}) => { calls.push({ path: p, body: init.body ? JSON.parse(init.body) : undefined }); return responder(p, calls.length); } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);
   doc.l = []; vm.runInContext(mine(), sb);
@@ -33,14 +37,14 @@ async function boot(responder) {
   const hold = p => { vm.runInContext(`S.llmPreview = ${JSON.stringify(p)};`, sb); doc.dispatchEvent({ type: p ? 'llm-preview-ready' : 'llm-preview-cleared' }); };
   const ask = async (text = 'What stands out?') => { els.llmAskQ.value = text; await els.llmAskQ.fire('input'); await els.llmAskBtn.fire('click'); await tick(); };
   const texts = n => n.children.flatMap(c => [c.textContent, ...texts(c)]).filter(Boolean);
-  return { els, calls, tick, hold, ask, out: () => texts(els.llmAskOut).join('\n'), state: () => vm.runInContext('S.llmPreview', sb) };
+  return { els, calls, sent, tick, hold, ask, out: () => texts(els.llmAskOut).join('\n'), state: () => vm.runInContext('S.llmPreview', sb) };
 }
 
 test('static: the box is inside the LLM panel, shown by consent, text only, one route; the preview script announces a cleared preview', () => {
   const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
   for (const id of IDS) assert.ok(block.includes(`id="${id}"`), id);
   assert.ok(block.indexOf('id="llmPanel"') < block.indexOf('id="llmAsk"') && block.indexOf('id="llmAsk"') < block.indexOf('</section>'));
-  assert.doesNotMatch(mine(), /innerHTML|localStorage|sessionStorage|eval\(/); assert.doesNotMatch(mine(), /\/api\/llm\/(?!case\/ask)/);
+  assert.doesNotMatch(mine(), /innerHTML|localStorage|sessionStorage|eval\(/); assert.doesNotMatch(mine(), /\/api\/llm\/(?!case\/(?:ask|check))/);
   assert.match(scripts.find(x => x.includes('llmToggle')), /\$\('llmAsk'\)/);
   assert.match(scripts.find(x => x.includes('llmPreviewBtn') && x.includes('DOMContentLoaded')), /llm-preview-cleared/);
 });
@@ -53,22 +57,30 @@ test('Send is off without a case-ask preview and a question', async () => {
 });
 
 test('Send posts the preview id and question once, shows the badge and marks findings; the preview is used up', async () => {
-  const b = await boot(() => reply(200, ANSWER)); b.hold(HELD); await b.ask();
-  assert.deepStrictEqual(b.calls, [{ path: '/api/llm/case/ask', body: { previewId: HELD.previewId, question: 'What stands out?' } }]);
+  const b = await boot(flow); b.hold(HELD); await b.ask();
+  assert.deepStrictEqual(b.calls, [{ path: '/api/llm/case/ask', body: { previewId: HELD.previewId, question: 'What stands out?', model: 'stub/model' } }, { path: '/api/llm/case/check', body: { ticket: 't1', reply: 'REPLY' } }]);
+  assert.deepStrictEqual(b.sent, [GIVEN.messages]);
   const o = b.out(); assert.match(o, /Case data was sent to stub\/model/); assert.ok(o.includes('<b>one</b>') && o.includes('References found') && o.includes('Unverified') && o.includes('conditions 9 (not in what was sent)') && o.includes('A note.'));
   assert.strictEqual(b.state(), null); assert.strictEqual(b.els.llmAskBtn.disabled, true);
+});
+
+test('without browser AI settings nothing is released; a failed model call shows that the data was released', async () => {
+  const a = await boot(flow, { unset: true }); a.hold(HELD); await a.ask();
+  assert.strictEqual(a.calls.length, 0); assert.ok(a.state()); assert.match(a.els.llmAskMsg.textContent, /Connect tab/);
+  const b = await boot(flow, { fail: 'No answer.' }); b.hold(HELD); await b.ask();
+  assert.strictEqual(b.calls.length, 1); assert.strictEqual(b.state(), null); assert.match(b.out(), /Case data was sent/); assert.match(b.els.llmAskMsg.textContent, /No answer\. The preview is used up/);
 });
 
 test('a 400 keeps the preview; a failure after sending drops it and still shows the badge', async () => {
   const a = await boot(() => reply(400, { success: false, code: 'LLM_NO_KEY', error: 'No key.' })); a.hold(HELD); await a.ask();
   assert.ok(a.state()); assert.strictEqual(a.els.llmAskMsg.textContent, 'No key.'); assert.strictEqual(a.els.llmAskBtn.disabled, false);
-  const b = await boot(() => reply(502, { success: false, error: 'Bad reply.', sent: true, egress: EGRESS })); b.hold(HELD); await b.ask();
-  assert.strictEqual(b.state(), null); assert.match(b.out(), /Case data was sent/); assert.strictEqual(b.els.llmAskMsg.textContent, 'Bad reply.');
+  const b = await boot(p => (p.endsWith('/check') ? reply(422, { success: false, error: 'Bad reply.' }) : flow(p))); b.hold(HELD); await b.ask();
+  assert.strictEqual(b.state(), null); assert.match(b.out(), /Case data was sent/); assert.match(b.els.llmAskMsg.textContent, /^Bad reply\./);
 });
 
 test('an answer that arrives after the preview was cleared is not shown, and the box says the question was sent', async () => {
   let release; const gate = new Promise(r => { release = r; });
-  const b = await boot(async () => { await gate; return reply(200, ANSWER); }); b.hold(HELD);
+  const b = await boot(async p => { await gate; return flow(p); }); b.hold(HELD);
   b.els.llmAskQ.value = 'What stands out?'; const going = b.els.llmAskBtn.fire('click'); await b.tick();
   b.hold(null); release(); await going; await b.tick();
   assert.strictEqual(b.out(), ''); assert.match(b.els.llmAskMsg.textContent, /already being sent/);

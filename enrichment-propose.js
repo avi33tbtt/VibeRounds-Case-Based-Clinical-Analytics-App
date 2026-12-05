@@ -136,7 +136,59 @@ async function proposeCodes({ pool, client, cfg, domain, strings, lookup, batch 
   return { domain, model, prompt_version: PROMPT_VERSION, counts, results: keys.map(k => out.get(k)), notes, stopped };
 }
 
-module.exports = { buildMessages, cleanReply, proposeBatch, proposeCodes, PROMPT_VERSION, BATCH, DOMAIN_NAMES };
+// Browser-side model (TASKS.md A4d): the same work in two halves, with no model call here.
+//   prepareProposals({ pool, domain, strings, lookup, batch }) -> { state, domain, prompt_version, counts, results, notes, batches: [{ index, messages, maxTokens }] }
+//        Strings with no candidate are stored now (they never go to a model). `state` stays on the server.
+//   storeReply({ pool, state, index, reply, model }) -> { index, domain, model, prompt_version, counts, results, remaining }   each batch is accepted once.
+//        An unreadable reply throws LLM_BAD_REPLY and stores nothing, so the batch can be tried again.
+const guarded = async fn => { try { return await fn(); } catch (e) { if (e instanceof EngineError || e instanceof LlmError) throw e; throw new EngineError(500, 'INTERNAL', 'The enrichment store failed.'); } };
+
+async function prepareProposals({ pool, domain, strings, lookup, batch = BATCH } = {}) {
+  if (!pool || typeof pool.query !== 'function') throw new EngineError(500, 'INTERNAL', 'prepareProposals needs a pool.');
+  checkDomain(domain);
+  if (!Array.isArray(strings) || !strings.length || strings.length > MAX_STRINGS) throw bad(`strings must be a list of 1 to ${MAX_STRINGS} texts.`);
+  const keys = [], seen = new Set(); let unusable = 0;
+  for (const x of strings) {
+    const t = isObj(x) ? x.text : x;
+    if (typeof t !== 'string' || t.length > MAX_TEXT) throw bad(`Every string must be text of at most ${MAX_TEXT} characters.`);
+    const k = normText(t); if (!k) { unusable++; continue; } if (!seen.has(k)) { seen.add(k); keys.push(k); }
+  }
+  if (!keys.length) throw bad('strings has no usable text.');
+  const counts = { strings: keys.length, unusable, decidedSkipped: 0, noCandidate: 0, toSend: 0, stored: 0, notStored: 0 }, notes = [], results = [];
+  const decided = new Map((await guarded(() => pool.query('SELECT text_key, status FROM code_enrichment WHERE domain = $1 AND text_key = ANY($2::text[])', [domain, keys]))).rows.map(x => [x.text_key, x.status]));
+  const open = keys.filter(k => { if (DECIDED.includes(decided.get(k))) { counts.decidedSkipped++; results.push({ text: k, outcome: 'decided', status: decided.get(k) }); return false; } return true; });
+  const lk = open.length ? await lookupCandidates({ pool, domain, strings: open, lookup }) : { results: [] }, byKey = new Map(lk.results.map(x => [x.text, x]));
+  const withC = [];
+  for (const k of open) {
+    const c = byKey.get(k);
+    if (c && c.candidates.length) { withC.push({ text: k, candidates: c.candidates }); continue; }
+    counts.noCandidate++; const ok = await guarded(() => store(pool, domain, k, null, null)); counts[ok ? 'stored' : 'notStored']++; results.push({ text: k, outcome: 'no_candidate', status: ok ? 'proposed' : 'not_stored' });
+  }
+  const parts = [];
+  for (let i = 0; i < withC.length; i += batch) parts.push(withC.slice(i, i + batch).map((it, n) => ({ i: n, text: it.text, candidates: it.candidates })));
+  counts.toSend = withC.length;
+  if (counts.noCandidate) notes.push(`${counts.noCandidate} string(s) have no candidate code: stored without a code, not sent to the model.`);
+  if (counts.decidedSkipped) notes.push(`${counts.decidedSkipped} string(s) already have a decision and were left alone.`);
+  return { state: { domain, parts, done: new Set() }, domain, prompt_version: PROMPT_VERSION, counts, results, notes,
+    batches: parts.map((p, index) => ({ index, messages: buildMessages(domain, p), maxTokens: MAX_TOKENS })) };
+}
+
+async function storeReply({ pool, state, index, reply, model } = {}) {
+  if (!state || !Number.isInteger(index) || !state.parts[index]) throw bad('index must be one of the prepared batches.');
+  if (state.done.has(index)) throw new LlmError('That batch has already been stored.', 'BATCH_DONE', 409);
+  const rows = cleanReply(reply, state.parts[index]), counts = { picked: 0, noPick: 0, invalidPick: 0, stored: 0, notStored: 0 }, results = [];
+  state.done.add(index);   // taken before the writes: a second post of the same batch finds it done
+  try {
+    for (const row of rows) {
+      counts[row.outcome === 'picked' ? 'picked' : row.outcome === 'no_pick' ? 'noPick' : 'invalidPick']++;
+      const ok = await guarded(() => store(pool, state.domain, row.text, row, model)); counts[ok ? 'stored' : 'notStored']++;
+      results.push({ ...row, status: ok ? 'proposed' : 'not_stored' });
+    }
+  } catch (e) { state.done.delete(index); throw e; }
+  return { index, domain: state.domain, model, prompt_version: PROMPT_VERSION, counts, results, remaining: state.parts.length - state.done.size };
+}
+
+module.exports = { prepareProposals, storeReply, buildMessages, cleanReply, proposeBatch, proposeCodes, PROMPT_VERSION, BATCH, DOMAIN_NAMES };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), { createStub } = require('./llm-stub'), { createClient } = require('./llm');

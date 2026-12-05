@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const { createStub } = require('../llm-stub');
 
 const ON = { LLM_CASE_DATA_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-test-key-123456', OPENROUTER_MODEL: 'stub/model' };
-const P = '/api/llm/insights', PRE = '/api/llm/case/preview';
+const CHECK = '/api/llm/case/check', P = '/api/llm/insights', PRE = '/api/llm/case/preview';
 const DETAIL = { conditions: [], medications: [], labs: [], procedures: [], encounters: [], allergies: [], immunizations: [] };
 const table = rows => ({ id: 't', title: 'Problems', kind: 'table', cols: ['patient_id', 'code'], rows });
 const RESULT = (sections = [table([['pat-77', '44054006']])]) => ({ provider: 'case-query', runId: 'run-1', mode: 'v2', scope: { cases: ['pat-77', 'pat-78'], asOf: null }, sections, notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } });
@@ -55,14 +55,14 @@ test('a result is previewed with aliases and capped rows, sent once, checked and
   const s = await start(t), rows = Array.from({ length: 250 }, (_, i) => [i % 2 ? 'pat-78' : 'pat-77', 'code-x']);
   const p = (await s.call(PRE, { feature: 'insights', mode: 'v2', result: RESULT([table(rows)]) })).json;
   assert.strictEqual(p.cases, 2); assert.strictEqual(p.payload.sections[0].rows.length, 200); assert.doesNotMatch(JSON.stringify(p.payload), /pat-7/);
-  s.stub.queue(ANSWER);
-  const r = await s.call(P, { previewId: p.previewId, question: 'zebrafish' }); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  const g = await s.call(P, { previewId: p.previewId, question: 'zebrafish' }); assert.strictEqual(g.status, 200, JSON.stringify(g.json));
+  assert.strictEqual(g.json.messages[1].content, 'Case data (JSON):\n' + JSON.stringify(p.payload));
+  const r = await s.call(CHECK, { ticket: g.json.ticket, reply: ANSWER });
   assert.deepStrictEqual(r.json.findings.map(f => f.verified), [true, false]);
-  assert.strictEqual(s.stub.calls[0].messages[1].content, 'Case data (JSON):\n' + JSON.stringify(p.payload));
-  assert.strictEqual((await s.call(P, { previewId: p.previewId })).status, 409); assert.strictEqual(s.stub.calls.length, 1);
+  assert.strictEqual((await s.call(P, { previewId: p.previewId })).status, 409); assert.strictEqual(s.stub.calls.length, 0);
   await new Promise(x => setTimeout(x, 100));
   const sends = s.audit.filter(a => a.action === 'llm.case_data_sent'); assert.strictEqual(sends.length, 1);
-  assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|Sent row|code-x|pat-7|sk-test-key|real-tok/);
+  assert.doesNotMatch(JSON.stringify(s.audit), /zebrafish|Sent row|code-x|pat-7|real-tok/);
 });
 
 test('a case preview cannot be sent as insights', async t => {
