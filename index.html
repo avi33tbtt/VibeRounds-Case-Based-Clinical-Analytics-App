@@ -73,6 +73,8 @@ section.tab.page { background:none; border:0; border-radius:0; box-shadow:none; 
 table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:var(--space-2) var(--space-3); border-bottom:1px solid var(--line); }
 .tbl th { font-size:12px; color:var(--muted); background:var(--bg); } .tbl tbody tr:last-child td { border-bottom:0; }
 .muted { color:var(--muted); }
+.secret { -webkit-text-security:disc; } .ehrfield textarea, textarea.ehrfield { display:block; width:100%; max-width:100%; }
+#ehrBar { vertical-align:middle; max-width:100%; }
 .note { background:var(--bg); border:1px dashed var(--line); border-radius:var(--radius-sm); padding:10px var(--space-3); color:var(--muted); }
 @media (max-width: 600px), (pointer: coarse) { button, select, input:not([type="checkbox"]):not([type="radio"]) { min-height:44px; } }
 @media (max-width: 600px), (pointer: coarse) { header #basketChip, header #hdrSignout { min-height:44px; } }
@@ -456,15 +458,38 @@ var uiBusy = (function () {
   <details class="card fold">
   <summary>FHIR server (HAPI)</summary>
   <div class="note" id="ehrWarn"><strong>Synthetic data only.</strong> Use this with a public test server such as the HAPI test server, which holds synthetic or test records. Do not point it at a hospital or any system with real patient records. It uses the confirmation box, batch name and import password above.</div>
-  <p>
-    <label>Server URL <input id="ehrUrl" style="width:24em" placeholder="https://hapi.fhir.org/baseR4"></label>
+  <p class="exrow"><label>Preset <select id="ehrPreset"><option value="">Choose a preset</option></select></label></p>
+  <p id="ehrNote" class="muted" role="status"></p>
+  <p class="exrow">
+    <label>Server URL <input id="ehrUrl" style="width:24em;max-width:100%" placeholder="https://hapi.fhir.org/baseR4"></label>
     <label>Patients <input id="ehrCount" type="number" min="1" max="2000" value="25" style="width:5em"></label>
   </p>
+  <p class="exrow"><label>Login <select id="ehrAuth"><option value="none">None</option><option value="bearer">Access token</option><option value="basic">Username and password</option><option value="client_secret">OAuth2 client secret</option><option value="private_key_jwt">OAuth2 private key (SMART Backend Services)</option><option value="headers">Custom headers</option></select></label></p>
+  <div id="ehrAuthBearer" class="exrow hidden"><label>Access token <input id="ehrToken" type="password" autocomplete="off"></label></div>
+  <div id="ehrAuthBasic" class="exrow hidden"><label>Username <input id="ehrUser" autocomplete="off"></label> <label>Server password <input id="ehrUserPw" type="password" autocomplete="off"></label></div>
+  <div id="ehrAuthClient" class="exrow hidden"><label>Client id <input id="ehrClientId" autocomplete="off"></label> <label>Token URL (optional) <input id="ehrTokenUrl" autocomplete="off"></label> <label>Scope (optional) <input id="ehrScope" autocomplete="off"></label></div>
+  <div id="ehrAuthSecret" class="exrow hidden"><label>Client secret <input id="ehrSecret" type="password" autocomplete="off"></label> <label>Send secret in <select id="ehrClientAuth"><option value="basic">Authorization header</option><option value="post">Request body</option></select></label></div>
+  <div id="ehrAuthKey" class="hidden"><p class="exrow"><label>Key id <input id="ehrKid" autocomplete="off"></label> <label>Algorithm <select id="ehrAlg"><option>RS384</option><option>RS256</option><option>RS512</option><option>ES256</option><option>ES384</option><option>ES512</option></select></label> <label>Private key file (PEM) <input id="ehrKeyFile" type="file" accept=".pem,.key,.txt"></label></p>
+  <label class="ehrfield">Private key (PEM) <textarea id="ehrKey" class="secret" rows="4" autocomplete="off" spellcheck="false"></textarea></label></div>
+  <div id="ehrAuthHeaders" class="hidden"><label class="ehrfield">Headers, one per line as Name: value <textarea id="ehrHeaders" class="secret" rows="3" autocomplete="off" spellcheck="false"></textarea></label></div>
+  <p class="muted">Secrets stay in this page only and are cleared after a fetch starts, or when the preset or login type changes.</p>
+  <p class="exrow"><button id="ehrTest" type="button">Test connection</button> <span id="ehrTestMsg" role="status" class="muted"></span></p>
+  <p class="exrow"><label>Patients from <select id="ehrSrc"><option value="list">First patients on the server</option><option value="ids">Specific patient ids</option><option value="group">A Group</option><option value="bulk">Bulk export</option></select></label></p>
+  <div id="ehrSrcList" class="exrow"><label>Search parameters (optional) <input id="ehrQuery" maxlength="300" placeholder="family=Smith&amp;gender=female"></label></div>
+  <div id="ehrSrcIds" class="hidden"><label class="ehrfield">Patient ids (space, comma or line separated) <textarea id="ehrIds" rows="2"></textarea></label></div>
+  <div id="ehrSrcGroup" class="exrow hidden"><label>Group id (optional for bulk export) <input id="ehrGroup" maxlength="64"></label></div>
   <p id="ehrRes"><span class="muted">Resources: </span></p>
+  <details id="ehrAdv" class="fold">
+  <summary>Advanced search settings</summary>
+  <p class="exrow"><label>Searches <select id="ehrProfile"><option value="default">Standard</option><option value="strict">Strict (Epic, Oracle Health)</option></select></label></p>
+  <label class="ehrfield">Search overrides (JSON, optional) <textarea id="ehrOverrides" rows="3" spellcheck="false" placeholder='{"Observation": [{"category": "laboratory"}]}'></textarea></label>
+  </details>
   <button id="ehrGo" type="button" disabled>Fetch and import</button>
   <button id="ehrCancel" type="button" disabled>Cancel</button>
   <span id="ehrMsg" role="status" class="muted"></span>
+  <div id="ehrRun" class="hidden"><progress id="ehrBar" max="1" value="0" aria-label="Patients fetched"></progress> <span id="ehrCounts" class="muted"></span></div>
   <pre id="ehrProgress" class="muted"></pre>
+  <ul id="ehrErrors" class="implist"></ul>
   </details>
   <p id="impResult" class="muted"></p>
   <button id="nextExplorer" class="hidden" type="button" data-go="explorer">Next: pick cases in Explorer</button>
@@ -576,9 +601,105 @@ var uiBusy = (function () {
 </script>
 <script>
 (() => {
-  let defaultUrl = '', maxPatients = 2000, jobId = null, boxes = [];
+  let defaultUrl = '', maxPatients = 2000, jobId = null, boxes = [], presets = [], known = [], testing = false;
   const say = (t, bad) => { const m = $('ehrMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const gate = () => { $('ehrGo').disabled = !$('impAttest').checked || !!jobId; $('ehrCancel').disabled = !jobId; };
+  const val = id => String(($(id) && $(id).value) || '');
+  const hide = (id, on) => { const n = $(id); if (n) n.classList.toggle('hidden', on); };
+  const SECRETS = ['ehrToken', 'ehrUserPw', 'ehrSecret', 'ehrKey', 'ehrHeaders'];
+  const clearSecrets = () => { for (const id of [...SECRETS, 'ehrKeyFile']) if ($(id)) $(id).value = ''; };
+  function showAuth() {
+    const t = val('ehrAuth') || 'none';
+    hide('ehrAuthBearer', t !== 'bearer'); hide('ehrAuthBasic', t !== 'basic'); hide('ehrAuthClient', t !== 'client_secret' && t !== 'private_key_jwt');
+    hide('ehrAuthSecret', t !== 'client_secret'); hide('ehrAuthKey', t !== 'private_key_jwt'); hide('ehrAuthHeaders', t !== 'headers');
+  }
+  function showSource() {
+    const t = val('ehrSrc') || 'list';
+    hide('ehrSrcList', t !== 'list'); hide('ehrSrcIds', t !== 'ids'); hide('ehrSrcGroup', t !== 'group' && t !== 'bulk');
+  }
+  function applyPreset() {
+    const p = presets.find(x => x.id === val('ehrPreset'));
+    clearSecrets();
+    $('ehrNote').textContent = p ? p.note || '' : ''; $('ehrTestMsg').textContent = '';
+    if (!p) return;
+    $('ehrUrl').value = p.baseUrl || ''; $('ehrAuth').value = p.auth || 'none'; $('ehrSrc').value = p.source || 'list';
+    $('ehrProfile').value = p.queryProfile || 'default'; $('ehrIds').value = p.ids || ''; $('ehrAlg').value = p.alg || 'RS384';
+    for (const id of ['ehrQuery', 'ehrGroup', 'ehrClientId', 'ehrTokenUrl', 'ehrScope', 'ehrKid', 'ehrUser']) $(id).value = '';
+    showAuth(); showSource();
+  }
+  // The readers below return { value } or { error }. Error texts never repeat what was typed.
+  function connection() {
+    const url = val('ehrUrl').trim(), type = val('ehrAuth') || 'none';
+    if (!url) return { error: 'Enter the server URL.' };
+    if (/[<>]/.test(url)) return { error: 'Replace the <...> part of the server URL.' };
+    if (type === 'none') return { value: { baseUrl: url } };
+    const a = { type };
+    if (type === 'bearer') { a.token = val('ehrToken').trim(); if (!a.token) return { error: 'Enter the access token.' }; }
+    if (type === 'basic') { a.username = val('ehrUser').trim(); a.password = val('ehrUserPw'); if (!a.username) return { error: 'Enter the username.' }; }
+    if (type === 'client_secret' || type === 'private_key_jwt') {
+      a.clientId = val('ehrClientId').trim(); a.tokenUrl = val('ehrTokenUrl').trim(); a.scope = val('ehrScope').trim();
+      if (!a.clientId) return { error: 'Enter the client id.' };
+    }
+    if (type === 'client_secret') { a.clientSecret = val('ehrSecret'); a.clientAuth = val('ehrClientAuth') || 'basic'; if (!a.clientSecret) return { error: 'Enter the client secret.' }; }
+    if (type === 'private_key_jwt') { a.privateKey = val('ehrKey').trim(); a.kid = val('ehrKid').trim(); a.alg = val('ehrAlg') || 'RS384'; if (!a.privateKey) return { error: 'Choose or paste the private key.' }; }
+    if (type === 'headers') {
+      a.headers = {};
+      const lines = val('ehrHeaders').split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        if (!lines[i].trim()) continue;
+        const at = lines[i].indexOf(':');
+        if (at < 1) return { error: `Header line ${i + 1} must look like Name: value.` };
+        a.headers[lines[i].slice(0, at).trim()] = lines[i].slice(at + 1).trim();
+      }
+      if (!Object.keys(a.headers).length) return { error: 'Add at least one header.' };
+    }
+    return { value: { baseUrl: url, auth: a } };
+  }
+  function patientSource() {
+    const type = val('ehrSrc') || 'list';
+    if (type === 'ids') { const ids = val('ehrIds').trim(); return ids ? { value: { type, ids } } : { error: 'Enter at least one patient id.' }; }
+    const groupId = val('ehrGroup').trim();
+    if (type === 'group') return groupId ? { value: { type, groupId } } : { error: 'Enter a group id.' };
+    if (type === 'bulk') return { value: groupId ? { type, groupId } : { type } };
+    const patientQuery = val('ehrQuery').trim();
+    return { value: patientQuery ? { type, patientQuery } : null };
+  }
+  function searches() {
+    const out = {}, text = val('ehrOverrides').trim();
+    if (val('ehrProfile') === 'strict') out.queryProfile = 'strict';
+    if (!text) return { value: out };
+    let o;
+    try { o = JSON.parse(text); } catch (e) { return { error: 'Search overrides are not valid JSON.' }; }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return { error: 'Search overrides must be a JSON object keyed by resource type.' };
+    for (const [type, list] of Object.entries(o)) {
+      if (!known.includes(type)) return { error: `Search overrides: unknown resource type. Known: ${known.join(', ')}.` };
+      if (!Array.isArray(list) || list.some(x => !x || typeof x !== 'object' || Array.isArray(x) || Object.values(x).some(v => typeof v !== 'string'))) return { error: `Search overrides for ${type} must be a list of {"param": "value"} objects.` };
+    }
+    out.queryOverrides = o;
+    return { value: out };
+  }
+  async function test() {
+    if (testing) return;
+    const note = (t, cls) => { const m = $('ehrTestMsg'); m.textContent = t; m.className = cls; };
+    const c = connection();
+    if (c.error) { note(c.error, 'chip bad'); return; }
+    testing = true; $('ehrTest').disabled = true; note('Testing...', 'muted');
+    try {
+      const r = await api('/api/ehr/test', { method: 'POST', body: { connection: c.value } });
+      note(`Connected to ${r.host}: FHIR ${r.fhirVersion || 'version not stated'}${r.software ? ', ' + r.software : ''}. ${r.authenticated ? 'Login used.' : 'No login.'} ${r.listPatients ? 'Patients can be listed.' : 'Patients cannot be listed: use ids, a Group or Bulk export.'}`, 'chip ok');
+    } catch (e) { note(e.message, 'chip bad'); }
+    finally { testing = false; $('ehrTest').disabled = false; }
+  }
+  function drawJob(j) {
+    if (!$('ehrBar')) return;
+    hide('ehrRun', false);
+    $('ehrBar').max = j.patientsTotal || 1; $('ehrBar').value = j.patientsDone || 0;
+    const types = Object.entries(j.resources || {}).map(([k, n]) => `${k} ${n}`).join(', ');
+    $('ehrCounts').textContent = `${j.seconds || 0} s${types ? '. ' + types : ''}`;
+    const list = $('ehrErrors'); list.textContent = '';
+    for (const e of j.errors || []) { const li = document.createElement('li'); li.textContent = e; list.appendChild(li); }
+  }
+  function resetJob() { hide('ehrRun', true); if ($('ehrErrors')) $('ehrErrors').textContent = ''; }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const progress = j => `${j.status} (${j.phase}): patients ${j.patientsDone}/${j.patientsTotal}, resources imported ${j.imported}` + (j.errors && j.errors.length ? `, ${j.errors.length} problem(s), first: ${j.errors[0]}` : '');
   async function loadInfo() {
@@ -586,6 +707,8 @@ var uiBusy = (function () {
       const r = await api('/api/ehr/info');
       defaultUrl = r.baseUrl || ''; maxPatients = r.maxPatients || 2000;
       $('ehrUrl').value = defaultUrl; $('ehrCount').max = String(maxPatients);
+      known = r.resources || []; presets = r.presets || [];
+      if ($('ehrPreset')) for (const p of presets) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; $('ehrPreset').appendChild(o); }
       boxes = [];
       for (const name of r.resources || []) {
         const lab = document.createElement('label'), inp = document.createElement('input');
@@ -599,6 +722,7 @@ var uiBusy = (function () {
       try {
         const j = (await api('/api/ehr/jobs/' + encodeURIComponent(id))).job;
         $('ehrProgress').textContent = progress(j);
+        drawJob(j);
         if (j.status !== 'running') {
           jobId = null;
           say(j.message || j.status, j.status === 'error');
@@ -616,17 +740,20 @@ var uiBusy = (function () {
     const url = $('ehrUrl').value.trim(), batch = $('impBatch').value.trim(), pw = $('impPw').value;
     const n = Number($('ehrCount').value), resources = boxes.filter(b => b.checked).map(b => b.value);
     if (!url) { say('Enter the server URL.', true); return; }
+    const c = connection(), src = patientSource(), q = searches();
+    const wrong = c.error || src.error || q.error;
+    if (wrong) { say(wrong, true); return; }
     if (!Number.isInteger(n) || n < 1 || n > maxPatients) { say(`Patients must be a whole number from 1 to ${maxPatients}.`, true); return; }
     if (!resources.length) { say('Pick at least one resource type.', true); return; }
     if (!batch) { say('Enter a batch name.', true); return; }
     if (!pw) { say('Enter the import password.', true); return; }
     try {
-      say('Starting...'); $('ehrProgress').textContent = '';
-      const r = await api('/api/ehr/fetch', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, connection: { baseUrl: url }, maxPatients: n, resources, attested: true } });
+      say('Starting...'); $('ehrProgress').textContent = ''; resetJob();
+      const r = await api('/api/ehr/fetch', { method: 'POST', headers: { 'x-import-password': pw }, body: { batchId: batch, connection: c.value, ...(src.value ? { source: src.value } : {}), ...q.value, maxPatients: n, resources, attested: true } });
       jobId = r.jobId; say(url !== defaultUrl ? 'Fetching from a server other than the default: make sure it holds synthetic or test data only.' : 'Fetching...');
-      $('impPw').value = ''; gate();
+      $('impPw').value = ''; clearSecrets(); gate();
       poll(jobId);
-    } catch (e) { say(e.message, true); $('impPw').value = ''; gate(); }
+    } catch (e) { say(e.message, true); $('impPw').value = ''; clearSecrets(); gate(); }
   }
   async function cancel() {
     if (!jobId) return;
@@ -637,6 +764,12 @@ var uiBusy = (function () {
     $('ehrGo').addEventListener('click', start);
     $('ehrCancel').addEventListener('click', cancel);
     $('impAttest').addEventListener('change', gate);
+    const on = (id, type, fn) => { const x = $(id); if (x) x.addEventListener(type, fn); };
+    on('ehrPreset', 'change', applyPreset);
+    on('ehrAuth', 'change', () => { clearSecrets(); showAuth(); });
+    on('ehrSrc', 'change', showSource);
+    on('ehrTest', 'click', test);
+    on('ehrKeyFile', 'change', async () => { const file = $('ehrKeyFile').files[0]; if (!file) return; if (file.size > 65536) say('The key file is too large.', true); else $('ehrKey').value = await file.text(); $('ehrKeyFile').value = ''; });
     loadInfo(); gate();
   });
 })();
