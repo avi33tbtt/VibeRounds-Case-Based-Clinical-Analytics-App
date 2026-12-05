@@ -16,13 +16,14 @@ const COV = { success: true, domain: 'dx', coverage: { cases: [], totals: { case
     { text: 'done', records: 1, cases: 1, enrichment: { status: 'approved', assertion: 'confirmed', system: 'S', code: '1' } }, { text: 'zzz', records: 1, cases: 1, enrichment: null }], stringsTotal: 6, truncated: true, notes: ['A note.'] },
   candidates: { counts: { notListed: 1 }, strings: [{ text: '<b>sugar</b> diabetes', candidates: [{ system: 'SNOMED', code: '44054006', display: 'Diabetes mellitus type 2' }] }, { text: 'htn', candidates: [{ system: 'SNOMED', code: '38341003', display: 'Hypertensive disorder' }] }, { text: 'zzz', candidates: [] }] } };
 
-async function boot(responder, basket = ['batch:demo/p1', 'batch:demo/p2']) {
+async function boot(responder, basket = ['batch:demo/p1', 'batch:demo/p2'], { unset = false, failChat = '' } = {}) {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, hidden: false, children: [], listeners: {},
     appendChild(c) { this.children.push(c); }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); }, get firstChild() { return this.children[0] || null; },
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, async fire(t) { for (const f of this.listeners[t] || []) await f({}); } });
   const els = {}; for (const id of IDS) els[id] = mk(); els.llmRvDom.value = 'dx'; els.llmRvEdit.hidden = true; els.llmRvConf.value = '0.9'; els.llmRvSt.value = ''; els.llmRvPrev.disabled = els.llmRvNext.disabled = true;
   const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
-  const calls = [], sb = { document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
+  const sent = [], LLMBrowser = { isConfigured: () => !unset, settings: () => ({ model: 'stub/model' }), chat: async m => { sent.push(m); if (failChat) throw new Error(failChat); return { text: 'REPLY' + sent.length, model: 'stub/model' }; } };
+  const calls = [], sb = { LLMBrowser, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
     fetch: async (p, init = {}) => { calls.push({ path: p, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : undefined }); return responder(p, init.method || 'GET'); } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);
@@ -30,7 +31,7 @@ async function boot(responder, basket = ['batch:demo/p1', 'batch:demo/p2']) {
   doc.l = []; vm.runInContext(mine(), sb);
   for (const [t, f] of doc.l.slice()) if (t === 'DOMContentLoaded') await f();
   const tick = () => new Promise(r => setImmediate(r)), texts = n => n.children.flatMap(c => [c.textContent, ...texts(c)]).filter(Boolean);
-  return { els, calls, tick, doc, sb, click: async () => { await els.llmRvLoad.fire('click'); await tick(); }, out: () => texts(els.llmRvOut).join('\n') };
+  return { els, calls, sent, tick, doc, sb, click: async () => { await els.llmRvLoad.fire('click'); await tick(); }, out: () => texts(els.llmRvOut).join('\n') };
 }
 
 test('the box exists in the LLM panel and is shown only with the other case-data boxes', () => {
@@ -74,7 +75,8 @@ test('a reply that arrives after the basket changed is dropped, and the list is 
 
 
 const btns = (b, label) => { const all = []; const walk = n => { for (const c of n.children) { if (c.textContent === label && c.listeners.click) all.push(c); walk(c); } }; walk(b.els.llmRvOut); return all; };
-const ok = (over = {}) => (p, m) => { const k = m + ' ' + p.split('?')[0]; if (over[k]) return over[k](); if (m === 'GET') return reply(200, COV); return reply(200, { success: true }); };
+const BATCHES = { success: true, ticket: 't1', batches: [{ index: 0, messages: [{ role: 'user', content: 'B0' }], maxTokens: 900 }, { index: 1, messages: [{ role: 'user', content: 'B1' }], maxTokens: 900 }] };
+const ok = (over = {}) => (p, m) => { const k = m + ' ' + p.split('?')[0]; if (over[k]) return over[k](); if (m === 'GET') return reply(200, COV); if (k === 'POST /api/enrichment/propose') return reply(200, BATCHES); return reply(200, { success: true }); };
 const writes = b => b.calls.filter(c => c.method !== 'GET');
 
 test('G2b4a part: loading alone never writes', async () => {
@@ -84,7 +86,8 @@ test('G2b4a part: loading alone never writes', async () => {
 test('Propose sends only the strings without a stored decision, with the domain, then loads the list again', async () => {
   const b = await boot(ok()); assert.strictEqual(b.els.llmRvProp.disabled, true); await b.click(); assert.strictEqual(b.els.llmRvProp.disabled, false);
   await b.els.llmRvProp.fire('click'); await b.tick(); const w = writes(b);
-  assert.deepStrictEqual(w.map(c => [c.method, c.path]), [['POST', '/api/enrichment/propose']]); assert.deepStrictEqual(w[0].body, { domain: 'dx', strings: ['<b>sugar</b> diabetes', 'zzz'] });
+  assert.deepStrictEqual(w.map(c => [c.method, c.path]), [['POST', '/api/enrichment/propose'], ['POST', '/api/enrichment/propose/check'], ['POST', '/api/enrichment/propose/check']]); assert.deepStrictEqual(w[0].body, { domain: 'dx', strings: ['<b>sugar</b> diabetes', 'zzz'] });
+  assert.deepStrictEqual(w[1].body, { ticket: 't1', index: 0, reply: 'REPLY1', model: 'stub/model' }); assert.deepStrictEqual(w[2].body, { ticket: 't1', index: 1, reply: 'REPLY2', model: 'stub/model' }); assert.deepStrictEqual(b.sent.map(m => m[0].content), ['B0', 'B1']);
   assert.strictEqual(b.calls.filter(c => c.method === 'GET').length, 2); assert.match(b.els.llmRvMsg.textContent, /^Proposed codes for 2 string\(s\) \(AI proposals, not reviewed\)\. Loaded 4/);
 });
 
@@ -104,6 +107,15 @@ test('Edit opens the form with the stored code; Save sends system, code and name
   b.els.llmRvSys.value = ' SNOMED '; b.els.llmRvCode.value = ' 38341003 '; b.els.llmRvDisp.value = 'Hypertensive disorder'; await b.els.llmRvEditSave.fire('click'); await b.tick(); await b.tick();
   assert.deepStrictEqual(writes(b)[0].body, { text: 'htn', decision: 'edit', system: 'SNOMED', code: '38341003', display: 'Hypertensive disorder' }); assert.strictEqual(b.els.llmRvEdit.hidden, true);
   await edits[0].fire('click'); await b.els.llmRvEditCancel.fire('click'); assert.strictEqual(b.els.llmRvEdit.hidden, true);
+});
+
+test('A5d: Propose needs the browser AI settings; one failed batch is counted, all failed is an error and the list is kept', async () => {
+  const a = await boot(ok(), undefined, { unset: true }); await a.click(); await a.els.llmRvProp.fire('click'); await a.tick();
+  assert.strictEqual(writes(a).length, 0); assert.match(a.els.llmRvMsg.textContent, /Connect tab/);
+  let n = 0; const b = await boot(ok({ 'POST /api/enrichment/propose/check': () => (n++ ? reply(200, { success: true, remaining: 0 }) : reply(422, { success: false, error: 'Bad reply.' })) })); await b.click(); await b.els.llmRvProp.fire('click'); await b.tick();
+  assert.match(b.els.llmRvMsg.textContent, /1 batch\(es\) failed/);
+  const c = await boot(ok(), undefined, { failChat: 'No answer.' }); await c.click(); await c.els.llmRvProp.fire('click'); await c.tick();
+  assert.strictEqual(c.els.llmRvMsg.textContent, 'No answer.'); assert.strictEqual(c.els.llmRvMsg.className, 'chip bad'); assert.strictEqual(writes(c).length, 1); assert.strictEqual(c.calls.filter(x => x.method === 'GET').length, 1);
 });
 
 test('a failed write is shown, the list stays, and a second click is not blocked', async () => {
@@ -159,7 +171,7 @@ test('Stored decisions: an error is shown; a domain or basket change clears the 
 
 test('the script uses no innerHTML, no browser storage and no model route; writes go only to the propose, decision and bulk-approve routes', () => {
   const src = mine(); assert.doesNotMatch(src, /innerHTML|localStorage|sessionStorage|\/api\/llm\//);
-  const paths = [...src.matchAll(/api\('(\/api\/[a-z\/-]+)/g)].map(m => m[1]); assert.deepStrictEqual([...new Set(paths)].sort(), ['/api/enrichment/', '/api/enrichment/bulk-approve', '/api/enrichment/coverage', '/api/enrichment/propose', '/api/enrichment/proposals'].sort());
+  const paths = [...src.matchAll(/api\('(\/api\/[a-z\/-]+)/g)].map(m => m[1]); assert.deepStrictEqual([...new Set(paths)].sort(), ['/api/enrichment/', '/api/enrichment/bulk-approve', '/api/enrichment/coverage', '/api/enrichment/propose', '/api/enrichment/propose/check', '/api/enrichment/proposals'].sort());
 });
 
 // ---- row I6b3: mobile and accessibility, code review and enrichment view ----

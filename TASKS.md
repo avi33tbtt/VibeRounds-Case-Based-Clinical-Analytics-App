@@ -23,11 +23,11 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
   - [x] A4b query plan and run (SQL guard stays on the server)
   - [x] A4c AI case explorer rounds
   - [x] A4d code-enrichment proposals + template recommend + next steps
-- [~] **A5** Browser side of each feature in A4 (sends to the user's LLM, posts the reply back for validation where needed).
+- [x] **A5** Browser side of each feature in A4 (sends to the user's LLM, posts the reply back for validation where needed).
   - [x] A5a summary + ask
   - [x] A5b query
-  - [ ] A5c explorer
-  - [ ] A5d enrichment proposals, template recommend, next steps
+  - [x] A5c explorer
+  - [x] A5d enrichment proposals, template recommend, next steps (next steps has no page button yet: its browser side comes with E2/E3)
 - [ ] **A6** Delete server LLM code: `llm.js` network client, `llm-stub.js`, `llm-send.js`, settings and test routes, `OPENROUTER_*` in `.env.example`, `createClient` wiring in `server.js`. Give the final delete list.
 - [ ] **A7** Fix tests (replace stub-gateway tests with browser-client tests), update README, DECISIONS, docs, About tab.
 
@@ -73,3 +73,5 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | A4d | done | A4c-A5b-changed-files.zip | none. Template AI suggestions and code proposals wait for A5d. Insights and next steps have no page buttons yet (E group / A5d) |
 | A5a | done | A4c-A5b-changed-files.zip | none |
 | A5b | done | A4c-A5b-changed-files.zip | none |
+| A5c | done | A5c-A5d-changed-files.zip | none. Explorer Send: continue -> your LLM -> check (a failed model call is posted as `failed: true`, so the round closes) |
+| A5d | done | A5c-A5d-changed-files.zip | none. Template AI suggestions and enrichment Propose (one model call per batch; failed batches are counted) now run in the browser. Next steps: no page button yet, done with E2/E3 |
