@@ -3146,26 +3146,39 @@ var uiBusy = (function () {
   const REFS_CALL = 200, REFS_MAX = 1000;
   async function sourceRecords(result) {
     const sc = result.scope || {}, cases = sc.cases || [], keys = (Array.isArray(S.basket) ? S.basket : []).slice(), idOf = k => k.slice(k.indexOf('/') + 1);
-    const caseOf = k => cases.find(c => c === k || c === idOf(k));
-    if (!['v1', 'v2', 'v4'].includes(result.mode)) throw new Error('Source records are offered for V1, V2 and V4 results only. Untick the box to download without them.');
+    const caseOf = k => cases.find(c => c === k || c === idOf(k)), mode = result.mode, enrichedMode = mode === 'v3' || mode === 'v5';
+    if (!enrichedMode && !['v1', 'v2', 'v4'].includes(mode)) throw new Error('Source records are not offered for this mode. Untick the box to download without them.');
     if (!cases.length || cases.some(c => !keys.some(k => caseOf(k) === c))) throw new Error('The basket no longer holds the cases of this result. Run it again, or untick the source records box.');
-    const seen = new Map(), take = x => { for (const r of Array.isArray(x) ? x : x ? [x] : []) if (r && r.resource && r.id) seen.set(r.resource + '/' + r.id, { resource: r.resource, id: String(r.id) }); };
+    const seen = new Map(), used = new Map(), take = (x, into) => { for (const r of Array.isArray(x) ? x : x ? [x] : []) if (r && r.resource && r.id) into.set(r.resource + '/' + r.id, { resource: r.resource, id: String(r.id) }); };
     for (const s of result.sections || []) {
-      for (const l of s.drill || []) take(l);
-      for (const g of s.series || []) for (const p of g.points || []) take(p.ref);
-      for (const g of s.lanes || []) for (const e of g.events || []) take(e.ref);
+      for (const l of s.drill || []) take(l, seen);
+      for (const l of (enrichedMode && s.enriched) || []) take(l, used);
+      for (const g of s.series || []) for (const p of g.points || []) take(p.ref, seen);
+      for (const g of s.lanes || []) for (const e of g.events || []) take(e.ref, seen);
     }
-    const refs = [...seen.values()]; if (!refs.length) throw new Error('This result has no source references. Untick the source records box to download.');
-    let cols = null; const rows = [], notes = new Set();
-    for (let i = 0; i < Math.min(refs.length, REFS_MAX); i += REFS_CALL) {
-      const body = { cases: keys, mode: result.mode, refs: refs.slice(i, i + REFS_CALL) }; if (sc.asOf) body.context = { asOf: sc.asOf };
-      const d = (await api('/api/case-drill', { method: 'POST', body })).result; cols = d.cols;
-      for (const row of d.rows) { const m = /^CASE-(\d+)$/.exec(row[0]), c = m && keys[Number(m[1]) - 1] ? caseOf(keys[Number(m[1]) - 1]) : undefined; if (c !== undefined) rows.push([c, ...row.slice(1)]); }
-      for (const n of d.notes || []) notes.add(n);
+    if (!seen.size && !used.size) throw new Error('This result has no source references. Untick the source records box to download.');
+    const notes = new Set();
+    // D12c: source rows of a V3 / V5 result are read through the V2 / V4 drill; enriched values through the enriched drill (D11b).
+    async function readAll(map, drillMode, enriched) {
+      const refs = [...map.values()], rows = [], info = []; let cols = null, hasInfo = false;
+      for (let i = 0; i < Math.min(refs.length, REFS_MAX); i += REFS_CALL) {
+        const body = { cases: keys, mode: drillMode, refs: refs.slice(i, i + REFS_CALL) }; if (enriched) body.enriched = true; if (sc.asOf) body.context = { asOf: sc.asOf };
+        const d = (await api('/api/case-drill', { method: 'POST', body })).result; cols = d.cols;
+        d.rows.forEach((row, j) => {
+          const m = /^CASE-(\d+)$/.exec(row[0]), c = m && keys[Number(m[1]) - 1] ? caseOf(keys[Number(m[1]) - 1]) : undefined; if (c === undefined) return;
+          const x = (d.info && d.info[j]) || {}, o = {}; for (const k of ['batch', 'source', 'importedAt']) if (typeof x[k] === 'string') { o[k] = x[k].slice(0, 500); hasInfo = true; }
+          rows.push([c, ...row.slice(1)]); info.push(o);
+        });
+        for (const n of d.notes || []) notes.add(n);
+      }
+      const what = enriched ? 'enriched ' : '';
+      if (refs.length > REFS_MAX) notes.add(`Only the first ${REFS_MAX} of ${refs.length} ${what}references were read.`);
+      if (rows.length > REFS_MAX) notes.add(`Only the first ${REFS_MAX} ${what}rows are listed.`);
+      return { cols: cols || ['Case', 'Record type', 'Record id'], rows: rows.slice(0, REFS_MAX), info: hasInfo ? info.slice(0, REFS_MAX) : undefined };
     }
-    if (refs.length > REFS_MAX) notes.add(`Only the first ${REFS_MAX} of ${refs.length} references were read.`);
-    if (rows.length > REFS_MAX) notes.add(`Only the first ${REFS_MAX} rows are listed.`);
-    return { cols, rows: rows.slice(0, REFS_MAX), notes: [...notes].slice(0, 50) };
+    const source = await readAll(seen, enrichedMode ? (mode === 'v3' ? 'v2' : 'v4') : mode, false);
+    const added = used.size ? await readAll(used, mode, true) : null;
+    return { cols: source.cols, rows: source.rows, info: source.info, enriched: added ? { cols: added.cols, rows: added.rows } : undefined, notes: [...notes].slice(0, 50) };
   }
   async function download(fmt) {
     if (!rp.report || !rp.result) return;
