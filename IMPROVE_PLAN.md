@@ -5,7 +5,7 @@ Reference (read only, the "cohort app"): https://github.com/avi33tbtt/VibeRounds
 Baseline (2026-12-05, after `npm ci`): `npm test` = 1277 tests, 1232 pass, **2 fail**, 43 skipped. Fixed by T00 (needs the deletion in SNAPSHOT).
 
 ## SNAPSHOT (update on every delivery)
-Done: 10 / 31. Next task: T10. Last zip: `imp-T06-T09.zip`.
+Done: 12 / 31. Next task: T12. Last zip: `imp-T10-T11.zip`.
 Pending deletion (do once after extracting): `git rm -r test/first-run-cases.test.js modules CHANGES.txt`
 
 ## PROTOCOL (instructions for Claude)
@@ -83,8 +83,8 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - [x] (tested) **T07 Many files and folder.** In the FHIR file fold: `#impFile` becomes `multiple` and accepts `.csv`; add "Choose folder" (`#impDir`, `webkitdirectory`) and a drop zone; show a file list (name, size, kind, remove button); ignore hidden and unsupported files and say how many. A single input must not be folder-only (the cohort app's mistake). Needs T05. Test: new `test/ui-import-files.test.js`.
 - [x] (tested) **T08 Check files (preview).** Button `#impCheck`: reads the files in the browser, sends nothing; table per file (kind, resources by type, problems) plus totals and patient count; "Download summary" (counts and file names only, no patient values). Warn when a single JSON file is over 200 MB (suggest NDJSON or splitting). Needs T07. Test: `node --test test/ui-import-files.test.js`.
 - [x] (tested) **T09 Chunked import with progress.** `#impGo` uses `sendInChunks`: progress bar with file i of n, resources sent, elapsed time; password held in memory until the run ends, then cleared; controls locked while running; leaving the page warns. Check the busy bar (`ui-busy`) does not stack on top. Keep `#impResult` and the next-step button behaviour. Update tests that expect the old single request. Needs T06, T07. Test: `npm test`.
-- [ ] **T10 Cancel, report, retry.** Cancel stops after the current chunk and says what was already saved; final report card (imported by type, skipped with samples, failed files/chunks); "Retry failed"; "Download report"; "Delete this partial batch" is NOT added unless a delete control already exists (then link to it). Needs T09. Test: `node --test test/ui-import-files.test.js`.
-- [ ] **T11 Batch overview on Import.** Card "Imported batches": from `GET /api/db-overview` (name, patients, resources), refresh after each import; default batch name `import_YYYY_MM_DD`; warn when the name already exists ("will update matching records"). Needs T09. Test: new `test/ui-import-batches.test.js`.
+- [x] (built, untested) **T10 Cancel, report, retry.** Cancel stops after the current chunk and says what was already saved; final report card (imported by type, skipped with samples, failed files/chunks); "Retry failed"; "Download report"; "Delete this partial batch" is NOT added unless a delete control already exists (then link to it). Needs T09. Test: `node --test test/ui-import-files.test.js`.
+- [x] (built, untested) **T11 Batch overview on Import.** Card "Imported batches": from `GET /api/db-overview` (name, patients, resources), refresh after each import; default batch name `import_YYYY_MM_DD`; warn when the name already exists ("will update matching records"). Needs T09. Test: new `test/ui-import-batches.test.js`.
 
 ### FHIR server connector
 - [ ] **T12 Presets, test connection, patient source.** Preset list from `/api/ehr/info` (`presets`), "Test connection" (`/api/ehr/test`), source: first N (+ search params), specific ids, group, bulk export. Keep the synthetic / de-identified warning and show the preset note. Ref: `#anEhr`, `ehrApplyPreset`, `ehrShowSrc`. Test: new `test/ui-ehr.test.js`.
@@ -115,6 +115,7 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - (none yet)
 
 ## LOG (newest first)
+- 2026-12-05 T10 and T11 built together: Cancel between chunks, import report, Retry failed (password asked again), Download report; "Imported batches" card, default batch name, warning for an existing name. `sendInChunks` gained `only` (retry offsets) and `index` on failures. No batch delete control exists on the page, so none is linked. Tests not run.
 - 2026-12-05 T06 to T09 built together: `sendInChunks` and `readResources` in `import-core.js`, new `import-ui.js` (several files, folder, drop, Check files, chunked import with progress). Fixed two failures left by T01 (phone header assertion) and T02 (route missing from the permission POLICY). With the stray files deleted, `npm test` passes. Cancel, report and retry are T10. Not tried against a real PostgreSQL (T15).
 - 2026-12-05 T02 to T05 built together (my request): new `import-core.js` (`detectKind`, `parseJsonText`, `toEntries`, `summarize`, `streamLines`, `csvParser`, `streamCsvResources`), served by `server.js` and loaded by the page; the page does not use it yet (T07, T09). CSV choices: Synthea encounter classes become AMB / EMER / IMP; a medication stop date is kept as a note; identical rows get one id. Tests not run.
 - 2026-12-05 T01 built: `#hdrSignout` in the header (hidden when signed out or `AUTH_DISABLED`), `signOut()` moved to the base script, Connect "Session" card removed, sign-out test moved to `test/ui-signout.test.js`. Tests not run.

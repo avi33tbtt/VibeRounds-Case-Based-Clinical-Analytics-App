@@ -414,6 +414,7 @@ var uiBusy = (function () {
   <label>Batch name <input id="impBatch" maxlength="30" placeholder="letters, digits, underscore (max 30)"></label>
   <label>Import password <input id="impPw" type="password" autocomplete="off"></label>
   </div>
+  <p id="impBatchWarn" class="muted" role="status"></p>
   </div>
   <details class="card fold" open>
   <summary>Demo data (synthetic)</summary>
@@ -445,7 +446,10 @@ var uiBusy = (function () {
   <button id="impCheck" type="button">Check files</button>
   <button id="impGo" class="btn-primary" type="button" disabled>Import</button>
   <span id="impMsg" role="status" class="muted"></span>
-  <div id="impRun" class="hidden"><progress id="impBar" max="1" value="0"></progress> <span id="impProg" class="muted"></span></div>
+  <div id="impRun" class="hidden"><progress id="impBar" max="1" value="0"></progress> <span id="impProg" class="muted"></span> <button id="impCancel" type="button">Cancel</button></div>
+  <div id="impReport" class="imppreview hidden"></div>
+  <button id="impRetry" class="hidden" type="button">Retry failed</button>
+  <button id="impReportDl" class="hidden" type="button">Download report</button>
   <div id="impPreview" class="imppreview"></div>
   <button id="impSummary" class="hidden" type="button">Download summary</button>
   </details>
@@ -464,6 +468,11 @@ var uiBusy = (function () {
   </details>
   <p id="impResult" class="muted"></p>
   <button id="nextExplorer" class="hidden" type="button" data-go="explorer">Next: pick cases in Explorer</button>
+  <div class="card">
+  <h3>Imported batches</h3>
+  <p class="exrow"><button id="impBatchesRefresh" type="button">Refresh</button> <span id="impBatchesMsg" class="muted" role="status"></span></p>
+  <div id="impBatches" class="imppreview"></div>
+  </div>
 </section>
 <script>
 (() => {

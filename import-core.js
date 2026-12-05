@@ -282,6 +282,7 @@ const byteLength = s => new TextEncoder().encode(s).length;
 const isFatal = e => [401, 403, 429, 503].includes(e.status) || (e.data && e.data.code === 'ATTESTATION_REQUIRED') || /^Not signed in|batchId/.test(e.message || '');
 
 // source: [{ name, entries }] or [{ name, read: async onEntries => ({ problems }) }]. post(entries) sends one request.
+// Optional only: a Set of chunk offsets; other chunks of that file are read but not sent (retry of failed chunks).
 async function sendInChunks(source, { post, size = 5000, maxBytes = 8 * 1024 * 1024, signal, onProgress } = {}) {
   const out = { imported: {}, skippedSamples: [], failed: [], problems: [], sent: 0, chunks: 0, stopped: null, cancelled: false, batchSuffix: null, message: null };
   const halt = new Error('halt');
@@ -289,6 +290,7 @@ async function sendInChunks(source, { post, size = 5000, maxBytes = 8 * 1024 * 1
     const f = source[i];
     let offset = 0;
     const send = async chunk => {
+      if (f.only && !f.only.has(offset)) { offset += chunk.length; return; }
       if (signal && signal.aborted) throw aborted();
       let reply = null;
       for (let attempt = 1; !reply; attempt++) {
@@ -296,7 +298,7 @@ async function sendInChunks(source, { post, size = 5000, maxBytes = 8 * 1024 * 1
         catch (e) {
           if (isFatal(e)) { out.stopped = e.message; throw halt; }
           if (!e.status && attempt === 1) continue;   // a network error: once more
-          out.failed.push({ file: f.name, offset, count: chunk.length, message: e.message });
+          out.failed.push({ file: f.name, index: i, offset, count: chunk.length, message: e.message });
           break;
         }
       }
@@ -327,7 +329,7 @@ async function sendInChunks(source, { post, size = 5000, maxBytes = 8 * 1024 * 1
     } catch (e) {
       if (e === halt) break;
       if (e.name === 'AbortError') { out.cancelled = true; break; }
-      out.failed.push({ file: f.name, offset: null, count: 0, message: e.message });
+      out.failed.push({ file: f.name, index: i, offset: null, count: 0, message: e.message });
     }
   }
   return out;
