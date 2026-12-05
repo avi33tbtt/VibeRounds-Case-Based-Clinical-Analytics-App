@@ -31,7 +31,7 @@ In `.env` set `DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 12 chara
 
 Read-only role: edit the three values at the top of `db-readonly.sql`, run it once with `psql` as the database owner, then set `DATABASE_READONLY_URL`. Keep `REQUIRE_READONLY=true`. If you have no such role on a local machine with synthetic data, set `REQUIRE_READONLY=false` and leave `DATABASE_READONLY_URL` empty.
 
-AI features stay off unless `LLM_CASE_DATA_ENABLED=true`; they also need an OpenRouter key and model and each person's acceptance of the disclaimer.
+AI features stay off unless `LLM_CASE_DATA_ENABLED=true`; each person also accepts the disclaimer and sets an AI endpoint, key and model in the Connect tab. Those are saved in that browser only and the model call runs from the browser: the server holds no key and calls no model, it only prepares, previews, checks and audits.
 
 ## Test
 
@@ -39,7 +39,7 @@ AI features stay off unless `LLM_CASE_DATA_ENABLED=true`; they also need an Open
 |---------|-------|--------------|
 | `npm test` | nothing else (no database, no real model) | unit, route and page tests |
 | `npm run smoke` | `SMOKE_DATABASE_URL` | imports the demo pack and checks analytic values |
-| `node e2e-case.js` | `SMOKE_DATABASE_URL` | import, choose case, template, stubbed AI question, compare |
+| `node e2e-case.js` | `SMOKE_DATABASE_URL` | import, choose case, template, AI question with a browser stand-in, compare |
 
 `SMOKE_DATABASE_URL` must point at a database you can write to. Use a throwaway one.
 
