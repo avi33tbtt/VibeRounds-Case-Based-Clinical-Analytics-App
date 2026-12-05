@@ -5,7 +5,7 @@ Reference (read only, the "cohort app"): https://github.com/avi33tbtt/VibeRounds
 Baseline (2026-12-05, after `npm ci`): `npm test` = 1277 tests, 1232 pass, **2 fail**, 43 skipped. Fixed by T00 (needs the deletion in SNAPSHOT).
 
 ## SNAPSHOT (update on every delivery)
-Done: 12 / 31. Next task: T12. Last zip: `imp-T10-T11.zip`.
+Done: 15 / 31. Next task: D01. Last zip: `imp-T12-T14.zip`.
 Pending deletion (do once after extracting): `git rm -r test/first-run-cases.test.js modules CHANGES.txt`
 
 ## PROTOCOL (instructions for Claude)
@@ -87,9 +87,9 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - [x] (built, untested) **T11 Batch overview on Import.** Card "Imported batches": from `GET /api/db-overview` (name, patients, resources), refresh after each import; default batch name `import_YYYY_MM_DD`; warn when the name already exists ("will update matching records"). Needs T09. Test: new `test/ui-import-batches.test.js`.
 
 ### FHIR server connector
-- [ ] **T12 Presets, test connection, patient source.** Preset list from `/api/ehr/info` (`presets`), "Test connection" (`/api/ehr/test`), source: first N (+ search params), specific ids, group, bulk export. Keep the synthetic / de-identified warning and show the preset note. Ref: `#anEhr`, `ehrApplyPreset`, `ehrShowSrc`. Test: new `test/ui-ehr.test.js`.
-- [ ] **T13 Login types.** None, token, username/password, client secret, private key (PEM file or text), custom headers; show only the fields needed; secrets in password fields, cleared after use, never stored; confirm audit and logs do not record them (read `security.js` `ehr.fetch` rule). Ref: `ehrShowAuth`. Needs T12. Test: `node --test test/ui-ehr.test.js`.
-- [ ] **T14 Progress and advanced search.** Progress bar from job fields, error list, Cancel; "Advanced search settings" (standard / strict, override JSON checked before sending). Needs T12. Test: `node --test test/ui-ehr.test.js`, `node knowledge.js --selftest`.
+- [x] (built, untested) **T12 Presets, test connection, patient source.** Preset list from `/api/ehr/info` (`presets`), "Test connection" (`/api/ehr/test`), source: first N (+ search params), specific ids, group, bulk export. Keep the synthetic / de-identified warning and show the preset note. Ref: `#anEhr`, `ehrApplyPreset`, `ehrShowSrc`. Test: new `test/ui-ehr.test.js`.
+- [x] (built, untested) **T13 Login types.** None, token, username/password, client secret, private key (PEM file or text), custom headers; show only the fields needed; secrets in password fields, cleared after use, never stored; confirm audit and logs do not record them (read `security.js` `ehr.fetch` rule). Ref: `ehrShowAuth`. Needs T12. Test: `node --test test/ui-ehr.test.js`.
+- [x] (built, untested) **T14 Progress and advanced search.** Progress bar from job fields, error list, Cancel; "Advanced search settings" (standard / strict, override JSON checked before sending). Needs T12. Test: `node --test test/ui-ehr.test.js`, `node knowledge.js --selftest`.
 
 ### Drill-down: "Where did this information come from?"
 - [ ] **D01 Coverage inventory.** A test helper that runs every registered analytic in every offered mode with a stub pool and lists sections, points and events with and without `drill` / `ref`. Output `docs/DRILL-COVERAGE.md` (analytic, mode, covered, gap) and an allowlist that later tasks shrink. Split D03 further here if the gaps need it. Test: new `test/drill-coverage.test.js`.
@@ -115,6 +115,7 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - (none yet)
 
 ## LOG (newest first)
+- 2026-12-05 T12 to T14 built together: presets, Test connection, patient source, six login types, progress bar and error list, advanced search settings with an override check. Secrets are cleared after a fetch starts or when the preset or login type changes (kept after Test connection so Fetch can follow). Private key and headers are text areas masked with CSS, which some browsers may ignore. From reading `security.js`, the `ehr.fetch` and `ehr.test` audit rules keep no body fields. Tests not run; not tried against a real FHIR server.
 - 2026-12-05 T10 and T11 built together: Cancel between chunks, import report, Retry failed (password asked again), Download report; "Imported batches" card, default batch name, warning for an existing name. `sendInChunks` gained `only` (retry offsets) and `index` on failures. No batch delete control exists on the page, so none is linked. Tests not run.
 - 2026-12-05 T06 to T09 built together: `sendInChunks` and `readResources` in `import-core.js`, new `import-ui.js` (several files, folder, drop, Check files, chunked import with progress). Fixed two failures left by T01 (phone header assertion) and T02 (route missing from the permission POLICY). With the stray files deleted, `npm test` passes. Cancel, report and retry are T10. Not tried against a real PostgreSQL (T15).
 - 2026-12-05 T02 to T05 built together (my request): new `import-core.js` (`detectKind`, `parseJsonText`, `toEntries`, `summarize`, `streamLines`, `csvParser`, `streamCsvResources`), served by `server.js` and loaded by the page; the page does not use it yet (T07, T09). CSV choices: Synthea encounter classes become AMB / EMER / IMP; a medication stop date is kept as a note; identical rows get one id. Tests not run.
