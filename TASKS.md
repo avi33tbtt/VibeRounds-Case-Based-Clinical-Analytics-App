@@ -29,11 +29,11 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
   - [x] A5c explorer
   - [x] A5d enrichment proposals, template recommend, next steps (next steps has no page button yet: its browser side comes with E2/E3)
 - [x] **A6** Delete server LLM code: `llm.js` network client, `llm-stub.js`, `llm-send.js`, settings and test routes, `OPENROUTER_*` in `.env.example`, `createClient` wiring in `server.js`. Give the final delete list.
-- [ ] **A7** Fix tests (replace stub-gateway tests with browser-client tests), update README, DECISIONS, docs, About tab.
+- [x] **A7** Fix tests (replace stub-gateway tests with browser-client tests), update README, DECISIONS, docs, About tab.
   - [x] A7a `e2e-case.js` (browser stand-in), `scaffold`, `permissions` tests
   - [x] A7b rewrite the stub-based tests: `llm`, `llm-query`, `llm-recommend`, `enrichment-propose*`, `drill-llm`
   - [x] A7c rewrite the stub-based route tests: `llm-ask/summary/insights/nextsteps/query/recommend/explore*/failclosed-route`
-  - [ ] A7d README, DECISIONS, `docs/SECURITY-REVIEW.md`, `docs/PLAN_REFERENCE.md`, About tab
+  - [x] A7d README, DECISIONS, `docs/SECURITY-REVIEW.md`, `docs/PLAN_REFERENCE.md`, About tab
 
 ## Group B: Knowledge graph on Patient Data Explorer
 - [ ] **B1** Build the per-patient graph data (patient, conditions, medications, labs, procedures, encounters; links from co-timing and the terminology relations) from the already-loaded patient record.
@@ -83,3 +83,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | A7a | done | A7a-changed-files.zip | none. `test/llm-routes.test.js` still passes dummy `OPENROUTER_*` env values on purpose (it checks they never leak) |
 | A7b | done | A7b-changed-files.zip | none. Also removed `generateQuery` and `planQuery` from `llm-query.js` (unused leftovers) and restored the `batch` size check in `prepareProposals`. `test/drill-llm.test.js` D10c fails on the original repo too (vm cross-realm `deepStrictEqual`), not touched |
 | A7c | done | A7c-changed-files.zip | none. The 11 route tests only used the stub as a decoy, so it was removed. `vendor-pin.json` records the A6 edit to `security.js` (`--accept-local`). Other failing files (`case-compare-ui`, `first-run-cases`, `import-sources`, `llm-evidence`, `output-ui`, `ui-drill`, `drill-llm` D10c) fail on the original repo too |
+| A7d | done | A7d-changed-files.zip | none. Disclaimer wording changed but version still DISC-1 (decision noted in DECISIONS.md) |

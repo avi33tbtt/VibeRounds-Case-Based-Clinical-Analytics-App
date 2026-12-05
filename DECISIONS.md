@@ -29,7 +29,7 @@ Rule for changes: never edit a row after it is accepted. Add a new row that supe
 | 1 | Case = patient or episode? | **Default:** a case is a patient; an index-event window covers episodes (CD-1). |
 | 2 | Same database as the cohort app? | **Default:** separate database, same table shape (CD-4). |
 | 3 | Named owner for template content | **Avinash.** He is the content owner and marks each template `reviewed`. Until he does, a template stays `starter`/`draft`, thresholds stay disabled, and the banner "not clinician reviewed" stays (CD-8). |
-| 4 | LLM gateway | **Default:** OpenRouter, model chosen in settings (CD-6). |
+| 4 | LLM gateway | **Changed (TASKS.md A1-A7):** the model call runs from the browser. Endpoint, key and model (presets: OpenRouter, OpenAI-compatible, local Ollama) are saved in the browser only; the server holds no key and makes no model call (CD-6). |
 | 5 | Hosting | **Default:** Render (section 10). |
 | 6 | Real patient data? | **Only de-identified, ethically approved and legally permitted data.** The app tells the user this in the Import tab and in the LLM disclaimer (section 9.1), and asks for an attestation before import and before case data is sent to an LLM (CD-11). |
 
@@ -45,3 +45,10 @@ Rule for changes: never edit a row after it is accepted. Add a new row that supe
 
 - Legal wording of the LLM disclaimer (`DISC-1`): drafted by Claude, needs review by someone with a legal or ethics role before any use beyond synthetic data.
 - Whether the Marketplace/CCIS adapter (phase J) matches the CCIS contract: confirmed in row J0.
+
+## Browser-side AI (TASKS.md A1 to A7)
+
+- The server never holds an AI key and never calls a model. Settings routes, `OPENROUTER_*` and the stub gateway are gone; start-up deletes any `openrouter_*` rows left in `app_settings`.
+- The server still builds and de-identifies the payload, shows the preview, releases the messages once (audit `llm.case_data_sent`, written on release), and checks the reply the browser posts back (evidence check, SQL guard).
+- Consequence: "the model receives exactly the previewed JSON" is now advisory. The server cannot see the browser's call.
+- The disclaimer wording was updated to say the call goes from the browser to the service you chose, but the version is still DISC-1. Open: bump to DISC-2 so everyone re-accepts (tests use DISC-1 in many places).

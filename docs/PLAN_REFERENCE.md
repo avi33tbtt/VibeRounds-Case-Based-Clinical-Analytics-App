@@ -63,7 +63,7 @@ Cohort app answers "what happens in this population". This app answers "what is 
 | 1 | Case = patient or episode? | **Default:** a case is a patient; an index-event window covers episodes (CD-1). |
 | 2 | Same database as the cohort app? | **Default:** separate database, same table shape (CD-4). |
 | 3 | Named owner for template content | **Avinash.** He is the content owner and marks each template `reviewed`. Until he does, a template stays `starter`/`draft`, thresholds stay disabled, and the banner "not clinician reviewed" stays (CD-8). |
-| 4 | LLM gateway | **Default:** OpenRouter, model chosen in settings (CD-6). |
+| 4 | LLM gateway | **Changed (TASKS.md A1-A7):** the model call runs from the browser. Endpoint, key and model (presets: OpenRouter, OpenAI-compatible, local Ollama) are saved in the browser only; the server holds no key and makes no model call (CD-6). |
 | 5 | Hosting | **Default:** Render (section 10). |
 | 6 | Real patient data? | **Only de-identified, ethically approved and legally permitted data.** The app tells the user this in the Import tab and in the LLM disclaimer (section 9.1), and asks for an attestation before import and before case data is sent to an LLM (CD-11). |
 
@@ -264,7 +264,7 @@ Header: database badge, signed-in user, **mode selector V1 to V5**, **Case baske
 ### 9.1 Disclaimer text (version `DISC-1`; shown in the LLM panel, on first use per session, and in the Architecture tab)
 
 > **Data leaves this app when you use the AI features in this section.**
-> The Query-tier features send only your question and the names of tables and columns. The **case-data features** (case summary, ask about this case, result insights, AI case explorer) send **clinical data of the selected case** to an external large-language-model service, through OpenRouter and the model provider you chose in settings. What is sent depends on the mode you picked (V1 text only, V2 codes without dates, V4 codes with dates) and on the de-identification options below. You can see the exact payload before it is sent.
+> The Query-tier features send only your question and the names of tables and columns. The **case-data features** (case summary, ask about this case, result insights, AI case explorer) send **clinical data of the selected case** to an external large-language-model service, from your browser to the AI service and model you set on the Connect tab (the server holds no key and makes no model call). What is sent depends on the mode you picked (V1 text only, V2 codes without dates, V4 codes with dates) and on the de-identification options below. You can see the exact payload before it is sent.
 > **Use only de-identified data that is ethically approved and legally permitted for this use.** Do not enter identifiable patient data. The app's own de-identification options reduce what is sent but do not make identifiable data safe to send; you are responsible for the data you load.
 > AI output can be wrong, incomplete or invented. It is not medical advice, not a diagnosis and not a treatment recommendation. A qualified clinician must check every statement against the source record. This is a prototype for synthetic data and has not been clinically reviewed.
 > ☐ I confirm the loaded data is de-identified and its use here is ethically approved and legally permitted, I understand that case data will be sent to an external AI service, and I accept this for this session.
@@ -308,7 +308,7 @@ GET  /api/enrichment/*                (as the cohort app, per case: coverage, ca
 GET  /api/report/:caseSetId           GET /api/report/:caseSetId/export
 ```
 
-Environment: `DATABASE_URL`, `DATABASE_READONLY_URL`, `REQUIRE_READONLY=true`, `IMPORT_PASSWORD`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `LLM_CASE_DATA_ENABLED`, `AUDIT_LEVEL`, `SESSION_HOURS`, `AUTH_DISABLED` (dev only), `CASE_MAX_BASKET=20`.
+Environment: `DATABASE_URL`, `DATABASE_READONLY_URL`, `REQUIRE_READONLY=true`, `IMPORT_PASSWORD`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `LLM_CASE_DATA_ENABLED`, `AUDIT_LEVEL`, `SESSION_HOURS`, `AUTH_DISABLED` (dev only), `CASE_MAX_BASKET=20`.
 
 ## 13. BUILD ORDER
 

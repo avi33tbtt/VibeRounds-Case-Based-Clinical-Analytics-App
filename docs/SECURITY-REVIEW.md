@@ -17,7 +17,7 @@ writing the tracker records that many of them have not yet been run (see the tra
 | 4 | `POST /api/llm/templates/recommend` | Query | A typed concept list (at most 10 short words), the mode, template keys, titles and analytic ids. No case data | Switch, consent | `llm.template_recommend` (count and hash) | Replies keep only known template keys. |
 | 5 | `POST /api/enrichment/propose` | Query | Distinct record strings and candidate codes from the reference tables | Switch, consent | `ai.request` | The strings are record text, so this path is gated like case data. Decided strings are not sent again. |
 | 6 | `POST /api/llm/case/preview` | Case data | Nothing yet: builds and holds the payload for the person to inspect | Switch, consent | `llm.preview` | Held in memory, single use, bound to user and session, 10 minute life. |
-| 7 | `POST /api/llm/case/ask`, `/case/summary`, `/insights`, `/next-steps` | Case data | Exactly the previewed JSON (plus the question for ask; plus tried analytic ids for next-steps), to OpenRouter and the model provider chosen in settings | Switch, consent, a valid preview | `llm.case_data_sent` (user, time, case count, mode, model, feature, categories, bytes, SHA-256; never the payload, instructions or question) | Evidence check marks unverifiable findings. Egress badge on every reply. |
+| 7 | `POST /api/llm/case/ask`, `/case/summary`, `/insights`, `/next-steps` | Case data | Exactly the previewed JSON (plus the question for ask; plus tried analytic ids for next-steps), from the browser to the AI service chosen in the Connect tab (the server sends nothing; it releases the messages and audits the release) | Switch, consent, a valid preview | `llm.case_data_sent` (user, time, case count, mode, model, feature, categories, bytes, SHA-256; never the payload, instructions or question) | Evidence check marks unverifiable findings. Egress badge on every reply. |
 | 8 | `POST /api/llm/explore/start`, `/stop` | None | Nothing | Switch, consent | `llm.explore_start`, `llm.explore_stop` | A per-round reminder is shown. |
 | 9 | `POST /api/llm/explore/continue` | Case data | One round's previewed Result, as row 7 | Switch, consent, a preview made for this round of this exploration | `llm.case_data_sent` | Never runs anything itself. |
 | 10 | `POST /api/llm/explore/review` | None | Nothing: an approved or edited SQL runs locally on the read-only pool | Switch, consent | `llm.explore_review` | Rejecting runs nothing. |
@@ -37,14 +37,14 @@ sent. They do not make identifiable data safe to send (CD-11).
 |---------|-----------|-------|
 | Master switch | `LLM_CASE_DATA_ENABLED` is on only when exactly `true`; otherwise every gated route is 403 `LLM_DISABLED` and the database is not read | `test/llm-failclosed.test.js`, `test/llm-routes.test.js` |
 | Consent | Per user, session and disclaimer version (`DISC-1`), stored in `llm_consent` with a hash of the session id; another session does not count | `test/llm-failclosed.test.js`, `test/llm-routes.test.js` |
-| Preview before send | A send needs a held preview of the right feature; no preview, an expired one, another session's, or another feature's is 409 and nothing is sent | `test/llm-failclosed.test.js`, `test/llm-send.test.js`, `test/llm-preview.test.js` |
-| Exact payload | The model receives the previewed JSON text; the hash is checked when it is taken from the store | `test/llm-send.test.js`, `test/llm-preview.test.js` |
+| Preview before send | A send needs a held preview of the right feature; no preview, an expired one, another session's, or another feature's is 409 and nothing is sent | `test/llm-failclosed.test.js`, `test/llm-ask-route.test.js`, `test/llm-preview.test.js` |
+| Exact payload | The released messages hold exactly the previewed JSON text; the hash is checked when it is taken from the store. Advisory: the browser makes the call and the server cannot see it | `test/llm-ask-route.test.js`, `test/llm-preview.test.js` |
 | No key or model | Refused before any request leaves; no send recorded | `test/llm-failclosed.test.js` |
 | Audit | Hash-chained audit log; send records hold no payload | `test/audit.test.js`, `test/llm-ask-route.test.js` |
 | Read-only pool | Generated and edited SQL runs on `DATABASE_READONLY_URL`; the app fails closed at start when `REQUIRE_READONLY=true` and none is set | `test/readonly.test.js`, `test/query-runner.test.js` |
 | Case scoping | Analytics and generated SQL see only scoped views of the basket's patients (`$1` id list, parameterised); `$` is refused in model SQL | `test/case-scope.test.js`, `test/llm-query.test.js` |
 | Permission matrix | Every route is listed with its required role; a new route not in the list fails | `test/permissions.test.js` |
-| LLM never real in tests | All tests use the F0 stub, which refuses any other host | `test/llm-stub.test.js` |
+| No server model call | The server has no client, key or model route; `llm.js` exports none | `test/llm.test.js` |
 
 ## 3. Threat notes
 
@@ -66,7 +66,7 @@ sent. They do not make identifiable data safe to send (CD-11).
 The app and this document do not promise any of the following:
 
 - **De-identification.** Nothing here certifies that data is de-identified. Removing fields and shifting dates is data minimisation only.
-- **Provider behaviour.** Once a payload reaches OpenRouter and the model provider, retention, logging and training use are governed by
+- **Provider behaviour.** Once a payload leaves the browser for the AI service you chose, retention, logging and training use are governed by
   their terms, not by this app.
 - **Correct or safe AI output.** Findings can be wrong, incomplete or invented. Nothing is medical advice, a diagnosis or a treatment
   recommendation. A qualified clinician must check each statement against the source record.
