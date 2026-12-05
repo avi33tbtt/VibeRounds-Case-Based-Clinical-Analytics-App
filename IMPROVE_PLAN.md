@@ -5,7 +5,7 @@ Reference (read only, the "cohort app"): https://github.com/avi33tbtt/VibeRounds
 Baseline (2026-12-05, after `npm ci`): `npm test` = 1277 tests, 1232 pass, **2 fail**, 43 skipped. T00 fixed both (with the deletion in SNAPSHOT: 1276 tests, 1233 pass). Since then only T00 to T09 have been seen passing; everything after is built and untested (see the checklist in SNAPSHOT).
 
 ## SNAPSHOT (update on every delivery)
-Done: 56 / 58 (a split task counts as done; D04, D09, D10, D11, D11a and D12 were split). Open: T15, T16. Next task: T15. Last zip: `imp-D12d.zip`.
+Done: 57 / 58 (a split task counts as done; D04, D09, D10, D11, D11a and D12 were split). Open: T16. Next task: T16. Last zip: `imp-T15.zip`.
 Seen passing: T00 to T09 only. Built but never tested: T10 to T14 and D01 to D12d. The first `run test` does these in order and stops at the first failure to fix it:
 1. `TEST_DATABASE_URL=<throwaway db>`; `npm run smoke` (D05 `import_sources`, D03f / D03g SQL).
 2. `node --test test/drill-real-db.test.js` (every `ids` column on PostgreSQL; D10b `detailSql` ids; D06 provenance query; D11e V3 / V5 and the enriched drill).
@@ -145,7 +145,7 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - [x] (built, untested) **D12d Appendix limits and warning.** The appendix stays off by default with its warning; more than 1000 references: say how many were left out and why (never cut silently); the export notes say which sections had no references. Needs D12c. Test: `node --test test/report-view.test.js test/report-appendix.test.js test/report-markers.test.js`. Also name chart and timeline sections whose points have no marker, and check that numbers beside dense charts stay readable. Built: `appendix.without` in `report.js`; the page says first, in the appendix notes and in the download message, how many references or rows the 1000 limit left out (and how many notes the 50 limit left out); with more than 40 marked points a chart or timeline draws no numbers and says where they are. `test/report-export.test.js` does not exist, so the test command was corrected. The checkbox and its warning were already off by default and are unchanged.
 
 ### Finish
-- [ ] **T15 Large import check.** Script `scripts/make-large-fixture.js` (synthetic, about 100k resources as NDJSON, CSV and several bundles); with a throwaway PostgreSQL: import through the page in Playwright, import twice (no duplicates), record time and browser memory; fix small problems, others become tasks. Needs T10. Test: `npm run smoke`, `npm test`.
+- [x] (built; large import measured, `npm run smoke` and `npm test` not run) **T15 Large import check.** Script `scripts/make-large-fixture.js` (synthetic, about 100k resources as NDJSON, CSV and several bundles); with a throwaway PostgreSQL: import through the page in Playwright, import twice (no duplicates), record time and browser memory; fix small problems, others become tasks. Needs T10. Test: `npm run smoke`, `npm test`. Result: no problem found, so no fix and no new task (see LOG).
 - [ ] **T16 Visual check and docs.** Screenshots of header and Import tab at 1280px and 390px, light and dark; README import and drill-down sections and Architecture/Capabilities text updated; include the source panel in the screenshots. Test: `npm test`.
 
 ## BACKLOG (my further improvements, to be turned into tasks with `add:`)
@@ -160,6 +160,15 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - The tracker (`CASE_APP_PLAN_AND_TRACKER.md`) still lists IR10b and IR10c as TODO; they are separate from this plan.
 
 ## LOG (newest first)
+- 2026-12-05 T15 done (my request: do next). New `scripts/make-large-fixture.js` (2,000 made-up patients, 100,000 resources as one NDJSON file, 10 bundles and 6 Synthea CSV files). Measured through the page in Playwright (headless Chromium, `AUTH_DISABLED`, a temporary local PostgreSQL, owner connection), each form imported twice into its own batch:
+
+  | Form | Pass 1 | Pass 2 | Peak JS heap | Peak renderer memory |
+  |---|---|---|---|---|
+  | NDJSON | 5.7 s | 6.2 s | 54 MB | 272 MB |
+  | 10 bundles | 6.8 s | 7.1 s | 56 MB | 296 MB |
+  | CSV | 8.2 s | 8.3 s | 55 MB | 351 MB |
+
+  Every pass reported 100,000 imported; row counts were the same after pass 2 (no duplicates); `import_sources` held 100,000 rows per batch; no page error and no "error" line in the server log. Memory was sampled every 300 ms, so short peaks may be missed. **Not covered:** the "Check files" button, server memory, a single JSON file over 200 MB, a slow network, `npm run smoke`, any file under `test/`.
 - 2026-12-05 D12d built (my request: do next; about 35 changed source lines, one test of about 14). **Direct checks:** `node --check`, all page scripts compile, the self-tests of `report.js` and `report-charts.js`, one throw-away call with a dense and a bare chart. **Not verified:** no file under `test/` was run; the page's limit messages were not run; the exported HTML was not looked at in a browser, so readability below the 40-mark limit is not confirmed (T16).
 - 2026-12-05 D12c built (my request: do next). The clone's `main` held D12b. **Direct checks:** `node --check` on `report.js` and the test file, all page scripts compile, `node report.js --selftest`, one throw-away call with a V5 appendix (source info, enriched entry, rule). **Not verified:** no file under `test/` was run; the page's new `sourceRecords` was not run; nothing ran on PostgreSQL; the exported HTML was not looked at in a browser (the appendix table is now wide).
 - 2026-12-05 D12b built (my request: do next; about 35 changed source lines, one test of about 12). The clone's `main` held the whole of D11c to D12a. **Direct checks:** `node --check`, `node report.js --selftest`, `node report-charts.js --selftest`, one throw-away call of `assembleReport` / `toHtml` with a chart and a timeline. **Not verified:** no file under `test/` was run; the exported HTML was not looked at in a browser. The stray files of "Pending deletion" are still in the repository.
