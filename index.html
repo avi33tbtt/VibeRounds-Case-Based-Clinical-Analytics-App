@@ -3807,7 +3807,7 @@ var uiBusy = (function () {
     <h3>Add a range</h3>
     <div class="exrow">
       <label>Test code (LOINC) <input id="rrCode" type="text" maxlength="100" placeholder="for example 718-7" autocomplete="off"></label>
-      <label>Unit <input id="rrUnit" type="text" maxlength="40" placeholder="for example g/dL" autocomplete="off"></label>
+      <label>Unit <input id="rrUnit" type="text" maxlength="40" placeholder="for example g/dL" autocomplete="off" list="rrUnits"><datalist id="rrUnits"></datalist></label>
       <label>Applies to <select id="rrSex"><option value="">Any sex</option><option value="F">Women</option><option value="M">Men</option></select></label>
       <label>Age from (years) <input id="rrAgeMin" type="number" min="0" max="130" step="1"></label>
       <label>Age to, not included <input id="rrAgeMax" type="number" min="0" max="130" step="1"></label>
@@ -3817,36 +3817,62 @@ var uiBusy = (function () {
       <label>High <input id="rrHigh" type="number" step="any"></label>
       <label>Note <input id="rrNote" type="text" maxlength="500" placeholder="optional"></label>
       <label>Reviewed by <input id="rrBy" type="text" maxlength="60" placeholder="name; blank = not reviewed"></label>
-      <button id="rrAdd" class="btn-primary" type="button">Save range</button>
+      <button id="rrAdd" class="btn-primary" type="button">Save range</button><button id="rrCancel" class="hidden" type="button">Cancel edit</button>
     </div>
+    <p id="rrUnitMsg" class="muted" role="status"></p>
     <p id="rrMsg" class="muted" role="status">Give a code, a unit and at least a low or a high. A sex or an age band needs a unit.</p>
   </div>
   <div class="card">
     <p><button id="rrRefresh" type="button">Refresh</button> <span id="rrCount" class="muted" role="status">Open this tab to load the ranges.</span></p>
     <div class="extable"><table id="rrTable" class="tbl hidden" aria-label="Reference ranges">
-      <thead><tr><th scope="col">Code</th><th scope="col">Test</th><th scope="col">Unit</th><th scope="col">Applies to</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Source</th></tr></thead>
+      <thead><tr><th scope="col">Code</th><th scope="col">Test</th><th scope="col">Unit</th><th scope="col">Applies to</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Source</th><th scope="col"><span class="sr-only">Actions</span></th><th scope="col"></th></tr></thead>
       <tbody id="rrBody"></tbody>
     </table></div>
   </div>
 </section>
 <script id="refranges-ui">
-  // Reference ranges screen (row C10): GET /api/lab-ranges, POST /api/lab-ranges, POST /api/lab-ranges/settings. Text only (textContent); nothing is kept in the browser.
+  // Reference ranges screen (rows C10, C11): list, add, edit, delete / reset, unit suggestions. Routes: /api/lab-ranges (GET, POST with or without id, DELETE /:id), /api/lab-ranges/settings, /api/lab-units.
+  // Text only (textContent); nothing is kept in the browser. The server does the checking and its message is shown as it is.
 (function () {
   document.addEventListener('DOMContentLoaded', () => {
     const el = id => document.getElementById(id), body = el('rrBody');
     if (!body || !el('rrAdd')) return;
-    let token = 0;
+    let token = 0, editId = null, demoRows = [], unitTok = 0;
     const val = id => String((el(id) && el(id).value) || '').trim();
     const num = id => { const v = val(id); return v === '' ? null : Number(v); };
     const say = (id, t, bad) => { el(id).textContent = t; el(id).className = bad ? 'chip bad' : 'muted'; };
     const cell = (tr, t, cls) => { const td = document.createElement('td'); td.textContent = t === null || t === undefined ? '' : String(t); if (cls) td.className = cls; tr.appendChild(td); return td; };
     const who = r => r.appliesTo || 'everyone';
+    const sameVariant = (x, y) => x.code === y.code && (x.unit || '') === (y.unit || '') && (x.sex || null) === (y.sex || null) && (x.ageMin === undefined ? null : x.ageMin) === (y.ageMin === undefined ? null : y.ageMin) && (x.ageMax === undefined ? null : x.ageMax) === (y.ageMax === undefined ? null : y.ageMax);
+    const btn = (tr, label, fn) => { const td = document.createElement('td'), b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', fn); td.appendChild(b); tr.appendChild(td); };
+    function fill(r, id) {
+      editId = id; el('rrCode').value = r.code || ''; el('rrUnit').value = r.unit || ''; el('rrSex').value = r.sex || '';
+      el('rrAgeMin').value = r.ageMin === null || r.ageMin === undefined ? '' : r.ageMin; el('rrAgeMax').value = r.ageMax === null || r.ageMax === undefined ? '' : r.ageMax;
+      el('rrLow').value = r.low === null || r.low === undefined ? '' : r.low; el('rrHigh').value = r.high === null || r.high === undefined ? '' : r.high;
+      el('rrNote').value = id !== null ? r.note || '' : ''; el('rrBy').value = id !== null ? r.reviewedBy || '' : '';
+      el('rrCancel').classList.toggle('hidden', id === null); el('rrAdd').textContent = id === null ? 'Save range' : 'Save changes';
+      say('rrMsg', id === null ? 'Starting from the demo default. Change what you need, add your name under "Reviewed by", then save: it becomes your reviewer range.' : 'Editing a range. If you change the unit, sex or age band, the saved range moves to the new one.');
+      loadUnits(); el('rrCode').scrollIntoView && el('rrCode').scrollIntoView({ block: 'center' });
+    }
+    function clear() { fill({}, null); say('rrMsg', 'Give a code, a unit and at least a low or a high. A sex or an age band needs a unit.'); el('rrCancel').classList.add('hidden'); }
     function render(j) {
       while (body.firstChild) body.removeChild(body.firstChild);
       const mine = Array.isArray(j.ranges) ? j.ranges : [], demo = j.useDemo !== false && Array.isArray(j.demo) ? j.demo : [];
-      for (const r of mine) { const tr = document.createElement('tr'); cell(tr, r.code); cell(tr, r.label || ''); cell(tr, r.unit); cell(tr, who(r)); cell(tr, r.low); cell(tr, r.high);
-        cell(tr, r.reviewedBy ? 'reviewer: ' + r.reviewedBy : 'reviewer (name not recorded)'); body.appendChild(tr); }
-      for (const r of demo) { const tr = document.createElement('tr'); cell(tr, r.code); cell(tr, r.name || ''); cell(tr, r.unit); cell(tr, who(r)); cell(tr, r.low); cell(tr, r.high); cell(tr, 'demo default, not clinician reviewed', 'muted'); body.appendChild(tr); }
+      demoRows = Array.isArray(j.demo) ? j.demo : [];
+      for (const r of mine) {
+        const tr = document.createElement('tr'); cell(tr, r.code); cell(tr, r.label || ''); cell(tr, r.unit); cell(tr, who(r)); cell(tr, r.low); cell(tr, r.high);
+        cell(tr, r.reviewedBy ? 'reviewer: ' + r.reviewedBy : 'reviewer, not clinician reviewed (no reviewer name)', r.reviewedBy ? '' : 'muted');
+        const back = demoRows.some(d => sameVariant(d, r));
+        btn(tr, 'Edit', () => fill(r, r.id));
+        btn(tr, back ? 'Reset to default' : 'Delete', () => remove(r, back));
+        body.appendChild(tr);
+      }
+      for (const r of demo) {
+        const tr = document.createElement('tr'); cell(tr, r.code); cell(tr, r.name || ''); cell(tr, r.unit); cell(tr, who(r)); cell(tr, r.low); cell(tr, r.high); cell(tr, 'demo default, not clinician reviewed', 'muted');
+        const shadowed = mine.some(m => sameVariant(m, r));
+        if (shadowed) cell(tr, 'overridden above', 'muted'); else btn(tr, 'Override', () => fill(r, null));
+        cell(tr, ''); body.appendChild(tr);
+      }
       el('rrTable').classList.toggle('hidden', mine.length + demo.length === 0);
       el('rrDemo').checked = j.useDemo !== false;
       say('rrCount', `${mine.length} reviewer range${mine.length === 1 ? '' : 's'}; ${demo.length} demo default${demo.length === 1 ? '' : 's'} shown.`);
@@ -3855,19 +3881,42 @@ var uiBusy = (function () {
       const t = ++token; say('rrCount', 'Loading...');
       try { const j = await api('/api/lab-ranges'); if (t === token) render(j); } catch (e) { if (t === token) say('rrCount', e.message, true); }
     }
-    async function add() {
-      const b = el('rrAdd'); b.disabled = true; say('rrMsg', 'Saving...');
-      const body = { code: val('rrCode'), unit: val('rrUnit') || null, sex: val('rrSex') || null, ageMin: num('rrAgeMin'), ageMax: num('rrAgeMax'), low: num('rrLow'), high: num('rrHigh'), note: val('rrNote') || null, reviewedBy: val('rrBy') || null };
-      try { await api('/api/lab-ranges', { method: 'POST', body }); say('rrMsg', 'Saved.'); for (const id of ['rrCode', 'rrUnit', 'rrAgeMin', 'rrAgeMax', 'rrLow', 'rrHigh', 'rrNote']) el(id).value = ''; el('rrSex').value = ''; await load(); }
+    async function remove(r, back) {
+      const ask = back ? `Reset ${r.code} (${r.unit || 'no unit'}, ${who(r)}) to its demo default? Your range is deleted.` : `Delete the range for ${r.code} (${r.unit || 'no unit'}, ${who(r)})? Results of this test will then use the next source, or not be judged.`;
+      if (typeof confirm === 'function' && !confirm(ask)) return;
+      try { await api('/api/lab-ranges/' + encodeURIComponent(r.id), { method: 'DELETE' }); if (editId === r.id) clear(); say('rrMsg', back ? 'Reset to the demo default.' : 'Deleted.'); await load(); }
       catch (e) { say('rrMsg', e.message, true); }
+    }
+    async function save() {
+      const b = el('rrAdd'); b.disabled = true; say('rrMsg', 'Saving...');
+      const payload = { code: val('rrCode'), unit: val('rrUnit') || null, sex: val('rrSex') || null, ageMin: num('rrAgeMin'), ageMax: num('rrAgeMax'), low: num('rrLow'), high: num('rrHigh'), note: val('rrNote') || null, reviewedBy: val('rrBy') || null };
+      if (editId !== null) payload.id = editId;
+      try { await api('/api/lab-ranges', { method: 'POST', body: payload }); const edited = editId !== null; clear(); say('rrMsg', edited ? 'Changes saved.' : 'Saved.'); await load(); }
+      catch (e) { say('rrMsg', e.status === 409 ? 'A range for that code, unit, sex and age band already exists. Edit that one instead.' : e.message, true); }
       b.disabled = false;
+    }
+    // Units seen for this code in the cases in the basket (read-only, scoped). Only suggestions: any unit can still be typed.
+    async function loadUnits() {
+      const code = val('rrCode'), list = el('rrUnits'), t = ++unitTok;
+      while (list.firstChild) list.removeChild(list.firstChild);
+      const keys = typeof S !== 'undefined' && Array.isArray(S.basket) ? S.basket : [];
+      if (!/^[A-Za-z0-9._:-]{1,100}$/.test(code)) { say('rrUnitMsg', ''); return; }
+      const seen = new Map(); for (const d of demoRows) if (d.code === code && d.unit) seen.set(d.unit, 'demo');
+      const put = () => { while (list.firstChild) list.removeChild(list.firstChild); for (const [u, n] of seen) { const o = document.createElement('option'); o.value = u; o.label = n === 'demo' ? 'demo default unit' : n + ' result' + (n === 1 ? '' : 's') + ' in the basket'; list.appendChild(o); } };
+      put();
+      if (!keys.length) { say('rrUnitMsg', seen.size ? 'Suggestions are from the demo ranges. Add a case to the basket to see the units in your data.' : 'Add a case to the basket to see the units in your data, or type the unit.'); return; }
+      try { const j = await api('/api/lab-units?code=' + encodeURIComponent(code) + '&cases=' + encodeURIComponent(keys.join(','))); if (t !== unitTok) return;
+        for (const u of j.units || []) if (u.unit) seen.set(u.unit, u.count); put();
+        say('rrUnitMsg', (j.units || []).length ? 'Units found for this code in the basket are suggested.' : 'This code has no results in the basket' + (seen.size ? '; showing the demo unit.' : '. Type the unit.')); }
+      catch (e) { if (t === unitTok) say('rrUnitMsg', 'Could not read the units: ' + e.message, true); }
     }
     async function setDemo() {
       const on = el('rrDemo').checked; say('rrDemoMsg', 'Saving...');
       try { await api('/api/lab-ranges/settings', { method: 'POST', body: { useDemo: on } }); say('rrDemoMsg', on ? 'Demo ranges are on.' : 'Demo ranges are off.'); await load(); }
       catch (e) { el('rrDemo').checked = !on; say('rrDemoMsg', e.message, true); }
     }
-    el('rrAdd').addEventListener('click', add); el('rrRefresh').addEventListener('click', load); el('rrDemo').addEventListener('change', setDemo);
+    el('rrAdd').addEventListener('click', save); el('rrCancel').addEventListener('click', clear); el('rrRefresh').addEventListener('click', load); el('rrDemo').addEventListener('change', setDemo);
+    el('rrCode').addEventListener('change', loadUnits); el('rrCode').addEventListener('blur', loadUnits);
     const tab = document.querySelector('#tabBar [data-tab="ranges"]'); if (tab) tab.addEventListener('click', load);
   });
 })();
