@@ -935,7 +935,7 @@ var uiBusy = (function () {
     const [k, , cols] = TABS.find(t => t[0] === dr.tab), head = $('exRecHead'), body = $('exRecBody'); clear(head); clear(body);
     for (const [title] of cols) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = title; head.appendChild(th); }
     const rows = dr.rec[k] || [];
-    for (const r of rows) { const tr = document.createElement('tr'); for (const [, f] of cols) cell(tr, f(r)); body.appendChild(tr); }
+    for (const r of rows) { const tr = document.createElement('tr'); for (const [title, f] of cols) { cell(tr, f(r)); if (window.vrFlagCell) window.vrFlagCell(tr.lastChild, title, f(r)); } body.appendChild(tr); }
     const notes = []; if (!rows.length) notes.push('No records in this domain.');
     if (dr.rec.truncated && dr.rec.truncated[k]) notes.push('Only the first rows are shown.');
     $('exRecMsg').textContent = notes.join(' ');
@@ -2530,7 +2530,7 @@ var uiBusy = (function () {
     function grid(cols, rows, refs, ctx, label) {
       const t = el('table'), head = el('tr');
       for (const c of cols) head.appendChild(el('th', c)); t.appendChild(head);
-      rows.slice(0, LIMIT).forEach((r, i) => { const tr = el('tr'); for (const x of r) tr.appendChild(el('td', cell(x))); t.appendChild(tr); if (ctx && typeof window.makeOpenable === 'function') window.makeOpenable(tr, refs && refs[i], `${label}, row ${i + 1}`, 'This row carries no record reference.', ctx); });
+      rows.slice(0, LIMIT).forEach((r, i) => { const tr = el('tr'); r.forEach((x, k) => { const td = el('td', cell(x)); if (window.vrFlagCell) window.vrFlagCell(td, cols[k], x); tr.appendChild(td); }); t.appendChild(tr); if (ctx && typeof window.makeOpenable === 'function') window.makeOpenable(tr, refs && refs[i], `${label}, row ${i + 1}`, 'This row carries no record reference.', ctx); });
       return t;
     }
     function list(out, title, cols, rows, refs, ctx) {
@@ -3696,7 +3696,7 @@ var uiBusy = (function () {
   // D09c: rows of the on-screen case-set view open the source panel (window.makeOpenable). `open(tr, i)` is optional; the downloads are not changed (D12).
   function grid(cols, rows, open) {
     const t = el('table'), h = el('tr'); for (const c of cols) h.appendChild(el('th', c)); t.appendChild(h);
-    rows.slice(0, ROWS).forEach((r, i) => { const tr = el('tr'); for (const c of r) tr.appendChild(el('td', cell(c))); t.appendChild(tr); if (open) open(tr, i); });
+    rows.slice(0, ROWS).forEach((r, i) => { const tr = el('tr'); r.forEach((c, k) => { const td = el('td', cell(c)); if (window.vrFlagCell) window.vrFlagCell(td, cols[k], c); tr.appendChild(td); }); t.appendChild(tr); if (open) open(tr, i); });
     return t;
   }
   const viewCtx = (r, title) => ({ result: { mode: r.mode, scope: { cases: r.cases.map(c => String(c.key).slice(String(c.key).indexOf('/') + 1)), asOf: (S.context || {}).asOf } }, section: { title } });
@@ -3850,6 +3850,30 @@ var uiBusy = (function () {
     </table></div>
   </div>
 </section>
+<style id="flag-colours">
+  .vf-high { color:#c62828; font-weight:600; } .vf-low { color:#1565c0; font-weight:600; } .vf-abn { color:#b45309; font-weight:600; }
+  .vf-high b, .vf-low b, .vf-abn b { display:inline-block; min-width:1.2em; text-align:center; border:1px solid currentColor; border-radius:3px; margin-right:3px; font-weight:700; }
+  @media (prefers-color-scheme: dark) { .vf-high { color:#ff8a80; } .vf-low { color:#82b1ff; } .vf-abn { color:#ffb74d; } }
+</style>
+<script id="flag-colours-js">
+  // Colours a lab flag in a table cell: red High, blue Low, orange Abnormal; Normal, "not judged" and everything else stay plain.
+  // Only columns whose title starts with "Flag" are touched. A letter (H, L, A) is shown as well as the colour, so print and colour-blind readers see it too.
+  // Several flags in one cell ("Low / High") are coloured part by part. Text only (textContent); returns true when it filled the cell.
+  window.vrFlagCell = function (td, title, text) {
+    if (!/^Flag/i.test(String(title || '')) || text === null || text === undefined || text === '') return false;
+    const parts = String(text).split(' / '), kinds = parts.map(x => { const t = x.trim().toLowerCase(); return t.startsWith('low') ? 'low' : t.startsWith('high') ? 'high' : t.startsWith('abnormal') ? 'abn' : null; });
+    if (!kinds.some(Boolean)) return false;
+    td.textContent = '';
+    parts.forEach((x, i) => {
+      if (i) td.appendChild(document.createTextNode(' / '));
+      const k = kinds[i];
+      if (!k) { td.appendChild(document.createTextNode(x)); return; }
+      const sp = document.createElement('span'), b = document.createElement('b');
+      sp.className = 'vf-' + k; b.textContent = k === 'low' ? 'L' : k === 'high' ? 'H' : 'A'; sp.appendChild(b); sp.appendChild(document.createTextNode(x)); td.appendChild(sp);
+    });
+    return true;
+  };
+</script>
 <script id="refranges-ui">
   // Reference ranges screen (rows C10, C11): list, add, edit, delete / reset, unit suggestions. Routes: /api/lab-ranges (GET, POST with or without id, DELETE /:id), /api/lab-ranges/settings, /api/lab-units.
   // Text only (textContent); nothing is kept in the browser. The server does the checking and its message is shown as it is.
