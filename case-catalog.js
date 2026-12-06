@@ -1032,6 +1032,24 @@ async function labsV2(params, ctx) {
 // (the mean when a day has several), first and last day, change, and least-squares slope per year. Records after as-of, without a date, without a number or without a code
 // are counted, never used. Units are never converted. No reference range, goal or abnormal flag (D4a5, D4b). The as-of cut and all arithmetic are done in JS.
 const SQL_OB4 = `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, ${IDS()} FROM ob GROUP BY patient_id, code, code_system, unit, effective_date::date, value ORDER BY patient_id, code, code_system, unit, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
+// C6/C7: the records of the LAST day of each test (the latest real record date on or before the as-of date, numeric values only: the same day V4 calls \"last\"), with the range and flag the SOURCE
+// stored on each record and the patient's age in whole years ON THAT DAY, worked out inside the query (AGE_AT): the birth date is used there and never selected. One row per distinct
+// value on that day. Values bind from $2 (the as-of date, null = none); `codes` is a fixed SQL condition written in this file; `all` returns every distinct dated numeric result
+// instead of only the last day (what-changed picks its two days in JS, so the since date is never sent to the database).
+// The patient view is read through one row per patient so a patient in two batches is not counted twice.
+const lastDaySql = ({ all = false, codes = null } = {}) => `SELECT ${all ? 'DISTINCT ' : ''}x.patient_id, x.code, x.code_system, x.unit, x.d, x.v, x.ref_low, x.ref_high, x.ref_unit, x.flag, ${AGE_AT('x.dd')} AS age_years FROM (SELECT o.patient_id, o.code, o.code_system, o.unit, o.effective_date::date AS dd, to_char(o.effective_date::date, 'YYYY-MM-DD') AS d, o.value::float8 AS v, o.ref_low::float8 AS ref_low, o.ref_high::float8 AS ref_high, o.ref_unit, btrim(o.abnormal_flag) AS flag, ${all ? '1' : 'DENSE_RANK() OVER (PARTITION BY o.patient_id, o.code, o.code_system, o.unit ORDER BY o.effective_date::date DESC)'} AS rk FROM ob o WHERE o.value IS NOT NULL AND o.effective_date IS NOT NULL AND NULLIF(btrim(o.code), '') IS NOT NULL${codes ? ` AND o.${codes}` : ''} AND ($2::date IS NULL OR o.effective_date::date <= $2::date)${''}) x LEFT JOIN (SELECT DISTINCT ON (patient_id) patient_id, birth_date FROM p ORDER BY patient_id, fhir_resource_id) p ON p.patient_id = x.patient_id WHERE x.rk = 1 ORDER BY x.patient_id, x.code, x.code_system, x.unit, x.d, x.v LIMIT ${2 * MAX_ROWS + 2}`;
+const SQL_OB4R = lastDaySql();
+// Judge the records of one test's last day, each on its own value against the range that fits the sex and the age on that day. -> { ranges, flag, out }
+// flag: the distinct flags joined with \" / \"; out: 'Yes' when any is Low, High or Abnormal, 'No' when all are Normal, null when it could not be judged.
+function judgeDay(recs, code, unit, sex, ctx) {
+  if (!recs || !recs.length) return { ranges: [], flag: 'not judged: no number', out: null };
+  const items = recs.map(r => {
+    const range = rangeFor({ code, unit: unit || '', ref_low: r.ref_low, ref_high: r.ref_high, ref_unit: r.ref_unit, flag: r.flag }, { sex, ageYears: r.age_years === null || r.age_years === undefined ? null : Number(r.age_years) }, ctx);
+    return { range, flag: judgeText(r.v, range, unit) };
+  });
+  return { ranges: items.map(x => x.range), flag: joinDistinct([...new Set(items.map(x => x.flag))]), out: items.some(x => /^(Low|High|Abnormal)/.test(x.flag)) ? 'Yes' : items.every(x => x.flag === 'Normal') ? 'No' : null };
+}
+const byTest = rows => { const m = new Map(); for (const r of rows) { if (!hasCode(r.code)) continue; const k = flagKey(r.patient_id, r.code, r.code_system, r.unit), a = m.get(k) || []; a.push(r); m.set(k, a); } return m; };
 const round4 = x => Math.round(x * 1e4) / 1e4;
 function slopePerYear(pts) {                                      // pts: [{ day (number of days from the first day), v }], at least two different days
   const n = pts.length, mx = pts.reduce((a, p) => a + p.day, 0) / n, my = pts.reduce((a, p) => a + p.v, 0) / n;
@@ -1040,7 +1058,7 @@ function slopePerYear(pts) {                                      // pts: [{ day
 }
 
 async function labsV4(params, ctx) {
-  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), pat = await patients(ctx, notes);
   const st = new Map(ids.map(id => [id, { tests: new Map(), no: 0, after: 0, undated: 0, nonNum: 0, used: 0, gone: 0 }]));
   for (const r of capRows((await ctx.query(SQL_OB4)).slice().sort(cmpCase), notes, 'lab and vital record')) {
     const t = st.get(r.patient_id); if (!t) continue;
@@ -1058,6 +1076,17 @@ async function labsV4(params, ctx) {
     const d = realDate(r.d); if (!st.has(r.patient_id) || !hasCode(r.code) || d === null || (asOf !== null && d > asOf)) continue;
     const k = flagKey(r.patient_id, r.code, r.code_system, r.unit), m = fm.get(k) || new Map(), dm = m.get(d) || new Map(); dm.set(String(r.flag), (dm.get(String(r.flag)) || 0) + r.n); m.set(d, dm); fm.set(k, m);
   }
+  const lastRows = new Map();                                      // C6: the records of each test's last day, with the age on that day
+  for (const r of (await ctx.query(SQL_OB4R, [asOf])).slice(0, 2 * MAX_ROWS + 2)) {
+    if (!st.has(r.patient_id) || !hasCode(r.code)) continue;
+    const k = flagKey(r.patient_id, r.code, r.code_system, r.unit), a = lastRows.get(k) || []; a.push(r); lastRows.set(k, a);
+  }
+  const lastRange = (id, e, l) => {
+    const recs = l ? (lastRows.get(flagKey(id, e.code, e.sys, e.unit)) || []).filter(r => r.d === l.d) : [];
+    if (!recs.length && !l) return [null, null, null, null, 'not judged: no dated number', null];
+    const j = judgeDay(recs, e.code, e.unit, pat.get(id) ? pat.get(id).gender : null, ctx);
+    return [...rangeCols(j.ranges, [j.flag]), j.out];
+  };
   const overview = [], tests = [], series = [];
   for (const id of ids) {
     const t = st.get(id); let withTrend = 0;
@@ -1070,7 +1099,7 @@ async function labsV4(params, ctx) {
       const fk = fm.get(flagKey(id, e.code, e.sys, e.unit)), flagged = fk ? [...fk.entries()].filter(([d]) => e.days.has(d)).reduce((a, [, dm]) => a + flagTotal(dm), 0) : 0, lastFlag = l && fk && fk.get(l.d) ? flagText(fk.get(l.d)) : null;
       if (trend) withTrend++;
       tests.push(tag([id, e.code, sys, name, e.unit, pts.reduce((a, p) => a + p.n, 0), pts.length, f ? f.d : null, f ? f.v : null, l ? l.d : null, l ? l.v : null,
-        trend ? round4(l.v - f.v) + 0 : null, trend ? l.day : null, trend ? slopePerYear(pts) : null, pts.filter(p => p.many).length, e.nonNum, e.undated, e.after, flagged, lastFlag], ['Observation', pts.length ? pts.slice().reverse().flatMap(p => p.ids || []) : e.other]));
+        trend ? round4(l.v - f.v) + 0 : null, trend ? l.day : null, trend ? slopePerYear(pts) : null, pts.filter(p => p.many).length, e.nonNum, e.undated, e.after, flagged, lastFlag, ...lastRange(id, e, l)], ['Observation', pts.length ? pts.slice().reverse().flatMap(p => p.ids || []) : e.other]));
       for (const p of pts) series.push(tag([id, e.code, sys, e.unit, p.d, p.v, p.n], ['Observation', p.ids]));
     }
     overview.push([id, list.length - t.gone, withTrend, t.used, t.after, t.undated, t.nonNum, t.no]);
@@ -1078,10 +1107,10 @@ async function labsV4(params, ctx) {
     if (t.no > 0) notes.push(`${id}: ${t.no} lab or vital record(s) have no code, so V4 cannot list them.`);
   }
   notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}: records dated after it are left out and counted.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so no record is left out for being late.')
-    + ' Records without a usable date or without a stored number are counted but not used. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. A day with several values is shown as their mean (the count of such days is listed). A trend needs numeric values on at least two different days. Change is last minus first day value; slope is a least-squares line over the day values, per year. These describe the stored numbers only: no reference range, goal or abnormal flag is applied, and no judgement of control is made. Only the single value of a record is read (values held in components are not). Names come from the demo dictionary; a code it does not know shows an empty name. The flag columns show only a flag the source itself stored (the last day lists the flags on that day, as stored); none is worked out here, and a record without a stored flag has none.');
+    + ' Records without a usable date or without a stored number are counted but not used. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. A day with several values is shown as their mean (the count of such days is listed). A trend needs numeric values on at least two different days. Change is last minus first day value; slope is a least-squares line over the day values, per year. The trend, change and slope describe the stored numbers only; no goal is applied and no judgement of control is made. The records of the last day are judged against a reference range (columns "Flag (last day)" and "Last value outside range"), using the case\'s sex and its age in whole years on that day (a birth date is never shown). A day with several different values is judged value by value and the flags are joined with " / ". "Last value outside range" is Yes when any of them is Low, High or Abnormal, No when all are Normal, and empty when it could not be judged. ' + RANGE_NOTE_ORDER + ' Only the single value of a record is read (values held in components are not). Names come from the demo dictionary; a code it does not know shows an empty name. The columns "Records used with a source flag" and "Flag on the last day (as stored)" show only a flag the source itself stored; none is worked out there, and a record without a stored flag has none.');
   return { sections: [
     { id: 'overview', title: 'Lab and vital trends', kind: 'table', cols: ['Case', 'Test code and unit rows', 'Rows with a trend (2 or more days)', 'Numeric records used', 'Records after as-of (left out)', 'Records without a usable date', 'Dated records without a number', 'Records without a code'], rows: overview },
-    { id: 'tests', title: 'Trend by test code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Numeric records used', 'Days with a value', 'First day', 'First value', 'Last day', 'Last value', 'Change (last minus first)', 'Days first to last', 'Slope per year', 'Days with several values', 'Dated records without a number', 'Records without a usable date', 'Records after as-of (left out)', 'Records used with a source flag', 'Flag on the last day (as stored)'], rows: tests },
+    { id: 'tests', title: 'Trend by test code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Numeric records used', 'Days with a value', 'First day', 'First value', 'Last day', 'Last value', 'Change (last minus first)', 'Days first to last', 'Slope per year', 'Days with several values', 'Dated records without a number', 'Records without a usable date', 'Records after as-of (left out)', 'Records used with a source flag', 'Flag on the last day (as stored)', 'Ref low', 'Ref high', 'Applies to', 'Range source', 'Flag (last day)', 'Last value outside range'], rows: tests },
     { id: 'series', title: 'Values by day', kind: 'table', cols: ['Case', 'Code', 'System', 'Unit (as stored)', 'Day', 'Value (mean of the day)', 'Records that day'], rows: series }
   ], notes };
 }
@@ -1131,7 +1160,7 @@ async function labsV1(params, ctx) {
     if (t.no > 0) notes.push(`${id}: ${t.no} lab or vital record(s) have no text, so V1 cannot read them (V2 reads their codes).`);
   }
   other.sort((a, b) => cmpCase({ patient_id: a[0] }, { patient_id: b[0] }) || b[3] - a[3] || cmp(a[1], b[1]));
-  notes.unshift('V1 reads text only: test names and narrative (cut to 120 characters) are searched for the demo dictionary words of each test, with a simple check for a negation word just before the match. A number is taken only when it is written straight after the test word (a unit is kept only if written); it is shown as written, never converted, and not checked against any range. No codes and no dates, so there is no order in time, no "last" value and no trend, and no abnormal flag is read (see V2 and V4). Other text is listed as written. Words come from demo data, not a reviewed list.');
+  notes.unshift('V1 reads text only: test names and narrative (cut to 120 characters) are searched for the demo dictionary words of each test, with a simple check for a negation word just before the match. A number is taken only when it is written straight after the test word (a unit is kept only if written); it is shown as written, never converted. V1 reads text only: there is no test code, no unit as stored, no record date and no stored range or flag, so NO reference range is applied and no result is marked Low, High or Normal here (V2 and V4 do that, from codes and units). There is also no order in time, no "last" value and no trend. Other text is listed as written. Words come from demo data, not a reviewed list.');
   return { sections: [
     { id: 'overview', title: 'Lab and vital trends', kind: 'table', cols: ['Case', 'Tests named in text', 'Records naming a test', 'Numbers written in text', 'Records with other text', 'Records with a negated mention (left out)', 'Records without text'], rows: ids.map(id => { const t = st.get(id); return [id, t.tests.size, t.named, t.written, t.other, t.neg, t.no]; }) },
     { id: 'tests', title: 'Tests named in text', kind: 'table', cols: ['Case', 'Test (demo dictionary)', 'Records', 'Numbers written in text', 'Written numbers (as written, no time order)'], rows: tests },
@@ -1185,6 +1214,7 @@ const MEASURES = Object.entries(T.CONTROL_MEASURES).filter(([, m]) => T.CONDITIO
 const CTL_IN = `code IN (${[...new Set(MEASURES.map(m => m.lab.code))].map(c => `'${c}'`).join(', ')})`;      // dictionary constants only (digits and hyphen, checked above)
 const CTL_GRP = 'patient_id, code, code_system, unit';
 const SQL_CTL2 = `SELECT ${CTL_GRP}, value::float8 AS v, COUNT(*)::int AS n, ${IDS()} FROM ob WHERE value IS NOT NULL AND ${CTL_IN} GROUP BY ${CTL_GRP}, value ORDER BY ${CTL_GRP}, value LIMIT ${MAX_ROWS + 1}`;
+const SQL_CTL4R = lastDaySql({ codes: CTL_IN });                    // C7: the last day's records of the control measures, with range, flag and age on that day
 const SQL_CTL4 = `SELECT ${CTL_GRP}, to_char(effective_date::date, 'YYYY-MM-DD') AS d, value::float8 AS v, COUNT(*)::int AS n, ${IDS()} FROM ob WHERE value IS NOT NULL AND ${CTL_IN} GROUP BY ${CTL_GRP}, effective_date::date, value ORDER BY ${CTL_GRP}, effective_date::date, value LIMIT ${MAX_ROWS + 1}`;
 const COND_RE = wordRes(MEASURES.map(m => ({ key: m.key, display: m.cond.display, terms: Array.isArray(m.cond.terms) ? m.cond.terms : [] })));
 const ck = (id, key) => id + '\u0000' + key;
@@ -1238,7 +1268,7 @@ async function controlV2(params, ctx) {
 }
 
 async function controlV4(params, ctx) {
-  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), dx = new Map(), res = new Map(); await patients(ctx, notes);
+  const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids), on = thrOf(params), tally = newTally(ids), dx = new Map(), res = new Map(), pat = await patients(ctx, notes);
   for (const r of capRows((await ctx.query(SQL4N.dx, [asOf])).slice().sort(cmpCase), notes, 'problem')) {
     if (!tally.has(r.patient_id)) continue;
     for (const m of MEASURES) if (condOf(r, m)) { const e = dx.get(ck(r.patient_id, m.key)) || { n: 0, undated: 0, first: null }; e.ids = more(e.ids, r.ids); e.n += r.n_asof; e.undated += r.n_undated; if (r.first_date && (e.first === null || r.first_date < e.first)) e.first = r.first_date; dx.set(ck(r.patient_id, m.key), e); }
@@ -1255,6 +1285,14 @@ async function controlV4(params, ctx) {
       else { const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += Number(r.v) * r.n; x.n += r.n; e.days.set(d, x); }
     }
   }
+  const lastRows = byTest((await ctx.query(SQL_CTL4R, [asOf])).slice(0, 2 * MAX_ROWS + 2));   // C7
+  // Reference-range columns for the measure's last result day: the records of that day in the measure's own unit, each judged against the range for the case's sex and its age on that day.
+  const rangeOfMeasure = (id, m, l) => {
+    if (!l) return [null, null, null, null, null];
+    const recs = [...lastRows.entries()].filter(([k]) => JSON.parse(k)[0] === id).flatMap(([, a]) => a).filter(r => labOf(r, m) && unitIs(r.unit, m) && r.d === l.d);
+    const j = judgeDay(recs, m.lab.code, m.lab.unit, pat.get(id) ? pat.get(id).gender : null, ctx);
+    return rangeCols(j.ranges, [j.flag]);
+  };
   const rows = [];
   for (const id of ids) {
     const t = tally.get(id);
@@ -1265,15 +1303,15 @@ async function controlV4(params, ctx) {
       const ds = [...e.days.keys()].sort(), pts = ds.map(d => ({ d, v: round4(e.days.get(d).sum / e.days.get(d).n) })), f = pts[0] || null, l = pts[pts.length - 1] || null;
       const months = l && asOf !== null ? Math.round(days(l.d, asOf) / 30.4375 * 10) / 10 : null;
       rows.push(tag([id, m.label, c.n, c.first, c.undated, pts.length, f ? f.d : null, l ? l.d : null, l ? l.v : null, months,
-        ...(on ? [l ? band(l.v, m) : null, pts.filter(p => band(p.v, m) === 'goal met').length] : []), e.after, e.undated, e.other, s], ['Condition', c.ids], ['Observation', e.ids]));
+        ...(on ? [l ? band(l.v, m) : null, pts.filter(p => band(p.v, m) === 'goal met').length] : []), e.after, e.undated, e.other, s, ...rangeOfMeasure(id, m, l)], ['Condition', c.ids], ['Observation', e.ids]));
     }
   }
   for (const id of ids) { const t = tally.get(id); if (t.other > 0) notes.push(`${id}: ${t.other} result record(s) are in another unit or have none, so they are counted but not read.`); }
   notes.unshift((asOf ? `V4 uses codes, numbers and record dates, cut at ${asOf}: results dated after it are left out and counted.` : 'V4 uses codes, numbers and record dates. No as-of date was given, so no result is left out for being late and months since the last test cannot be given.')
-    + ' Results without a usable date are counted, not used. A day with several values is shown as their mean. Months since the last test is the days from the last result day to the as-of date divided by 30.4375, not a care rule.' + (on ? ' Days meeting the goal is a plain count of result days, not time-weighted time in range.' : '') + CTL_NOTE + thrNote(on));
+    + ' Results without a usable date are counted, not used. A day with several values is shown as their mean. Months since the last test is the days from the last result day to the as-of date divided by 30.4375, not a care rule.' + (on ? ' Days meeting the goal is a plain count of result days, not time-weighted time in range.' : '') + CTL_NOTE + thrNote(on) + ' The last five columns judge the records of the last result day against a REFERENCE range (Low, Normal or High, for the case\'s sex and its age in whole years on that day); this is separate from the demo goal and does not change the control state. ' + RANGE_NOTE_ORDER + ' V1, V2 and V3 of this analytic show no reference range.');
   return { sections: [
     { id: 'overview', title: 'Chronic disease control', kind: 'table', cols: ['Case', 'Measures with condition and result', 'Measures with condition, no result', 'Measures with result, no condition', 'Result records after as-of (left out)', 'Result records without a usable date', 'Result records in another unit or none (not read)'], rows: overviewOf(ids, tally, id => [tally.get(id).after, tally.get(id).undated, tally.get(id).other]) },
-    { id: 'measures', title: 'Control measures (demo list) as of the date', kind: 'table', cols: ['Case', 'Measure', 'Condition records (on or before as-of)', 'Condition first recorded', 'Condition records without a date', 'Result days', 'First result day', 'Last result day', 'Last value', 'Months from last test to as-of', ...(on ? ['Last value against the demo goal', 'Result days that meet the demo goal'] : []), 'Result records after as-of (left out)', 'Result records without a usable date', 'Result records in another unit or none (not read)', 'State'], rows }
+    { id: 'measures', title: 'Control measures (demo list) as of the date', kind: 'table', cols: ['Case', 'Measure', 'Condition records (on or before as-of)', 'Condition first recorded', 'Condition records without a date', 'Result days', 'First result day', 'Last result day', 'Last value', 'Months from last test to as-of', ...(on ? ['Last value against the demo goal', 'Result days that meet the demo goal'] : []), 'Result records after as-of (left out)', 'Result records without a usable date', 'Result records in another unit or none (not read)', 'State', 'Ref low', 'Ref high', 'Applies to', 'Range source', 'Flag (last value, reference range)'], rows }
   ], notes };
 }
 
@@ -1746,7 +1784,7 @@ function sinceOf(params, asOf) {
   return v;
 }
 async function changedV4(params, ctx) {
-  const ids = ctx.cases, asOf = ctx.asOf || null, since = sinceOf(params, asOf), notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
+  const ids = ctx.cases, asOf = ctx.asOf || null, since = sinceOf(params, asOf), notes = [], cmpCase = caseOrder(ids), pat = await patients(ctx, notes);
   const st = new Map(ids.map(id => [id, { after: 0, undated: 0, np: 0, nd: 0, stale: 0, nl: 0 }])), prob = [], drug = [];
   for (const [dom, sql, out] of [['dx', SQL4N.dx, prob], ['rx', SQL4N.rx, drug]]) {
     for (const r of capRows((await ctx.query(sql, [asOf])).slice().sort(cmpCase), notes, dom === 'dx' ? 'problem' : 'drug')) {
@@ -1769,23 +1807,30 @@ async function changedV4(params, ctx) {
     const e = lab.get(k) || { id: r.patient_id, code: String(r.code), sys: text(r.code_system), unit: text(r.unit), days: new Map() }; lab.set(k, e);
     const x = e.days.get(d) || { sum: 0, n: 0 }; x.sum += Number(r.v) * r.n; x.n += r.n; x.ids = more(x.ids, r.ids); e.days.set(d, x);
   }
+  // C7: every dated numeric result up to as-of with its range, flag and the age on its day; the two days compared (then, now) are looked up here in JS
+  const allRows = byTest(capRows((await ctx.query(lastDaySql({ all: true }), [asOf])).slice(), notes, 'lab and vital range'));
+  const changedRange = (e, then, now) => {
+    const k = flagKey(e.id, e.code, e.sys, e.unit), sex = pat.get(e.id) ? pat.get(e.id).gender : null;
+    const recs = allRows.get(k) || [], a = then === null ? null : judgeDay(recs.filter(r => r.d === then), e.code, e.unit, sex, ctx), b = judgeDay(recs.filter(r => r.d === now), e.code, e.unit, sex, ctx);
+    return rangeCols([...(a ? a.ranges : []), ...b.ranges], [a ? a.flag : null, b.flag]);
+  };
   const res = [];
   for (const e of [...lab.values()].sort((a, b) => cmpCase({ patient_id: a.id }, { patient_id: b.id }) || cmp(a.code, b.code) || cmp(a.sys || '', b.sys || '') || cmp(a.unit || '', b.unit || ''))) {
     const ds = [...e.days.keys()].sort(), then = ds.filter(d => d <= since).pop() ?? null, now = ds.filter(d => d > since).pop() ?? null; if (now === null) continue;
     const mean = d => round4(e.days.get(d).sum / e.days.get(d).n), v0 = then === null ? null : mean(then), v1 = mean(now);
-    st.get(e.id).nl++; res.push(tag([e.id, e.code, e.sys, (!e.sys || e.sys === T.SYSTEMS.loinc ? LAB_NAMES.get(e.code) : null) || null, e.unit, then, v0, now, v1, v0 === null ? null : round4(v1 - v0) + 0, ds.filter(d => d > since).reduce((a, d) => a + e.days.get(d).n, 0)], ['Observation', then === null ? [] : e.days.get(then).ids], ['Observation', e.days.get(now).ids]));
+    st.get(e.id).nl++; res.push(tag([e.id, e.code, e.sys, (!e.sys || e.sys === T.SYSTEMS.loinc ? LAB_NAMES.get(e.code) : null) || null, e.unit, then, v0, now, v1, v0 === null ? null : round4(v1 - v0) + 0, ds.filter(d => d > since).reduce((a, d) => a + e.days.get(d).n, 0), ...changedRange(e, then, now)], ['Observation', then === null ? [] : e.days.get(then).ids], ['Observation', e.days.get(now).ids]));
   }
   for (const id of ids) {
     const t = st.get(id);
     if (t.after > 0) notes.push(`${id}: ${t.after} record(s) are dated after ${asOf}, so they are left out.`);
     if (t.undated > 0) notes.push(`${id}: ${t.undated} record(s) have no usable date, so they cannot be placed before or after ${since}.`);
   }
-  notes.unshift(`V4 compares the record up to ${since} with the record after it${asOf ? ', up to ' + asOf : ' (no as-of date, so no end)'}. Dates only, coded records only. A problem or drug is new when its first record in the source is after ${since}, which may be later than the true start. "No record since" means a drug's last prescribed date is on or before ${since}: the source has no stop date, so this is not proof it was stopped. Results compare the latest numeric day on or before ${since} with the latest day after it, as stored, with no unit conversion; a code with no value before is listed without a change. Problem status is not compared (the source keeps only the current status).`);
+  notes.unshift(`V4 compares the record up to ${since} with the record after it${asOf ? ', up to ' + asOf : ' (no as-of date, so no end)'}. Dates only, coded records only. A problem or drug is new when its first record in the source is after ${since}, which may be later than the true start. "No record since" means a drug's last prescribed date is on or before ${since}: the source has no stop date, so this is not proof it was stopped. Results compare the latest numeric day on or before ${since} with the latest day after it, as stored, with no unit conversion; a code with no value before is listed without a change. The last day on or before the since date and the latest day after it are each judged against a reference range for the case\'s sex and its age in whole years on that day (columns "Flag then" and "Flag latest"; a day with several different values gives several flags joined with " / "); no range is applied to the change itself. ${RANGE_NOTE_ORDER} Problem status is not compared (the source keeps only the current status).`);
   return { sections: [
     { id: 'overview', title: `What changed since ${since}`, kind: 'table', cols: ['Case', 'New problems', 'New drugs', 'Drugs with no record since', 'Lab or vital codes with a value since', 'Records after as-of (left out)', 'Undated records (not placed)'], rows: ids.map(id => { const t = st.get(id); return [id, t.np, t.nd, t.stale, t.nl, t.after, t.undated]; }) },
     { id: 'problems', title: 'New problems', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'First recorded', 'Days after the since date'], rows: prob },
     { id: 'drugs', title: 'New drugs and drugs with no record since', kind: 'table', cols: ['Case', 'Change', 'Code', 'Name (demo dictionary)', 'First prescribed', 'Last prescribed'], rows: drug },
-    { id: 'results', title: 'Lab and vital results since', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Last day on or before since', 'Value then', 'Latest day since', 'Latest value', 'Change', 'Numeric records since'], rows: res }
+    { id: 'results', title: 'Lab and vital results since', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Last day on or before since', 'Value then', 'Latest day since', 'Latest value', 'Change', 'Numeric records since', 'Ref low', 'Ref high', 'Applies to', 'Range source', 'Flag then', 'Flag latest'], rows: res }
   ], notes };
 }
 
@@ -1939,12 +1984,12 @@ const ANALYTICS = [
   { id: 'medication-history', title: 'Medication history', version: '2', text: ['v1', 'v4'], enrich: ['rx'], v1: medsV1, v3: medsMid, v4: medsDated },
   { id: 'medication-safety', title: 'Medication safety', version: '3', text: ['v1', 'v2', 'v4'], enrich: ['rx', 'al'], v1: safetyV1, v3: safetyMid, v4: safetyDated },
   { id: 'allergy-profile', title: 'Allergy profile', version: '4', text: ['v2', 'v4'], enrich: ['al'], v1: allergyV1, v3: allergyMid, v4: allergyDated },
-  { id: 'lab-trends', title: 'Lab and vital trends', version: '6', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
-  { id: 'chronic-control', title: 'Chronic disease control', version: '2', text: ['v1'], enrich: ['dx', 'ob'], v1: controlV1, v3: controlMid, v4: controlDated },
+  { id: 'lab-trends', title: 'Lab and vital trends', version: '7', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
+  { id: 'chronic-control', title: 'Chronic disease control', version: '3', text: ['v1'], enrich: ['dx', 'ob'], v1: controlV1, v3: controlMid, v4: controlDated },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
   { id: 'care-gaps', title: 'Care gaps and screening', version: '4', text: ['v1'], enrich: ['pr'], v1: careGapsV1, v3: careGapsMid, v4: careGapsDated },
   { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
-  { id: 'what-changed', title: 'What changed since', version: '1', v4: changedV4 },
+  { id: 'what-changed', title: 'What changed since', version: '2', v4: changedV4 },
   { id: 'data-quality', title: 'Data quality of the case', version: '3', text: ['v1', 'v2', 'v4'], v1: qualityV1, v3: qualityV2, v4: qualityV4 },
   ...require('./case-dm-htn').ANALYTICS             // DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2)
 ];

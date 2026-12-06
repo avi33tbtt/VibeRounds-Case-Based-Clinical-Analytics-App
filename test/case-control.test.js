@@ -72,7 +72,7 @@ test('V4: last value, last day, months to as-of, goal status only when on; after
       lab4('p1', L.hba1c.code, '2025-06-01', 9.9), lab4('p1', L.hba1c.code, null, 5), lab4('p1', L.hba1c.code, '2024-05-01', 50, { unit: 'mmol/mol' }), lab4('p1', L.hba1c.code, '2024-02-30', 5)] });
   const r = await mk().eng.run(req({ mode: 'v4', asOf: '2025-01-01' })); assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
   const m = r.sections[1]; assert.ok(!m.cols.some(c => /demo goal/.test(c)));
-  assert.deepStrictEqual(m.rows[0], ['p1', T.CONTROL_MEASURES.diabetes_hba1c.label, 2, '2019-03-01', 1, 3, '2024-01-10', '2024-12-01', 6.8, 1, 1, 2, 1, 'condition and result'], 'after as-of 1; undated 1 plus one unreal date; other unit 1');
+  assert.deepStrictEqual(m.rows[0].slice(0, 14), ['p1', T.CONTROL_MEASURES.diabetes_hba1c.label, 2, '2019-03-01', 1, 3, '2024-01-10', '2024-12-01', 6.8, 1, 1, 2, 1, 'condition and result'], 'after as-of 1; undated 1 plus one unreal date; other unit 1');
   const on = await mk().eng.run(req({ mode: 'v4', asOf: '2025-01-01', params: { demoThresholds: true } })); const o = on.sections[1];
   assert.deepStrictEqual(o.rows[0].slice(10, 12), ['goal met', 1], 'last 6.8 meets the goal; of the 3 days only 2024-12-01 does (the mean of 6.5 and 7.5 is 7, not met)');
 });

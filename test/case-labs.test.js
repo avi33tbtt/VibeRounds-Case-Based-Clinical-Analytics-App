@@ -43,12 +43,12 @@ test('V2 lists each code and unit apart with counts, lowest and highest, names L
   assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'tests']);
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 4, 3, 5, 3, 4], ['p2', 0, 0, 0, 0, 0]]);
   const rows = r.sections[1].rows; assert.strictEqual(rows.length, 4);
-  assert.deepStrictEqual(rows.find(x => x[1] === L.hba1c.code && x[4] === '%'), ['p1', L.hba1c.code, LOINC, L.hba1c.display, '%', 4, 3, 5.9, 8.1, 0, null]);
-  assert.deepStrictEqual(rows.find(x => x[1] === L.sbp.code), ['p1', L.sbp.code, null, L.sbp.display, null, 2, 0, null, null, 0, null]);
+  assert.deepStrictEqual(rows.find(x => x[1] === L.hba1c.code && x[4] === '%').slice(0, 11), ['p1', L.hba1c.code, LOINC, L.hba1c.display, '%', 4, 3, 5.9, 8.1, 0, null]);
+  assert.deepStrictEqual(rows.find(x => x[1] === L.sbp.code).slice(0, 11), ['p1', L.sbp.code, null, L.sbp.display, null, 2, 0, null, null, 0, null]);
   assert.strictEqual(rows.find(x => x[1] === L.bmi.code)[3], null, 'another code system gets no demo name');
   assert.ok(r.notes.includes('p1: 4 lab or vital record(s) have no code, so V2 cannot list them.'));
   assert.ok(r.notes.includes('p1: 3 coded record(s) have no stored number; they are counted but are not part of the lowest or highest value.'));
-  assert.match(r.notes[0], /^V2 uses codes only.*never converted.*no reference range, goal or abnormal flag/); assert.ok(!JSON.stringify(r).includes('outsider'));
+  assert.match(r.notes[0], /^V2 uses codes only.*never converted.*No goal is applied/); assert.ok(!JSON.stringify(r).includes('outsider'));
   const q = s.log.find(x => / FROM ob GROUP BY/.test(x.sql)).sql; assert.ok(!/_date|json_content/.test(q.slice(q.lastIndexOf(') SELECT '))), 'no date and no raw FHIR');
 });
 
@@ -74,7 +74,7 @@ test('V4 builds one value per day, first and last day, change and slope per year
   assert.deepStrictEqual(b.slice(5, 14), [1, 1, '2025-03-01', 120, '2025-03-01', 120, null, null, null]);
   assert.deepStrictEqual(r.sections[2].rows.filter(x => x[3] === '%').map(x => x.slice(4)), [['2025-01-01', 8, 1], ['2025-07-02', 7, 1], ['2026-01-01', 7, 2]]);
   assert.deepStrictEqual(r.sections[0].rows, [['p1', 3, 1, 7, 0, 0, 0, 0], ['p2', 0, 0, 0, 0, 0, 0, 0]]);
-  assert.match(r.notes[0], /^V4 uses codes, numbers and record dates.*never converted.*no reference range, goal or abnormal flag/);
+  assert.match(r.notes[0], /^V4 uses codes, numbers and record dates.*never converted.*no goal is applied.*reference range/);
   const q = s.log.find(x => /effective_date::date, value ORDER/.test(x.sql)).sql; assert.ok(!/json_content/.test(q.slice(q.lastIndexOf(') SELECT '))), 'no raw FHIR');
 });
 
@@ -123,7 +123,7 @@ test('V1 finds tests by word, keeps a number only when written straight after it
   assert.deepStrictEqual(r.sections[2].rows, [['p1', 'chest x-ray normal', 'name', 1]]);
   assert.ok(r.notes.includes('p1: 1 lab or vital record(s) mention a test only after a negation word (such as "no" or "without"), so they are left out.'));
   assert.ok(r.notes.includes('p1: 3 lab or vital record(s) have no text, so V1 cannot read them (V2 reads their codes).'));
-  assert.match(r.notes[0], /^V1 reads text only.*never converted.*no abnormal flag is read/); assert.ok(!JSON.stringify(r).includes('outsider'));
+  assert.match(r.notes[0], /^V1 reads text only.*never converted.*NO reference range is applied/); assert.ok(!JSON.stringify(r).includes('outsider'));
 });
 
 test('V1 number rules: a unit only if written, a colon or equals sign is fine, a sentence end is fine, a ratio, a count of times or no number gives none', async () => {
@@ -152,20 +152,20 @@ test('V2 shows the flags the source stored per code and unit, written as stored 
   const r = await stub({ rows: [ob('p1', L.hba1c.code, { n: 4, n_num: 3, lo: 5.9, hi: 8.1 }), ob('p1', L.hba1c.code, { unit: 'mmol/mol', n: 1, lo: 48, hi: 48 }), ob('p1', L.sbp.code, { unit: 'mm[Hg]', lo: 190, hi: 190 })],
     flags2: [f2(L.hba1c.code, '%', 'H', 3), f2(L.hba1c.code, '%', 'N', 1), f2(L.hba1c.code, 'mmol/mol', 'H', 1), f2(L.hba1c.code, '%', 'H', 9, 'outsider'), f2(null, '%', 'H', 2)] }).eng.run(req());
   assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
-  const w = (c, u) => r.sections[1].rows.find(x => x[1] === c && x[4] === u).slice(9);
+  const w = (c, u) => r.sections[1].rows.find(x => x[1] === c && x[4] === u).slice(9, 11);
   assert.deepStrictEqual(w(L.hba1c.code, '%'), [4, 'H (x3); N']); assert.deepStrictEqual(w(L.hba1c.code, 'mmol/mol'), [1, 'H']);
   assert.deepStrictEqual(w(L.sbp.code, 'mm[Hg]'), [0, null], 'a value above any usual limit still gets no flag of ours');
-  assert.ok(!JSON.stringify(r).includes('outsider')); assert.match(r.notes[0], /flag columns show only a flag the source itself stored.*none is worked out here/);
+  assert.ok(!JSON.stringify(r).includes('outsider')); assert.match(r.notes[0], /show only a flag the source itself stored.*none is worked out there/);
 });
 
 test('V4 shows the flags stored on the last day and counts used records with a stored flag; flags after as-of, on days not used or on records without a number are not counted', async () => {
   const f4 = (d, flag, n = 1, o = {}) => ({ patient_id: 'p1', code: L.hba1c.code, code_system: LOINC, unit: '%', d, flag, n, ...o });
   const rows = [o4('p1', L.hba1c.code, '2025-01-01', 8), o4('p1', L.hba1c.code, '2025-07-02', 7), o4('p1', L.hba1c.code, '2026-01-01', 6)];
   const flags4 = [f4('2025-01-01', 'H'), f4('2026-01-01', 'H'), f4('2026-01-01', 'N'), f4('2024-12-31', 'L', 5), f4('2026-01-01', 'H', 1, { patient_id: 'outsider' })];
-  const all = (await stub({ rows, flags4 }).eng.run(req({ mode: 'v4' }))).sections[1].rows[0]; assert.deepStrictEqual(all.slice(18), [3, 'H; N'], 'the 2024 flag is on a day with no used value');
+  const all = (await stub({ rows, flags4 }).eng.run(req({ mode: 'v4' }))).sections[1].rows[0]; assert.deepStrictEqual(all.slice(18, 20), [3, 'H; N'], 'the 2024 flag is on a day with no used value');
   const cut = await stub({ rows, flags4 }).eng.run(req({ mode: 'v4', asOf: '2025-12-31' })); assert.ok(E.validateResult(cut).ok, E.validateResult(cut).errors.join('; '));
-  assert.deepStrictEqual(cut.sections[1].rows[0].slice(18), [1, null], 'cut at as-of: the last used day (2025-07-02) has no stored flag'); assert.ok(!JSON.stringify(cut).includes('outsider'));
-  assert.match(cut.notes[0], /flag columns show only a flag the source itself stored/);
+  assert.deepStrictEqual(cut.sections[1].rows[0].slice(18, 20), [1, null], 'cut at as-of: the last used day (2025-07-02) has no stored flag'); assert.ok(!JSON.stringify(cut).includes('outsider'));
+  assert.match(cut.notes[0], /show only a flag the source itself stored/);
 });
 
 const DB = process.env.TEST_DATABASE_URL;
