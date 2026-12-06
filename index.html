@@ -3802,6 +3802,26 @@ var uiBusy = (function () {
   <div class="card">
     <h3>Demo defaults</h3>
     <p><label><input id="rrDemo" type="checkbox"> Use the built-in demo ranges (not clinician reviewed)</label> <span id="rrDemoMsg" class="muted" role="status"></span></p>
+    <p><label><input id="rrConv" type="checkbox"> Convert units for judging (glucose, cholesterol, triglycerides, creatinine: mg/dL with mmol/L or umol/L)</label> <span id="rrConvMsg" class="muted" role="status"></span></p>
+    <p class="muted">Off by default. When on, a result in the other unit is converted to the unit of the range for the Low / High judgement only; the value shown is never changed, and the range source says it was converted.</p>
+  </div>
+  <div class="card">
+    <h3>Import and export (CSV)</h3>
+    <p class="muted">Columns: code, unit, low, high, sex, age_min, age_max, note. Every row is checked and shown in a preview first; nothing is saved until you press Save. A row for a range that already exists (same code, unit, sex and age band) replaces it. If any row is invalid, nothing is saved.</p>
+    <div class="exrow">
+      <button id="rrExport" type="button">Download my ranges (CSV)</button>
+      <button id="rrExportDemo" type="button">Download with demo rows (CSV)</button>
+    </div>
+    <div class="exrow">
+      <label>CSV file <input id="rrFile" type="file" accept=".csv,text/csv"></label>
+      <label>Reviewed by <input id="rrImpBy" type="text" maxlength="60" placeholder="name; blank = not reviewed"></label>
+      <button id="rrPreview" type="button">Preview</button><button id="rrImpSave" class="btn-primary" type="button" disabled>Save all rows</button>
+    </div>
+    <p id="rrImpMsg" class="muted" role="status">Choose a CSV file, then Preview.</p>
+    <div class="extable"><table id="rrImpTable" class="tbl hidden" aria-label="CSV preview">
+      <thead><tr><th scope="col">Line</th><th scope="col">Code</th><th scope="col">Unit</th><th scope="col">Applies to</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Result</th></tr></thead>
+      <tbody id="rrImpBody"></tbody>
+    </table></div>
   </div>
   <div class="card">
     <h3>Add a range</h3>
@@ -3874,7 +3894,7 @@ var uiBusy = (function () {
         cell(tr, ''); body.appendChild(tr);
       }
       el('rrTable').classList.toggle('hidden', mine.length + demo.length === 0);
-      el('rrDemo').checked = j.useDemo !== false;
+      el('rrDemo').checked = j.useDemo !== false; el('rrConv').checked = j.useConvert === true;
       say('rrCount', `${mine.length} reviewer range${mine.length === 1 ? '' : 's'}; ${demo.length} demo default${demo.length === 1 ? '' : 's'} shown.`);
     }
     async function load() {
@@ -3915,6 +3935,57 @@ var uiBusy = (function () {
       try { await api('/api/lab-ranges/settings', { method: 'POST', body: { useDemo: on } }); say('rrDemoMsg', on ? 'Demo ranges are on.' : 'Demo ranges are off.'); await load(); }
       catch (e) { el('rrDemo').checked = !on; say('rrDemoMsg', e.message, true); }
     }
+    async function setConv() {
+      const on = el('rrConv').checked; say('rrConvMsg', 'Saving...');
+      try { await api('/api/lab-ranges/settings', { method: 'POST', body: { useConvert: on } }); say('rrConvMsg', on ? 'Unit conversion is on.' : 'Unit conversion is off.'); await load(); }
+      catch (e) { el('rrConv').checked = !on; say('rrConvMsg', e.message, true); }
+    }
+    // CSV export: fetched with the session cookie and saved as a file (text only).
+    async function exportCsv(withDemo) {
+      say('rrImpMsg', 'Preparing the file...');
+      try {
+        const res = await fetch('/api/lab-ranges/export.csv' + (withDemo ? '?demo=1' : ''), { credentials: 'same-origin' });
+        if (!res.ok) { let m = 'HTTP ' + res.status; try { const d = await res.json(); m = d.error || m; } catch (e) { /* not JSON */ } throw new Error(m); }
+        const url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/csv' })), a = document.createElement('a');
+        a.href = url; a.download = 'reference-ranges.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        say('rrImpMsg', 'Downloaded.');
+      } catch (e) { say('rrImpMsg', e.message, true); }
+    }
+    // CSV import: Preview sends the text with save:false; Save sends the same text with save:true. The server checks every row both times.
+    let impText = null;
+    function showPreview(j) {
+      const tb = el('rrImpBody'); while (tb.firstChild) tb.removeChild(tb.firstChild);
+      for (const r of j.rows || []) {
+        const tr = document.createElement('tr'), v = r.value || {};
+        cell(tr, r.line); cell(tr, v.code); cell(tr, v.unit); cell(tr, r.appliesTo || ''); cell(tr, v.low); cell(tr, v.high);
+        cell(tr, r.ok ? (r.action === 'replace' ? 'will replace the existing range' : 'new range') : 'invalid: ' + r.errors.join('; '), r.ok ? '' : 'chip bad');
+        tb.appendChild(tr);
+      }
+      el('rrImpTable').classList.toggle('hidden', !(j.rows || []).length);
+    }
+    async function previewCsv() {
+      const f = el('rrFile').files && el('rrFile').files[0];
+      el('rrImpSave').disabled = true; impText = null;
+      if (!f) { say('rrImpMsg', 'Choose a CSV file first.', true); return; }
+      if (f.size > 1000000) { say('rrImpMsg', 'That file is too large (limit 1 MB).', true); return; }
+      say('rrImpMsg', 'Checking...');
+      try {
+        const text = await f.text(), j = await api('/api/lab-ranges/import', { method: 'POST', body: { csv: text, save: false } });
+        showPreview(j); const s = j.summary;
+        if (s.invalid) say('rrImpMsg', `${s.invalid} of ${s.rows} rows are invalid. Fix the file and preview again: nothing can be saved until every row is valid.`, true);
+        else { impText = text; el('rrImpSave').disabled = false; say('rrImpMsg', `${s.rows} rows are valid: ${s.add} new, ${s.replace} replacing an existing range. Press Save all rows to save them.`); }
+      } catch (e) { showPreview({ rows: [] }); say('rrImpMsg', e.message, true); }
+    }
+    async function saveCsv() {
+      if (impText === null) return;
+      el('rrImpSave').disabled = true; say('rrImpMsg', 'Saving...');
+      try {
+        const j = await api('/api/lab-ranges/import', { method: 'POST', body: { csv: impText, save: true, reviewedBy: val('rrImpBy') || null } });
+        impText = null; showPreview({ rows: [] }); el('rrFile').value = ''; say('rrImpMsg', `Saved ${j.summary.valid} ranges (${j.summary.add} new, ${j.summary.replace} replaced).`); await load();
+      } catch (e) { el('rrImpSave').disabled = false; say('rrImpMsg', e.message, true); }
+    }
+    el('rrConv').addEventListener('change', setConv); el('rrExport').addEventListener('click', () => exportCsv(false)); el('rrExportDemo').addEventListener('click', () => exportCsv(true));
+    el('rrPreview').addEventListener('click', previewCsv); el('rrImpSave').addEventListener('click', saveCsv); el('rrFile').addEventListener('change', () => { el('rrImpSave').disabled = true; impText = null; });
     el('rrAdd').addEventListener('click', save); el('rrCancel').addEventListener('click', clear); el('rrRefresh').addEventListener('click', load); el('rrDemo').addEventListener('change', setDemo);
     el('rrCode').addEventListener('change', loadUnits); el('rrCode').addEventListener('blur', loadUnits);
     const tab = document.querySelector('#tabBar [data-tab="ranges"]'); if (tab) tab.addEventListener('click', load);

@@ -157,11 +157,11 @@ function labJudge(o, cfg, person) {
   const f = SRC_FLAG[String(o.interp || '').trim().toUpperCase()];
   if (f) return { flag: f, range: { low: null, high: null, unit: o.unit || null, appliesTo: 'as stored with the result', source: 'source flag' }, note: null };
   const c = cfg || { ranges: [], useDemo: false }, p = person || {};
-  const r = LR.resolveRange({ code: o.code, unit: o.unit, sex: p.sex, ageYears: o.age_at === undefined ? p.ageYears : o.age_at, reviewer: c.ranges, sourceLow: o.lo, sourceHigh: o.hi, sourceUnit: o.ref_unit, useDemo: c.useDemo });
+  const r = LR.resolveRange({ code: o.code, unit: o.unit, sex: p.sex, ageYears: o.age_at === undefined ? p.ageYears : o.age_at, reviewer: c.ranges, sourceLow: o.lo, sourceHigh: o.hi, sourceUnit: o.ref_unit, useDemo: c.useDemo, convert: c.useConvert === true });
   const j = LR.judge(v, r, o.unit || undefined), flag = FLAG_OF[j] || null;
   const note = flag ? null : r.unitMismatch ? 'unit differs, not judged' : r.demographicsMissing ? 'sex or age needed, not judged' : null;
   if (r.source === 'no range') return { flag: null, range: null, note };
-  return { flag, range: { low: r.low, high: r.high, unit: r.unit || null, appliesTo: r.source === 'source range' ? 'as stored with the result' : LR.describe(r), source: r.source === 'demo default' ? LR.SEED_NOTE : r.source }, note };
+  return { flag, range: { low: r.low, high: r.high, unit: r.unit || null, appliesTo: r.source === 'source range' ? 'as stored with the result' : LR.describe(r), source: (r.source === 'demo default' ? LR.SEED_NOTE : r.source) + (r.convertedFrom ? ` (result converted from ${r.convertedFrom})` : '') }, note };
 }
 const labFlag = (o, cfg, person) => labJudge(o, cfg, person).flag;
 

@@ -192,12 +192,12 @@ const STAMP_SQL = 'SELECT ' + ['p', 'dx', 'ob', 'rx', 'pr', 'en', 'al', 'im'].ma
 // Row C4: reference ranges for lab analytics. The engine asks `getRanges()` (the main pool: lab_ranges is settings, and the read-only role cannot read it)
 // once per run and hands the answer to the analytic as ctx.labRanges = { ranges: [reviewer ranges], useDemo }. The answer is part of the result cache key
 // (rangeStamp), so saving, deleting or switching ranges never serves an older result.
-const DEFAULT_RANGES = Object.freeze({ ranges: Object.freeze([]), useDemo: true });
+const DEFAULT_RANGES = Object.freeze({ ranges: Object.freeze([]), useDemo: true, useConvert: false });
 function cleanRanges(x) {
   const o = x && typeof x === 'object' && !Array.isArray(x) ? x : null;
   if (!o || !Array.isArray(o.ranges)) throw new Error('getRanges() must return { ranges: [...], useDemo }');
   const ranges = o.ranges.map(r => Object.freeze({ code: r.code, unit: r.unit, sex: r.sex || null, ageMin: r.ageMin === undefined ? null : r.ageMin, ageMax: r.ageMax === undefined ? null : r.ageMax, low: r.low === undefined ? null : r.low, high: r.high === undefined ? null : r.high, reviewedBy: r.reviewedBy || null }));
-  return Object.freeze({ ranges: Object.freeze(ranges), useDemo: o.useDemo !== false });
+  return Object.freeze({ ranges: Object.freeze(ranges), useDemo: o.useDemo !== false, useConvert: o.useConvert === true });   // D1: unit conversion is off unless the switch is on
 }
 const rangeStamp = cfg => crypto.createHash('sha256').update(stableStringify(cfg)).digest('hex').slice(0, 16);
 

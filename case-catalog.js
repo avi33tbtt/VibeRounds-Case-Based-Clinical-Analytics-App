@@ -25,7 +25,7 @@ const LR = require('./lab-ranges');
 const rangeFor = (row, person, ctx) => {
   const cfg = ctx && ctx.labRanges ? ctx.labRanges : { ranges: [], useDemo: true }, r = row || {}, p = person || {};
   return LR.resolveRange({ code: r.code, unit: r.unit, sex: p.sex !== undefined ? p.sex : p.gender, ageYears: p.ageYears, reviewer: cfg.ranges, sourceLow: r.ref_low, sourceHigh: r.ref_high, sourceUnit: r.ref_unit,
-    sourceFlag: r.flag !== undefined ? r.flag : r.abnormal_flag, useDemo: cfg.useDemo });
+    sourceFlag: r.flag !== undefined ? r.flag : r.abnormal_flag, useDemo: cfg.useDemo, convert: cfg.useConvert === true });
 };
 // Whole years between the patient's birth date and a date, as SQL (p is the patient view; `date` is a fixed SQL date expression written in this file, never caller text).
 // NULL when either date is missing, or when the date is before the birth date.
@@ -43,7 +43,7 @@ function judgeText(value, range, unit) {
   if (!unit && (!range || range.source === 'no range')) return 'not judged: result has no unit';
   return 'not judged: no range';
 }
-const srcLabel = r => (!r ? null : r.source === 'demo default' ? LR.SEED_NOTE : r.source);
+const srcLabel = r => (!r ? null : (r.source === 'demo default' ? LR.SEED_NOTE : r.source) + (r.convertedFrom ? ` (range in ${r.unit}, result converted from ${r.convertedFrom})` : ''));
 const whoLabel = r => (!r || r.source === 'no range' ? null : (r.source === 'source range' || r.source === 'source flag') ? 'as stored with the result' : LR.describe(r));
 // Several results can resolve to different ranges (for example the lowest and the highest value): one distinct value is shown as it is, more are joined with " / ".
 const joinDistinct = vals => { const u = [...new Set(vals.filter(v => v !== null && v !== undefined))]; return u.length === 0 ? null : u.length === 1 ? u[0] : u.join(' / '); };

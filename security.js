@@ -659,6 +659,7 @@ const RULES = [
   ['POST',   /^\/api\/lab-ranges$/, 'range.save', 'data'],                       // reference ranges (settings only, no patient data)
   ['DELETE', /^\/api\/lab-ranges\/([^/]+)$/, 'range.delete', 'data'],
   ['POST',   /^\/api\/lab-ranges\/settings$/, 'range.settings', 'data'],
+  ['POST',   /^\/api\/lab-ranges\/import$/, 'range.import', 'data'],                // D2: CSV upload (preview or save)
   ['PUT',    /^\/api\/enrichment\/([a-z]{2})\/[^/]+$/, 'enrichment.review', 'data'],              // approve / edit / reject one string (target = domain)
   ['POST',   /^\/api\/enrichment\/(bulk-approve)$/, 'enrichment.bulk_approve', 'data'],
   ['POST',   /^\/api\/enrichment\/propose\/(check)$/, 'enrichment.propose_store', 'data'],  // stores the proposals read from the browser's model reply

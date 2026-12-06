@@ -20,6 +20,7 @@ const CS = require('./case-scope');
 const { parseBasketInput } = require('./cases');
 
 const SETTING_KEY = 'lab_ranges_use_demo';
+const CONVERT_KEY = 'lab_ranges_convert';   // D1: unit conversion for judging, OFF unless the value is exactly 'true'
 const MAX_ROWS = 2000, MAX_UNITS = 30;
 const COLS = 'id, code, unit, sex, age_min, age_max, low, high, label, note, reviewed_by, reviewed_at';
 const SUFFIXES_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1";
@@ -36,12 +37,13 @@ const shapeRow = r => {
 let cache = null;   // { at, promise }
 const clearRangeCache = () => { cache = null; };
 async function loadRangeConfig(pool) {
-  const [rows, setting] = await Promise.all([
+  const [rows, setting, conv] = await Promise.all([
     pool.query(`SELECT ${COLS} FROM lab_ranges ORDER BY code, unit, sex NULLS FIRST, age_min NULLS FIRST, id LIMIT ${MAX_ROWS}`),
-    pool.query('SELECT value FROM app_settings WHERE key = $1', [SETTING_KEY])
+    pool.query('SELECT value FROM app_settings WHERE key = $1', [SETTING_KEY]),
+    pool.query('SELECT value FROM app_settings WHERE key = $1', [CONVERT_KEY])
   ]);
-  const v = setting.rows[0] && setting.rows[0].value;
-  return { ranges: rows.rows.map(shapeRow), useDemo: !(v === 'false') };   // anything but an explicit "false" keeps the default (on)
+  const v = setting.rows[0] && setting.rows[0].value, c = conv && conv.rows && conv.rows[0] && conv.rows[0].value;
+  return { ranges: rows.rows.map(shapeRow), useDemo: !(v === 'false'), useConvert: c === 'true' };   // demo: anything but an explicit "false" keeps the default (on); convert: only an explicit "true" turns it on
 }
 // One load is shared by concurrent callers and kept for a short time; a save clears it at once.
 function getRangeConfig(pool, ttlMs = 30000) {
@@ -73,7 +75,7 @@ function register(app, { pool } = {}) {
     try {
       clearRangeCache();
       const cfg = await getRangeConfig(pool);
-      res.json({ success: true, useDemo: cfg.useDemo, ranges: cfg.ranges, demo: LR.RANGE_SEED.map(r => ({ ...r, appliesTo: LR.describe(r) })) });
+      res.json({ success: true, useDemo: cfg.useDemo, useConvert: cfg.useConvert, convertTable: LR.UNIT_CONVERT, ranges: cfg.ranges, demo: LR.RANGE_SEED.map(r => ({ ...r, appliesTo: LR.describe(r) })) });
     } catch (e) { fail(res, 'range list failed:', e); }
   });
 
@@ -116,13 +118,53 @@ function register(app, { pool } = {}) {
   });
 
   app.post('/api/lab-ranges/settings', async (req, res) => {
-    const b = req.body;
-    if (!b || typeof b !== 'object' || Array.isArray(b) || typeof b.useDemo !== 'boolean') return bad(res, 'useDemo must be true or false.');
+    const b = req.body, isB = x => typeof x === 'boolean';
+    if (!b || typeof b !== 'object' || Array.isArray(b) || (b.useDemo === undefined && b.useConvert === undefined) || (b.useDemo !== undefined && !isB(b.useDemo)) || (b.useConvert !== undefined && !isB(b.useConvert))) return bad(res, 'Send useDemo and/or useConvert, each true or false.');
+    const up = 'INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()';
     try {
-      await pool.query('INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()', [SETTING_KEY, String(b.useDemo)]);
+      if (b.useDemo !== undefined) await pool.query(up, [SETTING_KEY, String(b.useDemo)]);
+      if (b.useConvert !== undefined) await pool.query(up, [CONVERT_KEY, String(b.useConvert)]);
       clearRangeCache();
-      res.json({ success: true, useDemo: b.useDemo });
+      const out = { success: true }; if (b.useDemo !== undefined) out.useDemo = b.useDemo; if (b.useConvert !== undefined) out.useConvert = b.useConvert;
+      res.json(out);
     } catch (e) { fail(res, 'range settings failed:', e); }
+  });
+
+  // D2: ranges as CSV. GET /api/lab-ranges/export.csv (add ?demo=1 to include the demo rows too); POST /api/lab-ranges/import { csv, save?: true, reviewedBy? }.
+  // Without save: a preview only (each row valid or not, new or replacing, nothing is written). With save: all rows are written in ONE statement, and only when every row is valid.
+  const variantKey = v => [v.code, String(v.unit).toLowerCase(), v.sex || '', v.ageMin === null || v.ageMin === undefined ? -1 : v.ageMin, v.ageMax === null || v.ageMax === undefined ? -1 : v.ageMax].join('|');
+  app.get('/api/lab-ranges/export.csv', async (req, res) => {
+    try {
+      clearRangeCache();
+      const cfg = await getRangeConfig(pool), list = cfg.ranges.map(r => ({ code: r.code, unit: r.unit, low: r.low, high: r.high, sex: r.sex, ageMin: r.ageMin, ageMax: r.ageMax, note: r.note }));
+      if (req.query && req.query.demo === '1') for (const d of LR.RANGE_SEED) list.push({ code: d.code, unit: d.unit, low: d.low, high: d.high, sex: d.sex, ageMin: d.ageMin, ageMax: d.ageMax, note: d.note });
+      res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="reference-ranges.csv"').set('Cache-Control', 'no-store').send(LR.rangesToCsv(list));
+    } catch (e) { fail(res, 'range export failed:', e); }
+  });
+  app.post('/api/lab-ranges/import', async (req, res) => {
+    const b = req.body;
+    if (!b || typeof b !== 'object' || Array.isArray(b) || typeof b.csv !== 'string') return bad(res, 'Send { csv: "..." }.');
+    if (b.save !== undefined && typeof b.save !== 'boolean') return bad(res, 'save must be true or false.');
+    const parsed = LR.parseRangesCsv(b.csv);
+    if (parsed.errors.length) return bad(res, parsed.errors[0], 'BAD_CSV');
+    const who = typeof b.reviewedBy === 'string' && b.reviewedBy.trim() ? b.reviewedBy.trim().slice(0, 60) : null;
+    try {
+      clearRangeCache();
+      const cfg = await getRangeConfig(pool), have = new Set(cfg.ranges.map(r => variantKey(r)));
+      const rows = parsed.rows.map(r => ({ line: r.line, ok: r.ok, errors: r.errors, value: r.value, note: r.note, action: r.ok ? (have.has(variantKey(r.value)) ? 'replace' : 'add') : 'skip', appliesTo: r.ok ? LR.describe(r.value) : null }));
+      const summary = { rows: rows.length, valid: rows.filter(r => r.ok).length, invalid: rows.filter(r => !r.ok).length, add: rows.filter(r => r.action === 'add').length, replace: rows.filter(r => r.action === 'replace').length };
+      if (b.save !== true) return res.json({ success: true, saved: false, summary, rows });
+      if (summary.invalid) return res.status(400).json({ success: false, error: 'Nothing was saved: fix the rows marked invalid first.', code: 'BAD_CSV', summary, rows });
+      const ok = parsed.rows.map(r => r.value), col = k => ok.map(v => v[k]);
+      await pool.query(`INSERT INTO lab_ranges (code, unit, sex, age_min, age_max, low, high, note, reviewed_by, reviewed_at)
+        SELECT t.code, t.unit, t.sex, t.age_min, t.age_max, t.low, t.high, t.note, $9::text, CASE WHEN $9::text IS NULL THEN NULL ELSE NOW() END
+        FROM unnest($1::text[], $2::text[], $3::text[], $4::int[], $5::int[], $6::numeric[], $7::numeric[], $8::text[]) AS t(code, unit, sex, age_min, age_max, low, high, note)
+        ON CONFLICT (code, unit, COALESCE(sex, ''), COALESCE(age_min, -1), COALESCE(age_max, -1))
+        DO UPDATE SET low = EXCLUDED.low, high = EXCLUDED.high, note = EXCLUDED.note, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at, updated_at = NOW()`,
+        [col('code'), col('unit'), col('sex'), col('ageMin'), col('ageMax'), col('low'), col('high'), parsed.rows.map(r => r.note), who]);
+      clearRangeCache();
+      res.json({ success: true, saved: true, summary, rows });
+    } catch (e) { fail(res, 'range import failed:', e); }
   });
 
   // Units seen for one code in the basket's scope: case-scoped `ob`, read-only pool, the code is a parameter.
