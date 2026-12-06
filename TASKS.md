@@ -50,10 +50,10 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [x] **D2** Show the same list as a compact picker on the Explorer/Workspace so it is never hidden; keep Open / Rename / Delete actions visible.
 
 ## Group E: AI insights on Output tab
-- [ ] **E1** Insight prompt builder in the browser (like the Clinical Analytics app): strips patient-id columns, caps rows, keeps the SQL/analytic name and parameters.
-- [ ] **E2** "AI insights" button on every analytic section of the output (table + chart aware).
-- [ ] **E3** "Overall insights" button that analyses all sections together (uses the per-section insights when present).
-- [ ] **E4** Show results under each section and at the top, with a "not medical advice / AI-written" label, retry and copy; keep insights with the saved output.
+- [x] **E1** Insight prompt builder in the browser (like the Clinical Analytics app): strips patient-id columns, caps rows, keeps the SQL/analytic name and parameters.
+- [x] **E2** "AI insights" button on every analytic section of the output (table + chart aware).
+- [x] **E3** "Overall insights" button that analyses all sections together (uses the per-section insights when present).
+- [x] **E4** Show results under each section and at the top, with a "not medical advice / AI-written" label, retry and copy; keep insights with the saved output.
 - [ ] **E5** Tests.
 
 ## Group F: Save / open saved outputs
@@ -92,3 +92,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | B3 | done | B3-changed-files.zip | none new. Drawer has Record / Knowledge graph views; the graph uses the loaded record (no extra request or audit entry). Seen on a phone-width screen: a long node name can be cut at the canvas edge (for B4) |
 | B4 | done | B4-changed-files.zip | none new. Node and link type tick boxes; PNG and JSON downloads (made in the browser, they hold patient data and are not written to the audit log); keyboard control; pinch zoom; names near the edge are kept inside. Pinch not yet tried on a real device |
 | B5 | done | B5-changed-files.zip | none new. Fixed a freeze found while testing: layout of about 2,800 nodes took 39 s, now about 3 s (fewer rounds for big graphs). `test/patient-graph-db.test.js` passed on a scratch PostgreSQL 16; it needs `TEST_DATABASE_URL` and is skipped without it |
+| E1-E4 | done | E-changed-files.zip | none new. `insight-prompt.js` builds the prompt (id columns, id-shaped values, case ids, record references removed; rows, cells, text capped; cuts stated). The Output tab has AI insights per section and Overall insights: it needs a saved AI model, the server switch and the accepted disclaimer, shows the exact text first and sends only on Send. Sends go browser to your AI service and are NOT in the server audit log (the older server-prepared insights route is). Notes are kept in memory, labelled AI-written / not medical advice, and travel in Download JSON / Load .json under `insights`. E5 (tests) left open: tests for E1-E4 are already in `test/insight-prompt.test.js` and `test/insight-ui.test.js`; E5 can add edge cases |

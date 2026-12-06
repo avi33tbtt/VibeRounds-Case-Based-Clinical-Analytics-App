@@ -404,6 +404,7 @@ var uiBusy = (function () {
 <!-- BEGIN:import -->
 <script id="terminology-data" src="/terminology-data.js"></script>
 <script id="patient-graph" src="/patient-graph.js"></script>
+<script id="insight-prompt" src="/insight-prompt.js"></script>
 <script id="patient-graph-view" src="/patient-graph-view.js"></script>
 <script id="import-core" src="/import-core.js"></script>
 <script id="import-ui" src="/import-ui.js"></script>
@@ -2792,11 +2793,13 @@ var uiBusy = (function () {
     <span id="outMeta" class="muted"></span> <span id="outEgress" class="chip" title="Whether any case data left this server for this result"></span>
     <label class="muted">View <select id="outView" aria-label="Show tables, charts or both"><option value="both">Both</option><option value="tables">Tables</option><option value="charts">Charts</option></select></label>
     <button id="outToggleAll" type="button">Hide all</button>
+    <button id="outInsAll" type="button" disabled>Overall insights</button>
     <button id="outDownload" class="btn-primary" type="button" disabled>Download JSON</button>
   </div>
   <details id="outNotesFold" class="note fold hidden"><summary id="outNotesSum">Notes (0)</summary>
   <div id="outNotes" class="hidden"></div>
   </details>
+  <div id="outInsTop" aria-live="polite"></div>
   <div id="outSections"></div>
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}
 /* row I6b4: mobile and accessibility, Output */
@@ -2999,7 +3002,7 @@ var uiBusy = (function () {
   window.showOutput = function (result, source) {
     const list = $('outSections'); clear(list); clear($('outNotes')); current = [];
     if (!result || !Array.isArray(result.sections)) {
-      $('outMsg').classList.remove('hidden'); $('outHead').classList.add('hidden'); $('outNotes').classList.add('hidden'); noteFold(0); $('outDownload').disabled = true; return false;
+      $('outMsg').classList.remove('hidden'); $('outHead').classList.add('hidden'); $('outNotes').classList.add('hidden'); noteFold(0); $('outDownload').disabled = true; if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('output-drawn')); return false;
     }
     $('outMsg').classList.add('hidden'); $('outHead').classList.remove('hidden');
     const sc = result.scope || {};
@@ -3021,8 +3024,10 @@ var uiBusy = (function () {
     opening = null;
     $('outToggleAll').textContent = 'Hide all'; $('outToggleAll').disabled = current.length === 0; $('outDownload').disabled = false;
     window.applyOutputView();
+    if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('output-drawn'));
     return true;
   };
+  window.outputSections = () => current.map(r => ({ id: r.id, kind: r.kind, title: r.title, box: r.box }));
   // D8d: download and upload of the output JSON. Client side only; the file is checked with the same rules as the server's Result check, then shown as text.
   const MODES_OK = ['v1', 'v2', 'v3', 'v4', 'v5'], KINDS_OK = ['table', 'series', 'timeline', 'text', 'graph'], MAXFILE = 5 * 1024 * 1024;
   const isTxt = (v, max = 200) => typeof v === 'string' && v.trim().length > 0 && v.length <= max, isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -3053,7 +3058,8 @@ var uiBusy = (function () {
   window.downloadOutput = function () {
     const r = S.result; if (!r) return false;
     const name = 'case-output-' + String(r.runId).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) + '.json';
-    const url = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' }));
+    const insights = typeof window.outputInsights === 'function' ? window.outputInsights() : null;   // AI notes travel with the output (TASKS.md E4)
+    const url = URL.createObjectURL(new Blob([JSON.stringify(insights ? Object.assign({}, r, { insights }) : r, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
     return name;
   };
@@ -3065,7 +3071,9 @@ var uiBusy = (function () {
     let r; try { r = JSON.parse(await file.text()); } catch (e) { refuse('That file is not valid JSON; not loaded.'); return; }
     const errs = window.checkOutputFile(r);
     if (errs.length) { refuse('Not a case output file: ' + errs.slice(0, 3).join('; ') + (errs.length > 3 ? ` (and ${errs.length - 3} more)` : '') + '.'); return; }
-    S.result = r; window.showOutput(r, 'file'); msg.textContent = 'Loaded ' + String(file.name || 'file') + '.';
+    const { insights, ...plain } = r;   // S.result stays exactly the Result; the AI notes are kept apart
+    S.result = plain; if (typeof window.restoreInsights === 'function') window.restoreInsights(insights, plain.runId);
+    window.showOutput(plain, 'file'); msg.textContent = 'Loaded ' + String(file.name || 'file') + '.';
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('outDownload').addEventListener('click', () => window.downloadOutput());
@@ -3082,6 +3090,111 @@ var uiBusy = (function () {
 </script>
 </section>
 <!-- END:output -->
+<script>
+// INSIGHTS-UI (TASKS.md E2 to E4): AI insights on the Output tab. The prompt comes from insight-prompt.js; the person sees exactly what will be sent and presses Send;
+// the browser sends it to the person's own AI model (llm-browser.js). The app server is only asked whether case-data AI is switched on and the disclaimer accepted.
+// Everything written by the model is shown with textContent and labelled. The text is kept in memory (S.insights) and travels with Download JSON / Load .json.
+(function () {
+  const ins = { runId: null, sections: {}, overall: null, busy: false };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const KINDS = ['table', 'series', 'timeline', 'text'], MAXTEXT = 20000;
+  const LABEL = 'AI-written. May be wrong. Not medical advice. Check it against the tables.';
+  const btn = (text, fn, label) => { const b = el('button', text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
+  const any = () => !!ins.overall || Object.keys(ins.sections).length > 0;
+
+  // What Download JSON adds and Load .json restores. Only plain text fields of known shape come back from a file.
+  window.outputInsights = () => (S.result && ins.runId === S.result.runId && any() ? { sections: ins.sections, overall: ins.overall } : null);
+  window.restoreInsights = (data, runId) => {
+    ins.runId = runId || null; ins.sections = {}; ins.overall = null;
+    const ok = e => e && typeof e === 'object' && typeof e.text === 'string' && e.text.length > 0 && e.text.length <= MAXTEXT;
+    const keep = e => ({ text: e.text, model: typeof e.model === 'string' ? e.model.slice(0, 100) : '', at: typeof e.at === 'string' ? e.at.slice(0, 40) : '' });
+    if (data && typeof data === 'object') {
+      for (const [id, e] of Object.entries(data.sections && typeof data.sections === 'object' ? data.sections : {})) if (ok(e)) ins.sections[String(id).slice(0, 64)] = keep(e);
+      if (ok(data.overall)) ins.overall = keep(data.overall);
+    }
+  };
+
+  async function gate() {
+    if (typeof LLMBrowser === 'undefined' || !LLMBrowser.isConfigured()) return 'Set up your AI model first: Connect tab, AI settings.';
+    let st; try { st = await api('/api/llm/status'); } catch (e) { return e.message; }
+    if (!st.caseDataEnabled) return 'Sending case data to an AI model is switched off on this server. Nothing can be sent.';
+    if (!st.consented) return 'Accept the AI data disclaimer first: Case workspace tab, AI (LLM) panel.';
+    return '';
+  }
+  const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+
+  function showResult(host, title, entry, again, drop) {
+    wipe(host);
+    const box = el('div', undefined, 'insres');
+    box.appendChild(el('p', LABEL, 'chip llm'));
+    box.appendChild(el('p', `${title} · model ${entry.model || '?'}${entry.at ? ' · ' + entry.at : ''}`, 'muted'));
+    for (const line of entry.text.split('\n')) if (line.trim()) box.appendChild(el('p', line));
+    const bar = el('div', undefined, 'exrow'), note = el('span', '', 'muted'); note.setAttribute('role', 'status');
+    bar.appendChild(btn('Retry', again, 'Retry: ' + title));
+    bar.appendChild(btn('Copy', async () => {
+      const text = `${title}\n${entry.text}\n(${LABEL} Model ${entry.model || '?'}.)`;
+      try { await navigator.clipboard.writeText(text); note.textContent = 'Copied.'; } catch (e) { note.textContent = 'Copy is not allowed here: select the text and copy it.'; }
+    }, 'Copy: ' + title));
+    bar.appendChild(btn('Remove', drop, 'Remove: ' + title)); bar.appendChild(note); box.appendChild(bar);
+    host.appendChild(box);
+  }
+
+  // One flow for a section and for the whole result: gate, preview, Send, show.
+  async function ask(target, host) {
+    if (ins.busy) return;
+    const r = S.result; wipe(host);
+    const msg = (t, bad) => { wipe(host); host.appendChild(el('p', t, bad ? 'chip bad' : 'muted')); };
+    if (!r) { msg('There is no result to explain.', true); return; }
+    const sec = target.id ? (r.sections || []).find(s => s.id === target.id) : null, title = target.id ? 'AI insights: ' + (sec ? sec.title : target.id) : 'Overall insights';
+    msg('Checking...'); const why = await gate(); if (why) { msg(why, true); return; }
+    let p; try { p = target.id ? InsightPrompt.forSection(r, target.id) : InsightPrompt.forOverall(r, ins); } catch (e) { msg(e.message, true); return; }
+    const model = LLMBrowser.settings().model; wipe(host);
+    const box = el('div', undefined, 'card'); box.appendChild(el('strong', title + ': preview'));
+    box.appendChild(el('p', `This exact text goes from this browser to your AI model (${model}) when you press Send. It leaves this server's control and the server does not record it. About ${p.preview.bytes} bytes.`, 'muted'));
+    for (const n of p.preview.notes) box.appendChild(el('p', n, 'muted'));
+    const pre = el('pre', p.preview.text); pre.setAttribute('tabindex', '0'); pre.style.cssText = 'max-height:260px;overflow:auto;white-space:pre-wrap'; box.appendChild(pre);
+    const bar = el('div', undefined, 'exrow'), status = el('span', '', 'muted'); status.setAttribute('role', 'status');
+    const send = btn('Send to my AI model', async () => {
+      if (ins.busy) return; ins.busy = true; send.disabled = true; status.textContent = 'Waiting for your AI model...';
+      const runId = r.runId;
+      try {
+        const out = await LLMBrowser.chat(p.messages, { maxTokens: p.maxTokens });
+        if (!S.result || S.result.runId !== runId) return;   // the result changed while waiting: drop the answer
+        const entry = { text: String(out.text).slice(0, MAXTEXT), model: out.model || model, at: stamp() };
+        ins.runId = runId; if (target.id) ins.sections[target.id] = entry; else ins.overall = entry;
+        render(host, target);
+      } catch (e) { status.textContent = e && e.message ? e.message : 'The AI model did not answer.'; status.className = 'chip bad'; send.disabled = false; }
+      finally { ins.busy = false; }
+    });
+    bar.appendChild(send); bar.appendChild(btn('Cancel', () => wipe(host))); bar.appendChild(status); box.appendChild(bar); host.appendChild(box);
+  }
+  function render(host, target) {
+    const entry = target.id ? ins.sections[target.id] : ins.overall; wipe(host);
+    if (!entry) return;
+    const title = target.id ? 'AI insights: ' + ((S.result.sections.find(s => s.id === target.id) || {}).title || target.id) : 'Overall insights';
+    showResult(host, title, entry, () => ask(target, host), () => { if (target.id) delete ins.sections[target.id]; else ins.overall = null; wipe(host); });
+  }
+
+  function draw() {
+    const top = $('outInsTop'), all = $('outInsAll'); if (!top || !all) return;
+    wipe(top);
+    if (!S.result || !Array.isArray(S.result.sections)) { ins.runId = null; ins.sections = {}; ins.overall = null; all.disabled = true; return; }
+    if (ins.runId !== null && ins.runId !== S.result.runId) { ins.runId = null; ins.sections = {}; ins.overall = null; }
+    all.disabled = !S.result.sections.some(s => KINDS.includes(s.kind));
+    const target = { id: null }; if (ins.overall) render(top, target);
+    for (const s of window.outputSections ? window.outputSections() : []) {
+      if (!KINDS.includes(s.kind)) continue;
+      const bar = el('div', undefined, 'exrow noprint'), host = el('div', undefined, 'insout'), t = { id: s.id };
+      bar.appendChild(btn('AI insights', () => ask(t, host), 'AI insights for section: ' + s.title));
+      s.box.appendChild(bar); s.box.appendChild(host);
+      if (ins.sections[s.id]) render(host, t);
+    }
+  }
+  document.addEventListener('output-drawn', draw);
+  document.addEventListener('DOMContentLoaded', () => { const all = $('outInsAll'); if (all) all.addEventListener('click', () => ask({ id: null }, $('outInsTop'))); });
+})();
+</script>
 <!-- PANEL:drill -->
 <aside id="drPanel" class="drpanel" aria-label="Source records" hidden>
   <div class="exrow"><strong id="drTitle">Source records</strong><button id="drClose" type="button">Close</button></div>
