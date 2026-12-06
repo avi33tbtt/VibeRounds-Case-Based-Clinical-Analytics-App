@@ -40,7 +40,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [x] **B2** Port the canvas graph from the Clinical Analytics app (`KGC`): drag, zoom, hover, node-type colours, focus on a node.
 - [x] **B3** Add a "Knowledge graph" tab inside the patient preview drawer; it redraws for the selected patient.
 - [x] **B4** Filters (node types, link types), download PNG and JSON, keyboard and mobile behaviour.
-- [ ] **B5** Tests.
+- [x] **B5** Tests.
 
 ## Group C: Project site link
 - [x] **C1** Add a header chip linking to `https://avi33tbtt.github.io/` (new tab, `rel="noopener"`), same look as the "database: connected" chip, with working light/dark and mobile layout.
@@ -91,3 +91,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | B2 | done | B2-changed-files.zip | none new. `patient-graph-view.js` is served and loaded but not yet placed on the page (B3). Pinch zoom, keyboard and mobile behaviour are B4 |
 | B3 | done | B3-changed-files.zip | none new. Drawer has Record / Knowledge graph views; the graph uses the loaded record (no extra request or audit entry). Seen on a phone-width screen: a long node name can be cut at the canvas edge (for B4) |
 | B4 | done | B4-changed-files.zip | none new. Node and link type tick boxes; PNG and JSON downloads (made in the browser, they hold patient data and are not written to the audit log); keyboard control; pinch zoom; names near the edge are kept inside. Pinch not yet tried on a real device |
+| B5 | done | B5-changed-files.zip | none new. Fixed a freeze found while testing: layout of about 2,800 nodes took 39 s, now about 3 s (fewer rounds for big graphs). `test/patient-graph-db.test.js` passed on a scratch PostgreSQL 16; it needs `TEST_DATABASE_URL` and is skipped without it |

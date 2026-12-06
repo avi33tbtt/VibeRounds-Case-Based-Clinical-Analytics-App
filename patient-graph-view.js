@@ -7,7 +7,7 @@
 // nodes and links as shown. Both are made in the browser. They hold patient data.
 //   PatientGraphView (page) / require('./patient-graph-view') (tests):
 //     create(host, graph) -> { setGraph(graph), select(id), focus(id|null), reset(), fit(), destroy(), canvas, state }
-//   Pure helpers, tested without a DOM: layout, neighbours, filtered, visible, radius, fitView, zoomAt, hitTest, labelX, exportData.
+//   Pure helpers, tested without a DOM: layout, neighbours, filtered, visible, radius, fitView, zoomAt, hitTest, labelX, exportData, iterationsFor.
 // Text only (textContent and canvas text). Nothing is stored in the browser and nothing is sent anywhere.
 (function (root) {
   const KIND_COL = { patient: ['#fff59d', '#f57f17'], condition: ['#ffcdd2', '#c62828'], medication: ['#bbdefb', '#1565c0'], lab: ['#c8e6c9', '#2e7d32'], procedure: ['#e1bee7', '#6a1b9a'], encounter: ['#ffe0b2', '#e65100'] };
@@ -19,8 +19,10 @@
 
   const radius = n => (n.kind === 'patient' ? 20 : Math.min(18, 7 + 3 * Math.sqrt(Math.max(0, n.count - 1))));
 
+  // Work is roughly nodes² x rounds, so big records get fewer rounds: otherwise the page stops responding.
+  const WORK = 3e7, iterationsFor = n => Math.max(20, Math.min(260, Math.floor(WORK / Math.max(1, n * (n - 1) / 2))));
   // Deterministic force layout. The patient starts (and stays pulled to) the middle; "has" links are weak so the other links shape the picture.
-  function layout(graph, { iterations = 260, positions = {}, pinned = new Set() } = {}) {
+  function layout(graph, { iterations = iterationsFor(graph.nodes.length), positions = {}, pinned = new Set() } = {}) {
     const nodes = graph.nodes, n = nodes.length, cx = W / 2, cy = H / 2;
     if (!n) return {};
     const idx = new Map(nodes.map((x, i) => [x.id, i])), x = [], y = [];
@@ -291,6 +293,6 @@
     return { setGraph, select, focus, reset, fit, downloadPng, downloadJson, canvas, state: S, destroy() { if (observer) observer.disconnect(); if (box.parentNode) box.parentNode.removeChild(box); } };
   }
 
-  const api = { create, layout, neighbours, filtered, exportData, labelX, visible, radius, fitView, zoomAt, hitTest, describe, describeLinks, KIND_COL };
+  const api = { create, layout, iterationsFor, neighbours, filtered, exportData, labelX, visible, radius, fitView, zoomAt, hitTest, describe, describeLinks, KIND_COL };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.PatientGraphView = api;
 })(typeof window === 'object' ? window : globalThis);
