@@ -5,7 +5,7 @@
 //   terminology = { SYSTEMS, CONDITIONS, MEDICATIONS, LABS, PROCEDURES, RELATIONS } (terminology.js; the page gets it from /terminology-data.js)
 //   node  { id, kind, label, key, code, count, undated, first, last, ... }   kind: patient | condition | medication | lab | procedure | encounter
 //         one node per concept (matched by code, or by exact text when there is no code); encounters are grouped by type, reason or class.
-//         labs also: abnormal, latest { value, unit, date, flag }.   conditions and medications also: statuses.
+//         labs also: abnormal, latest { value, unit, date, flag, range }.   (flag and range come from the Explorer record, which judges with lab-ranges.js: row C9.)   conditions and medications also: statuses.
 //   edge  { id, a, b, type, basis, ... }
 //         basis 'record'      patient -> every node (type 'has')
 //         basis 'terminology' a terminology.js relation between two concepts the patient has (type = the relation type; a -> b = from -> to; source, line, note)
@@ -68,7 +68,7 @@
           if (n.abnormal === undefined) { n.abnormal = 0; n.latest = null; }
           if (r.flag === 'high' || r.flag === 'low' || r.flag === 'abnormal') n.abnormal++;
           const value = r.value !== null && r.value !== undefined ? r.value : text(r.textValue);
-          if (value !== null && (!n.latest || (date || '') >= (n.latest.date || ''))) n.latest = { value, unit: r.unit || null, date, flag: r.flag || null };
+          if (value !== null && (!n.latest || (date || '') >= (n.latest.date || ''))) n.latest = { value, unit: r.unit || null, date, flag: r.flag || null, range: r.range || null };
         }
         if (date) dated.push([date, id]);
       }

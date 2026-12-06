@@ -134,7 +134,7 @@ const DETAIL = {
   success: true, patient: { id: 'p1' }, counts: { conditions: 2, medications: 1, labs: 2, procedures: 0, encounters: 1, allergies: 1, immunizations: 1 },
   conditions: [{ date: '2020-01-02', code: '44054006', display: 'Type 2 diabetes<i>', status: 'active', note: null }, { date: null, code: 'X1', display: 'Other', status: null, note: 'n' }],
   medications: [{ date: '2021-03-04', code: 'M1', display: 'Metformin', status: 'active', dosage: '500 mg bd' }],
-  labs: [{ date: '2022-05-06', code: 'L1', display: 'HbA1c', value: 7.5, textValue: null, unit: '%', flag: 'high' }, { date: null, code: 'L2', display: 'Note', value: null, textValue: 'positive', unit: null, flag: null }],
+  labs: [{ date: '2022-05-06', code: 'L1', display: 'HbA1c', value: 7.5, textValue: null, unit: '%', flag: 'high', range: { low: null, high: 6.5, unit: '%', appliesTo: 'everyone', source: 'demo default, not clinician reviewed' } }, { date: null, code: 'L2', display: 'Note', value: null, textValue: 'positive', unit: null, flag: null, flagNote: 'unit differs, not judged' }],
   procedures: [], encounters: [{ start: '2022-01-01', end: '2022-01-03', class: 'IMP', type: 'Inpatient', reason: 'Chest pain', status: 'finished' }],
   allergies: [{ substance: 'Penicillin', reaction: 'Rash', severity: 'mild' }], immunizations: [{ date: '2019-10-10', code: 'V1', display: 'Flu' }], truncated: {},
 };
@@ -163,7 +163,7 @@ test('drawer: every domain tab shows its own columns and values, as text', async
   assert.deepStrictEqual(rowsText(d), [['2020-01-02', '44054006', 'Type 2 diabetes<i>', 'active', ''], ['', 'X1', 'Other', '', 'n']]);
   const go = async i => { await d.els.exTabs.children[i].fire('click'); };
   await go(1); assert.deepStrictEqual(heads(), ['Date', 'Code', 'Display', 'Status', 'Dosage']); assert.deepStrictEqual(rowsText(d), [['2021-03-04', 'M1', 'Metformin', 'active', '500 mg bd']]);
-  await go(2); assert.deepStrictEqual(heads(), ['Date', 'Code', 'Display', 'Value', 'Flag']); assert.deepStrictEqual(rowsText(d), [['2022-05-06', 'L1', 'HbA1c', '7.5 %', 'high'], ['', 'L2', 'Note', 'positive', '']]);
+  await go(2); assert.deepStrictEqual(heads(), ['Date', 'Code', 'Display', 'Value', 'Flag', 'Range']); assert.deepStrictEqual(rowsText(d), [['2022-05-06', 'L1', 'HbA1c', '7.5 %', 'high', 'up to 6.5 % (everyone; demo default, not clinician reviewed)'], ['', 'L2', 'Note', 'positive', 'unit differs, not judged', '']]);
   await go(3); assert.deepStrictEqual(rowsText(d), []); assert.strictEqual(d.els.exRecMsg.textContent, 'No records in this domain.');
   await go(4); assert.deepStrictEqual(heads(), ['Start', 'End', 'Class', 'Type', 'Reason', 'Status']); assert.deepStrictEqual(rowsText(d), [['2022-01-01', '2022-01-03', 'IMP', 'Inpatient', 'Chest pain', 'finished']]);
   await go(5); assert.deepStrictEqual(heads(), ['Substance', 'Reaction', 'Severity']); assert.deepStrictEqual(rowsText(d), [['Penicillin', 'Rash', 'mild']]);

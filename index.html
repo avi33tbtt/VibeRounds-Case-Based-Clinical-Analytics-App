@@ -891,7 +891,7 @@ var uiBusy = (function () {
   const TABS = [
     ['conditions', 'Conditions', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)], ['Status', r => v(r.status)], ['Note', r => v(r.note)]]],
     ['medications', 'Medications', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)], ['Status', r => v(r.status)], ['Dosage', r => v(r.dosage)]]],
-    ['labs', 'Observations', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)], ['Value', r => (r.value !== null && r.value !== undefined ? v(r.value) + (r.unit ? ' ' + r.unit : '') : v(r.textValue))], ['Flag', r => v(r.flag)]]],
+    ['labs', 'Observations', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)], ['Value', r => (r.value !== null && r.value !== undefined ? v(r.value) + (r.unit ? ' ' + r.unit : '') : v(r.textValue))], ['Flag', r => v(r.flag || r.flagNote)], ['Range', r => (r.range ? (r.range.source === 'source flag' ? 'source flag' : (r.range.low !== null && r.range.high !== null ? r.range.low + ' to ' + r.range.high : r.range.high !== null ? 'up to ' + r.range.high : r.range.low !== null ? 'from ' + r.range.low : '') + (r.range.unit ? ' ' + r.range.unit : '') + ' (' + r.range.appliesTo + '; ' + r.range.source + ')') : '')]]],
     ['procedures', 'Procedures', [D(), ['Code', r => v(r.code)], ['Display', r => v(r.display)]]],
     ['encounters', 'Encounters', [D('start', 'Start'), D('end', 'End'), ['Class', r => v(r.class)], ['Type', r => v(r.type)], ['Reason', r => v(r.reason)], ['Status', r => v(r.status)]]],
     ['allergies', 'Allergies', [['Substance', r => v(r.substance)], ['Reaction', r => v(r.reaction)], ['Severity', r => v(r.severity)]]],

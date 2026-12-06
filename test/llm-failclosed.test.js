@@ -28,9 +28,11 @@ function stubPool(log) {
     if (/^INSERT INTO llm_consent/.test(sql)) { consent.push([p[0], p[1], p[2]]); return { rows: [] }; }
     if (/FROM llm_consent/.test(sql)) return { rows: consent.filter(c => c[0] === p[0] && c[2] === p[1] && c[1] === p[2]).map(() => ({ x: 1 })) };
     if (/FROM app_settings/.test(sql)) return { rows: [] };
+    if (/FROM lab_ranges/.test(sql)) return { rows: [] };   // C9: the Explorer record reads the reviewer ranges (none here)
     if (/information_schema\.tables/.test(sql)) return { rows: [{ suffix: 'demo' }] };
-    if (/FROM "fhir_patient_/.test(sql)) return { rows: [{ batch: 'demo', gender: 'female', age: 61 }] };
+    // C9: the record query holds a patient subselect (age on the result date), so the json_agg test comes first
     if (/json_agg/.test(sql)) return { rows: [DETAIL] };
+    if (/FROM "fhir_patient_/.test(sql)) return { rows: [{ batch: 'demo', gender: 'female', age: 61 }] };
     throw new Error('unexpected sql');
   }, connect: async () => { throw new Error('no db'); } };
 }

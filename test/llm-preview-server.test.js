@@ -11,9 +11,11 @@ function stubPool({ patients = [{ batch: 'demo', gender: 'female', age: 61 }], s
     if (/^INSERT INTO llm_consent/.test(sql)) { p.consent.push({ user: params[0], version: params[1], hash: params[2] }); return { rows: [] }; }
     if (/FROM llm_consent/.test(sql)) return { rows: p.consent.filter(c => c.user === params[0] && c.hash === params[1] && c.version === params[2]).map(() => ({ x: 1 })) };
     if (/FROM app_settings/.test(sql)) return { rows: [] };
+    if (/FROM lab_ranges/.test(sql)) return { rows: [] };   // C9: the Explorer record now reads the reviewer ranges (none here)
     if (/information_schema\.tables/.test(sql)) { p.explorerQueries++; return { rows: suffixes.map(suffix => ({ suffix })) }; }
-    if (/FROM "fhir_patient_/.test(sql)) { p.explorerQueries++; return { rows: patients }; }
     if (/json_agg/.test(sql)) { p.explorerQueries++; return { rows: [DETAIL] }; }
+    // C9: the record query holds a patient subselect (age on the result date), so the json_agg test comes first
+    if (/FROM "fhir_patient_/.test(sql)) { p.explorerQueries++; return { rows: patients }; }
     throw new Error('unexpected sql: ' + sql.slice(0, 80));
   }, connect: async () => { throw new Error('no db'); } };
   return p;

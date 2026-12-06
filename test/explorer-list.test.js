@@ -25,7 +25,7 @@ function memAuth() {
 
 async function setup({ suffixes = ['demo', 'demo_2', 'other'], rows = [], fail = false } = {}) {
   const store = memAuth(), events = [], calls = [];
-  const never = { query: async () => { throw new Error('the main pool must not be used'); }, connect: async () => { throw new Error('no db'); } };
+  const never = { query: async sql => { if (/FROM lab_ranges|FROM app_settings/.test(sql)) return { rows: [] }; throw new Error('the main pool must not be used'); }   /* C9: settings (reference ranges) only; patient data never */, connect: async () => { throw new Error('no db'); } };
   const ro = { query: async (sql, params) => {
     calls.push({ sql, params });
     if (fail) throw new Error('boom: secret detail');
@@ -127,7 +127,7 @@ test('richness filters and sort: concept, hasDates, hasCodes, sort go in as para
 const DETAIL = { conditions: [{ code: 'C1', display: 'Diabetes', date: '2020-05-01' }], medications: [], labs: [{ code: 'L1', display: 'HbA1c', value: '7.1', unit: '%', date: '2021-01-01', interp: 'H' }], procedures: [], encounters: [], allergies: [{ substance: 'Penicillin' }], immunizations: [] };
 test('patient: reads through the read-only pool, one batch, no name or birth date, ordered timeline, audited as phi.view', async () => {
   const store = memAuth(), events = [], calls = [];
-  const never = { query: async () => { throw new Error('the main pool must not be used'); } };
+  const never = { query: async sql => { if (/FROM lab_ranges|FROM app_settings/.test(sql)) return { rows: [] }; throw new Error('the main pool must not be used'); }   /* C9: settings (reference ranges) only; patient data never */ };
   const ro = { query: async (sql, params) => {
     calls.push({ sql, params });
     if (SUFFIX_Q.test(sql)) return { rows: [{ suffix: 'demo' }, { suffix: 'demo_2' }, { suffix: 'other' }] };

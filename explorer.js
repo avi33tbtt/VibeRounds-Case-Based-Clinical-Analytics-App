@@ -11,9 +11,11 @@
 // Every value from the request is parsed here first and then travels as a bound parameter; the only text built into the SQL is
 // table names, from batch suffixes that exist AND pass the suffix rule. The audit record (phi.list, with the query string) is
 // written by the audit rule in security.js, which runs before this handler.
+// Row C9: each lab result also gets its reference range and a Low / High / Normal flag from the shared resolver (lab-ranges.js, with the patient's sex and age on the result date).
 // Self-test:  node explorer.js --selftest
 
 const C = require('./case-scope');
+const LR = require('./lab-ranges');
 const MAX_LIMIT = 200, DEFAULT_LIMIT = 50, MAX_OFFSET = 1000000, MAX_Q = 64;
 const GENDERS = ['male', 'female', 'other', 'unknown'], SORTS = ['id', 'richness'];
 const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
@@ -128,6 +130,8 @@ const DISP = (c, col = 'json_content') => `COALESCE(${col}->'${c}'->'coding'->0-
 const RID = 'fhir_resource_id AS rid, fhir_resource_type AS rtype';   // D10b: the record id and type, server side only (shapeDetail moves them into a non-enumerable `refs`)
 const NOTE = `left(regexp_replace(regexp_replace(COALESCE(json_content->'text'->>'div', ''), '<[^>]*>', ' ', 'g'), '\\s+', ' ', 'g'), 400)`;
 const DAY = c => `to_char(${c}, 'YYYY-MM-DD')`;
+// Whole years between the patient's birth date and the result date, worked out inside the query (C9). The birth date itself is never selected. sfx is already validated.
+const AGE_ON = sfx => `(SELECT CASE WHEN pp.birth_date IS NULL OR effective_date IS NULL OR effective_date::date < pp.birth_date::date THEN NULL ELSE date_part('year', age(effective_date::date, pp.birth_date::date))::int END FROM "fhir_patient_${sfx}" pp WHERE pp.patient_id = $1 LIMIT 1)`;
 // $1 = patient id; sfx = one validated batch suffix. Each domain: newest rows beyond MAX_ROWS are cut (+1 probe row flags it).
 function detailSql(sfx) {
   if (typeof sfx !== 'string' || !SUFFIX_RE.test(sfx)) throw new Error('Invalid batch suffix');
@@ -135,7 +139,7 @@ function detailSql(sfx) {
   return 'SELECT ' + [
     `${agg('fhir_diagnosis', `${RID}, code, code_system AS system, ${DISP('code')} AS display, ${DAY('onset_date')} AS date, json_content->'clinicalStatus'->'coding'->0->>'code' AS status, ${NOTE} AS note`, 'onset_date NULLS LAST, code')} AS conditions`,
     `${agg('fhir_medication', `${RID}, medication_code AS code, ${DISP('medicationCodeableConcept')} AS display, ${DAY('prescribed_date')} AS date, json_content->>'status' AS status, json_content->'dosageInstruction'->0->>'text' AS dosage, ${NOTE} AS note`, 'prescribed_date NULLS LAST, medication_code')} AS medications`,
-    `${agg('fhir_observation', `${RID}, code, code_system AS system, ${DISP('code')} AS display, value, unit, ${DAY('effective_date')} AS date, json_content->'interpretation'->0->'coding'->0->>'code' AS interp, json_content->'referenceRange'->0->'high'->>'value' AS hi, json_content->'referenceRange'->0->'low'->>'value' AS lo, json_content->>'valueString' AS text_value`, 'effective_date NULLS LAST, code')} AS labs`,
+    `${agg('fhir_observation', `${RID}, code, code_system AS system, ${DISP('code')} AS display, value, unit, ${DAY('effective_date')} AS date, json_content->'interpretation'->0->'coding'->0->>'code' AS interp, json_content->'referenceRange'->0->'high'->>'value' AS hi, json_content->'referenceRange'->0->'low'->>'value' AS lo, COALESCE(NULLIF(btrim(json_content->'referenceRange'->0->'low'->>'unit'), ''), NULLIF(btrim(json_content->'referenceRange'->0->'high'->>'unit'), '')) AS ref_unit, ${AGE_ON(sfx)} AS age_at, json_content->>'valueString' AS text_value`, 'effective_date NULLS LAST, code')} AS labs`,
     `${agg('fhir_procedure', `${RID}, code, ${DISP('code')} AS display, ${DAY('performed_date')} AS date, ${NOTE} AS note`, 'performed_date NULLS LAST, code')} AS procedures`,
     `${agg('fhir_encounter', `${RID}, encounter_type AS class, json_content->'type'->0->>'text' AS type, json_content->'reasonCode'->0->>'text' AS reason, ${DAY('start_date')} AS start, ${DAY('end_date')} AS "end", json_content->>'status' AS status`, 'start_date NULLS LAST, fhir_resource_id')} AS encounters`,
     `${agg('fhir_allergy', `${RID}, substance, reaction, severity`, 'substance, fhir_resource_id')} AS allergies`,
@@ -144,15 +148,22 @@ function detailSql(sfx) {
 }
 
 const numOrNull = v => { if (v === null || v === undefined || v === '') return null; const x = Number(v); return Number.isFinite(x) ? x : null; };
-// 'high' | 'low' | 'abnormal' | 'normal' | null. Only what the source sent: its flag, then its own reference range. No thresholds of ours (CD-8).
-function labFlag(o) {
-  const v = numOrNull(o.value); if (v === null) return null;
-  const i = String(o.interp || '').toUpperCase();
-  if (['H', 'HH', 'HU', '>'].includes(i)) return 'high'; if (['L', 'LL', 'LU', '<'].includes(i)) return 'low'; if (['A', 'AA'].includes(i)) return 'abnormal'; if (i === 'N') return 'normal';
-  const hi = numOrNull(o.hi), lo = numOrNull(o.lo);
-  if (hi !== null && v > hi) return 'high'; if (lo !== null && v < lo) return 'low'; if (hi !== null || lo !== null) return 'normal';
-  return null;
+// 'high' | 'low' | 'abnormal' | 'normal' | null, and the range it was judged against. Order (C9): the source's own flag, then the shared resolver
+// (reviewer range, the range stored on the result, demo default; per unit, sex and age). Without a range config only the source flag and the result's own range count.
+const SRC_FLAG = { H: 'high', HH: 'high', HU: 'high', '>': 'high', L: 'low', LL: 'low', LU: 'low', '<': 'low', A: 'abnormal', AA: 'abnormal', N: 'normal' };
+const FLAG_OF = { low: 'low', high: 'high', normal: 'normal', abnormal: 'abnormal' };
+function labJudge(o, cfg, person) {
+  const v = numOrNull(o.value); if (v === null) return { flag: null, range: null, note: null };
+  const f = SRC_FLAG[String(o.interp || '').trim().toUpperCase()];
+  if (f) return { flag: f, range: { low: null, high: null, unit: o.unit || null, appliesTo: 'as stored with the result', source: 'source flag' }, note: null };
+  const c = cfg || { ranges: [], useDemo: false }, p = person || {};
+  const r = LR.resolveRange({ code: o.code, unit: o.unit, sex: p.sex, ageYears: o.age_at === undefined ? p.ageYears : o.age_at, reviewer: c.ranges, sourceLow: o.lo, sourceHigh: o.hi, sourceUnit: o.ref_unit, useDemo: c.useDemo });
+  const j = LR.judge(v, r, o.unit || undefined), flag = FLAG_OF[j] || null;
+  const note = flag ? null : r.unitMismatch ? 'unit differs, not judged' : r.demographicsMissing ? 'sex or age needed, not judged' : null;
+  if (r.source === 'no range') return { flag: null, range: null, note };
+  return { flag, range: { low: r.low, high: r.high, unit: r.unit || null, appliesTo: r.source === 'source range' ? 'as stored with the result' : LR.describe(r), source: r.source === 'demo default' ? LR.SEED_NOTE : r.source }, note };
 }
+const labFlag = (o, cfg, person) => labJudge(o, cfg, person).flag;
 
 const REF_TYPES = { conditions: 'Condition', medications: 'MedicationRequest', labs: 'Observation', procedures: 'Procedure', encounters: 'Encounter', allergies: 'AllergyIntolerance', immunizations: 'Immunization' };
 const REF_NAMES = ['Condition', 'Observation', 'MedicationRequest', 'MedicationStatement', 'Procedure', 'Encounter', 'AllergyIntolerance', 'Immunization'], ID_OK = /^[A-Za-z0-9.-]{1,64}$/;
@@ -163,7 +174,7 @@ function shapeDetail(row, ctx) {
   const refs = {};   // D10b: refs[domain][i] = [{ resource, id }] for g[domain][i], or [] when the id is not a valid FHIR id; taken before the rows are reshaped
   for (const [k, res] of Object.entries(REF_TYPES)) refs[k] = g[k].map(o => { const id = o && typeof o.rid === 'string' ? o.rid : '', t = o && REF_NAMES.includes(o.rtype) ? o.rtype : res; return ID_OK.test(id) ? [{ resource: t, id }] : []; });
   for (const k of Object.keys(REF_TYPES)) g[k] = g[k].map(({ rid, rtype, ...rest }) => rest);   // the ids leave the rows here: they are never in the Explorer answer
-  g.labs = g.labs.map(o => ({ code: o.code || null, system: o.system || null, display: o.display || o.code || null, value: numOrNull(o.value), textValue: numOrNull(o.value) === null && typeof o.text_value === 'string' ? o.text_value : null, unit: o.unit || null, date: o.date || null, flag: labFlag(o) }));
+  g.labs = g.labs.map(o => ({ code: o.code || null, system: o.system || null, display: o.display || o.code || null, value: numOrNull(o.value), textValue: numOrNull(o.value) === null && typeof o.text_value === 'string' ? o.text_value : null, unit: o.unit || null, date: o.date || null, ...(j => ({ flag: j.flag, range: j.range, flagNote: j.note }))(labJudge(o, ctx.labRanges, { sex: ctx.gender })) }));
   const ev = [], undated = {};
   const push = (type, date, label, code, end) => { if (date) ev.push({ date, type, label: label || code || type, code: code || null, end: end || null }); else undated[type] = (undated[type] || 0) + 1; };
   for (const c of g.conditions) push('condition', c.date, c.display, c.code);
@@ -184,6 +195,7 @@ function shapeDetail(row, ctx) {
 
 function register(app, { pool } = {}) {
   const db = () => (app.locals.readonly && app.locals.readonly.pool) || pool;
+  const ranges = () => require('./range-routes').getRangeConfig(pool);   // lab_ranges is a settings table: the main pool, not the read-only one. A failed load fails the request (never shown with ranges silently left out).
   const logErr = (m, err) => { const l = app.locals.logger || console; if (l.error) l.error(m, err.message); };
   const suffixesOf = async () => (await db().query("SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1")).rows.map(r => r.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x));
   app.get('/api/explorer/patients', async (req, res) => {
@@ -212,7 +224,7 @@ function register(app, { pool } = {}) {
       if (!found.length) return res.status(404).json({ success: false, error: 'No such patient in that batch or group.' });
       if (found.length > 1) return res.status(409).json({ success: false, code: 'AMBIGUOUS_BATCH', error: 'That patient id exists in several batches of the group; pass batch=.', batches: found.map(r => r.batch) });
       const hit = found[0], d = (await db().query(detailSql(hit.batch), [f.id])).rows[0] || {};
-      res.json({ success: true, ...shapeDetail(d, { scope: f.scope, id: f.id, batch: hit.batch, gender: hit.gender, age: hit.age }) });
+      res.json({ success: true, ...shapeDetail(d, { scope: f.scope, id: f.id, batch: hit.batch, gender: hit.gender, age: hit.age, labRanges: await ranges() }) });
     } catch (err) { logErr('explorer patient failed:', err); res.status(500).json({ success: false, error: 'The patient record could not be read.' }); }
   });
   // Row F2c3: the same record as the route above, for one case key, for server-side callers (the LLM preview). Reads through the same read-only pool.
@@ -223,11 +235,11 @@ function register(app, { pool } = {}) {
     const found = (await db().query(suffixes.map(x => `SELECT '${x}'::text AS batch, gender, CASE WHEN birth_date IS NULL THEN NULL ELSE date_part('year', age(CURRENT_DATE, birth_date))::int END AS age FROM "fhir_patient_${x}" WHERE patient_id = $1`).join(' UNION ALL ') + ' ORDER BY batch', [c.patientId])).rows;
     if (found.length !== 1) return null;
     const d = (await db().query(detailSql(found[0].batch), [c.patientId])).rows[0] || {};
-    return shapeDetail(d, { scope: c.scope, id: c.patientId, batch: found[0].batch, gender: found[0].gender, age: found[0].age });
+    return shapeDetail(d, { scope: c.scope, id: c.patientId, batch: found[0].batch, gender: found[0].gender, age: found[0].age, labRanges: await ranges() });
   };
 }
 
-module.exports = { MAX_LIMIT, DEFAULT_LIMIT, MAX_ROWS, DOMAINS, parsePatientQuery, detailSql, shapeDetail, labFlag, parseListQuery, buildListSql, shapeRows, register };
+module.exports = { MAX_LIMIT, DEFAULT_LIMIT, MAX_ROWS, DOMAINS, parsePatientQuery, detailSql, shapeDetail, labFlag, labJudge, parseListQuery, buildListSql, shapeRows, register };
 
 module.exports.selftest = () => {
   const assert = require('assert'), M = module.exports;
@@ -261,12 +273,22 @@ module.exports.selftest = () => {
   assert.deepStrictEqual(M.parsePatientQuery({ id: 'p.1-x', batchId: 'Demo' }), { scope: 'batch:demo', id: 'p.1-x', batch: null });
   for (const q of [{}, { id: 'p1' }, { batchId: 'a' }, { id: 'p1', batchId: 'a', batchGroup: 'b' }, { id: "p1'; DROP--", batchId: 'a' }, { id: 'a/b', batchId: 'a' }, { id: 'x'.repeat(65), batchId: 'a' }, { id: ['p1', 'p2'], batchId: 'a' },
     { id: 'p1', batchId: 'a', batch: 'A"; DROP' }, { id: 'p1', batchId: 'a', batch: 'x'.repeat(31) }, { id: 'p1', batchId: '___' }]) assert.ok(M.parsePatientQuery(q).error, JSON.stringify(q));
-  const dsql = M.detailSql('demo_2'); assert.ok(dsql.includes('"fhir_diagnosis_demo_2"') && dsql.includes('"fhir_allergy_demo_2"') && (dsql.match(/patient_id = \$1/g) || []).length === 7 && !/birth|address|name|telecom/i.test(dsql));
+  const dsql = M.detailSql('demo_2'); assert.ok(dsql.includes('"fhir_diagnosis_demo_2"') && dsql.includes('"fhir_allergy_demo_2"') && (dsql.match(/patient_id = \$1/g) || []).length === 8 && !/birth|address|name|telecom/i.test(dsql.replace(/\(SELECT CASE WHEN pp\.birth_date.*?LIMIT 1\)/g, '')), 'a birth date appears only inside the age expression, never as a selected column'); assert.ok((dsql.match(/AS age_at/g) || []).length === 1 && /age\(effective_date::date, pp\.birth_date::date\)/.test(dsql) && dsql.includes('"fhir_patient_demo_2" pp'));
   assert.ok(!/resource\b|json_content AS/.test(dsql), 'raw FHIR is never selected whole'); assert.ok(/<\[\^>\]\*>/.test(dsql) && (dsql.match(/regexp_replace/g) || []).length === 6, 'every narrative is stripped of tags (3 domains x 2 passes)');
   for (const b of [null, '', 'A', 'x"; DROP', 'x'.repeat(31), 5]) assert.throws(() => M.detailSql(b), /suffix/);
   const f1 = o => M.labFlag(o);
   assert.strictEqual(f1({ value: '9', interp: 'H' }), 'high'); assert.strictEqual(f1({ value: 1, interp: 'LL' }), 'low'); assert.strictEqual(f1({ value: 5, hi: '4' }), 'high'); assert.strictEqual(f1({ value: 5, lo: '6' }), 'low');
   assert.strictEqual(f1({ value: 5, lo: '1', hi: '9' }), 'normal'); assert.strictEqual(f1({ value: 5 }), null, 'no source flag or range: no flag (no invented thresholds)'); assert.strictEqual(f1({ value: 5000 }), null, 'a big number alone is not abnormal'); assert.strictEqual(f1({ value: 0 }), null); assert.strictEqual(f1({ value: 'abc', interp: 'H' }), null);
+  // C9: the shared resolver (reviewer, result range, demo default; unit, sex and age)
+  const cfg = { ranges: [{ code: '718-7', unit: 'g/dL', sex: 'F', ageMin: 18, ageMax: null, low: 12, high: 15.5, label: null, reviewedBy: 'Dr A' }], useDemo: true };
+  let q = M.labJudge({ code: '718-7', value: 11, unit: 'g/dL', age_at: 40 }, cfg, { sex: 'female' }); assert.strictEqual(q.flag, 'low'); assert.strictEqual(q.range.source, 'reviewer'); assert.strictEqual(q.range.appliesTo, 'women 18+');
+  q = M.labJudge({ code: '718-7', value: 11, unit: 'g/dL', age_at: 40 }, cfg, { sex: null }); assert.strictEqual(q.range.source, 'demo default, not clinician reviewed', 'unknown sex: a women-only reviewer range is never guessed'); assert.strictEqual(q.range.appliesTo, 'everyone');
+  q = M.labJudge({ code: '718-7', value: 11, unit: 'g/dL', age_at: 40, interp: 'N' }, cfg, { sex: 'female' }); assert.strictEqual(q.flag, 'normal'); assert.strictEqual(q.range.source, 'source flag', 'the source flag still comes first');
+  q = M.labJudge({ code: '718-7', value: 5, unit: 'mmol/L', age_at: 40 }, cfg, { sex: 'female' }); assert.strictEqual(q.flag, null); assert.strictEqual(q.note, 'unit differs, not judged');
+  q = M.labJudge({ code: '718-7', value: 5, unit: 'mmol/L', lo: '1', hi: '9', ref_unit: 'mmol/L' }, cfg, {}); assert.deepStrictEqual([q.flag, q.range.source], ['normal', 'source range']);
+  q = M.labJudge({ code: 'ZZZ', value: 5, unit: 'x' }, cfg, {}); assert.deepStrictEqual(q, { flag: null, range: null, note: null }); assert.strictEqual(M.labJudge({ code: '718-7', value: 11, unit: 'g/dL' }, { ranges: [], useDemo: false }, {}).flag, null, 'demo defaults off: nothing is judged');
+  const shaped = M.shapeDetail({ labs: [{ code: '718-7', display: 'Hb', value: '11', unit: 'g/dL', date: '2024-01-01', age_at: 40 }] }, { scope: 'batch:d', id: 'p1', batch: 'd', gender: 'female', age: 41, labRanges: cfg }).labs[0];
+  assert.deepStrictEqual([shaped.flag, shaped.range.low, shaped.range.high, shaped.range.source, shaped.flagNote], ['low', 12, 15.5, 'reviewer', null]); assert.ok(!('age_at' in shaped) && !('birth_date' in shaped), 'no age input leaves in the answer');
   const row = { conditions: [{ code: 'C1', display: 'Diabetes', date: '2020-05-01' }, { code: 'C0', display: 'Early', date: '2019-01-01' }], medications: [{ code: 'M1', display: 'Metformin', date: '2020-05-01' }, { code: 'M2', display: 'NoDate', date: null }],
     labs: [{ code: 'L1', display: 'HbA1c', value: '7.1', unit: '%', date: '2020-05-01', interp: 'H' }, { code: 'L2', display: 'Note', value: null, text_value: 'ok', date: null }], procedures: [], encounters: [{ class: 'IMP', type: 'Admission', start: '2021-01-01', end: '2021-01-04' }], allergies: [{ substance: 'Penicillin' }], immunizations: [] };
   const d = M.shapeDetail(row, { scope: 'batch:d', id: 'p1', batch: 'd', gender: 'male', age: '40' });
