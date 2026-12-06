@@ -127,6 +127,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
   <button role="tab" data-tab="output">Output</button>
   <button role="tab" data-tab="compare">Compare</button>
   <button role="tab" data-tab="report">Report</button>
+  <button role="tab" data-tab="ranges">Reference ranges</button>
   <button role="tab" data-tab="audit">Audit log</button>
   <span class="tabsep" aria-hidden="true"></span>
   <button role="tab" data-tab="architecture">Architecture</button>
@@ -3795,6 +3796,83 @@ var uiBusy = (function () {
 })();
 </script>
 <!-- END:report -->
+<!-- BEGIN:ranges -->
+<section class="tab page" id="tab-ranges" role="tabpanel" hidden>
+  <div class="page-head"><h2>Reference ranges</h2><p>Normal ranges used to mark lab results Low or High in outputs, reports and the Explorer. A range belongs to one test code and one unit, and can be limited to a sex and an age band. Ranges you add here come first; then the range stored on the result; then the source flag; then the built-in demo ranges, which are not clinician reviewed.</p></div>
+  <div class="card">
+    <h3>Demo defaults</h3>
+    <p><label><input id="rrDemo" type="checkbox"> Use the built-in demo ranges (not clinician reviewed)</label> <span id="rrDemoMsg" class="muted" role="status"></span></p>
+  </div>
+  <div class="card">
+    <h3>Add a range</h3>
+    <div class="exrow">
+      <label>Test code (LOINC) <input id="rrCode" type="text" maxlength="100" placeholder="for example 718-7" autocomplete="off"></label>
+      <label>Unit <input id="rrUnit" type="text" maxlength="40" placeholder="for example g/dL" autocomplete="off"></label>
+      <label>Applies to <select id="rrSex"><option value="">Any sex</option><option value="F">Women</option><option value="M">Men</option></select></label>
+      <label>Age from (years) <input id="rrAgeMin" type="number" min="0" max="130" step="1"></label>
+      <label>Age to, not included <input id="rrAgeMax" type="number" min="0" max="130" step="1"></label>
+    </div>
+    <div class="exrow">
+      <label>Low <input id="rrLow" type="number" step="any"></label>
+      <label>High <input id="rrHigh" type="number" step="any"></label>
+      <label>Note <input id="rrNote" type="text" maxlength="500" placeholder="optional"></label>
+      <label>Reviewed by <input id="rrBy" type="text" maxlength="60" placeholder="name; blank = not reviewed"></label>
+      <button id="rrAdd" class="btn-primary" type="button">Save range</button>
+    </div>
+    <p id="rrMsg" class="muted" role="status">Give a code, a unit and at least a low or a high. A sex or an age band needs a unit.</p>
+  </div>
+  <div class="card">
+    <p><button id="rrRefresh" type="button">Refresh</button> <span id="rrCount" class="muted" role="status">Open this tab to load the ranges.</span></p>
+    <div class="extable"><table id="rrTable" class="tbl hidden" aria-label="Reference ranges">
+      <thead><tr><th scope="col">Code</th><th scope="col">Test</th><th scope="col">Unit</th><th scope="col">Applies to</th><th scope="col">Low</th><th scope="col">High</th><th scope="col">Source</th></tr></thead>
+      <tbody id="rrBody"></tbody>
+    </table></div>
+  </div>
+</section>
+<script id="refranges-ui">
+  // Reference ranges screen (row C10): GET /api/lab-ranges, POST /api/lab-ranges, POST /api/lab-ranges/settings. Text only (textContent); nothing is kept in the browser.
+(function () {
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = id => document.getElementById(id), body = el('rrBody');
+    if (!body || !el('rrAdd')) return;
+    let token = 0;
+    const val = id => String((el(id) && el(id).value) || '').trim();
+    const num = id => { const v = val(id); return v === '' ? null : Number(v); };
+    const say = (id, t, bad) => { el(id).textContent = t; el(id).className = bad ? 'chip bad' : 'muted'; };
+    const cell = (tr, t, cls) => { const td = document.createElement('td'); td.textContent = t === null || t === undefined ? '' : String(t); if (cls) td.className = cls; tr.appendChild(td); return td; };
+    const who = r => r.appliesTo || 'everyone';
+    function render(j) {
+      while (body.firstChild) body.removeChild(body.firstChild);
+      const mine = Array.isArray(j.ranges) ? j.ranges : [], demo = j.useDemo !== false && Array.isArray(j.demo) ? j.demo : [];
+      for (const r of mine) { const tr = document.createElement('tr'); cell(tr, r.code); cell(tr, r.label || ''); cell(tr, r.unit); cell(tr, who(r)); cell(tr, r.low); cell(tr, r.high);
+        cell(tr, r.reviewedBy ? 'reviewer: ' + r.reviewedBy : 'reviewer (name not recorded)'); body.appendChild(tr); }
+      for (const r of demo) { const tr = document.createElement('tr'); cell(tr, r.code); cell(tr, r.name || ''); cell(tr, r.unit); cell(tr, who(r)); cell(tr, r.low); cell(tr, r.high); cell(tr, 'demo default, not clinician reviewed', 'muted'); body.appendChild(tr); }
+      el('rrTable').classList.toggle('hidden', mine.length + demo.length === 0);
+      el('rrDemo').checked = j.useDemo !== false;
+      say('rrCount', `${mine.length} reviewer range${mine.length === 1 ? '' : 's'}; ${demo.length} demo default${demo.length === 1 ? '' : 's'} shown.`);
+    }
+    async function load() {
+      const t = ++token; say('rrCount', 'Loading...');
+      try { const j = await api('/api/lab-ranges'); if (t === token) render(j); } catch (e) { if (t === token) say('rrCount', e.message, true); }
+    }
+    async function add() {
+      const b = el('rrAdd'); b.disabled = true; say('rrMsg', 'Saving...');
+      const body = { code: val('rrCode'), unit: val('rrUnit') || null, sex: val('rrSex') || null, ageMin: num('rrAgeMin'), ageMax: num('rrAgeMax'), low: num('rrLow'), high: num('rrHigh'), note: val('rrNote') || null, reviewedBy: val('rrBy') || null };
+      try { await api('/api/lab-ranges', { method: 'POST', body }); say('rrMsg', 'Saved.'); for (const id of ['rrCode', 'rrUnit', 'rrAgeMin', 'rrAgeMax', 'rrLow', 'rrHigh', 'rrNote']) el(id).value = ''; el('rrSex').value = ''; await load(); }
+      catch (e) { say('rrMsg', e.message, true); }
+      b.disabled = false;
+    }
+    async function setDemo() {
+      const on = el('rrDemo').checked; say('rrDemoMsg', 'Saving...');
+      try { await api('/api/lab-ranges/settings', { method: 'POST', body: { useDemo: on } }); say('rrDemoMsg', on ? 'Demo ranges are on.' : 'Demo ranges are off.'); await load(); }
+      catch (e) { el('rrDemo').checked = !on; say('rrDemoMsg', e.message, true); }
+    }
+    el('rrAdd').addEventListener('click', add); el('rrRefresh').addEventListener('click', load); el('rrDemo').addEventListener('change', setDemo);
+    const tab = document.querySelector('#tabBar [data-tab="ranges"]'); if (tab) tab.addEventListener('click', load);
+  });
+})();
+</script>
+<!-- END:ranges -->
 <!-- BEGIN:audit -->
 <section class="tab page" id="tab-audit" role="tabpanel" hidden>
   <div class="page-head"><h2>Audit log</h2><p>Who did what and when, newest first. For administrators.</p></div>

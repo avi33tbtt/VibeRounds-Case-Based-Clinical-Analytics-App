@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const S = require('../server');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-const TABS = ['connect', 'import', 'explorer', 'workspace', 'output', 'compare', 'report', 'audit', 'architecture', 'capabilities', 'about'];
+const TABS = ['connect', 'import', 'explorer', 'workspace', 'output', 'compare', 'report', 'ranges', 'audit', 'architecture', 'capabilities', 'about'];
 const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(x => x.includes('async function api'));
 
 test('every tab has a button and one section wrapped in BEGIN/END markers, in the same order', () => {
