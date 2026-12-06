@@ -4,7 +4,7 @@
 --
 -- What this role can do: read the FHIR tables and the cohort / concept tables, and create TEMP tables (the cohort
 -- knowledge graph needs them; they live only for that session). What it cannot do: INSERT / UPDATE / DELETE / TRUNCATE /
--- DROP / ALTER anything permanent, and read users, sessions, audit_log, app_settings, llm_consent or case_sets (password hashes, API keys, consent records, patient ids).
+-- DROP / ALTER anything permanent, and read users, sessions, audit_log, app_settings, llm_consent, case_sets or saved_outputs (password hashes, API keys, consent records, patient ids).
 
 \set ro_password 'CHANGE_ME_long_random_password'
 \set owner_role  'CHANGE_ME_the_role_the_app_imports_with'
@@ -39,7 +39,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"owner_role" IN SCHEMA public GRANT SELECT ON
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets'] LOOP
+  FOREACH t IN ARRAY ARRAY['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets', 'saved_outputs'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN EXECUTE format('REVOKE ALL ON public.%I FROM vibe_readonly', t); END IF;
   END LOOP;
 END $$;

@@ -134,6 +134,23 @@ CREATE TABLE IF NOT EXISTS case_sets (
   created_at TIMESTAMP DEFAULT NOW(),
   updated_at TIMESTAMP DEFAULT NOW()
 );
+-- TASKS.md F1: saved outputs. One Result from the Output tab (with its AI notes), per user. Can hold patient-level data: not readable by the read-only role.
+CREATE TABLE IF NOT EXISTS saved_outputs (
+  id SERIAL PRIMARY KEY,
+  owner_id INTEGER,
+  name VARCHAR(255) NOT NULL,
+  run_id VARCHAR(100) NOT NULL,
+  provider VARCHAR(64) NOT NULL,
+  mode VARCHAR(2) NOT NULL,
+  case_count INTEGER NOT NULL,
+  section_count INTEGER NOT NULL,
+  has_insights BOOLEAN NOT NULL DEFAULT FALSE,
+  size_bytes INTEGER NOT NULL,
+  body JSONB NOT NULL,
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_saved_outputs_owner ON saved_outputs(owner_id, updated_at DESC);
 -- User-saved or AI-drafted templates. A reviewed template must say who reviewed it and when (CD-8).
 CREATE TABLE IF NOT EXISTS case_templates (
   id SERIAL PRIMARY KEY,
@@ -252,7 +269,7 @@ function mapResource(resource, resourceId, jsonContent, batchId) {
 // Everything that runs generated or user-written SQL (case analytics, the LLM query tier) must use this pool, never the owner pool.
 // DATABASE_READONLY_URL names a SELECT-only role (see db-readonly.sql). With REQUIRE_READONLY=true the server refuses to start
 // without one (fails closed); without it the owner pool is used and a warning is logged.
-const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets'];
+const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets', 'saved_outputs'];
 const LOCK_READONLY_SQL = `
 DO $$
 DECLARE t text;
@@ -591,6 +608,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Saved case sets (row C4a): case_sets through the main pool (the read-only role cannot read it), patient lookups through the read-only pool
   require('./cases').register(app, { pool });
+
+  // Saved outputs (TASKS.md F1): save, list, open, rename, delete one Result per row; owner-private, main pool (the read-only role cannot read saved_outputs); audited by the rules in security.js
+  require('./saved-outputs').register(app, { pool });
 
   // Case analytics (rows D1c1, D1c2): catalog and run routes; the engine reads through the read-only pool; audited as case.run by the rule in security.js
   require('./case-analytics').register(app, { pool });

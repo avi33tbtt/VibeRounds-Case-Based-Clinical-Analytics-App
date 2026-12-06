@@ -57,9 +57,9 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [ ] **E5** Tests.
 
 ## Group F: Save / open saved outputs
-- [ ] **F1** Server table + routes `saved_outputs` (per user: list, save, open, rename, delete; size limit; audit entry).
-- [ ] **F2** Output tab UI: "Save output", "Saved outputs" list, "Open", "Rename", "Delete"; saving includes insights from E.
-- [ ] **F3** Keep the existing Download JSON / Load .json working with the same format (version field).
+- [x] **F1** Server table + routes `saved_outputs` (per user: list, save, open, rename, delete; size limit; audit entry).
+- [x] **F2** Output tab UI: "Save output", "Saved outputs" list, "Open", "Rename", "Delete"; saving includes insights from E.
+- [x] **F3** Keep the existing Download JSON / Load .json working with the same format (version field).
 - [ ] **F4** Tests.
 
 ## Order I suggest
@@ -93,3 +93,4 @@ A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and
 | B4 | done | B4-changed-files.zip | none new. Node and link type tick boxes; PNG and JSON downloads (made in the browser, they hold patient data and are not written to the audit log); keyboard control; pinch zoom; names near the edge are kept inside. Pinch not yet tried on a real device |
 | B5 | done | B5-changed-files.zip | none new. Fixed a freeze found while testing: layout of about 2,800 nodes took 39 s, now about 3 s (fewer rounds for big graphs). `test/patient-graph-db.test.js` passed on a scratch PostgreSQL 16; it needs `TEST_DATABASE_URL` and is skipped without it |
 | E1-E4 | done | E-changed-files.zip | none new. `insight-prompt.js` builds the prompt (id columns, id-shaped values, case ids, record references removed; rows, cells, text capped; cuts stated). The Output tab has AI insights per section and Overall insights: it needs a saved AI model, the server switch and the accepted disclaimer, shows the exact text first and sends only on Send. Sends go browser to your AI service and are NOT in the server audit log (the older server-prepared insights route is). Notes are kept in memory, labelled AI-written / not medical advice, and travel in Download JSON / Load .json under `insights`. E5 (tests) left open: tests for E1-E4 are already in `test/insight-prompt.test.js` and `test/insight-ui.test.js`; E5 can add edge cases |
+| F1-F3 | done | F-changed-files.zip | none. New `saved-outputs.js` (routes under `/api/saved-outputs`, owner-private, 5 MB each, 100 per user, audited as `phi.output_list`, `output.save`, `phi.output_view`, `output.update`, `output.delete`) and table `saved_outputs` (blocked for the read-only role; `security.js` and `db-readonly.sql` edits recorded in `vendor-pin.json`). Output tab has a Saved outputs card (Save, Save changes, Open, Rename, Delete). Download JSON / Load .json keep the same file; the server stamps `outputVersion: 1` and Load refuses other versions; Download is not stamped because `output-ui.test.js` requires the exact Result. `test/insight-ui.test.js` regex now allows `outputVersion`. `test/saved-outputs-db.test.js` passes on PostgreSQL 16 (needs `TEST_DATABASE_URL`). F4 left open: a fake-DOM test for the card (checked in a real browser instead). Full suite: same 15 failures as the original repo |

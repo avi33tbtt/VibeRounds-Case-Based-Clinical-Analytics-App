@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "fa550459db9a64a802c18b4c8954af3d553ceea9b00286e9318ab2033b044105",
-      "localEdit": "A6: removed the server AI settings permission and audit rules (the key now lives in the browser)"
+      "local": "e556d515cb6ca771cbb0a60192d1d9418a22dffbb9e3849c76b52ece4709d284",
+      "localEdit": "A6: removed the server AI settings permission and audit rules (the key now lives in the browser); F1: audit rules for /api/saved-outputs"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
@@ -24,8 +24,8 @@
     },
     "db-readonly.sql": {
       "upstream": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4",
-      "local": "f3168bc23a87aceb244b9a2a0b1ed3ce2239ee15159c66513cea625df7da2d1d",
-      "localEdit": "B2c: revoke llm_consent and case_sets from the read-only role; D05: import_sources is granted SELECT to the read-only role"
+      "local": "9d16ef46bd7906b4c8ea6fb555d054e2b2df59ca4853b3031308bf0b700c9377",
+      "localEdit": "B2c: revoke llm_consent and case_sets from the read-only role; D05: import_sources is granted SELECT to the read-only role; F1: revoke saved_outputs from the read-only role"
     }
   }
 }

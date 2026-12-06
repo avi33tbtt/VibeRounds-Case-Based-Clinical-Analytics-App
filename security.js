@@ -709,6 +709,12 @@ const RULES = [
   ['DELETE', /^\/api\/cases\/([^/]+)$/, 'case.delete', 'case'],
   ['GET',    /^\/api\/cases\/([^/]+)$/, 'phi.case_view', 'phi', { query: true }],
   ['GET',    /^\/api\/cases\/([^/]+)\/readiness$/, 'case.readiness', 'access', { throttle: 30000 }],
+  // TASKS.md F1: saved outputs hold a Result (patient-level data possible). The list and the read are PHI reads; the content is never recorded.
+  ['GET',    /^\/api\/saved-outputs$/, 'phi.output_list', 'phi', { query: true }],
+  ['POST',   /^\/api\/saved-outputs$/, 'output.save', 'case'],
+  ['PUT',    /^\/api\/saved-outputs\/([^/]+)$/, 'output.update', 'case'],
+  ['DELETE', /^\/api\/saved-outputs\/([^/]+)$/, 'output.delete', 'case'],
+  ['GET',    /^\/api\/saved-outputs\/([^/]+)$/, 'phi.output_view', 'phi', { query: true }],
   ['POST',   /^\/api\/case-drill$/, 'phi.view', 'phi', { capture: 'drill' }],   // IR6a2: source records of a basket; the audit keeps counts only, never ref ids or case keys
   ['POST',   /^\/api\/case-analytics\/run$/, 'case.run', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/case-analytics\/compare$/, 'case.compare', 'analytics', { capture: 'caserun' }],
@@ -1012,7 +1018,7 @@ module.exports.selftest = () => {
     assert.strictEqual(classify('POST', '/api/enrichment/propose').action, 'ai.request');
     assert.ok(classify('POST', '/api/enrichment/candidates').ignore);
     assert.strictEqual(classify('GET', '/api/hello'), null);
-    assert.strictEqual(classify('GET', '/api/cases').action, 'phi.case_list'); assert.strictEqual(classify('PUT', '/api/cases/7').target, '7');
+    assert.strictEqual(classify('GET', '/api/cases').action, 'phi.case_list'); assert.strictEqual(classify('PUT', '/api/cases/7').target, '7'); assert.strictEqual(classify('GET', '/api/saved-outputs').action, 'phi.output_list'); assert.strictEqual(classify('DELETE', '/api/saved-outputs/4').target, '4');
     assert.strictEqual(classify('POST', '/api/case-analytics/run').action, 'case.run'); assert.strictEqual(classify('GET', '/api/case-analytics/catalog').action, 'data.view'); assert.ok(classify('POST', '/api/llm/case/ask').ignore);
     assert.deepStrictEqual(['POST /api/patterns', 'PUT /api/patterns/p_one', 'POST /api/patterns/p_one/status', 'POST /api/patterns/p_one/certainty', 'POST /api/patterns/p_one/run', 'POST /api/patterns/seed']
       .map(x => { const [m, p] = x.split(' '); const c = classify(m, p); return c.action + ':' + c.category + ':' + c.target; }),

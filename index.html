@@ -2789,6 +2789,18 @@ var uiBusy = (function () {
   </div>
   <p class="muted">An output file can hold patient-level data. Store and share it only as your data-use rules allow. A loaded file is shown as written; it is not re-run or re-checked against the database.</p>
   </div>
+  <div id="savOutCard" class="card sets-card" role="region" aria-labelledby="savOutTitle">
+  <h3 id="savOutTitle" class="sets-title">Saved outputs <span id="savOutCount" class="chip sets-count" aria-label="0 saved outputs">0</span></h3>
+  <div class="exrow">
+    <label>Name <input id="savOutName" type="text" maxlength="255" autocomplete="off" placeholder="Name this output"></label>
+    <button id="savOutSave" class="btn-primary" type="button" disabled>Save output</button>
+    <button id="savOutUpdate" type="button" class="hidden">Save changes to the open output</button>
+  </div>
+  <p id="savOutMsg" class="muted" role="status" aria-live="polite"></p>
+  <p id="savOutEmpty" class="muted">No saved outputs yet. Run an analytic, give the output a name and choose Save output.</p>
+  <ul id="savOutList" class="pklist" aria-label="Saved outputs"></ul>
+  <p class="muted">Saved outputs are kept on this server for your account only, with any AI notes. A saved output can hold patient-level data. Store and share it only as your data-use rules allow. An opened saved output is shown as saved; it is not re-run or re-checked against the database.</p>
+  </div>
   <div id="outHead" class="card hidden">
     <span id="outMeta" class="muted"></span> <span id="outEgress" class="chip" title="Whether any case data left this server for this result"></span>
     <label class="muted">View <select id="outView" aria-label="Show tables, charts or both"><option value="both">Both</option><option value="tables">Tables</option><option value="charts">Charts</option></select></label>
@@ -3006,13 +3018,13 @@ var uiBusy = (function () {
     }
     $('outMsg').classList.add('hidden'); $('outHead').classList.remove('hidden');
     const sc = result.scope || {};
-    $('outMeta').textContent = `${result.provider || '?'} \u00b7 mode ${String(result.mode || '?').toUpperCase()} \u00b7 ${(sc.cases || []).length} case(s)${sc.asOf ? ' \u00b7 as of ' + sc.asOf : ''}${source === 'file' ? ' \u00b7 loaded from a file' : ''}`;
-    setBadge($('outEgress'), egressText(result.egress) + (source === 'file' ? ' (as stated in the file)' : ''), result.egress && result.egress.sent === true ? 'bad' : 'ok');
+    $('outMeta').textContent = `${result.provider || '?'} \u00b7 mode ${String(result.mode || '?').toUpperCase()} \u00b7 ${(sc.cases || []).length} case(s)${sc.asOf ? ' \u00b7 as of ' + sc.asOf : ''}${source === 'file' ? ' \u00b7 loaded from a file' : source === 'saved' ? ' \u00b7 opened from your saved outputs' : ''}`;
+    setBadge($('outEgress'), egressText(result.egress) + (source === 'file' ? ' (as stated in the file)' : source === 'saved' ? ' (as stated in the saved output)' : ''), result.egress && result.egress.sent === true ? 'bad' : 'ok');
     const notes = Array.isArray(result.notes) ? result.notes : [];
     for (const n of notes) $('outNotes').appendChild(el('div', n));
     $('outNotes').classList.toggle('hidden', notes.length === 0); noteFold(notes.length);
     if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('drill-close'));
-    opening = source === 'file' ? null : result;
+    opening = source === 'file' || source === 'saved' ? null : result;
     for (const s of result.sections) {
       const box = el('div', undefined, 'outsec'), head = el('div', undefined, 'outhead'), btn = el('button', 'Hide');
       const name = el('strong', s.title); name.setAttribute('role', 'heading'); name.setAttribute('aria-level', '3');
@@ -3034,6 +3046,7 @@ var uiBusy = (function () {
   window.checkOutputFile = function (r) {
     const e = [];
     if (!isObj(r)) return ['The file is not a result object.'];
+    if (r.outputVersion !== undefined && r.outputVersion !== 1) return ['outputVersion ' + String(r.outputVersion).slice(0, 20) + ' is not supported (this page reads version 1; a file without outputVersion is version 1)'];   // TASKS.md F3
     if (!isTxt(r.provider, 64)) e.push('provider is missing'); if (!isTxt(r.runId, 100)) e.push('runId is missing');
     if (!MODES_OK.includes(r.mode)) e.push('mode is not V1 to V5');
     if (!isObj(r.scope) || !Array.isArray(r.scope.cases) || !r.scope.cases.length || r.scope.cases.some(c => !isTxt(c, 64))) e.push('scope.cases is missing');
@@ -3055,13 +3068,26 @@ var uiBusy = (function () {
       if (g.sent !== (g.bytes > 0 || g.categories.length > 0) || (g.sent && (g.bytes === 0 || g.categories.length === 0))) e.push('egress.sent does not match its bytes and categories'); }
     return e;
   };
+  // TASKS.md F2/F3: the one file format. outputFileObject() is what Download JSON writes and what Save output sends: the Result exactly as it is, plus the AI notes when there are any.
+  // The server stamps outputVersion 1 on what it stores; a file with no outputVersion is version 1. Download stays exactly as before, so older files and newer files load alike.
+  window.outputFileObject = function () {
+    const r = S.result; if (!r) return null;
+    const insights = typeof window.outputInsights === 'function' ? window.outputInsights() : null;   // AI notes travel with the output (TASKS.md E4)
+    return insights ? Object.assign({}, r, { insights }) : r;
+  };
   window.downloadOutput = function () {
     const r = S.result; if (!r) return false;
     const name = 'case-output-' + String(r.runId).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) + '.json';
-    const insights = typeof window.outputInsights === 'function' ? window.outputInsights() : null;   // AI notes travel with the output (TASKS.md E4)
-    const url = URL.createObjectURL(new Blob([JSON.stringify(insights ? Object.assign({}, r, { insights }) : r, null, 2)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify(window.outputFileObject(), null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
     return name;
+  };
+  // Check a file object (from a .json file or from a saved output), then show it. Returns { ok, errors }. source: 'file' or 'saved'.
+  window.openOutputFile = function (r, source) {
+    const errs = window.checkOutputFile(r); if (errs.length) return { ok: false, errors: errs };
+    const { insights, outputVersion, ...plain } = r;   // S.result stays exactly the Result; the AI notes and the version stamp are kept apart
+    S.result = plain; if (typeof window.restoreInsights === 'function') window.restoreInsights(insights, plain.runId);
+    window.showOutput(plain, source || 'file'); return { ok: true, errors: [] };
   };
   async function loadFile(file) {
     const msg = $('outFileMsg'); msg.textContent = ''; msg.className = 'muted';
@@ -3069,11 +3095,9 @@ var uiBusy = (function () {
     if (!file) return;
     if (file.size > MAXFILE) { refuse('That file is over 5 MB; not loaded.'); return; }
     let r; try { r = JSON.parse(await file.text()); } catch (e) { refuse('That file is not valid JSON; not loaded.'); return; }
-    const errs = window.checkOutputFile(r);
-    if (errs.length) { refuse('Not a case output file: ' + errs.slice(0, 3).join('; ') + (errs.length > 3 ? ` (and ${errs.length - 3} more)` : '') + '.'); return; }
-    const { insights, ...plain } = r;   // S.result stays exactly the Result; the AI notes are kept apart
-    S.result = plain; if (typeof window.restoreInsights === 'function') window.restoreInsights(insights, plain.runId);
-    window.showOutput(plain, 'file'); msg.textContent = 'Loaded ' + String(file.name || 'file') + '.';
+    const o = window.openOutputFile(r, 'file');
+    if (!o.ok) { const errs = o.errors; refuse('Not a case output file: ' + errs.slice(0, 3).join('; ') + (errs.length > 3 ? ` (and ${errs.length - 3} more)` : '') + '.'); return; }
+    msg.textContent = 'Loaded ' + String(file.name || 'file') + '.';
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('outDownload').addEventListener('click', () => window.downloadOutput());
@@ -3193,6 +3217,109 @@ var uiBusy = (function () {
   }
   document.addEventListener('output-drawn', draw);
   document.addEventListener('DOMContentLoaded', () => { const all = $('outInsAll'); if (all) all.addEventListener('click', () => ask({ id: null }, $('outInsTop'))); });
+})();
+</script>
+<script>
+// SAVED-OUTPUTS-UI (TASKS.md F2): save the output on the Output tab to the server, list, open, rename, delete. What is saved is exactly what Download JSON writes
+// (window.outputFileObject, so the AI notes from group E go with it). Opening uses the same checker and the same display as Load .json (window.openOutputFile).
+// Everything from the server is shown with textContent. Delete asks for a second click; the focus starts on the safe choice.
+(function () {
+  const $id = id => document.getElementById(id);
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const st = { list: [], rename: null, confirm: null, cur: null, auto: '', busy: false, token: 0 };
+  const say = (t, bad) => { const m = $id('savOutMsg'); if (!m) return; m.textContent = t || ''; m.className = bad ? 'chip bad' : 'muted'; };
+  const kb = n => (n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+  const btn = (text, label, fn) => { const b = el('button', text); b.type = 'button'; b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
+  const focusIn = (id, text) => { const li = $id('savOutList') && [...$id('savOutList').children].find(x => x.dataset.id === String(id)); const b = li && [...li.querySelectorAll('button')].find(x => x.textContent === text); if (b) b.focus(); };
+  const defaultName = r => `${r.provider || 'output'} ${String(r.mode || '').toUpperCase()} ${new Date().toISOString().slice(0, 10)}`;
+
+  function sync() {   // Save is possible only with a result on screen; the name box gets a default until the person types their own
+    const save = $id('savOutSave'), name = $id('savOutName'), upd = $id('savOutUpdate'); if (!save || !name) return;
+    const r = typeof S !== 'undefined' ? S.result : null;
+    save.disabled = !r || st.busy;
+    if (!r) st.cur = null;
+    if (st.cur && r && r.runId !== st.cur.runId) { if (name.value === st.cur.name) st.auto = name.value; st.cur = null; }   // another result is on screen now: the open saved output no longer matches it
+    if (r && (name.value === '' || name.value === st.auto)) { st.auto = defaultName(r); name.value = st.auto; }
+    upd.classList.toggle('hidden', !st.cur); if (st.cur) upd.textContent = 'Save changes to "' + st.cur.name + '"'; upd.disabled = st.busy;
+  }
+
+  function render() {
+    const list = $id('savOutList'); if (!list) return; wipe(list);
+    const n = st.list.length, cnt = $id('savOutCount');
+    cnt.textContent = String(n); cnt.setAttribute('aria-label', n === 1 ? '1 saved output' : n + ' saved outputs');
+    $id('savOutCard').classList.toggle('has-sets', n > 0); $id('savOutEmpty').hidden = n > 0;
+    for (const o of st.list) {
+      const li = el('li'); li.dataset.id = String(o.id);
+      if (st.rename === o.id) {
+        const inp = el('input'); inp.value = o.name; inp.maxLength = 255; inp.setAttribute('aria-label', 'New name for ' + o.name);
+        const stop = () => { st.rename = null; render(); focusIn(o.id, 'Rename'); };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); rename(o, inp.value); } if (e.key === 'Escape') stop(); });
+        li.appendChild(inp); li.appendChild(btn('Save name', 'Save the new name', () => rename(o, inp.value))); li.appendChild(btn('Cancel', 'Cancel renaming', stop));
+      } else {
+        li.appendChild(el('span', o.name, 'pkname'));
+        li.appendChild(el('span', `${String(o.mode).toUpperCase()} · ${o.caseCount} case${o.caseCount === 1 ? '' : 's'} · ${o.sectionCount} section${o.sectionCount === 1 ? '' : 's'}${o.hasInsights ? ' · AI notes' : ''} · ${kb(o.bytes)} · ${(o.updatedAt || '').slice(0, 10)}`, 'pkn'));
+        li.appendChild(btn('Open', 'Open ' + o.name, () => open(o)));
+        li.appendChild(btn('Rename', 'Rename ' + o.name, () => { st.rename = o.id; st.confirm = null; render(); const i = $id('savOutList').querySelector('li[data-id="' + o.id + '"] input'); if (i) { i.focus(); i.select(); } }));
+        if (st.confirm === o.id) { li.appendChild(btn('Confirm delete', 'Confirm deleting ' + o.name, () => remove(o))); li.appendChild(btn('Cancel', 'Cancel deleting', () => { st.confirm = null; render(); focusIn(o.id, 'Delete'); })); }
+        else li.appendChild(btn('Delete', 'Delete ' + o.name, () => { st.confirm = o.id; render(); focusIn(o.id, 'Cancel'); }));   // focus starts on the safe choice
+      }
+      list.appendChild(li);
+    }
+    sync();
+  }
+
+  async function refresh() {
+    try { const d = await api('/api/saved-outputs'); st.list = d.outputs || []; render(); } catch (e) { say(e.message, true); }
+  }
+  async function save() {
+    const r = S.result, name = $id('savOutName').value.trim();
+    if (!r) return say('There is no output to save. Run an analytic first.', true);
+    if (!name) return say('Give the output a name.', true);
+    st.busy = true; sync();
+    try {
+      const d = await api('/api/saved-outputs', { method: 'POST', body: { name, output: window.outputFileObject() } });
+      st.cur = { id: d.saved.id, name: d.saved.name, runId: r.runId }; say(`Saved "${d.saved.name}"${d.saved.hasInsights ? ' with its AI notes' : ''}.`); await refresh();
+    } catch (e) { say(e.message, true); }
+    st.busy = false; sync();
+  }
+  async function update() {
+    const r = S.result; if (!st.cur || !r) return;
+    st.busy = true; sync();
+    try {
+      const d = await api('/api/saved-outputs/' + st.cur.id, { method: 'PUT', body: { output: window.outputFileObject() } });
+      say(`Updated "${d.saved.name}"${d.saved.hasInsights ? ' with its AI notes' : ''}.`); await refresh();
+    } catch (e) { if (e.status === 404) st.cur = null; say(e.message, true); await refresh(); }
+    st.busy = false; sync();
+  }
+  async function open(o) {
+    const t = ++st.token;
+    try {
+      const d = await api('/api/saved-outputs/' + o.id); if (t !== st.token) return;
+      const res = window.openOutputFile(d.output, 'saved');
+      if (!res.ok) { say('"' + o.name + '" could not be opened: ' + res.errors.slice(0, 3).join('; ') + '.', true); return; }
+      st.cur = { id: o.id, name: o.name, runId: S.result.runId }; st.auto = ''; $id('savOutName').value = o.name;
+      say(`Opened "${o.name}".`); sync();
+    } catch (e) { if (t === st.token) say(e.message, true); }
+  }
+  async function rename(o, value) {
+    const name = String(value).trim(); if (!name) return say('Give the output a name.', true);
+    try { await api('/api/saved-outputs/' + o.id, { method: 'PUT', body: { name } }); if (st.cur && st.cur.id === o.id) st.cur.name = name; st.rename = null; say(`Renamed to "${name}".`); await refresh(); focusIn(o.id, 'Rename'); }
+    catch (e) { say(e.message, true); }
+  }
+  async function remove(o) {
+    try { await api('/api/saved-outputs/' + o.id, { method: 'DELETE' }); if (st.cur && st.cur.id === o.id) st.cur = null; st.confirm = null; say(`Deleted "${o.name}". The output on screen was not changed.`); await refresh(); const n = $id('savOutName'); if (n) n.focus(); }
+    catch (e) { say(e.message, true); }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!$id('savOutCard')) return;
+    $id('savOutSave').addEventListener('click', save); $id('savOutUpdate').addEventListener('click', update);
+    $id('savOutName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!$id('savOutSave').disabled) save(); } });
+    document.addEventListener('output-drawn', sync); document.addEventListener('result-ready', () => setTimeout(sync, 0));
+    const tab = document.querySelector('#tabBar [data-tab="output"]'); if (tab) tab.addEventListener('click', refresh);
+    sync(); refresh();
+  });
 })();
 </script>
 <!-- PANEL:drill -->

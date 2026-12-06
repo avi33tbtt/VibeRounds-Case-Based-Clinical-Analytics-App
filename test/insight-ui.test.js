@@ -82,6 +82,6 @@ test('insights belong to one run: a new result clears them; a loaded file restor
 });
 
 test('download adds the notes, load takes them out of the Result again', () => {
-  assert.match(index, /Object\.assign\(\{\}, r, \{ insights \}\)/); assert.match(index, /const \{ insights, \.\.\.plain \} = r;/);
+  assert.match(index, /Object\.assign\(\{\}, r, \{ insights \}\)/); assert.match(index, /const \{ insights, (?:outputVersion, )?\.\.\.plain \} = r;/);
   assert.doesNotMatch(script, /innerHTML|localStorage|sessionStorage|eval\(/);
 });
