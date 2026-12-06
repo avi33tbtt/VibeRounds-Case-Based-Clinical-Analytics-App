@@ -1,3 +1,6 @@
 U3.3c2
 new: test/first-run-cases.test.js
 changed: modules/50-cases.js
+C12 reference ranges (C1 to C11)
+new: lab-ranges.js, range-routes.js, test/lab-ranges-c12.test.js, test/refranges-ui.test.js, test/case-lab-ranges-c6c7.test.js, test/report-ranges-c8.test.js
+changed: server.js, security.js, case-scope.js, case-catalog.js, case-analytics.js, case-dm-htn.js, report.js, report-charts.js, explorer.js, patient-graph.js, llm-query.js, index.html, DECISIONS.md, README.md

@@ -11,7 +11,7 @@ Takes FHIR data, lets you choose one case (or a few) in the Patient Data Explore
 Phases A to H are built; phase I (hardening and docs) is in progress. The plan, decisions and progress tracker are in:
 
 - [`CASE_APP_PLAN_AND_TRACKER.md`](CASE_APP_PLAN_AND_TRACKER.md): protocol, task rows, progress log
-- [`DECISIONS.md`](DECISIONS.md): accepted decisions CD-1 to CD-11
+- [`DECISIONS.md`](DECISIONS.md): accepted decisions CD-1 to CD-13
 - [`docs/PLAN_REFERENCE.md`](docs/PLAN_REFERENCE.md): architecture, API and LLM policy
 - [`docs/SECURITY-REVIEW.md`](docs/SECURITY-REVIEW.md): what can leave the server, threats, non-guarantees
 
@@ -32,6 +32,10 @@ In `.env` set `DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 12 chara
 Read-only role: edit the three values at the top of `db-readonly.sql`, run it once with `psql` as the database owner, then set `DATABASE_READONLY_URL`. Keep `REQUIRE_READONLY=true`. If you have no such role on a local machine with synthetic data, set `REQUIRE_READONLY=false` and leave `DATABASE_READONLY_URL` empty.
 
 AI features stay off unless `LLM_CASE_DATA_ENABLED=true`; each person also accepts the disclaimer and sets an AI endpoint, key and model in the Connect tab. Those are saved in that browser only and the model call runs from the browser: the server holds no key and calls no model, it only prepares, previews, checks and audits.
+
+## Reference ranges
+
+Lab results are marked Low, Normal or High only against a range with the same test code and unit. Order: a range saved in the **Reference ranges** tab; the range stored on the result; the source flag; a built-in demo range. Ranges can be limited to a sex and an age band; the most specific one that fits the patient wins, and an unknown sex or age falls back to a general range. A result with no usable range, or in a different unit, is "not judged" and says why. Demo ranges are on by default, labelled "demo default, not clinician reviewed", and can be switched off in the tab. Decisions: CD-12 and CD-13 in `DECISIONS.md`. Code: `lab-ranges.js` (rules and seed list), `range-routes.js` (`/api/lab-ranges`, `/api/lab-units`), table `lab_ranges`.
 
 ## Test
 
