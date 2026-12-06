@@ -99,6 +99,7 @@ function findOrphans(basket, existingIds) {
 //   Row D3c1: the same option also adds code, code_system and recorded_date to al (see TEXT_COLS).
 //   Row D5b3: and display and note to pr (procedure name, narrative; the code stays in code).
 //   Row D5a4: and display and note to en (visit type text, narrative; the class code stays in encounter_type).
+//   Row C3: and ref_low, ref_high, ref_unit to ob (the reference range the SOURCE stored on the result, referenceRange[0]: numbers only when the stored text is a plain number, else null; nothing computed or guessed).
 //   Row D4a3: and display, note and abnormal_flag to ob (display as dx; note as dx and rx; abnormal_flag is the first interpretation code the SOURCE stored, nothing computed).
 //   Row D1d2: opt-in `{ text: true }` adds three DERIVED text columns to dx and rx (and, from D3c1, al): display (name, 200 characters), status (source status code,
 //   50) and note (narrative with tags stripped, 400 characters; the same limits as the Explorer drawer). json_content itself is still never a
@@ -120,6 +121,8 @@ const VIEW_DEFS = {
 };
 const VIEW_ALIASES = Object.keys(VIEW_DEFS);
 const NOTE_EXPR = "left(regexp_replace(regexp_replace(COALESCE(json_content->'text'->>'div', ''), '<[^>]*>', ' ', 'g'), '\\s+', ' ', 'g'), 400)";
+// Row C3: a stored range limit becomes a number only when the text is a plain number (digits, optional sign and decimals, at most 12 + 6 digits), so one odd value never fails a whole query on a cast.
+const REF_NUM = x => `CASE WHEN btrim(${x}) ~ '^-?[0-9]{1,12}([.][0-9]{1,6})?$' THEN btrim(${x})::numeric END`;
 const TEXT_COLS = {   // alias -> [[column name, fixed SQL expression]]; constants, nothing from a caller is ever pasted in
   dx: [['display', "left(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text'), 200)"], ['status', "left(json_content->'clinicalStatus'->'coding'->0->>'code', 50)"], ['note', NOTE_EXPR]],
   rx: [['display', "left(COALESCE(json_content->'medicationCodeableConcept'->'coding'->0->>'display', json_content->'medicationCodeableConcept'->>'text'), 200)"], ['status', "left(json_content->>'status', 50)"], ['note', NOTE_EXPR]],
@@ -128,7 +131,9 @@ const TEXT_COLS = {   // alias -> [[column name, fixed SQL expression]]; constan
   al: [['code', "left(json_content->'code'->'coding'->0->>'code', 50)"], ['code_system', "left(json_content->'code'->'coding'->0->>'system', 255)"], ['recorded_date', "CASE WHEN json_content->>'recordedDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left(json_content->>'recordedDate', 10) END"]],
   // Row D4a3: observation test name (display, 200), narrative (note, 400, tags stripped) and the abnormal flag exactly as the source stored it (first
   // interpretation coding code, cut at 50). No flag is ever worked out from a value or a range.
-  ob: [['display', "left(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text'), 200)"], ['note', NOTE_EXPR], ['abnormal_flag', "left(json_content->'interpretation'->0->'coding'->0->>'code', 50)"]],
+  ob: [['display', "left(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text'), 200)"], ['note', NOTE_EXPR], ['abnormal_flag', "left(json_content->'interpretation'->0->'coding'->0->>'code', 50)"],
+    ['ref_low', REF_NUM("json_content->'referenceRange'->0->'low'->>'value'")], ['ref_high', REF_NUM("json_content->'referenceRange'->0->'high'->>'value'")],
+    ['ref_unit', "left(COALESCE(NULLIF(btrim(json_content->'referenceRange'->0->'low'->>'unit'), ''), NULLIF(btrim(json_content->'referenceRange'->0->'high'->>'unit'), ''), NULLIF(btrim(json_content->'referenceRange'->0->'low'->>'code'), ''), NULLIF(btrim(json_content->'referenceRange'->0->'high'->>'code'), '')), 40)"]],
   // Row D5a4: encounter visit type text (display, 200: first type coding display, else type text, else class display) and narrative (note, 400, tags stripped).
   // encounter_type (the class code as stored) is unchanged. Nothing is worked out from the text.
   en: [['display', "left(COALESCE(json_content->'type'->0->'coding'->0->>'display', json_content->'type'->0->>'text', json_content->'class'->>'display'), 200)"], ['note', NOTE_EXPR]],
@@ -214,7 +219,9 @@ module.exports.selftest = () => {
   assert.strictEqual((tx.with.match(/ AS note/g) || []).length, 5); assert.deepStrictEqual(Object.keys(M.TEXT_COLS), ['dx', 'rx', 'al', 'ob', 'en', 'pr']);
   assert.deepStrictEqual(M.TEXT_COLS.pr.map(c => c[0]), ['display', 'note']);
   assert.deepStrictEqual(M.TEXT_COLS.en.map(c => c[0]), ['display', 'note']);
-  assert.deepStrictEqual(M.TEXT_COLS.al.map(c => c[0]), ['code', 'code_system', 'recorded_date']); assert.deepStrictEqual(M.TEXT_COLS.ob.map(c => c[0]), ['display', 'note', 'abnormal_flag']);
+  assert.deepStrictEqual(M.TEXT_COLS.al.map(c => c[0]), ['code', 'code_system', 'recorded_date']); assert.deepStrictEqual(M.TEXT_COLS.ob.map(c => c[0]), ['display', 'note', 'abnormal_flag', 'ref_low', 'ref_high', 'ref_unit']);
+  const refs = M.TEXT_COLS.ob.filter(c => /^ref_/.test(c[0])); assert.ok(refs.every(([, e]) => !/\$\d|;|--/.test(e)), 'fixed expressions only'); assert.ok(/~ '\^-\?\[0-9\]\{1,12\}/.test(refs[0][1]) && /::numeric END$/.test(refs[0][1]) && /::numeric END$/.test(refs[1][1]), 'numeric-safe cast');
+  assert.ok(!/ AS ref_/.test(sv.with) && /AS ref_low/.test(tx.with) && /AS ref_unit/.test(tx.with), 'the range columns come with the text option only');
   assert.strictEqual(M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: false }).with, M.buildScopedViews('batch:demo', ['demo'], ['p1']).with);
   for (const bad of ['yes', 1, null]) assert.throws(() => M.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: bad }), /text option/);
   console.log('case-scope.js self-test: all checks passed');

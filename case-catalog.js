@@ -16,6 +16,39 @@
 const T = require('./terminology');
 const { EngineError } = require('./case-analytics');
 
+// Row C4: reference ranges. ctx.labRanges ({ ranges: reviewer ranges, useDemo }) comes from the engine; rangeFor() is the one place that turns a lab row and a
+// person into a resolved range (lab-ranges.js: reviewer, source range, source flag, demo default, none; first match wins, per code and unit).
+//   row    { code, unit, ref_low?, ref_high?, ref_unit?, flag? }   (the ob columns; flag = the source's own interpretation code)
+//   person { sex: 'M' | 'F' | 'male' | 'female' | anything else = unknown, ageYears: whole years or null }
+// Sex comes from p.gender. Age is worked out INSIDE the query as whole years (AGE_AT below); a birth date is never selected into a result.
+const LR = require('./lab-ranges');
+const rangeFor = (row, person, ctx) => {
+  const cfg = ctx && ctx.labRanges ? ctx.labRanges : { ranges: [], useDemo: true }, r = row || {}, p = person || {};
+  return LR.resolveRange({ code: r.code, unit: r.unit, sex: p.sex !== undefined ? p.sex : p.gender, ageYears: p.ageYears, reviewer: cfg.ranges, sourceLow: r.ref_low, sourceHigh: r.ref_high, sourceUnit: r.ref_unit,
+    sourceFlag: r.flag !== undefined ? r.flag : r.abnormal_flag, useDemo: cfg.useDemo });
+};
+// Whole years between the patient's birth date and a date, as SQL (p is the patient view; `date` is a fixed SQL date expression written in this file, never caller text).
+// NULL when either date is missing, or when the date is before the birth date.
+const AGE_AT = date => `CASE WHEN p.birth_date IS NULL OR ${date} IS NULL OR ${date}::date < p.birth_date::date THEN NULL ELSE date_part('year', age(${date}::date, p.birth_date::date))::int END`;
+
+// How a resolved range and a value become text for the output columns (rows C5 to C7). Never a guess: a result that cannot be judged says why.
+const RANGE_NOTE_ORDER = 'Ranges are chosen per result and per unit in this order: a range a reviewer set in the app; the range stored on the result; the flag the source stored; a built-in demo range (shown as "demo default, not clinician reviewed"). If none applies the result is not judged.';
+const FLAG_TEXT = { low: 'Low', normal: 'Normal', high: 'High', abnormal: 'Abnormal (source flag)' };
+function judgeText(value, range, unit) {
+  const j = LR.judge(value, range, unit || undefined);
+  if (j !== 'not judged') return FLAG_TEXT[j];
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'not judged: no number';
+  if (range && range.unitMismatch) return 'not judged: unit differs';
+  if (range && range.demographicsMissing) return 'not judged: sex or age needed';
+  if (!unit && (!range || range.source === 'no range')) return 'not judged: result has no unit';
+  return 'not judged: no range';
+}
+const srcLabel = r => (!r ? null : r.source === 'demo default' ? LR.SEED_NOTE : r.source);
+const whoLabel = r => (!r || r.source === 'no range' ? null : (r.source === 'source range' || r.source === 'source flag') ? 'as stored with the result' : LR.describe(r));
+// Several results can resolve to different ranges (for example the lowest and the highest value): one distinct value is shown as it is, more are joined with " / ".
+const joinDistinct = vals => { const u = [...new Set(vals.filter(v => v !== null && v !== undefined))]; return u.length === 0 ? null : u.length === 1 ? u[0] : u.join(' / '); };
+const rangeCols = (ranges, flags) => [joinDistinct(ranges.map(r => (r && r.source !== 'source flag' ? r.low : null))), joinDistinct(ranges.map(r => (r && r.source !== 'source flag' ? r.high : null))), joinDistinct(ranges.map(whoLabel)), joinDistinct(ranges.map(srcLabel)), ...flags];
+
 const MAX_ROWS = 2000;                                           // per section; a query asks for one more row so truncation can be told
 const hasCode = c => typeof c === 'string' && c.trim() !== '';
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -217,6 +250,7 @@ async function patients(ctx, notes) {                               // one row p
   const pat = new Map(), dup = new Set();
   for (const r of await ctx.query(SQL.p, [ctx.asOf || null])) { if (pat.has(r.patient_id)) dup.add(r.patient_id); else pat.set(r.patient_id, r); }
   for (const id of ctx.cases) { if (!pat.has(id)) notes.push(`${id}: not found in this scope.`); if (dup.has(id)) notes.push(`${id}: appears in more than one batch of this scope; its records are combined.`); }
+  return pat;
 }
 
 async function problemsV1(params, ctx) {
@@ -959,13 +993,17 @@ const SQL_OB2 = `SELECT patient_id, code, code_system, unit, COUNT(*)::int AS n,
 // a record without a stored flag has none. Separate queries, so the V2 and V4 counts above keep their meaning.
 const SQL_OB2F = `SELECT patient_id, code, code_system, unit, btrim(abnormal_flag) AS flag, COUNT(*)::int AS n FROM ob WHERE NULLIF(btrim(abnormal_flag), '') IS NOT NULL GROUP BY patient_id, code, code_system, unit, btrim(abnormal_flag) ORDER BY patient_id, code, code_system, unit, btrim(abnormal_flag) LIMIT ${MAX_ROWS + 1}`;
 const SQL_OB4F = `SELECT patient_id, code, code_system, unit, to_char(effective_date::date, 'YYYY-MM-DD') AS d, btrim(abnormal_flag) AS flag, COUNT(*)::int AS n FROM ob WHERE value IS NOT NULL AND effective_date IS NOT NULL AND NULLIF(btrim(abnormal_flag), '') IS NOT NULL GROUP BY patient_id, code, code_system, unit, effective_date::date, btrim(abnormal_flag) ORDER BY patient_id, code, code_system, unit, effective_date::date, btrim(abnormal_flag) LIMIT ${MAX_ROWS + 1}`;
+// C5: the result with the lowest and the one with the highest stored number of each test (ties: the first record id), with the range and flag the SOURCE stored on it.
+// No date is read (V2). A row can be both the lowest and the highest (one result).
+const SQL_OB2R = `SELECT patient_id, code, code_system, unit, value::float8 AS v, rn_lo, rn_hi, ref_low::float8 AS ref_low, ref_high::float8 AS ref_high, ref_unit, btrim(abnormal_flag) AS flag FROM (SELECT patient_id, code, code_system, unit, value, ref_low, ref_high, ref_unit, abnormal_flag, ROW_NUMBER() OVER (PARTITION BY patient_id, code, code_system, unit ORDER BY value ASC, fhir_resource_id) AS rn_lo, ROW_NUMBER() OVER (PARTITION BY patient_id, code, code_system, unit ORDER BY value DESC, fhir_resource_id) AS rn_hi FROM ob WHERE value IS NOT NULL AND NULLIF(btrim(code), '') IS NOT NULL) x WHERE rn_lo = 1 OR rn_hi = 1 ORDER BY patient_id, code, code_system, unit, rn_lo LIMIT ${2 * MAX_ROWS + 2}`;
 const flagKey = (id, c, sys, unit) => JSON.stringify([id, String(c), text(sys), text(unit)]);
 const flagText = m => (m && m.size ? [...m.entries()].sort((a, b) => cmp(a[0], b[0])).map(([f, n]) => (n > 1 ? `${f} (x${n})` : f)).join('; ') : null);
 const flagTotal = m => (m ? [...m.values()].reduce((a, n) => a + n, 0) : 0);
 
 async function labsV2(params, ctx) {
-  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
-  const st = new Map(ids.map(id => [id, { tests: 0, codes: new Set(), num: 0, nonNum: 0, no: 0 }])), listed = [], fl = new Map();
+  const ids = ctx.cases, notes = [], cmpCase = caseOrder(ids), pat = await patients(ctx, notes);
+  const st = new Map(ids.map(id => [id, { tests: 0, codes: new Set(), num: 0, nonNum: 0, no: 0 }])), listed = [], fl = new Map(), ext = new Map();
+  for (const r of (await ctx.query(SQL_OB2R)).slice(0, 2 * MAX_ROWS + 2)) { if (!st.has(r.patient_id) || !hasCode(r.code)) continue; const k = flagKey(r.patient_id, r.code, r.code_system, r.unit), e = ext.get(k) || {}; if (Number(r.rn_lo) === 1) e.lo = r; if (Number(r.rn_hi) === 1) e.hi = r; ext.set(k, e); }
   for (const r of capRows((await ctx.query(SQL_OB2F)).slice().sort(cmpCase), notes, 'lab and vital flag')) { if (!st.has(r.patient_id) || !hasCode(r.code)) continue; const k = flagKey(r.patient_id, r.code, r.code_system, r.unit), m = fl.get(k) || new Map(); m.set(String(r.flag), (m.get(String(r.flag)) || 0) + r.n); fl.set(k, m); }
   const rows = capRows((await ctx.query(SQL_OB2)).slice().sort((a, b) => cmpCase(a, b) || cmp(String(a.code ?? ''), String(b.code ?? '')) || cmp(String(a.code_system ?? ''), String(b.code_system ?? '')) || cmp(String(a.unit ?? ''), String(b.unit ?? ''))), notes, 'lab and vital');
   for (const r of rows) {
@@ -973,17 +1011,20 @@ async function labsV2(params, ctx) {
     if (!hasCode(r.code)) { t.no += r.n; continue; }
     const sys = text(r.code_system), name = (!sys || sys === T.SYSTEMS.loinc ? LAB_NAMES.get(String(r.code)) : null) || null;
     t.tests++; t.codes.add(JSON.stringify([String(r.code), sys])); t.num += r.n_num; t.nonNum += r.n - r.n_num;
-    listed.push(tag([r.patient_id, String(r.code), sys, name, text(r.unit), r.n, r.n_num, r.n_num > 0 ? Number(r.lo) : null, r.n_num > 0 ? Number(r.hi) : null, flagTotal(fl.get(flagKey(r.patient_id, r.code, r.code_system, r.unit))), flagText(fl.get(flagKey(r.patient_id, r.code, r.code_system, r.unit)))], ['Observation', r.ids]));
+    const e = ext.get(flagKey(r.patient_id, r.code, r.code_system, r.unit)) || {}, who = { sex: pat.get(r.patient_id) ? pat.get(r.patient_id).gender : null, ageYears: null };   // V2 has no dates, so the age is not known
+    const judged = x => { if (!x) return { range: null, flag: 'not judged: no number' }; const range = rangeFor({ code: r.code, unit: text(r.unit) || '', ref_low: x.ref_low, ref_high: x.ref_high, ref_unit: x.ref_unit, flag: x.flag }, who, ctx); return { range, flag: judgeText(x.v, range, text(r.unit)) }; };
+    const lo = judged(e.lo), hi = judged(e.hi), both = [lo.range, hi.range].filter(Boolean);
+    listed.push(tag([r.patient_id, String(r.code), sys, name, text(r.unit), r.n, r.n_num, r.n_num > 0 ? Number(r.lo) : null, r.n_num > 0 ? Number(r.hi) : null, flagTotal(fl.get(flagKey(r.patient_id, r.code, r.code_system, r.unit))), flagText(fl.get(flagKey(r.patient_id, r.code, r.code_system, r.unit))), ...rangeCols(both, [lo.flag, hi.flag])], ['Observation', r.ids]));
   }
   for (const id of ids) {
     const t = st.get(id);
     if (t.no > 0) notes.push(`${id}: ${t.no} lab or vital record(s) have no code, so V2 cannot list them.`);
     if (t.nonNum > 0) notes.push(`${id}: ${t.nonNum} coded record(s) have no stored number; they are counted but are not part of the lowest or highest value.`);
   }
-  notes.unshift('V2 uses codes only: no record dates and no text, so there is no "last" value and no trend. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. Only the single value of a record is read (values held in components are not). Lowest and highest are not judged: no reference range, goal or abnormal flag is applied. Names come from the demo dictionary; a code it does not know shows an empty name. The flag columns show only a flag the source itself stored (the last day lists the flags on that day, as stored); none is worked out here, and a record without a stored flag has none.');
+  notes.unshift('V2 uses codes only: no record dates and no text, so there is no "last" value and no trend. Each row is one test code, code system and unit; units are shown as stored and never converted or combined. Only the single value of a record is read (values held in components are not). The lowest and the highest value of each test are judged against a reference range (columns "Flag (lowest)" and "Flag (highest)"). V2 has no record dates, so the age is not known: only a range for everyone, or for one sex when the case\'s sex is known, can apply; a range limited to an age band is not used. ' + RANGE_NOTE_ORDER + ' No goal is applied. Names come from the demo dictionary; a code it does not know shows an empty name. The "flags as stored" columns show only a flag the source itself stored; none is worked out there, and a record without a stored flag has none.');
   return { sections: [
     { id: 'overview', title: 'Lab and vital trends', kind: 'table', cols: ['Case', 'Test code and unit rows', 'Distinct test codes', 'Coded records with a number', 'Coded records without a number', 'Records without a code'], rows: ids.map(id => { const t = st.get(id); return [id, t.tests, t.codes.size, t.num, t.nonNum, t.no]; }) },
-    { id: 'tests', title: 'Tests by code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Records', 'Numeric values', 'Lowest', 'Highest', 'Records with a source flag', 'Flags as stored (records)'], rows: listed }
+    { id: 'tests', title: 'Tests by code and unit', kind: 'table', cols: ['Case', 'Code', 'System', 'Name (demo dictionary)', 'Unit (as stored)', 'Records', 'Numeric values', 'Lowest', 'Highest', 'Records with a source flag', 'Flags as stored (records)', 'Ref low', 'Ref high', 'Applies to', 'Range source', 'Flag (lowest)', 'Flag (highest)'], rows: listed }
   ], notes };
 }
 
@@ -1898,7 +1939,7 @@ const ANALYTICS = [
   { id: 'medication-history', title: 'Medication history', version: '2', text: ['v1', 'v4'], enrich: ['rx'], v1: medsV1, v3: medsMid, v4: medsDated },
   { id: 'medication-safety', title: 'Medication safety', version: '3', text: ['v1', 'v2', 'v4'], enrich: ['rx', 'al'], v1: safetyV1, v3: safetyMid, v4: safetyDated },
   { id: 'allergy-profile', title: 'Allergy profile', version: '4', text: ['v2', 'v4'], enrich: ['al'], v1: allergyV1, v3: allergyMid, v4: allergyDated },
-  { id: 'lab-trends', title: 'Lab and vital trends', version: '5', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
+  { id: 'lab-trends', title: 'Lab and vital trends', version: '6', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
   { id: 'chronic-control', title: 'Chronic disease control', version: '2', text: ['v1'], enrich: ['dx', 'ob'], v1: controlV1, v3: controlMid, v4: controlDated },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
   { id: 'care-gaps', title: 'Care gaps and screening', version: '4', text: ['v1'], enrich: ['pr'], v1: careGapsV1, v3: careGapsMid, v4: careGapsDated },
@@ -1939,11 +1980,24 @@ function registerAll(engine) {
   for (const a of ANALYTICS) engine.register(withRefs(a));
 }
 
-module.exports = { ANALYTICS, MAX_ROWS, registerAll, snapshotV1, snapshotV2, snapshotV3, snapshotV4, snapshotV5, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV3, controlV4, controlV5, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV3, careGapsV4, careGapsV5, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
+module.exports = { ANALYTICS, MAX_ROWS, registerAll, rangeFor, AGE_AT, snapshotV1, snapshotV2, snapshotV3, snapshotV4, snapshotV5, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV3, controlV4, controlV5, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV3, careGapsV4, careGapsV5, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };
 
 module.exports.selftest = async () => {
   const assert = require('assert'), A = require('./case-analytics');
   for (const a of ANALYTICS) { const v = A.validateAnalytic(a); assert.ok(v.ok, a.id + ': ' + v.errors.join('; ')); }
+  // C4: range resolver (reviewer first, then the source range on the result, the source flag, the demo default; unit and person matter)
+  {
+    const ctx0 = { labRanges: { ranges: [{ code: '718-7', unit: 'g/dL', low: 13, high: 17, sex: 'M', ageMin: 18, ageMax: null }], useDemo: true } };
+    assert.strictEqual(rangeFor({ code: '718-7', unit: 'g/dL' }, { sex: 'male', ageYears: 40 }, ctx0).source, 'reviewer');
+    assert.strictEqual(rangeFor({ code: '718-7', unit: 'g/dL' }, { sex: 'male', ageYears: 40 }, ctx0).low, 13);
+    assert.strictEqual(rangeFor({ code: '718-7', unit: 'g/dL' }, { gender: 'female', ageYears: 40 }, ctx0).source, 'demo default', 'a men-only reviewer range is not used for a woman');
+    assert.strictEqual(rangeFor({ code: '718-7', unit: 'g/dL', ref_low: 11, ref_high: 16 }, { sex: 'female', ageYears: 40 }, ctx0).source, 'source range');
+    assert.strictEqual(rangeFor({ code: '718-7', unit: 'g/dL', flag: 'H' }, null, { labRanges: { ranges: [], useDemo: true } }).source, 'source flag');
+    assert.strictEqual(rangeFor({ code: '718-7', unit: 'g/L' }, { sex: 'male', ageYears: 40 }, ctx0).unitMismatch, true, 'a result in another unit is not judged');
+    assert.strictEqual(rangeFor({ code: '718-7', unit: 'g/dL' }, {}, { labRanges: { ranges: [], useDemo: false } }).source, 'no range', 'demo defaults off');
+    assert.strictEqual(rangeFor({ code: '718-7', unit: 'g/dL' }, {}, undefined).source, 'demo default', 'no ctx = demo defaults on, no reviewer ranges');
+    const age = AGE_AT('ob.effective_date'); assert.ok(/birth_date/.test(age) && !/\$\d/.test(age) && /::int END$/.test(age), 'whole years, no parameters; the birth date is only used inside the expression');
+  }
   for (const a of ANALYTICS) { const m = A.modesOf(a); assert.ok(['case-pathway', 'what-changed'].includes(a.id) ? m.join() === 'v4' : m.length >= 2 && m.every((x, i) => x === (['case-snapshot', 'problem-list', 'comorbidity-burden', 'medication-history', 'medication-safety', 'allergy-profile', 'lab-trends', 'chronic-control', 'care-gaps'].includes(a.id) ? ['v1', 'v2', 'v3', 'v4', 'v5'] : ['v1', 'v2', 'v4'])[i]), a.id + ': modes ' + m); }
   const rows = { p: [{ patient_id: 'p1', gender: 'female', age_years: 41 }], dx: [{ patient_id: 'p1', code: '44054006', code_system: 'http://snomed.info/sct', n: 2 }, { patient_id: 'p1', code: null, code_system: null, n: 1 }], rx: [], al: [] };
   const query = async sql => rows[Object.keys(SQL).find(k => SQL[k] === sql)];

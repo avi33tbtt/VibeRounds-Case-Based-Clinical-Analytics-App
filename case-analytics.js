@@ -136,6 +136,7 @@ function validateResult(r) {
 
 // ---- Part 2 (tracker row D1b): the runner. It is the only code here that touches the database, and only through the READ-ONLY pool. ----
 // createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId }) -> { register, list, run }
+//   getRanges() optional, async: { ranges, useDemo } for lab analytics (row C4); without it ctx.labRanges is { ranges: [], useDemo: true }.
 //   getPool()  returns the read-only pool (server.js passes app.locals.readonly.pool, or the main pool when no read-only role is configured).
 //   run({ analyticId, scope, patientIds, mode, asOf, params }) opens ONE read-only transaction for the whole run, builds the case-scoped
 //   views (case-scope.js: p dx ob rx pr en al im ref, restricted to patientIds as the single bound parameter $1) and calls the analytic's
@@ -156,7 +157,7 @@ const validDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
 // createResultCache({ max = 200, ttlMs = 600000, maxBytes = 1000000, now }) -> { get, set, delete, clear, size, stats }
 //   Least-recently-used with a time limit. get() and set() copy the value (structuredClone), so a caller can never change what is cached.
 //   A Result bigger than maxBytes (as JSON) is not cached. Only successful runs are ever stored.
-// cacheKey({ analyticId, version, scope, cases, mode, params, asOf, enrich, stamp }) -> SHA-256 hex over a canonical form: object keys sorted,
+// cacheKey({ analyticId, version, scope, cases, mode, params, asOf, enrich, stamp, ranges }) -> SHA-256 hex over a canonical form: object keys sorted,
 //   case ids sorted. `enrich` is the enrichment version (V3/V5 results change when approved codes change); `stamp` is the data stamp the
 //   engine reads from the scoped tables inside the run's own transaction, so an import or delete makes the old entry unreachable.
 function stableStringify(v) {
@@ -164,8 +165,8 @@ function stableStringify(v) {
   if (isObj(v)) return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
   return JSON.stringify(v === undefined ? null : v);
 }
-function cacheKey({ analyticId, version = null, scope, cases, mode, params = {}, asOf = null, enrich = 'none', stamp = '' }) {
-  return crypto.createHash('sha256').update(stableStringify({ analyticId, version, scope, cases: [...cases].sort(), mode, params, asOf, enrich, stamp })).digest('hex');
+function cacheKey({ analyticId, version = null, scope, cases, mode, params = {}, asOf = null, enrich = 'none', stamp = '', ranges = '' }) {
+  return crypto.createHash('sha256').update(stableStringify({ analyticId, version, scope, cases: [...cases].sort(), mode, params, asOf, enrich, stamp, ranges })).digest('hex');
 }
 function createResultCache({ max = 200, ttlMs = 600000, maxBytes = 1000000, now = Date.now } = {}) {
   if (!Number.isInteger(max) || max < 1 || max > 10000) throw new Error('max must be 1 to 10000');
@@ -187,7 +188,19 @@ function createResultCache({ max = 200, ttlMs = 600000, maxBytes = 1000000, now 
 }
 const STAMP_SQL = 'SELECT ' + ['p', 'dx', 'ob', 'rx', 'pr', 'en', 'al', 'im'].map(v => `(SELECT count(*) FROM ${v})::int AS ${v}`).join(', ');
 
-function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = () => crypto.randomUUID(), cache = null, enrichVersion = () => 'none' } = {}) {
+// Row C4: reference ranges for lab analytics. The engine asks `getRanges()` (the main pool: lab_ranges is settings, and the read-only role cannot read it)
+// once per run and hands the answer to the analytic as ctx.labRanges = { ranges: [reviewer ranges], useDemo }. The answer is part of the result cache key
+// (rangeStamp), so saving, deleting or switching ranges never serves an older result.
+const DEFAULT_RANGES = Object.freeze({ ranges: Object.freeze([]), useDemo: true });
+function cleanRanges(x) {
+  const o = x && typeof x === 'object' && !Array.isArray(x) ? x : null;
+  if (!o || !Array.isArray(o.ranges)) throw new Error('getRanges() must return { ranges: [...], useDemo }');
+  const ranges = o.ranges.map(r => Object.freeze({ code: r.code, unit: r.unit, sex: r.sex || null, ageMin: r.ageMin === undefined ? null : r.ageMin, ageMax: r.ageMax === undefined ? null : r.ageMax, low: r.low === undefined ? null : r.low, high: r.high === undefined ? null : r.high, reviewedBy: r.reviewedBy || null }));
+  return Object.freeze({ ranges: Object.freeze(ranges), useDemo: o.useDemo !== false });
+}
+const rangeStamp = cfg => crypto.createHash('sha256').update(stableStringify(cfg)).digest('hex').slice(0, 16);
+
+function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = () => crypto.randomUUID(), cache = null, enrichVersion = () => 'none', getRanges = null } = {}) {
   if (cache !== null && !(cache && typeof cache.get === 'function' && typeof cache.set === 'function')) throw new Error('cache must have get and set');
   if (typeof getPool !== 'function') throw new Error('createEngine needs getPool');
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600000) throw new Error('timeoutMs must be 1 to 600000');
@@ -210,6 +223,11 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
     const params = r.params === undefined ? {} : r.params;
     if (!isObj(params)) throw new EngineError(400, 'BAD_REQUEST', 'params must be an object.');
     if (stableStringify(params).length > 8192) throw new EngineError(400, 'BAD_REQUEST', 'params are too large.');
+    let labRanges = DEFAULT_RANGES;
+    if (typeof getRanges === 'function') {
+      try { labRanges = cleanRanges(await getRanges()); }
+      catch (e) { throw new EngineError(500, 'INTERNAL', 'The reference ranges could not be read.'); }   // never run with ranges silently left out
+    }
     const pool = getPool(), client = await pool.connect();
     let views, caught = null;
     try {
@@ -236,11 +254,11 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       let key = null;
       if (cache) {                                                  // the stamp is read in this same transaction, so key and result describe one snapshot
         const row = (await query(STAMP_SQL))[0] || {};
-        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, enrich: m.enriched === true ? await require('./case-enrich').stamp(client) : String(enrichVersion()), stamp: Object.values(row).join('.') });
+        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, enrich: m.enriched === true ? await require('./case-enrich').stamp(client) : String(enrichVersion()), stamp: Object.values(row).join('.'), ranges: rangeStamp(labRanges) });
         const hit = r.refresh === true ? undefined : cache.get(key);
         if (hit) return { ...hit, cached: true };
       }
-      const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query, enrich: m.enriched === true ? a.enrich.slice() : [] });
+      const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query, enrich: m.enriched === true ? a.enrich.slice() : [], labRanges });
       const o = isObj(out) ? out : {};
       // D11a1: V3 / V5 keep `drill` (source rows) and `enriched` (rows that used an approved decision); the drill route decides what it shows (D11b).
       const result = { provider: 'case-analytics', runId: newRunId(), mode: m.mode, scope: { cases: views.params[0].slice(), asOf },
@@ -302,7 +320,7 @@ function compareResults(base, enriched) {
 // The mode comes from the body, else from context.mode, else V2. Reads go through the read-only pool; the audit rule `case.run` (security.js) records
 // the analytic, mode, scalar args and the NUMBER of cases, never patient ids. Failures from the engine keep their status; anything else is a plain 500.
 function register(app, { pool, engine } = {}) {
-  const eng = engine || createEngine({ getPool: () => (app.locals.readonly && app.locals.readonly.pool) || pool, cache: createResultCache() });
+  const eng = engine || createEngine({ getPool: () => (app.locals.readonly && app.locals.readonly.pool) || pool, cache: createResultCache(), getRanges: () => require('./range-routes').getRangeConfig(pool) });
   app.locals.caseAnalytics = eng;
   const { parseBasketInput, parseContext } = require('./cases');
   const bad = (res, m) => res.status(400).json({ success: false, error: m, code: 'BAD_REQUEST' });
@@ -389,7 +407,7 @@ module.exports.selftest = () => {
   for (const b of bads) assert.ok(!M.validateResult(b).ok, JSON.stringify(b).slice(0, 80));
   // cache
   const k = { analyticId: 'a', scope: 'batch:d', cases: ['p2', 'p1'], mode: 'v2', params: { a: 1, b: 2 } };
-  assert.strictEqual(M.cacheKey(k), M.cacheKey({ ...k, cases: ['p1', 'p2'], params: { b: 2, a: 1 } })); assert.notStrictEqual(M.cacheKey(k), M.cacheKey({ ...k, mode: 'v4' }));
+  assert.strictEqual(M.cacheKey(k), M.cacheKey({ ...k, cases: ['p1', 'p2'], params: { b: 2, a: 1 } })); assert.notStrictEqual(M.cacheKey(k), M.cacheKey({ ...k, mode: 'v4' })); assert.notStrictEqual(M.cacheKey(k), M.cacheKey({ ...k, ranges: 'abc' }), 'a changed range set gives another cache key');
   let t = 0; const c = M.createResultCache({ max: 1, ttlMs: 10, now: () => t }); c.set('x', { v: 1 }); c.set('y', { v: 2 });
   assert.ok(c.get('x') === undefined && c.get('y').v === 2); t = 10; assert.strictEqual(c.get('y'), undefined);
   // compare

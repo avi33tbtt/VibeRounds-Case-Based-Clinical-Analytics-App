@@ -23,7 +23,7 @@ const module = { exports: {} };
 // A criteria string is the body of a WHERE clause, e.g.  gender = 'female' AND patient_id IN (SELECT patient_id FROM fhir_diagnosis WHERE code = '44054006')
 // Allowed: comparisons, AND/OR/NOT, IN / EXISTS sub-selects on the fhir_* tables, functions such as lower(), date_part().
 // Refused: several statements (;), comments, dollar-quoted / E'' / U&'' strings, any write / DDL / session command,
-//          server-side file, sleep or sequence functions, and the app's own tables (users, sessions, audit_log, app_settings).
+//          server-side file, sleep or sequence functions, and the app's own tables (users, sessions, audit_log, app_settings, lab_ranges).
 //
 // Self-test: node security.js --selftest
 
@@ -34,7 +34,7 @@ const FORBIDDEN = [
   'comment', 'lock', 'listen', 'notify', 'unlisten', 'begin', 'commit', 'rollback', 'savepoint', 'into', 'security',
   'set_config', 'pg_sleep', 'nextval', 'setval', 'lastval', 'dblink', 'lo_import', 'lo_export', 'lo_create', 'lo_unlink',
   'pg_terminate_backend', 'pg_cancel_backend', 'pg_reload_conf', 'pg_rotate_logfile', 'pg_switch_wal',
-  'users', 'sessions', 'saved_sessions', 'audit_log', 'app_settings', 'information_schema'
+  'users', 'sessions', 'saved_sessions', 'audit_log', 'app_settings', 'lab_ranges', 'information_schema'
 ];
 const FORBIDDEN_RE = new RegExp(`(?<![A-Za-z0-9_])(?:${FORBIDDEN.join('|')})(?![A-Za-z0-9_])`, 'i');
 const FORBIDDEN_PREFIX_RE = /(?<![A-Za-z0-9_])(?:pg_[a-z_]+|lo_[a-z_]+|current_setting)(?![A-Za-z0-9_])/i;   // pg_read_file, pg_ls_dir, pg_catalog tables, lo_* ...
@@ -136,7 +136,7 @@ module.exports.selftest = () => {
   ok("json_content->>'note' = 'do not delete; update later'");          // risky words inside text are fine
   ok("name = 'O''Brien'");
   no('1=1; DROP TABLE fhir_patient'); no("1=1; SELECT pg_sleep(30)"); no('1=1 -- rest'); no('1=1 /* x */');
-  no("gender = 'x' OR (SELECT count(*) FROM users) > 0"); no('patient_id IN (SELECT password_hash FROM "users")');
+  no("gender = 'x' OR (SELECT count(*) FROM users) > 0"); no('patient_id IN (SELECT 1 FROM lab_ranges)'); no('patient_id IN (SELECT password_hash FROM "users")');
   no('1=1) UNION SELECT 1 WHERE (1=1'); no("gender = 'unclosed"); no("1=1 AND pg_read_file('/etc/passwd') IS NOT NULL");
   no("gender = E'x\\'; DROP TABLE t; --'"); no('$$ x $$ = 1'); no('1=1 AND nextval(\'s\') > 0'); no('(SELECT 1 INTO TEMP t)');
   no('1=1 AND set_config(\'a\',\'b\',false) = \'b\''); no('x'.repeat(MAX_LEN + 1));
@@ -656,6 +656,9 @@ const RULES = [
   ['POST',   /^\/api\/overrides$/, 'override.save', 'data'],
   ['DELETE', /^\/api\/overrides\/([^/]+)$/, 'override.delete', 'data'],
   ['POST',   /^\/api\/pico-templates$/, 'template.save', 'data'],
+  ['POST',   /^\/api\/lab-ranges$/, 'range.save', 'data'],                       // reference ranges (settings only, no patient data)
+  ['DELETE', /^\/api\/lab-ranges\/([^/]+)$/, 'range.delete', 'data'],
+  ['POST',   /^\/api\/lab-ranges\/settings$/, 'range.settings', 'data'],
   ['PUT',    /^\/api\/enrichment\/([a-z]{2})\/[^/]+$/, 'enrichment.review', 'data'],              // approve / edit / reject one string (target = domain)
   ['POST',   /^\/api\/enrichment\/(bulk-approve)$/, 'enrichment.bulk_approve', 'data'],
   ['POST',   /^\/api\/enrichment\/propose\/(check)$/, 'enrichment.propose_store', 'data'],  // stores the proposals read from the browser's model reply
@@ -1018,6 +1021,7 @@ module.exports.selftest = () => {
     assert.strictEqual(classify('POST', '/api/enrichment/propose').action, 'ai.request');
     assert.ok(classify('POST', '/api/enrichment/candidates').ignore);
     assert.strictEqual(classify('GET', '/api/hello'), null);
+    assert.strictEqual(classify('POST', '/api/lab-ranges').action, 'range.save'); assert.strictEqual(classify('DELETE', '/api/lab-ranges/5').action, 'range.delete'); assert.strictEqual(classify('DELETE', '/api/lab-ranges/5').target, '5'); assert.strictEqual(classify('POST', '/api/lab-ranges/settings').action, 'range.settings');
     assert.strictEqual(classify('GET', '/api/cases').action, 'phi.case_list'); assert.strictEqual(classify('PUT', '/api/cases/7').target, '7'); assert.strictEqual(classify('GET', '/api/saved-outputs').action, 'phi.output_list'); assert.strictEqual(classify('DELETE', '/api/saved-outputs/4').target, '4');
     assert.strictEqual(classify('POST', '/api/case-analytics/run').action, 'case.run'); assert.strictEqual(classify('GET', '/api/case-analytics/catalog').action, 'data.view'); assert.ok(classify('POST', '/api/llm/case/ask').ignore);
     assert.deepStrictEqual(['POST /api/patterns', 'PUT /api/patterns/p_one', 'POST /api/patterns/p_one/status', 'POST /api/patterns/p_one/certainty', 'POST /api/patterns/p_one/run', 'POST /api/patterns/seed']

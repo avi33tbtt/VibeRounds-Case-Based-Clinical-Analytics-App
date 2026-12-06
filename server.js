@@ -122,6 +122,28 @@ ALTER TABLE code_enrichment ADD COLUMN IF NOT EXISTS llm_pick JSONB;
 ALTER TABLE code_enrichment ADD COLUMN IF NOT EXISTS bulk_approved BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_code_enrichment_status ON code_enrichment(status);
 
+-- Reference ranges (reviewer-edited, settings only, no patient data). A range belongs to (code, unit) and may be limited to a sex and an age band in whole years (age_min inclusive, age_max exclusive).
+CREATE TABLE IF NOT EXISTS lab_ranges (
+  id SERIAL PRIMARY KEY,
+  code VARCHAR(100) NOT NULL,
+  unit VARCHAR(40) NOT NULL,
+  sex CHAR(1) CHECK (sex IS NULL OR sex IN ('M','F')),
+  age_min INTEGER CHECK (age_min IS NULL OR age_min >= 0),
+  age_max INTEGER CHECK (age_max IS NULL OR age_max >= 0),
+  low NUMERIC,
+  high NUMERIC,
+  label VARCHAR(120),
+  note VARCHAR(500),
+  reviewed_by VARCHAR(60),
+  reviewed_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  CHECK (low IS NOT NULL OR high IS NOT NULL),
+  CHECK (low IS NULL OR high IS NULL OR low <= high),
+  CHECK (age_min IS NULL OR age_max IS NULL OR age_min < age_max)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_lab_ranges_variant ON lab_ranges (code, unit, COALESCE(sex,''), COALESCE(age_min,-1), COALESCE(age_max,-1));
+
 -- Case app tables (plan section 6)
 -- A saved basket: patient identifiers only (1 to 20), never clinical data
 CREATE TABLE IF NOT EXISTS case_sets (
@@ -269,7 +291,7 @@ function mapResource(resource, resourceId, jsonContent, batchId) {
 // Everything that runs generated or user-written SQL (case analytics, the LLM query tier) must use this pool, never the owner pool.
 // DATABASE_READONLY_URL names a SELECT-only role (see db-readonly.sql). With REQUIRE_READONLY=true the server refuses to start
 // without one (fails closed); without it the owner pool is used and a warning is logged.
-const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets', 'saved_outputs'];
+const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets', 'saved_outputs', 'lab_ranges'];
 const LOCK_READONLY_SQL = `
 DO $$
 DECLARE t text;
@@ -623,6 +645,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Drill-down (rows IR6a1, IR6a2): source records behind a table row or chart point, basket only, read-only pool; audited as phi.view (counts only)
   require('./case-drill').register(app, { pool });
+
+  // Reference ranges (row C2): list, save, delete, demo-defaults switch and the units seen for a code; audited by the range.* rules in security.js
+  require('./range-routes').register(app, { pool });
 
   // Templates (rows E4a2a, E4a2b): list and suggest routes, on the same case engine; audit rules in security.js
   require('./template-routes').register(app, { engine: app.locals.caseAnalytics, pool });
