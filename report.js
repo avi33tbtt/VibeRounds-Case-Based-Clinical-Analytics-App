@@ -142,12 +142,27 @@ function viewPairs(sections) {
   return { charts, withChart };
 }
 
+// C8: flag and range-source cells. A Low / High / Abnormal flag gets a letter (L, H, A) as well as a colour, so it reads in print and without colour vision; a "Range source" that is
+// the built-in demo default is tagged UNREVIEWED. Only the text of the cell is read; nothing else changes. "not judged: ..." and the raw source flags are left as they are.
+const RANGE_CSS = '.fl{white-space:nowrap}.fl b{display:inline-block;min-width:1.2em;text-align:center;border:1px solid currentColor;border-radius:3px;margin-right:3px}.fl-l{color:#0b5394}.fl-h,.fl-a{color:#a61c00}.unrev{border:1px dashed #7a5b00;padding:0 3px;color:#7a5b00}';
+const DEMO_TEXT = 'demo default, not clinician reviewed';
+const flagCellHtml = v => {
+  const t = String(v ?? ''); if (!/(^| \/ )(Low|High|Abnormal)/.test(t)) return null;
+  return t.split(' / ').map(p => { const m = /^(Low|High|Abnormal)/.exec(p); return m ? `<span class="fl fl-${m[1][0].toLowerCase()}"><b>${m[1][0]}</b>${esc(p)}</span>` : esc(p); }).join(' / ');
+};
+const rangeCellHtml = (col, v) => {
+  if (/^Flag\b/.test(col)) return flagCellHtml(v);
+  if (/^Range source/.test(col) && String(v ?? '').includes(DEMO_TEXT)) return `<span class="unrev">UNREVIEWED</span> ${esc(v)}`;
+  return null;
+};
+const hasDemo = s => { const k = s.cols.findIndex(c => /^Range source/.test(c)); return k >= 0 && s.rows.some(r => String(r[k] ?? '').includes(DEMO_TEXT)); };
+
 function sectionHtml(s, cls) {
   const head = `<h2>${esc(s.title)}</h2>`, open = cls ? `<section class="${cls}">` : '<section>';
   if (s.kind === 'text') return `${open}${head}${para(s.text)}</section>`;
   if (s.kind === 'table') {
     const rows = s.rows.slice(0, HTML_ROWS), more = s.rows.length - rows.length;
-    return `${open}${head}<table><thead><tr>${s.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, k) => `<td>${esc(c)}${k === 0 ? markHtml(s.marks && s.marks[i]) : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>${more > 0 ? `<p class=\"note\">${more} more row(s) are in the JSON export.</p>` : ''}</section>`;
+    return `${open}${head}<table><thead><tr>${s.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, k) => `<td>${rangeCellHtml(s.cols[k], c) ?? esc(c)}${k === 0 ? markHtml(s.marks && s.marks[i]) : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>${hasDemo(s) ? `<p class=\"note\">Ranges tagged UNREVIEWED are built-in demo values ("${DEMO_TEXT}"): they are not clinical advice. L and H mark a result below or above its range.</p>` : ''}${more > 0 ? `<p class=\"note\">${more} more row(s) are in the JSON export.</p>` : ''}</section>`;
   }
   if (s.kind === 'series' || s.kind === 'timeline') { const fig = figOf(s); if (fig) return `${open}${head}${fig}</section>`; }
   return `<section>${head}<p class=\"note\">This ${esc(s.kind)} section is drawn in the Output tab and is in the JSON export; it is not drawn here.</p></section>`;
@@ -207,7 +222,7 @@ function toHtml(report) {
   const skipped = report.skipped.length ? `<section><h2>Steps that did not run</h2><ul>${report.skipped.map(s => `<li>Step ${esc(s.Step)} (${esc(s.Analytic)}), ${s.Required === 'yes' ? 'required' : 'optional'}: ${esc(s.Outcome)}. ${esc(s.Reason)}</li>`).join('')}</ul></section>` : '';
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + `<title>${esc(report.title)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}h1{font-size:22px}h2{font-size:17px;margin-top:22px}`
-    + 'table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}.warn{border:2px solid #b00;padding:6px 10px}.note,.meta{color:#555}'
+    + RANGE_CSS + 'table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}.warn{border:2px solid #b00;padding:6px 10px}.note,.meta{color:#555}'
     + VIEW_CSS + NOTES_CSS + '@media print{body{max-width:none;margin:0}section{break-inside:avoid}}</style></head><body>'
     + `<h1>${esc(report.title)}</h1><p class="meta">Mode ${esc(String(report.mode).toUpperCase())}; as of ${esc(report.asOf || 'not set')}; ${esc(report.cases.length)} case(s): ${report.cases.map(esc).join(', ')}.</p>`
     + (report.modeName ? `<p class="meta">Data used: ${esc(report.modeName)}.</p>` : '')
@@ -268,7 +283,7 @@ function caseSetToHtml(r) {
     + (cmp.notes.length ? `<ul>${li(cmp.notes)}</ul>` : '') + '</section>';
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + `<title>${esc(r.title)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#111;background:#fff}h1{font-size:22px}h2{font-size:17px;margin-top:22px}h3{font-size:15px}`
-    + 'table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}.warn{border:2px solid #b00;padding:6px 10px}.note,.meta{color:#555}'
+    + RANGE_CSS + 'table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}.warn{border:2px solid #b00;padding:6px 10px}.note,.meta{color:#555}'
     + '@media print{body{max-width:none;margin:0}section{break-inside:avoid}}</style></head><body>'
     + `<h1>${esc(r.title)}</h1><p class="meta">Mode ${esc(String(r.mode).toUpperCase())}; ${esc(r.cases.length)} case(s): ${r.cases.map(c => esc(c.alias)).join(', ')}.</p><p class="warn">${esc(r.prototypeNote)}</p><p class="note">${esc(r.aliasNote)}</p>`
     + (r.differences.length ? `<section><h2>Data fit differs between cases</h2><ul>${diffs(r.differences)}</ul></section>` : '') + cs

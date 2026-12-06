@@ -3,6 +3,8 @@
 // HTML (docs/REPORT-V2.md section 2). No script, no external file, every text escaped, a text alternative with the values.
 //   seriesHtml(section)   -> text  (a <figure> with the SVG, or null when the section has nothing drawable)
 //   timelineHtml(section) -> text  (row IR4b: lanes of dated events as inline SVG; at most 8 lanes and 500 events; null when nothing is drawable)
+// C8: a line chart may carry `band` { low, high, label }: the normal range drawn as a shaded, dashed-edged band (one side may be missing). The band is data given by the
+// producer (a reviewer range or a labelled demo default); the chart itself still judges nothing and colours no point.
 // Limits as in the Output tab: at most 6 series, 2000 points per series. A point without a number y, or with an x that is neither a real
 // date nor a number (line chart), is counted, not drawn. A chart states no judgement: no band, target or colour means good or bad.
 // Self-test:  node report-charts.js --selftest
@@ -46,12 +48,28 @@ const svgMark = (m, x, y) => {   // beside a drawn mark: the first few numbers; 
 };
 const ticks = (lo, hi, n) => Array.from({ length: n + 1 }, (_, i) => lo + (hi - lo) * i / n);
 
+// C8: the normal band. Only finite numbers count; a band with neither side is ignored. Drawn first (behind the lines), clipped to the plot area, edges dashed so it also reads in print.
+const bandOf = b => {
+  if (!b || typeof b !== 'object') return null;
+  const low = Number.isFinite(b.low) ? b.low : null, high = Number.isFinite(b.high) ? b.high : null;
+  return low === null && high === null ? null : { low, high, label: typeof b.label === 'string' ? b.label.slice(0, 120) : '' };
+};
+const bandSvg = (b, sy, x0, x1, top, bottom) => {
+  if (!b) return '';
+  const yTop = b.high === null ? top : Math.max(top, Math.min(bottom, sy(b.high))), yBot = b.low === null ? bottom : Math.max(top, Math.min(bottom, sy(b.low)));
+  if (yBot <= yTop) return '';
+  const edge = y => `<line x1="${x0}" x2="${x1}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#2a7f62" stroke-width="1" stroke-dasharray="5 3"/>`;
+  return `<rect x="${x0}" y="${yTop.toFixed(1)}" width="${x1 - x0}" height="${(yBot - yTop).toFixed(1)}" fill="#2a7f62" fill-opacity="0.12"><title>${esc(bandText(b))}</title></rect>${b.high !== null ? edge(yTop) : ''}${b.low !== null ? edge(yBot) : ''}`;
+};
+const bandText = (b, unit) => `Shaded band: ${b.low !== null && b.high !== null ? `${num(b.low)} to ${num(b.high)}` : b.low !== null ? `${num(b.low)} and above` : `up to ${num(b.high)}`}${unit ? ' ' + unit : ''}${b.label ? ` (${b.label})` : ''}.`;
+
 function seriesHtml(sec) {
   if (!sec || sec.kind !== 'series') return null;
   const line = sec.chart !== 'bar', { series, skipped, cutSeries } = clean(sec, line);
   if (!series.length) return null;
   const all = series.flatMap(s => s.pts), ys = all.map(p => p.y);
-  let y0 = Math.min(...ys, ...(line ? [] : [0])), y1 = Math.max(...ys, ...(line ? [] : [0])); if (y0 === y1) { y0 -= 1; y1 += 1; }
+  const bd = line ? bandOf(sec.band) : null;
+  let y0 = Math.min(...ys, ...(line ? [] : [0]), ...(bd && bd.low !== null ? [bd.low] : [])), y1 = Math.max(...ys, ...(line ? [] : [0]), ...(bd && bd.high !== null ? [bd.high] : [])); if (y0 === y1) { y0 -= 1; y1 += 1; }
   const pw = W - L - R, ph = H - T - B, sy = y => T + ph - (y - y0) / (y1 - y0) * ph;
   let body = '', cutBars = 0;
   const dense = tooDense(all), mark = (m, x, y) => (dense ? '' : svgMark(m, x, y));
@@ -79,12 +97,12 @@ function seriesHtml(sec) {
   const label = `${line ? 'Line' : 'Bar'} chart: ${sec.title}${unit}. ${series.length} series, ${all.length} point(s).`;
   const axes = `<text x="${(L + pw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="12" fill="#222">${esc(sec.xLabel || '')}</text>`
     + `<text transform="translate(12 ${(T + ph / 2).toFixed(1)}) rotate(-90)" text-anchor="middle" font-size="12" fill="#222">${esc(sec.yLabel || sec.unit || '')}</text>`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>${axisY}<line x1="${L}" x2="${L}" y1="${T}" y2="${T + ph}" stroke="#888"/><line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" stroke="#888"/>${body}${axes}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>${bandSvg(bd, sy, L, W - R, T, T + ph)}${axisY}<line x1="${L}" x2="${L}" y1="${T}" y2="${T + ph}" stroke="#888"/><line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" stroke="#888"/>${body}${axes}</svg>`;
   const legend = series.length > 1 || series[0].name ? `<p class="note">${series.map((s, i) => `<span style="color:${COLORS[i]}">&#9632;</span> ${esc(s.name)}`).join(' &nbsp; ')}</p>` : '';
   const vals = all.length <= MAX_TEXT ? series.flatMap(s => s.pts.map(p => esc(`${s.name ? s.name + ': ' : ''}${p.x} = ${num(p.y)}`) + markHtml(p.marks))) : null;
   const text = `<details><summary>Values as text</summary>${vals ? `<ul>${vals.map(v => `<li>${v}</li>`).join('')}</ul>` : `<p class="note">${esc(all.length)} values: too many to list here; they are in the JSON export.</p>`}</details>`;
   const notes = [skipped ? `${skipped} point(s) without a usable value or date were not drawn.` : '', cutSeries ? `Only the first ${MAX_SERIES} series are drawn.` : '', cutBars > 0 ? `Only the first ${MAX_BARS} bars are drawn.` : '',
-    line ? '' : 'Bars count records; they have no time order and show no trend.', dense ? denseNote(!!vals) : '', sec.pairedWith ? 'The same numbers are in the table of this section\'s pair.' : ''].filter(Boolean);
+    bd ? bandText(bd, sec.unit) : '', line ? '' : 'Bars count records; they have no time order and show no trend.', dense ? denseNote(!!vals) : '', sec.pairedWith ? 'The same numbers are in the table of this section\'s pair.' : ''].filter(Boolean);
   return `<figure>${svg}${legend}${notes.length ? `<p class="note">${notes.map(esc).join(' ')}</p>` : ''}${text}</figure>`;
 }
 
@@ -134,6 +152,10 @@ if (require.main === module && process.argv.includes('--selftest')) {
   assert.ok(h.includes('<svg') && h.includes('<polyline') && !h.includes('<script') && !h.includes('<b>') && h.includes('&lt;b&gt;'));
   assert.ok(h.includes('1 point(s) without')); assert.strictEqual(seriesHtml({ kind: 'series', series: [] }), null);
   assert.ok(timelineHtml({ kind: 'timeline', title: 'T', lanes: [{ name: 'a', events: [{ date: '2024-01-01', label: 'x' }, { date: '2024-02-30', label: 'y' }] }] }).includes('1 event(s) without'));
+  const bh = seriesHtml({ id: 'c', title: 'T', kind: 'series', chart: 'line', unit: '%', band: { low: 4, high: 5.6, label: 'demo default <x>' }, series: [{ name: 'p1', points: [{ x: '2024-01-01', y: 9 }, { x: '2024-06-01', y: 8 }] }] });
+  assert.ok(bh.includes('stroke-dasharray="5 3"') && bh.includes('Shaded band: 4 to 5.6 %') && bh.includes('demo default &lt;x&gt;') && !bh.includes('<x>'));
+  assert.ok(!seriesHtml({ id: 'c', title: 'T', kind: 'series', chart: 'bar', band: { low: 1, high: 2 }, series: [{ name: 'n', points: [{ x: '7', y: 2 }] }] }).includes('Shaded band'), 'no band on a bar chart');
+  assert.ok(!seriesHtml({ id: 'c', title: 'T', kind: 'series', chart: 'line', band: { low: 'x' }, series: [{ name: 'p1', points: [{ x: '2024-01-01', y: 9 }] }] }).includes('Shaded band'));
   assert.ok(seriesHtml({ id: 'b', title: 'B', kind: 'series', chart: 'bar', series: [{ name: 'n', points: [{ x: '7', y: 2 }, { x: '8', y: 3 }] }] }).includes('<rect'));
   console.log('report-charts self-test: all checks passed');
 }

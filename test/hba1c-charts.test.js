@@ -41,7 +41,7 @@ test('V4: no dated result gives no chart; results after the as-of date are not d
   const cut = chartOf(await stub({ ob4: [ob(9, { d: '2024-01-01' }), ob(12, { d: '2025-06-01' })] }).run(req({ mode: 'v4', asOf: '2024-07-01' })));
   assert.deepStrictEqual(cut.series[0].points, [{ x: '2024-01-01', y: 9 }]);
   const on = chartOf(await stub({ ob4: [ob(9, { d: '2024-01-01' })] }).run(req({ mode: 'v4', params: { demoThresholds: true } })));
-  assert.deepStrictEqual(Object.keys(on.series[0].points[0]).sort(), ['x', 'y']); assert.doesNotMatch(JSON.stringify(on), /band|target/i);
+  assert.deepStrictEqual(Object.keys(on.series[0].points[0]).sort(), ['x', 'y']); assert.doesNotMatch(JSON.stringify({ ...on, band: undefined }), /band|target/i, 'no goal or target on the chart'); assert.ok(!on.band || (/range for everyone/.test(on.band.label) && on.band.low === 4 && on.band.high === 5.6), 'C8: only the labelled reference range, not the demo goal');
 });
 
 test('V2: bars count records per whole percentage point, empty steps kept, no dates, a note says it judges nothing', async () => {

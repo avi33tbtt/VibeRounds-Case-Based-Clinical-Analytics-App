@@ -57,7 +57,8 @@ test('V4: nothing dated gives no table and no chart; demo thresholds add nothing
   const none = await stub({ bu4: [lab(UA, 90, null)] }).run(req());
   assert.deepStrictEqual(charts(none), []); assert.ok(!none.sections.some(s => s.id === 'trend'));
   const on = await stub(ROWS).run(req({ params: { demoThresholds: true } })), off = await stub(ROWS).run(req());
-  assert.deepStrictEqual(charts(on), charts(off)); assert.doesNotMatch(JSON.stringify(charts(on)), /goal|target|demo|stage|CKD/i);
+  assert.deepStrictEqual(charts(on), charts(off)); assert.doesNotMatch(JSON.stringify(charts(on).map(c => ({ ...c, band: undefined }))), /goal|target|demo|stage|CKD/i, 'no goal or threshold on a chart');
+  assert.ok(charts(on).every(c => !c.band || /range for everyone/.test(c.band.label)), 'C8: a band is only the reference range for everyone (labelled), never a goal');
   assert.strictEqual(off.sections[0].id, 'overview');
 });
 

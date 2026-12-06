@@ -107,6 +107,7 @@ function validateResult(r) {
       if (s.kind === 'series') {   // row IR3a (docs/REPORT-V2.md section 2); every field is optional, but a given one must have the right shape
         if (s.chart !== undefined && s.chart !== 'line' && s.chart !== 'bar') bad(`sections[${i}].chart must be line or bar`);
         if (s.unit !== undefined && !isText(s.unit, 20)) bad(`sections[${i}].unit must be short text`);
+        if (s.band !== undefined && !(isObj(s.band) && (s.band.low === undefined || s.band.low === null || Number.isFinite(s.band.low)) && (s.band.high === undefined || s.band.high === null || Number.isFinite(s.band.high)) && (s.band.low != null || s.band.high != null) && (s.band.label === undefined || isText(String(s.band.label), 120)))) bad(`sections[${i}].band must be { low?, high?, label? } with a number on at least one side`);   // C8
         if (s.series !== undefined) {
           const okPt = p => isObj(p) && Number.isFinite(p.y) && (typeof p.x === 'string' || Number.isFinite(p.x)) && okOne(p.ref);
           if (!Array.isArray(s.series) || s.series.some(x => !isObj(x) || !isText(String(x.name ?? ''), 100) || !Array.isArray(x.points) || !x.points.every(okPt))) bad(`sections[${i}].series must be lists of named points { x, y } with a number y`);

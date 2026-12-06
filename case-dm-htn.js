@@ -7,6 +7,15 @@
 
 const T = require('./terminology');
 const { EngineError } = require('./case-analytics');
+// C8: the normal band of a lab trend chart. Only a range that is the same for everyone is drawn (a reviewer range or the labelled built-in demo default, per code and unit):
+// the cases in one chart can differ in sex and age, and a range limited to a sex or an age band is never guessed for them. No range, or one that needs sex or age: no band.
+const LRNG = require('./lab-ranges');
+function bandFor(ctx, lab) {
+  const cfg = (ctx && ctx.labRanges) || { ranges: [], useDemo: true };
+  const r = LRNG.resolveRange({ code: lab.code, unit: lab.unit, reviewer: cfg.ranges, useDemo: cfg.useDemo });
+  if (!r || (r.source !== 'reviewer' && r.source !== 'demo default') || r.sex || r.ageMin != null || r.ageMax != null || (r.low == null && r.high == null)) return undefined;
+  return { low: r.low, high: r.high, label: `${r.source === 'demo default' ? LRNG.SEED_NOTE : 'range set by a reviewer'}; range for everyone` };
+}
 
 // ---- Demo thresholds (editable) ----
 const THRESHOLDS = {
@@ -243,7 +252,7 @@ async function hba1cV4(params, ctx) {
   ];
   if (drill.some(l => l.length)) sections[1].drill = drill;   // IR6b1: one list of source records per row
   sections[1].explain = explainOf('One row per case and day: the mean of the HbA1c results recorded that day, in %, up to the as-of date.', ex.used, [{ count: ex.after, reason: 'dated after the as-of date' }, { count: ex.undated, reason: 'no usable date' }, { count: ex.other, reason: 'another unit or none' }], ['Observation'], [LAB.hba1c.code], asOf);   // D04b
-  if (lines.length) sections.push({ id: 'detail-chart', title: 'HbA1c by day (chart)', kind: 'series', chart: 'line', unit: '%', xLabel: 'Day', yLabel: 'HbA1c (%)', pairedWith: 'detail', series: lines });
+  if (lines.length) sections.push({ id: 'detail-chart', title: 'HbA1c by day (chart)', kind: 'series', chart: 'line', unit: '%', xLabel: 'Day', yLabel: 'HbA1c (%)', pairedWith: 'detail', series: lines, ...(bandFor(ctx, T.LABS.hba1c) ? { band: bandFor(ctx, T.LABS.hba1c) } : {}) });
   return { sections, notes };
 }
 
@@ -1404,7 +1413,7 @@ async function buV4(params, ctx) {
   if (on) sections.push(section('gaps', 'Care gaps in priority order (demo)', ['Case', 'Priority', 'Gap', 'Basis'], gapRows));
   if (trend.length) {
     sections.push(section('trend', 'Dated values: eGFR, UACR, potassium, BMI and body weight (a day with several values is shown as their mean)', ['Case', 'Measure', 'Day', 'Value', 'Unit'], trend));
-    for (const s of BU_SERIES) if (lines.get(s.key).length) sections.push({ id: `trend-chart-${s.key}`, title: `${s.name} by day (chart)`, kind: 'series', chart: 'line', unit: s.lab.unit, xLabel: 'Day', yLabel: `${s.name} (${s.lab.unit})`, pairedWith: 'trend', series: lines.get(s.key) });
+    for (const s of BU_SERIES) if (lines.get(s.key).length) sections.push({ id: `trend-chart-${s.key}`, title: `${s.name} by day (chart)`, kind: 'series', chart: 'line', unit: s.lab.unit, xLabel: 'Day', yLabel: `${s.name} (${s.lab.unit})`, pairedWith: 'trend', series: lines.get(s.key), ...(bandFor(ctx, s.lab) ? { band: bandFor(ctx, s.lab) } : {}) });
     notes.push('Each chart shows one measure in its own unit; units are never mixed or converted.' + (left ? ` ${left} result(s) after the as-of date, without a usable date or in another unit are not drawn.` : ''));
     if (drill.some(x => x.length)) sections.find(s => s.id === 'trend').drill = drill;   // IR6b10: one list of source records per row
   }
