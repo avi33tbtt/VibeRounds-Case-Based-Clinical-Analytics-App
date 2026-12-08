@@ -5,7 +5,7 @@ Reference (read only, the "cohort app"): https://github.com/avi33tbtt/VibeRounds
 Baseline (2026-12-05, after `npm ci`): `npm test` = 1277 tests, 1232 pass, **2 fail**, 43 skipped. T00 fixed both (with the deletion in SNAPSHOT: 1276 tests, 1233 pass). Since then only T00 to T09 have been seen passing; everything after is built and untested (see the checklist in SNAPSHOT).
 
 ## SNAPSHOT (update on every delivery)
-Done: 57 / 58 (a split task counts as done; D04, D09, D10, D11, D11a and D12 were split). Open: T16. Next task: T16. Last zip: `imp-T15.zip`.
+Done: 58 / 58 (a split task counts as done; D04, D09, D10, D11, D11a and D12 were split). Open: none. Next task: none. Last zip: `imp-T15.zip`.
 Tested 2026-12-08 (programme S0.04a, PostgreSQL 16 throwaway database): steps 1 to 3 below pass (smoke 72 ok, drill-real-db 2/2, the 13 drill and report files 112/112) after one code fix and four test fixes (see LOG). Step 4 `npm test`: 1415 tests, 13 fail in 11 files, open as programme S0.04b2. Earlier: T00 to T09 seen passing. The list was:
 1. `TEST_DATABASE_URL=<throwaway db>`; `npm run smoke` (D05 `import_sources`, D03f / D03g SQL).
 2. `node --test test/drill-real-db.test.js` (every `ids` column on PostgreSQL; D10b `detailSql` ids; D06 provenance query; D11e V3 / V5 and the enriched drill).
@@ -146,7 +146,7 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 
 ### Finish
 - [x] (built; large import measured, `npm run smoke` and `npm test` not run) **T15 Large import check.** Script `scripts/make-large-fixture.js` (synthetic, about 100k resources as NDJSON, CSV and several bundles); with a throwaway PostgreSQL: import through the page in Playwright, import twice (no duplicates), record time and browser memory; fix small problems, others become tasks. Needs T10. Test: `npm run smoke`, `npm test`. Result: no problem found, so no fix and no new task (see LOG).
-- [ ] **T16 Visual check and docs.** Screenshots of header and Import tab at 1280px and 390px, light and dark; README import and drill-down sections and Architecture/Capabilities text updated; include the source panel in the screenshots. Test: `npm test`.
+- [x] **T16 Visual check and docs.** Screenshots of header and Import tab at 1280px and 390px, light and dark; README import and drill-down sections and Architecture/Capabilities text updated; include the source panel in the screenshots. Test: `npm test`.
 
 ## BACKLOG (my further improvements, to be turned into tasks with `add:`)
 - Compare and case-set report in V3 / V5: `case-multi.js` and `case-diff.js` drop `enriched`, so their enriched rows do not open. Keep it beside `drill` and pass it through `window.makeOpenable`.

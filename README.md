@@ -55,6 +55,17 @@ In an analytic result (Output tab, Compare, the case-set report) a row, chart po
 
 **Save output** on the Output tab stores exactly what **Download JSON** writes, including AI notes, per user on the server (up to 100 outputs of 5 MB each). Open, rename and delete are in the same card; delete asks twice. **Load .json** opens a file with the same checker.
 
+## Screenshots
+
+Taken from the running app with the synthetic demo pack (1280px and 390px wide, light and dark). The source panel shows a coded problem row opened from the Output tab: the record, its place in the result, and the batch it came from.
+
+| | Light | Dark |
+|---|---|---|
+| Header and Import tab, 1280px | ![Import tab, desktop, light](docs/screenshots/import-desktop-light.png) | ![Import tab, desktop, dark](docs/screenshots/import-desktop-dark.png) |
+| Header and Import tab, 390px | ![Import tab, mobile, light](docs/screenshots/import-mobile-light.png) | ![Import tab, mobile, dark](docs/screenshots/import-mobile-dark.png) |
+| Source panel, 1280px | ![Source panel, desktop, light](docs/screenshots/source-panel-desktop-light.png) | ![Source panel, desktop, dark](docs/screenshots/source-panel-desktop-dark.png) |
+| Source panel, 390px | ![Source panel, mobile, light](docs/screenshots/source-panel-mobile-light.png) | ![Source panel, mobile, dark](docs/screenshots/source-panel-mobile-dark.png) |
+
 ## Architecture
 
 One Node (Express) server (`server.js`) with PostgreSQL, and one page (`index.html`) with plain scripts. Imported FHIR resources are stored per batch. Case analytics read them only through scoped read-only views (`case-scope.js`) that give each analytic only the columns and modes it declares; the read-only database role is a second guard. Analytics are defined in `case-catalog.js` and `case-dm-htn.js` and run by `case-analytics.js` in modes V1 to V5. Case choice, compare, reports, saved outputs and the explorer are routes on the same server. The AI model is called from the browser with the person's own key; the server only builds the previewed request, checks the answer against what was sent, and audits. Details: `docs/PLAN_REFERENCE.md` and `docs/SECURITY-REVIEW.md`.
