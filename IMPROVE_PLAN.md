@@ -193,3 +193,8 @@ New browser code goes in new files `import-core.js` (pure parsing and chunking, 
 - 2026-12-05 T00: U17 accepts extra classes on `wsfold`; stray files `test/first-run-cases.test.js`, `modules/50-cases.js`, `CHANGES.txt` listed for deletion (nothing else refers to them). With them deleted, `npm test`: 1276 tests, 1233 pass, 0 fail, 43 skipped.
 - 2026-12-05 Added drill-down tasks D01 to D12 ("Where did this information come from?"). No app code changed.
 - 2026-12-05 Plan written. No app code changed.
+
+---
+
+## FHIR EMR plan (added 2026-12-08)
+A FHIR R4 EMR is planned beside this work. See [`FHIR_EMR_INTEGRATION.md`](FHIR_EMR_INTEGRATION.md). It does not change the task order in this file.
