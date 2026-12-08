@@ -8,11 +8,12 @@ const S = require('../server');
 
 const PW = 'pw-test', quiet = { log() {}, info() {}, warn() {}, error() {} };
 async function setup({ failSource = false } = {}) {
-  const log = [], client = { async query(q, p) {
+  const log = [], client = { query(q, p) {
+    // not async on purpose: a COPY request throws at once (an async stub would return a rejected promise nobody awaits and fail the test run)
     if (typeof q !== 'string') throw new Error('COPY is not available in this stub');
     log.push({ q, p });
-    if (failSource && /INSERT INTO import_sources/.test(q)) throw new Error('no such table');
-    return { rows: [] };
+    if (failSource && /INSERT INTO import_sources/.test(q)) return Promise.reject(new Error('no such table'));
+    return Promise.resolve({ rows: [] });
   }, release() {} };
   const pool = { connect: async () => client, query: async () => ({ rows: [] }) };
   const app = S.createApp({ pool, env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: PW }, logger: quiet, auditStore: { async init() {}, async append() {} } });
