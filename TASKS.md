@@ -60,7 +60,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [x] **F1** Server table + routes `saved_outputs` (per user: list, save, open, rename, delete; size limit; audit entry).
 - [x] **F2** Output tab UI: "Save output", "Saved outputs" list, "Open", "Rename", "Delete"; saving includes insights from E.
 - [x] **F3** Keep the existing Download JSON / Load .json working with the same format (version field).
-- [ ] **F4** Tests.
+- [x] **F4** Tests. `test/saved-outputs-db.test.js` (server) and `test/saved-outputs-ui.test.js` (fake-DOM test of the Saved outputs card: list as text, save, update, errors, two-step delete, rename, open); UI file 5 tests pass.
 
 ## Order I suggest
 A1 -> A2 -> A3 -> A4/A5 -> A6 -> A7, then C1, D1, D2, B1-B5, E1-E5, F1-F4 (E and F depend on A2).
