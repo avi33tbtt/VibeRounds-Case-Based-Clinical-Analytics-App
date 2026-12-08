@@ -44,7 +44,8 @@ test('D10c the page shows Source records for a linked finding and the reason oth
   const scope = { mode: 'v2', cases: ['p1'] }, run = (f, sc = scope) => { const li = mk(); sb.window.findingSource(li, f, sc); return li.children; };
   const ev = (found, ref) => ({ resource: 'conditions', id: '1', found, ...(ref ? { ref } : {}) }), linked = { text: 'x'.repeat(80), verified: true, linked: true, evidence: [ev(true, [{ resource: 'Condition', id: 'c2' }])] };
   const [b] = run(linked); assert.strictEqual(b.textContent, 'Source records'); b.listeners.click();
-  assert.deepStrictEqual(fired[0].detail.refs, [{ resource: 'Condition', id: 'c2' }]); assert.strictEqual(fired[0].detail.label.length, 60); assert.deepStrictEqual(fired[0].detail.result, { mode: 'v2', scope: { cases: ['p1'], asOf: null } });
+  const plain = x => JSON.parse(JSON.stringify(x));   // values built inside the vm context have another Object prototype
+  assert.deepStrictEqual(plain(fired[0].detail.refs), [{ resource: 'Condition', id: 'c2' }]); assert.strictEqual(fired[0].detail.label.length, 60); assert.deepStrictEqual(plain(fired[0].detail.result), { mode: 'v2', scope: { cases: ['p1'], asOf: null } });
   const why = (f, sc) => run(f, sc).map(c => c.textContent).join('');
   assert.match(why({ text: 't', verified: false, evidence: [] }), /Not supported by a source record: it cites nothing/);
   assert.match(why({ text: 't', verified: false, evidence: [ev(false)] }), /not in what was sent/);

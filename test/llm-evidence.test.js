@@ -46,7 +46,7 @@ test('a bad reply is LLM_BAD_REPLY; an empty list is allowed; a missing payload 
 });
 
 // ---- D10a / D10b: source references next to the payload (never in it) ----
-const refResult = (drill) => ({ provider: 'x', mode: 'v4', scope: { cases: ['batch:d/p1'] }, id: 'r', title: 't', asOf: null, notes: [], sections: [
+const refResult = (drill) => ({ provider: 'x', runId: 'run-1', mode: 'v4', scope: { cases: ['batch:d/p1'] }, evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, id: 'r', title: 't', asOf: null, notes: [], sections: [
   { id: 's0', title: 'Text', kind: 'text', text: 'hi' },
   { id: 's1', title: 'Labs', kind: 'table', cols: ['a', 'b'], rows: [['x', '1'], ['y', '2'], ['z', '3']], ...(drill ? { drill } : {}) }] });
 const resBuilt = (drill, caps) => buildPayload({ feature: 'insights', mode: 'v4', result: refResult(drill), caps });
@@ -56,7 +56,7 @@ test('D10a refs: the k-th table section maps rows to references; not in the payl
   assert.deepStrictEqual(b.refs.sections, [[[{ resource: 'Observation', id: 'o1' }], [], [{ resource: 'Observation', id: 'o3' }, { resource: 'Observation', id: 'o4' }]]]);
   assert.strictEqual(b.payloadHash, plain.payloadHash); assert.ok(!JSON.stringify(b).includes('o1') && !('refs' in JSON.parse(JSON.stringify(b))));
   assert.deepStrictEqual(plain.refs.sections, [[[], [], []]]);
-  assert.deepStrictEqual(resBuilt([[{ resource: 'X', id: 'i'.repeat(65) }], [{ id: 5 }], []]).refs.sections[0].slice(0, 2), [[], []], 'bad references are dropped');
+  assert.throws(() => resBuilt([[{ resource: 'X', id: 'i'.repeat(65) }], [{ id: 5 }], []]), e => e.code === 'LLM_BAD_PAYLOAD', 'bad references are refused by the Result validator before they reach the payload');
   assert.strictEqual(resBuilt(null, { maxRecords: 2 }).refs.sections[0].length, 2, 'refs follow the row cut');
 });
 

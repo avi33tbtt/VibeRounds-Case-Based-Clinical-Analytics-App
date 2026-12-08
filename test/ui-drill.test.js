@@ -70,7 +70,7 @@ test('D08: Next and Previous move through the records; an older import says "not
   const x = boot(); x.sb.window.showOutput(withExplain()); openers(x)[0].fire('click'); x.replies[0](two); await tick(); await tick();
   await click(x, 'drNext'); assert.strictEqual(x.els.drPos.textContent, 'Record 2 of 2'); assert.strictEqual(x.els.drNext.disabled, true); assert.ok(dd(x).includes('Source: not recorded'));
   await click(x, 'drPrev'); assert.strictEqual(x.els.drPos.textContent, 'Record 1 of 2');
-  await x.els.drBody.children[1].children[3].children[1].fire('click'); assert.strictEqual(x.els.drPos.textContent, 'Record 2 of 2');
+  const tr2 = x.els.drBody.children[1], cell = tr2.children[tr2.children.length - 1]; await cell.children[cell.children.length - 1].fire('click');   // the Details button is the last child of the last cell assert.strictEqual(x.els.drPos.textContent, 'Record 2 of 2');
 });
 test('D08: the original record is asked for one reference at a time and shown as text; a stale reply is dropped', async () => {
   const x = boot(); x.sb.window.showOutput(result()); openers(x)[0].fire('click'); x.replies[0](two); await tick(); await tick();
