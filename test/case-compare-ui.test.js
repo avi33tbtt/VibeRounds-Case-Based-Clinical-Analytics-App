@@ -20,7 +20,7 @@ async function boot(compare = async () => reply(200, RES), basket = ['batch:demo
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, async fire(t) { for (const f of this.listeners[t] || []) await f({}); } });
   const els = {}; for (const id of ['ccA', 'ccB', 'ccId', 'ccMode', 'ccRun', 'ccMsg', 'ccOut']) els[id] = mk();
   const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
-  const calls = [], sb = { document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class {},
+  const calls = [], sb = { window: {}, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class {},
     fetch: async (p, init = {}) => { calls.push({ path: p, body: init.body ? JSON.parse(init.body) : undefined }); return /catalog/.test(p) ? reply(200, CAT) : compare(); } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);

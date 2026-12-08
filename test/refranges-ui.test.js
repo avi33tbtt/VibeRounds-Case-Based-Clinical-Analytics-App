@@ -17,7 +17,7 @@ test('the tab has its form, demo switch and table, and sits between Report and A
 
 test('the script uses only the range routes, writes text only and keeps nothing in the browser', () => {
   assert.ok(script.length > 200);
-  assert.deepStrictEqual([...new Set([...script.matchAll(/api\('(\/api\/[a-z-]+(?:\/[a-z]+)?)'/g)].map(m => m[1]))].sort(), ['/api/lab-ranges', '/api/lab-ranges/settings']);
+  assert.deepStrictEqual([...new Set([...script.matchAll(/api\('(\/api\/[a-z-]+(?:\/[a-z]+)?)'/g)].map(m => m[1]))].sort(), ['/api/lab-ranges', '/api/lab-ranges/import', '/api/lab-ranges/settings']);
   assert.ok(!/innerHTML|insertAdjacentHTML|localStorage|sessionStorage|eval\(/.test(script));
   assert.match(script, /useDemo: on/); assert.match(script, /not clinician reviewed \(no reviewer name\)/);
 });
