@@ -133,7 +133,7 @@ const ser = (over = {}) => result({ sections: [{ id: 's', title: 'HbA1c', kind: 
 
 test('line chart: svg with label, one polyline, points sorted by date, circles carry values', async () => {
   const { d, show } = await boot(); show(ser());
-  const svg = chartOf(d); assert.ok(svg); assert.strictEqual(svg.attrs['aria-label'], 'HbA1c (line chart)'); assert.strictEqual(svg.attrs.role, 'img');
+  const svg = chartOf(d); assert.ok(svg); assert.strictEqual(svg.attrs['aria-label'], 'HbA1c (line chart)'); assert.strictEqual(svg.attrs.role, 'group'); // D08: a run result has openable points, so the svg is a group (a loaded file or drawer keeps 'img')
   const pl = of(svg, 'polyline'); assert.strictEqual(pl.length, 1);
   const xs = pl[0].attrs.points.split(' ').map(p => Number(p.split(',')[0])); assert.deepStrictEqual(xs, [...xs].sort((a, b) => a - b));
   const ys = pl[0].attrs.points.split(' ').map(p => Number(p.split(',')[1])); assert.ok(ys[0] > ys[1] && ys[1] > ys[2], 'higher value is higher on screen (smaller y)'); // 7, 7.5, 8 after sorting
