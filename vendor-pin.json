@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "e556d515cb6ca771cbb0a60192d1d9418a22dffbb9e3849c76b52ece4709d284",
-      "localEdit": "A6: removed the server AI settings permission and audit rules (the key now lives in the browser); F1: audit rules for /api/saved-outputs"
+      "local": "bd981ec0cbbce8ac3272d0a28879e309944fb9fb214a46c6c2584f6df86d6970",
+      "localEdit": "S0.04b2g (owner approved): audit rules for /api/lab-ranges (range.save, range.delete, range.settings, range.import) and the earlier A6 and F1 edits"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
