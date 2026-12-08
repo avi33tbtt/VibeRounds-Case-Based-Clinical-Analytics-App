@@ -13,5 +13,5 @@ These rows are **not** part of this repo's "do next" order until the owner asks 
 ## Rows for this repo
 This app's schema (`FHIR_TABLES`, `batchDdl`, `mapResource`) and UI are the standard the EMR copies. Changing them is now a cross-repo change: update the EMR's vendored copy too.
 - [x] **EMR-1** Refuse import and delete for batch suffix `emr` and `emr_<n>` (owned by the EMR). Done: `server.js` (`isReservedSuffix`; import and both delete routes answer 403 `BATCH_RESERVED`, `dropBatch` refuses as a backstop), `test/batch-reserved.test.js` 5/5.
-- [ ] **EMR-2** Test that EMR-shaped rows work: SNOMED CT vaccine codes, derived blood pressure component rows (no double counting with the panel), pseudonymous ids, year-only birth dates.
+- [x] **EMR-2** Test that EMR-shaped rows work: SNOMED CT vaccine codes, derived blood pressure component rows (no double counting with the panel), pseudonymous ids, year-only birth dates. Done: `test/emr-rows-db.test.js` 4/4 on PostgreSQL 16 (needs `TEST_DATABASE_URL`); rows come from `test/emr-feed.fixture.json`, written by the EMR projector. The blood pressure panel stays as a record with no value, so record counts include it; values are read once. Age is counted from 1 January of the birth year, so it can be one year high.
 - [ ] **EMR-3** Check `vibe_readonly` can read `fhir_*_emr` and cannot reach schema `emr`.
