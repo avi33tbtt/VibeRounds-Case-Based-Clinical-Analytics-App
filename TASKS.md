@@ -54,7 +54,7 @@ Repo worked on: `VibeRounds-Case-Based-Clinical-Analytics-App` (the Clinical Ana
 - [x] **E2** "AI insights" button on every analytic section of the output (table + chart aware).
 - [x] **E3** "Overall insights" button that analyses all sections together (uses the per-section insights when present).
 - [x] **E4** Show results under each section and at the top, with a "not medical advice / AI-written" label, retry and copy; keep insights with the saved output.
-- [ ] **E5** Tests.
+- [x] **E5** Tests. `test/insight-prompt.test.js` and `test/insight-prompt-edge.test.js` (ragged rows, caps, id-like columns, timeline lanes, series cut, overall skipping and the total cap); 14 tests pass.
 
 ## Group F: Save / open saved outputs
 - [x] **F1** Server table + routes `saved_outputs` (per user: list, save, open, rename, delete; size limit; audit entry).
