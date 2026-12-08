@@ -162,7 +162,7 @@ test('D5b3: pr gains display and note only with text, existing columns stay, jso
 // ---- Row D4a3: observation display, note and source abnormal flag ----
 test('D4a3: ob gains display, note and abnormal_flag only with text, existing columns stay, json_content only inside the fixed expressions, nothing is computed', () => {
   const C2 = require('../case-scope'), one = o => C2.buildScopedViews('batch:demo', ['demo'], ['p1'], o);
-  assert.deepStrictEqual(C2.TEXT_COLS.ob.map(x => x[0]), ['display', 'note', 'abnormal_flag']);
+  assert.deepStrictEqual(C2.TEXT_COLS.ob.map(x => x[0]), ['display', 'note', 'abnormal_flag', 'ref_low', 'ref_high', 'ref_unit']);
   const plain = one({ aliases: ['ob'] }).with, tx = one({ aliases: ['ob'], text: true }).with;
   assert.ok(!/json_content| AS (display|note|abnormal_flag)\b/.test(plain), 'without text the ob view is unchanged');
   assert.strictEqual(one({ aliases: ['ob'], text: false }).with, plain);
@@ -274,4 +274,12 @@ test('D4a3: on a real database the ob columns equal what the stored FHIR says, a
     const plain = C2.buildScopedViews('batch:dbx', ['dbx'], ids, { aliases: ['ob'] });
     await assert.rejects(pool.query(`${plain.with} SELECT abnormal_flag FROM ob`, plain.params), /column .*abnormal_flag.* does not exist/);
   } finally { await new Promise(r => srv.close(r)); await pool.end(); }
+});
+
+test('ranges option adds only ref_low, ref_high, ref_unit and abnormal_flag of ob, no free text; bad values are refused', () => {
+  const M = require('../case-scope'), r = M.buildScopedViews('batch:demo', ['demo'], ['p1'], { ranges: true }).with;
+  for (const c of ['ref_low', 'ref_high', 'ref_unit', 'abnormal_flag']) assert.strictEqual((r.match(new RegExp(` AS ${c}\\b`, 'g')) || []).length, 1, c);
+  assert.ok(!/ AS (display|note)\b/.test(r), 'no free text');
+  assert.strictEqual(M.buildScopedViews('batch:demo', ['demo'], ['p1'], { ranges: false }).with, M.buildScopedViews('batch:demo', ['demo'], ['p1']).with);
+  for (const bad of ['yes', 1, null]) assert.throws(() => M.buildScopedViews('batch:demo', ['demo'], ['p1'], { ranges: bad }), /ranges option/);
 });

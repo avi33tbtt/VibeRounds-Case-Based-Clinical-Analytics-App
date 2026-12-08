@@ -66,6 +66,7 @@ test('without as-of nothing is cut; other cases are ignored; queries bind only t
   assert.deepStrictEqual(r.sections[0].rows[0], ['p1', 1, 0, 0, 0, 0, 0]);
   assert.ok(!JSON.stringify(r).includes('outsider'));
   const q = s.log.filter(x => / FROM (dx|rx|ob) GROUP BY/.test(x.sql)); assert.strictEqual(q.length, 3);
-  for (const x of q) assert.ok(!/json_content|;/.test(x.sql));
+  const fixed = sql => Object.values(require('../case-scope').TEXT_COLS).flat().reduce((t, [, e]) => t.split(e).join(''), sql);   // V4 reads the source range and flag through the fixed expressions only
+  for (const x of q) assert.ok(!/json_content|;/.test(fixed(x.sql)));
   assert.ok(!s.log.some(x => (x.params || []).includes('2020-06-01')), 'the since date is never sent to the database');
 });

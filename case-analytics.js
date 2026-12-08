@@ -62,6 +62,7 @@ function validateAnalytic(a) {
   for (const f of ['v1', 'v3', 'v4']) if (a[f] !== undefined && typeof a[f] !== 'function') bad(`${f} must be a function`);
   if (!['v1', 'v3', 'v4'].some(f => typeof a[f] === 'function')) bad('at least one of v1, v3, v4 is required');
   if (a.text !== undefined && typeof a.text !== 'boolean' && !(Array.isArray(a.text) && a.text.length > 0 && a.text.every(m => MODES.includes(m)))) bad('text must be true, false or a list of modes');
+  if (a.ranges !== undefined && !(Array.isArray(a.ranges) && a.ranges.length > 0 && a.ranges.every(m => MODES.includes(m)))) bad('ranges must be a list of modes');
   if (a.enrich !== undefined) {
     const known = Object.keys(require('./enrichment').DOMAINS);
     if (!Array.isArray(a.enrich) || a.enrich.length === 0 || a.enrich.some(d => typeof d !== 'string' || !known.includes(d)) || new Set(a.enrich).size !== a.enrich.length) bad(`enrich must be a non-empty list of distinct domains from: ${known.join(', ')}`);
@@ -235,7 +236,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       const names = (await client.query(SUFFIX_SQL)).rows.map(x => x.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x));
       if (!CS.parseScope(r.scope)) throw new EngineError(400, 'BAD_REQUEST', 'Invalid scope.');
       if (!CS.scopeExists(r.scope, names)) throw new EngineError(404, 'SCOPE_NOT_FOUND', 'That batch or group does not exist.');
-      try { views = CS.buildScopedViews(r.scope, names, r.patientIds, { text: m.enriched === true || a.text === true || (Array.isArray(a.text) && a.text.includes(m.mode)) }); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
+      try { views = CS.buildScopedViews(r.scope, names, r.patientIds, { text: m.enriched === true || a.text === true || (Array.isArray(a.text) && a.text.includes(m.mode)), ranges: Array.isArray(a.ranges) && a.ranges.includes(m.mode) }); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
       const deadline = now() + timeoutMs;
       await client.query('BEGIN READ ONLY');
       let withSql = views.with;                                      // V3 / V5: the scoped views plus the separate enrichment lookup (never a view change)

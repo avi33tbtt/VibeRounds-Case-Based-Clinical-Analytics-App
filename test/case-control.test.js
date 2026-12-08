@@ -37,9 +37,9 @@ function stub({ p = P, dx = [], dx4rows = [], dx1 = [], ob2 = [], ob4 = [], ob1 
 const req = (o = {}) => ({ analyticId: 'chronic-control', scope: 'batch:demo', patientIds: ['p1', 'p2'], mode: 'v2', ...o });
 const row = (r, sec, id, label) => r.sections.find(s => s.id === sec).rows.find(x => x[0] === id && x[1].includes(label));
 
-test('registered with V1, V2 and V4; V1 and V4 ask for the text columns (V4 for the source range); the three demo measures are read from the dictionary', () => {
+test('registered with V1, V2 and V4; only V1 asks for the text columns (V4 asks for the source range only); the three demo measures are read from the dictionary', () => {
   const a = C.ANALYTICS.find(x => x.id === 'chronic-control');
-  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v1', 'v4']); assert.deepStrictEqual(a.enrich, ['dx', 'ob']);   // V4 reads the source range, which the views give only with the text option
+  assert.ok(a && E.validateAnalytic(a).ok); assert.deepStrictEqual(E.modesOf(a), ['v1', 'v2', 'v3', 'v4', 'v5']); assert.deepStrictEqual(a.text, ['v1']); assert.deepStrictEqual(a.ranges, ['v4']); assert.deepStrictEqual(a.enrich, ['dx', 'ob']);   // V4 reads the source range, which the views give only with the text option
   assert.deepStrictEqual(C.MEASURES.map(m => [m.key, m.lab.code, m.goal, m.poor]), Object.entries(T.CONTROL_MEASURES).map(([k, m]) => [k, T.LABS[m.lab].code, m.goalBelow, m.poorAtOrAbove]));
 });
 

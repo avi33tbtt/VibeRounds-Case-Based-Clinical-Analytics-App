@@ -1985,11 +1985,11 @@ const ANALYTICS = [
   { id: 'medication-safety', title: 'Medication safety', version: '3', text: ['v1', 'v2', 'v4'], enrich: ['rx', 'al'], v1: safetyV1, v3: safetyMid, v4: safetyDated },
   { id: 'allergy-profile', title: 'Allergy profile', version: '4', text: ['v2', 'v4'], enrich: ['al'], v1: allergyV1, v3: allergyMid, v4: allergyDated },
   { id: 'lab-trends', title: 'Lab and vital trends', version: '7', text: ['v1', 'v2', 'v4'], enrich: ['ob'], v1: labsV1, v3: labsMid, v4: labsDated },
-  { id: 'chronic-control', title: 'Chronic disease control', version: '3', text: ['v1', 'v4'], enrich: ['dx', 'ob'], v1: controlV1, v3: controlMid, v4: controlDated },
+  { id: 'chronic-control', title: 'Chronic disease control', version: '3', text: ['v1'], ranges: ['v4'], enrich: ['dx', 'ob'], v1: controlV1, v3: controlMid, v4: controlDated },
   { id: 'encounter-history', title: 'Encounter history', version: '3', text: ['v1'], v1: encountersV1, v3: encountersV2, v4: encountersV4 },
   { id: 'care-gaps', title: 'Care gaps and screening', version: '4', text: ['v1'], enrich: ['pr'], v1: careGapsV1, v3: careGapsMid, v4: careGapsDated },
   { id: 'case-pathway', title: 'Case pathway', version: '1', v4: pathwayV4 },
-  { id: 'what-changed', title: 'What changed since', version: '2', text: ['v4'], v4: changedV4 },
+  { id: 'what-changed', title: 'What changed since', version: '2', ranges: ['v4'], v4: changedV4 },
   { id: 'data-quality', title: 'Data quality of the case', version: '3', text: ['v1', 'v2', 'v4'], v1: qualityV1, v3: qualityV2, v4: qualityV4 },
   ...require('./case-dm-htn').ANALYTICS             // DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2)
 ];

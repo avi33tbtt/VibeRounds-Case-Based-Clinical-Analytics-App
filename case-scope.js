@@ -152,9 +152,10 @@ function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
   const want = opts.aliases === undefined ? VIEW_ALIASES : opts.aliases;
   if (!Array.isArray(want) || !want.length || !want.every(a => Object.prototype.hasOwnProperty.call(VIEW_DEFS, a))) throw new Error('Unknown view alias');
   if (opts.text !== undefined && typeof opts.text !== 'boolean') throw new Error('The text option must be true or false');
+  if (opts.ranges !== undefined && typeof opts.ranges !== 'boolean') throw new Error('The ranges option must be true or false');
   const aliases = VIEW_ALIASES.filter(a => want.includes(a));
   const parts = aliases.map(a => {
-    const d = VIEW_DEFS[a], extra = opts.text && TEXT_COLS[a] ? TEXT_COLS[a].map(([n, e]) => `${e} AS ${n}`) : [];
+    const d = VIEW_DEFS[a], cols = opts.text && TEXT_COLS[a] ? TEXT_COLS[a] : (opts.ranges && a === 'ob' ? TEXT_COLS.ob.filter(c => /^(ref_|abnormal_flag$)/.test(c[0])) : []), extra = cols.map(([n, e]) => `${e} AS ${n}`);   // `ranges`: only the source range and the source's own flag of ob (ref_low, ref_high, ref_unit, abnormal_flag: numbers and a code), no free text
     const sel = sfx.map(x => `SELECT ${d.cols.concat(extra).join(', ')} FROM "${d.tbl}_${x}"${d.noPatient ? '' : ' WHERE patient_id = ANY($1::text[])'}`);
     return `${a} AS (${sel.join(' UNION ALL ')})`;
   });
