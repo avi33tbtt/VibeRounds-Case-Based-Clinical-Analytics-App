@@ -32,6 +32,11 @@ const validSuffix = (s) => typeof s === 'string' && s.length > 0 && s.length <= 
 // only this label is stored, never a path.
 const sourceLabel = (v) => { if (typeof v !== 'string') return null; const b = v.replace(/[\u0000-\u001f\u007f]/g, ' ').split(/[\\/]/).pop().trim(); return b ? b.slice(0, 120) : null; };
 function assertSuffix(s) { if (!validSuffix(s)) { const e = new Error('Invalid batch id'); e.status = 400; throw e; } return s; }
+// EMR-1 (FHIR_EMR_INTEGRATION.md): the batch suffix `emr` and `emr_<n>` belong to the EMR, which writes its de-identified feed straight into fhir_*_emr.
+// This app never imports into them and never deletes them (a rebuild is the EMR's job: `npm run feed:rebuild` in the EMR repo). Reading them is unchanged.
+// Checked on the suffix AFTER sanitizeBatchId, so `EMR`, `emr-1` and ` emr_2 ` are caught too.
+const isReservedSuffix = (s) => /^emr(_\d+)?$/.test(String(s));
+const reservedBody = (what) => ({ success: false, code: 'BATCH_RESERVED', error: `The batch name emr (and emr_<number>) belongs to the EMR feed: ${what} is not allowed here.` });
 // group = every batch whose suffix is <base> or <base>_<number> (the "population" in the Explorer scope picker)
 const baseOf = (suffix) => String(suffix).replace(/(_\d+)$/, '');
 const groupMembers = (base, all) => all.filter(s => baseOf(s) === base);
@@ -457,6 +462,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     if (!batchId || typeof batchId !== 'string') return res.status(400).json({ success: false, error: 'batchId is required' });
     const suffix = sanitizeBatchId(batchId);
     if (!validSuffix(suffix)) return res.status(400).json({ success: false, error: `batchId must contain letters or digits and give a name of at most ${MAX_SUFFIX} characters (letters, digits, underscore).` });
+    if (isReservedSuffix(suffix)) return res.status(403).json(reservedBody('import'));
     if (!bundle || !Array.isArray(bundle.entry)) return res.status(400).json({ success: false, error: 'Invalid FHIR Bundle format: expected a Bundle with an entry array, an array of resources, or a single resource' });
     // CD-11: only de-identified, ethically approved and legally permitted data. The caller must state that it confirmed this.
     if (body.attested !== true) return res.status(400).json({ success: false, code: 'ATTESTATION_REQUIRED', error: 'Import refused: confirm the data-use statement (only de-identified, ethically approved and legally permitted data) and send attested:true.' });
@@ -573,7 +579,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     const lost = new Set(keysLostBy(drop, all, [...new Set(r.rows.map(x => x.batch_scope))]));
     return r.rows.filter(x => lost.has(x.batch_scope));
   };
-  const dropBatch = async (client, suffix) => { assertSuffix(suffix); for (const t of BATCH_TABLE_TYPES) await client.query(`DROP TABLE IF EXISTS "fhir_${t}_${suffix}"`); };
+  const dropBatch = async (client, suffix) => { assertSuffix(suffix); if (isReservedSuffix(suffix)) { const e = new Error('The EMR feed batch cannot be dropped here'); e.status = 403; throw e; } for (const t of BATCH_TABLE_TYPES) await client.query(`DROP TABLE IF EXISTS "fhir_${t}_${suffix}"`); };
   const deleteSuffixes = async (res, drop, label) => {
     const client = await pool.connect();
     try {
@@ -603,6 +609,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   });
   app.delete('/api/batches/:batchId', async (req, res) => {
     const suffix = sanitizeBatchId(req.params.batchId || '');
+    if (isReservedSuffix(suffix)) return res.status(403).json(reservedBody('delete'));
     try {
       const all = await listBatchSuffixes();
       if (!validSuffix(suffix) || !all.includes(suffix)) return res.status(404).json({ success: false, error: 'Batch not found' });
@@ -611,8 +618,10 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   });
   app.delete('/api/batch-groups/:baseName', async (req, res) => {
     const base = sanitizeBatchId(req.params.baseName || '');
+    if (isReservedSuffix(base)) return res.status(403).json(reservedBody('delete'));
     try {
       const members = groupMembers(base, await listBatchSuffixes());
+      if (members.some(isReservedSuffix)) return res.status(403).json(reservedBody('delete'));
       if (!members.length) return res.status(404).json({ success: false, error: 'Batch group not found' });
       await deleteSuffixes(res, members, `Batch group ${base} (${members.length} batch(es))`);
     } catch (err) { fail(res, 'Failed to delete batch group', err); }
@@ -709,7 +718,7 @@ async function main() {
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { srv.close(); pool.end().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); });
 }
 
-module.exports = { createApp, makePool, resolveReadonly, checkReadonlyRole, lockReadonlyRole, SENSITIVE_TABLES, SCHEMA_SQL, FHIR_TABLES, MAX_SUFFIX, sanitizeBatchId, validSuffix, baseOf, groupMembers, keysLostBy, batchDdl, mapResource };
+module.exports = { isReservedSuffix, createApp, makePool, resolveReadonly, checkReadonlyRole, lockReadonlyRole, SENSITIVE_TABLES, SCHEMA_SQL, FHIR_TABLES, MAX_SUFFIX, sanitizeBatchId, validSuffix, baseOf, groupMembers, keysLostBy, batchDdl, mapResource };
 
 module.exports.selftest = () => {
   const assert = require('assert');

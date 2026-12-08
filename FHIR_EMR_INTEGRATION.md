@@ -12,6 +12,6 @@ These rows are **not** part of this repo's "do next" order until the owner asks 
 
 ## Rows for this repo
 This app's schema (`FHIR_TABLES`, `batchDdl`, `mapResource`) and UI are the standard the EMR copies. Changing them is now a cross-repo change: update the EMR's vendored copy too.
-- [ ] **EMR-1** Refuse import and delete for batch suffix `emr` and `emr_<n>` (owned by the EMR).
+- [x] **EMR-1** Refuse import and delete for batch suffix `emr` and `emr_<n>` (owned by the EMR). Done: `server.js` (`isReservedSuffix`; import and both delete routes answer 403 `BATCH_RESERVED`, `dropBatch` refuses as a backstop), `test/batch-reserved.test.js` 5/5.
 - [ ] **EMR-2** Test that EMR-shaped rows work: SNOMED CT vaccine codes, derived blood pressure component rows (no double counting with the panel), pseudonymous ids, year-only birth dates.
 - [ ] **EMR-3** Check `vibe_readonly` can read `fhir_*_emr` and cannot reach schema `emr`.
