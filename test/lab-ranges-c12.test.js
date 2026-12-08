@@ -58,5 +58,5 @@ test('report: Low and High carry a letter, a demo-default range source is tagged
 
 test('docs: the decisions, README, change log and tracker say what changed', () => {
   const d = read('DECISIONS.md'); assert.match(d, /\| CD-12 \|/); assert.match(d, /\| CD-13 \|/); assert.match(d, /CD-12[^\n]*supersedes[^\n]*CD-8|supersedes CD-8/);
-  assert.match(read('README.md'), /Reference ranges/); assert.match(read('CHANGES.txt'), /C12/); assert.match(read('CASE_APP_PLAN_AND_TRACKER.md'), /\| C12 \|/);
+  assert.match(read('README.md'), /Reference ranges/); assert.match(read('DECISIONS.md'), /CD-12/); assert.match(read('CASE_APP_PLAN_AND_TRACKER.md'), /\| C12 \|/);
 });

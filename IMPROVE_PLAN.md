@@ -11,7 +11,7 @@ Tested 2026-12-08 (programme S0.04a, PostgreSQL 16 throwaway database): steps 1 
 2. `node --test test/drill-real-db.test.js` (every `ids` column on PostgreSQL; D10b `detailSql` ids; D06 provenance query; D11e V3 / V5 and the enriched drill).
 3. `node --test test/drill-enrich-refs.test.js test/drill-enrich.test.js test/drill-llm.test.js test/llm-evidence.test.js test/drill-explain.test.js test/case-drill.test.js test/ui-drill.test.js test/drill-panel.test.js test/drill-coverage.test.js test/report-markers.test.js test/report-appendix.test.js test/report-view.test.js test/report-charts.test.js` (the new and changed tests of D04 to D12d).
 4. `npm test` (existing tests that may need a small fix: `explorer-db`, `llm`, `llm-preview`, `llm-send`, `llm-routes` for D10; tests that count focusable nodes of a result with a text section for D09a; tests that expect V3 / V5 to carry no `drill` for D11a1, or to open nothing in the page, for D11c; tests that match appendix or report table HTML exactly, for D12a).
-Pending deletion (do once after extracting): `git rm -r test/first-run-cases.test.js modules CHANGES.txt`
+Pending deletion: none (`test/first-run-cases.test.js`, `modules/` and `CHANGES.txt` removed in programme S0.05a; `test/lab-ranges-c12.test.js` now checks `DECISIONS.md`).
 
 ## PROTOCOL (instructions for Claude)
 Commands: `do next`, `do next N` (N tasks in order, one zip; only when each is under the size guard, else split and stop), `do T05`, `run test`, `status`, `split <id>`, `fix: <problem>`, `add: <new improvement>`.

@@ -33,6 +33,32 @@ Read-only role: edit the three values at the top of `db-readonly.sql`, run it on
 
 AI features stay off unless `LLM_CASE_DATA_ENABLED=true`; each person also accepts the disclaimer and sets an AI endpoint, key and model in the Connect tab. Those are saved in that browser only and the model call runs from the browser: the server holds no key and calls no model, it only prepares, previews, checks and audits.
 
+## Import
+
+On the Import tab choose files or a folder (`.json`, `.ndjson`/`.jsonl`, or Synthea CSV tables), then **Check files**: the browser reads them and shows resources, patients and problems per file before anything is sent. **Import** sends the data in chunks of up to 5000 entries (and at most 8 MB a request) with a progress bar. **Cancel** stops after the current chunk and says what was already saved. The final report lists imported counts by type, skipped records with samples, and failed files or chunks; **Retry failed** and **Download report** are on it. Re-importing the same records does not duplicate them. The import password from `.env` is asked for and is not kept.
+
+Data can also come from a FHIR server (presets, six login types: none, token, username and password, client secret, private key, custom headers). Secrets are cleared after use and are not stored or audited.
+
+Every imported record remembers where it came from (the file name, or the FHIR server host, or `demo generator`) in the `import_sources` table. Only the base file name is kept, no record content.
+
+## Where did this value come from? (drill-down)
+
+In an analytic result (Output tab, Compare, the case-set report) a row, chart point or timeline event that has record references opens the **source panel**. It shows the source records behind the value, a breadcrumb, Previous and Next, the batch, the source label and import time (labelled as not a clinical date), and an **Original record** button.
+
+- V1, V2 and V4 rows open the source records. V3 and V5 rows that used an approved enrichment decision open the enrichment (original text, approved code, status, who approved it), marked as not source data.
+- **Original record** returns only allowlisted fields. Names, addresses, birth dates, identifiers, patient references, performers, notes and extensions are never returned.
+- A request is checked again on the server against the case basket, the mode and the as-of date, and audited as `phi.view` with counts only. At most 50 references are kept per row.
+- AI findings link only to records that were in the previewed data that was sent.
+- `docs/DRILL-COVERAGE.md` lists which analytics have references and which do not yet.
+
+## Saved outputs
+
+**Save output** on the Output tab stores exactly what **Download JSON** writes, including AI notes, per user on the server (up to 100 outputs of 5 MB each). Open, rename and delete are in the same card; delete asks twice. **Load .json** opens a file with the same checker.
+
+## Architecture
+
+One Node (Express) server (`server.js`) with PostgreSQL, and one page (`index.html`) with plain scripts. Imported FHIR resources are stored per batch. Case analytics read them only through scoped read-only views (`case-scope.js`) that give each analytic only the columns and modes it declares; the read-only database role is a second guard. Analytics are defined in `case-catalog.js` and `case-dm-htn.js` and run by `case-analytics.js` in modes V1 to V5. Case choice, compare, reports, saved outputs and the explorer are routes on the same server. The AI model is called from the browser with the person's own key; the server only builds the previewed request, checks the answer against what was sent, and audits. Details: `docs/PLAN_REFERENCE.md` and `docs/SECURITY-REVIEW.md`.
+
 ## Reference ranges
 
 Lab results are marked Low, Normal or High only against a range with the same test code and unit. Order: a range saved in the **Reference ranges** tab; the range stored on the result; the source flag; a built-in demo range. Ranges can be limited to a sex and an age band; the most specific one that fits the patient wins, and an unknown sex or age falls back to a general range. A result with no usable range, or in a different unit, is "not judged" and says why. Demo ranges are on by default, labelled "demo default, not clinician reviewed", and can be switched off in the tab. Decisions: CD-12 and CD-13 in `DECISIONS.md`. **Unit conversion** (off by default, switch in the tab, CD-14): for glucose, cholesterol, triglycerides and creatinine a result in the other unit is converted for judging only. **CSV**: the tab can download the ranges and upload a CSV (code, unit, low, high, sex, age_min, age_max, note); every row is checked and previewed first, and nothing is saved unless every row is valid. Code: `lab-ranges.js` (rules, seed list, conversion table, CSV helpers), `range-routes.js` (`/api/lab-ranges`, `/api/lab-ranges/export.csv`, `/api/lab-ranges/import`, `/api/lab-units`), table `lab_ranges`. Tests: `test/lab-ranges-d.test.js`.
