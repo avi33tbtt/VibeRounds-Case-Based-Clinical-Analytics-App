@@ -1,0 +1,89 @@
+{
+  "format": "connectome-slice/1",
+  "id": "case-profile-htn.slice",
+  "version": "0.1.0",
+  "status": "draft",
+  "package": {
+    "id": "case.profile.htn",
+    "type": "profile",
+    "version": "0.1.0"
+  },
+  "nodes": [
+    {
+      "kind": "analytics-spec",
+      "id": "case.profile.htn",
+      "version": "0.1.0",
+      "name": "Case profile: Hypertension"
+    },
+    {
+      "kind": "element",
+      "id": "htn.hypertension",
+      "version": "0.1.0",
+      "name": "Hypertension"
+    },
+    {
+      "kind": "element",
+      "id": "core.blood-pressure",
+      "version": "0.1.0",
+      "name": "Blood pressure panel"
+    }
+  ],
+  "relations": [
+    {
+      "id": "htn-profile-requires-htn-hypertension",
+      "relationType": "requires",
+      "from": {
+        "kind": "analytics-spec",
+        "id": "case.profile.htn"
+      },
+      "to": {
+        "kind": "element",
+        "id": "htn.hypertension"
+      },
+      "rationale": "The Case profile \"Hypertension\" works on this data. Synthetic draft, not reviewed.",
+      "source": "authored",
+      "reviewStatus": "draft",
+      "version": "0.1.0"
+    },
+    {
+      "id": "htn-profile-requires-core-blood-pressure",
+      "relationType": "requires",
+      "from": {
+        "kind": "analytics-spec",
+        "id": "case.profile.htn"
+      },
+      "to": {
+        "kind": "element",
+        "id": "core.blood-pressure"
+      },
+      "rationale": "The Case profile \"Hypertension\" works on this data. Synthetic draft, not reviewed.",
+      "source": "authored",
+      "reviewStatus": "draft",
+      "version": "0.1.0"
+    }
+  ],
+  "concepts": [
+    {
+      "element": "htn.hypertension",
+      "codes": [
+        {
+          "system": "http://snomed.info/sct",
+          "code": "38341003",
+          "version": "demo-1"
+        }
+      ]
+    },
+    {
+      "element": "core.blood-pressure",
+      "codes": [
+        {
+          "system": "http://loinc.org",
+          "code": "85354-9",
+          "version": "demo-1"
+        }
+      ]
+    }
+  ],
+  "requirements": [],
+  "checksum": "sha256:868684fdedf3cac475ba6da6d98d6408a9bbf64406e3962b3d7887de26d4de3d"
+}

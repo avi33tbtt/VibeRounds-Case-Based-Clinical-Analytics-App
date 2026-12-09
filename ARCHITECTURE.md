@@ -24,6 +24,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 | tracker / decisions | `CASE_APP_PLAN_AND_TRACKER.md`, `IMPROVE_PLAN.md`, `TASKS.md`, `DECISIONS.md` (grep; they are large) |
 | tests | `test/<feature>*.test.js` (~190 files, `node --test`; DB tests need a throwaway PostgreSQL) |
 | EMR feed shape | `FHIR_EMR_INTEGRATION.md`, `case-schema` side in EMR `vendor/` |
+| check a case file against the slices (S3.08) | `slice-check.js`, `connectome/PROVENANCE.json` (copies from VCC, never edit), `test/slice-check.test.js` |
 | ignore | `CCIS_TASK_TRACKER.md` (belongs to the CCIS side) |
 
 ## File map (generated)
@@ -88,6 +89,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
 - `vendor-pin.json` (31 lines)
+- `ARCHITECTURE.md` (141 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (704 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (57 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
