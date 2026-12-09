@@ -390,6 +390,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     fails.set(ip, { n, until: n >= 10 ? Date.now() + 5 * 60 * 1000 : 0 });
     return res.status(401).json({ success: false, code: 'IMPORT_PASSWORD_REQUIRED', error: given ? 'Wrong import password.' : 'Import password required.' });
   });
+  require('./case-file-routes').limitBody(app);   // S3.08b: the case-file check reads its own body with a 2 MB limit, before the import-sized parser
   app.use(express.json({ limit: env.IMPORT_MAX_BYTES || '512mb' }));
   // Bad JSON and similar parser errors: a JSON 400, not an HTML page
   app.use((err, req, res, next) => (err && err.status && err.status < 500) ? res.status(err.status).json({ success: false, error: 'Bad request: ' + (err.type || err.message) }) : next(err));
@@ -666,6 +667,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Enrichment review (row G2b2): a person approves, edits or rejects stored code proposals; app:access; audited by the enrichment.* rules in security.js
   require('./enrichment-routes').register(app, { pool });
+
+  // Check a case file (row S3.08b): stateless POST /api/case-file/check, one Bundle in, which profiles suit it out; app:access; nothing written, audited as case.file_check (no body kept)
+  require('./case-file-routes').register(app, { env });
 
   // Case report (rows E5b1a, E5b1b): stateless POST /api/report builds a report from a Result the page sends; app:access; audited as case.report_build (no body kept)
   require('./report').register(app);

@@ -52,6 +52,7 @@ test('case, phi and llm routes classify to the planned audit actions', () => {
   assert.deepStrictEqual(['POST /api/cases', 'PUT /api/cases/3', 'DELETE /api/cases/3'].map(x => c(...x.split(' ')).action), ['case.create', 'case.update', 'case.delete']);
   assert.strictEqual(c('POST', '/api/case-analytics/run').action, 'case.run');
   assert.strictEqual(c('POST', '/api/templates/run').action, 'case.template_run');
+  assert.strictEqual(c('POST', '/api/case-file/check').action, 'case.file_check');
   assert.strictEqual(c('POST', '/api/report').action, 'case.report_build');
   assert.strictEqual(c('POST', '/api/report/case-set').action, 'case.report_build');
   assert.strictEqual(c('POST', '/api/llm/consent').action, 'llm.consent');
