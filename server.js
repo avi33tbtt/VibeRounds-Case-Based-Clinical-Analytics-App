@@ -681,7 +681,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key) });
 
   // Page script for imports (IMPROVE_PLAN T02): plain parsing code, no data
-  for (const f of ['import-core.js', 'import-ui.js', 'llm-browser.js', 'patient-graph.js', 'patient-graph-view.js', 'insight-prompt.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));
+  for (const f of ['import-core.js', 'import-ui.js', 'case-file-ui.js', 'llm-browser.js', 'patient-graph.js', 'patient-graph-view.js', 'insight-prompt.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));
 
   // Knowledge graph (TASKS.md B1): the demo concept dictionary and relations from terminology.js, for the page. No patient data.
   const { SYSTEMS, CONDITIONS, MEDICATIONS, LABS, PROCEDURES, RELATIONS } = require('./terminology');

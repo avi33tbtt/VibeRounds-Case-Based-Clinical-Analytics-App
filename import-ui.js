@@ -191,6 +191,8 @@ async function send(retry) {
     else if (t.failed.length) say(`${t.sent} resource(s) imported; ${t.failed.length} file or chunk failure(s). ${more}`, true);
     else if (notes.length) say(`${t.sent} resource(s) imported, with notes. ${more}`, false, t.sent > 0);
     else say((t.chunks === 1 && t.message) || `Imported ${t.sent} resource(s).`, false, true);
+    // S3.08c: tells the case-file screen that its file went in whole (batch name and file names only).
+    if (!r.cancelled && !r.stopped && !t.failed.length && t.sent > 0 && typeof document !== 'undefined' && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('import-done', { detail: { batch: t.batchSuffix || suffixOf(batch), files: files.map(pathOf) } }));
   } catch (e) { say(e.message, true); }
   finally {
     if (tick !== null) clearInterval(tick);
@@ -234,6 +236,8 @@ async function loadBatches() {
     warnName();
   } catch (e) { if (mine === asked) { known = []; clear(box); note('Batches unavailable: ' + e.message); warnName(); } }
 }
+
+if (typeof window !== 'undefined') window.ImportUI = { addFiles };   // S3.08c: the case-file screen hands its file to the import
 
 document.addEventListener('DOMContentLoaded', () => {
   const on = (id, type, fn) => { const n = el(id); if (n) n.addEventListener(type, fn); };

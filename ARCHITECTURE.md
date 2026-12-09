@@ -34,7 +34,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### Root
 - `.env.example` (34 lines)
 - `.gitignore` (8 lines)
-- `index.html` (4221 lines): VibeRounds Case Based Clinical Analytics App
+- `index.html` (4229 lines): VibeRounds Case Based Clinical Analytics App
 - `login.html` (54 lines): Sign in - VibeRounds Case Based Clinical Analytics App
 - `case-analytics.js` (421 lines): Case analytics engine. Part 1 (tracker row D1a): the contracts and mode rules, pure. Part 2 (row D1b): the runner at the bottom (read-only database).
 - `case-catalog.js` (2069 lines): Case analytic catalog (tracker row D1c3). The analytics themselves; the engine, routes and cache live in case-analytics.js.
@@ -43,6 +43,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `case-drill-enrich.js` (87 lines): D11b: "Where did this enriched value come from?" Reached through POST /api/case-drill with { enriched: true, mode: "v3" | "v5", refs } (case-drill.js register).
 - `case-drill.js` (212 lines): Drill-down (tracker row IR6a1; docs/REPORT-V2.md section 6). Opens references { resource, id } as source records. Not mounted yet (row IR6a2 mounts it,
 - `case-enrich.js` (64 lines): Enrichment lookup for V3 / V5 (tracker row G3a1). A SEPARATE layer: the scoped views (case-scope.js) are NOT changed, so V1, V2 and V4 read exactly what they read before.
+- `case-file-routes.js` (43 lines): Check a case file, route (S3.08b). POST /api/case-file/check: one FHIR Bundle in, { success, result } out, result as slice-check.js `checkCase`.
 - `case-multi.js` (149 lines): Multi-case results (tracker row H1a). Pure: no database, no route, no model.
 - `case-scope.js` (230 lines): Case scope (tracker row C1a): the one place that decides what a "case" and a "case basket" are. Pure functions, no database.
 - `case-summary.js` (66 lines): Report summary (tracker row IR7; docs/REPORT-V2.md). Pure. Builds the "at a glance" tables of the diabetes, hypertension and combined reports from
@@ -57,7 +58,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `enrichment.js` (168 lines): Code enrichment, part 1 (tracker row G1a): per-case COVERAGE of uncoded strings. Part 2 (row G1b, below): CANDIDATE codes for those strings. Read only; no model, no route
 - `explorer.js` (303 lines): Patient Data Explorer API (tracker row C2a): the list of patients in one batch or batch group, with filters and paging.
 - `import-core.js` (341 lines): Import helpers (IMPROVE_PLAN T02 to T05): pure parsing, used by the page and by tests with require(). No network, no storage.
-- `import-ui.js` (261 lines): Import tab (IMPROVE_PLAN T07 to T11): choose files, check them in the browser, import in chunks, cancel, report, retry,
+- `import-ui.js` (265 lines): Import tab (IMPROVE_PLAN T07 to T11): choose files, check them in the browser, import in chunks, cancel, report, retry,
 - `insight-prompt.js` (103 lines): Insight prompt builder (TASKS.md E1). Pure: no network, no storage, no DOM. Runs in the browser (window.InsightPrompt) and in tests (require).
 - `knowledge.js` (1787 lines): knowledge.js: terminology, SNOMED query builder, cohort knowledge graph and the FHIR server connector, in one file
 - `lab-ranges.js` (411 lines): Reference ranges, shared by both VibeRounds apps (same file in MAIN and CASE). Pure functions, no database, no network.
@@ -90,7 +91,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
 - `vendor-pin.json` (31 lines)
-- `ARCHITECTURE.md` (142 lines): Case analytics app architecture
+- `ARCHITECTURE.md` (166 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (704 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (57 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
@@ -150,7 +151,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - 10 `.json` files: `ckd.json`, `data-quality.json`, `diabetes.json`, `dm2-comprehensive.json`, `dm2-htn-cardiometabolic.json`, `generic.json`, `htn-comprehensive.json`, `hypertension.json`, `medication-safety.json`, `post-admission.json`
 
 ### `test/`
-- 195 `.js` files (tests, one per module or route): `about-ui.test.js`, `architecture-ui.test.js`, `audit.test.js`, `auth.test.js`, `batch-reserved.test.js`, `bp-charts.test.js`, `bundle-charts.test.js`, `case-allergy-enrich.test.js`, `case-allergy.test.js`, `case-analytics-cache.test.js`, `case-analytics-enrich.test.js`, `case-analytics-routes.test.js`, `case-analytics-run.test.js`, `case-analytics.test.js`, `case-caregaps-enrich.test.js`, `case-caregaps.test.js`, `case-catalog.test.js`, `case-changed.test.js`, `case-comorbidity-enrich.test.js`, `case-comorbidity.test.js`, `case-compare-draw.test.js`, `case-compare-ui.test.js`, `case-compare.test.js`, `case-context-ui.test.js`, `case-control-enrich.test.js`, `case-control.test.js`, `case-diff.test.js`, `case-dm-htn.test.js`, `case-drill-route.test.js`, `case-drill.test.js`, `case-encounters.test.js`, `case-enrich.test.js`, `case-lab-ranges-c6c7.test.js`, `case-labs-enrich.test.js`, `case-labs.test.js`, `case-med-safety-enrich.test.js`, `case-med-safety.test.js`, `case-medications-enrich.test.js`, `case-medications.test.js`, `case-multi.test.js` ...
+- 196 `.js` files (tests, one per module or route): `about-ui.test.js`, `architecture-ui.test.js`, `audit.test.js`, `auth.test.js`, `batch-reserved.test.js`, `bp-charts.test.js`, `bundle-charts.test.js`, `case-allergy-enrich.test.js`, `case-allergy.test.js`, `case-analytics-cache.test.js`, `case-analytics-enrich.test.js`, `case-analytics-routes.test.js`, `case-analytics-run.test.js`, `case-analytics.test.js`, `case-caregaps-enrich.test.js`, `case-caregaps.test.js`, `case-catalog.test.js`, `case-changed.test.js`, `case-comorbidity-enrich.test.js`, `case-comorbidity.test.js`, `case-compare-draw.test.js`, `case-compare-ui.test.js`, `case-compare.test.js`, `case-context-ui.test.js`, `case-control-enrich.test.js`, `case-control.test.js`, `case-diff.test.js`, `case-dm-htn.test.js`, `case-drill-route.test.js`, `case-drill.test.js`, `case-encounters.test.js`, `case-enrich.test.js`, `case-file-routes.test.js`, `case-lab-ranges-c6c7.test.js`, `case-labs-enrich.test.js`, `case-labs.test.js`, `case-med-safety-enrich.test.js`, `case-med-safety.test.js`, `case-medications-enrich.test.js`, `case-medications.test.js` ...
 - `case-summary-profile.golden.json` (400 lines)
 - `drill-coverage.allow.json` (102 lines)
 - `emr-feed.fixture.json` (78 lines)

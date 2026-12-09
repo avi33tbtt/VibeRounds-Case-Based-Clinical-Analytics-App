@@ -409,11 +409,19 @@ var uiBusy = (function () {
 <script id="patient-graph-view" src="/patient-graph-view.js"></script>
 <script id="import-core" src="/import-core.js"></script>
 <script id="import-ui" src="/import-ui.js"></script>
+<script id="case-file-ui" src="/case-file-ui.js"></script>
 <section class="tab page" id="tab-import" role="tabpanel" hidden>
   <div class="page-head">
     <h2>Import data</h2>
     <p>Confirm the data rule, name the batch, then choose one source.</p>
   </div>
+  <details class="card fold" id="cfCard" open>
+  <summary>Check a case file (optional, stores nothing)</summary>
+  <p class="muted">Choose one case file downloaded from the EMR (a FHIR Bundle, one patient, up to 2 MB). The check shows which analytics suit it. It does not import or save anything. The file can hold identified records: use synthetic data only.</p>
+  <p><label>Case file <input type="file" id="cfFile" accept=".json,application/json"></label> <button id="cfCheck" type="button">Check file</button> <span id="cfMsg" role="status" class="muted"></span></p>
+  <div id="cfResult"></div>
+  <p><button id="cfImport" class="hidden" type="button">Import this file...</button> <button id="cfOpen" class="hidden" type="button">Open this patient as a case</button></p>
+  </details>
   <div class="card attest">
   <div class="note" id="impNotice"><strong>Data-use rule.</strong> Only de-identified, ethically approved and legally permitted data may be used here. The app's own de-identification options reduce what is sent to a model; they are data minimisation, not a certification that data is de-identified. You remain responsible for this confirmation.</div>
   <p><label><input type="checkbox" id="impAttest"> I confirm the data I am importing is de-identified, ethically approved and legally permitted to use.</label></p>
