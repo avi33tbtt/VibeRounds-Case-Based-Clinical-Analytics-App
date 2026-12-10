@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "bd981ec0cbbce8ac3272d0a28879e309944fb9fb214a46c6c2584f6df86d6970",
-      "localEdit": "S0.04b2g (owner approved): audit rules for /api/lab-ranges (range.save, range.delete, range.settings, range.import) and the earlier A6 and F1 edits"
+      "local": "85de48a8a45de62e2ac35a9f40af5096276e8499bbbb0bd50f1bd50895586f97",
+      "localEdit": "to be sorted later (owner's reason, 2026-12-10; edit: S3.10b market:admin permission and market.* audit rules). Earlier: S0.04b2g (owner approved): audit rules for /api/lab-ranges (range.save, range.delete, range.settings, range.import) and the earlier A6 and F1 edits"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
