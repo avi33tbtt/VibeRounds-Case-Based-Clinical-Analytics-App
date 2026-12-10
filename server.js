@@ -661,6 +661,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Templates (rows E4a2a, E4a2b): list and suggest routes, on the same case engine; audit rules in security.js
   require('./template-routes').setActive(() => require('./market-active').active(env));   // S3.10c2a: installed pathways that are ON are used
+  require('./disease-profile').setActive(() => require('./market-active').active(env));   // S3.10c2b: installed profiles that are ON are used
   require('./template-routes').register(app, { engine: app.locals.caseAnalytics, pool });
 
   // User-saved templates (row E4b3): owner-private, main pool; app:access like the other case routes; audited by the template.* rules in security.js

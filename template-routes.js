@@ -53,6 +53,8 @@ function loadTemplates(dir = DIR, known = knownAnalytics()) {
   }
   return { templates: templates.sort((a, b) => (a.key < b.key ? -1 : 1)), errors };
 }
+// S3.10c2b: installed profiles left out are said in the same list (only the Marketplace ones; built-in profile files throw when the app loads).
+const profileErrors = () => { try { return require('./disease-profile').loadProfilesChecked().errors; } catch (e) { return [{ file: 'profiles', error: 'could not be read' }]; } };
 let activeInstalled = () => ({ pathways: [], problems: [] });
 function setActive(fn) { activeInstalled = fn; }   // server.js: what the Marketplace installs make available (market-active.js)
 
@@ -152,7 +154,7 @@ function register(app, { engine, dir = DIR, pool } = {}) {
   app.get('/api/templates', async (req, res) => {
     try {
       const base = loadTemplates(dir), mine = await userOf(req);
-      res.json({ success: true, templates: base.templates, errors: [...base.errors, ...mine.errors], userTemplates: mine.templates.map(t => ({ key: USER_PREFIX + t.key, title: t.title, status: t.status })) });
+      res.json({ success: true, templates: base.templates, errors: [...base.errors, ...profileErrors(), ...mine.errors], userTemplates: mine.templates.map(t => ({ key: USER_PREFIX + t.key, title: t.title, status: t.status })) });
     } catch (e) { fail(res, 'template list failed:', e); }
   });
 

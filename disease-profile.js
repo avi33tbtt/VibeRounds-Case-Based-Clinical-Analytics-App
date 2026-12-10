@@ -93,17 +93,47 @@ function validateProfile(p, { templates = allTemplates() } = {}) {
   return { ok: errors.length === 0, errors };
 }
 
-function loadProfiles() {
+// S3.10c2b: profiles installed from the Marketplace and switched ON are used too. Same checks as a file; an installed profile with a built-in key REPLACES
+// that built-in only while it is on (off or removed: the built-in is back). A bad one is reported and left out, never thrown (a bad built-in file still throws).
+// Left out and said: not valid; or its template already has another profile; or its template is not a built-in or an installed pathway that is on.
+let activeInstalled = () => ({ pathways: [], profiles: [], problems: [] });
+function setActive(fn) { activeInstalled = fn; }   // server.js: what the Marketplace installs make available (market-active.js)
+
+let builtIn = null;
+function loadBuiltIn() {
+  if (builtIn) return builtIn;
   const templates = allTemplates(), seen = new Set();
-  return readDir('profiles').map(({ file, data }) => {
+  builtIn = readDir('profiles').map(({ file, data }) => {
     const v = validateProfile(data, { templates });
     if (!v.ok) throw new Error(`profile ${file} is not valid: ${v.errors[0]}`);
     if (`${data.key}.json` !== file || seen.has(data.template)) throw new Error(`profile ${file}: the file name must be the key, and each template has one profile`);
     seen.add(data.template); return data;
   });
+  return builtIn;
 }
 
-module.exports = { validateProfile, loadProfiles };
+// -> { profiles, errors: [{ file: 'marketplace:<key>', error }] }
+function loadProfilesChecked() {
+  const profiles = loadBuiltIn().slice(), errors = [];
+  const a = activeInstalled();
+  for (const pr of a.problems || []) if (pr.kind !== 'pathway') errors.push({ file: `marketplace:${pr.id}`, error: pr.error });
+  const templates = allTemplates();
+  for (const t of a.pathways || []) if (isObj(t) && typeof t.key === 'string' && Array.isArray(t.steps)) templates.set(t.key, t);
+  for (const p of a.profiles || []) {
+    const bad = error => errors.push({ file: `marketplace:${isObj(p) && typeof p.key === 'string' ? p.key : 'unknown'}`, error });
+    const v = validateProfile(p, { templates });
+    if (!v.ok) { bad(v.errors[0]); continue; }
+    const rival = profiles.find(x => x.template === p.template && x.key !== p.key);
+    if (rival) { bad(`template ${p.template} already has the profile ${rival.key}`); continue; }
+    const i = profiles.findIndex(x => x.key === p.key);
+    if (i >= 0) profiles.splice(i, 1, p); else profiles.push(p);
+  }
+  return { profiles, errors };
+}
+
+const loadProfiles = () => loadProfilesChecked().profiles;
+
+module.exports = { validateProfile, loadProfiles, loadProfilesChecked, setActive };
 
 module.exports.selftest = () => {
   const assert = require('assert'), all = loadProfiles();

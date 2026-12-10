@@ -10,8 +10,8 @@ const TRIGGERS = ['dm2-hba1c-control', 'htn-bp-control', 'dm2-htn-bundle'];
 const FOUND = 'record found', NONE = 'no usable record found', NOT_RUN = 'step did not run', UNREAD = 'not read (row limit reached)';
 // IR12b: the items (who each belongs to, and where its latest value is read from, best source first) come from the disease profile of the
 // template (profiles/*.json, checked by disease-profile.js). A template with no profile gets no summary.
-let PROFILES = null;
-const profileFor = key => { PROFILES = PROFILES || new Map(require('./disease-profile').loadProfiles().map(p => [p.template, p])); return PROFILES.get(key) || null; };
+// S3.10c2b: read on every call (not cached), so an installed profile that is switched on or off or removed takes effect at once.
+const profileFor = key => require('./disease-profile').loadProfiles().find(p => p.template === key) || null;
 const has = v => v !== null && v !== undefined && v !== '';
 
 function glanceSections(steps, { mode, cases, template }) {
