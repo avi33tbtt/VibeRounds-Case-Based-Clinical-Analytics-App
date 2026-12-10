@@ -8,6 +8,7 @@
 //   installItem(state, mp, { kind, id }, { by, at }, { copiesDir })  -> new state. Re-hashes the bytes, keeps a copy of the pinned file, records who and when
 //   setOn(state, { kind, id }, on, who) / removeItem(state, { kind, id }, who)
 //   readInstalled(state, copiesDir)  -> [{ item, content }] only copies whose bytes still have the pinned checksum
+//   activeItems(state, copiesDir)    -> { items: [{ item, content }], problems: [{ kind, id, error }] } ONLY items that are on (S3.10c2a); an on item whose copy is missing, altered or not JSON is a problem, never used
 // version: the file's own `version` if it has one, else `sha-` and the first 8 hex of its checksum (the Marketplace files carry none today).
 // sliceId is null: the Marketplace publishes no slice for these items yet (S7.11); the install says so and does not invent one.
 // Self-test: node --test test/market-install.test.js
@@ -108,4 +109,17 @@ function readInstalled(state, copiesDir) {
   return out;
 }
 
-module.exports = { FORMAT, KINDS, offered, emptyInstalled, validateInstalled, loadInstalled, saveInstalled, installItem, setOn, removeItem, readInstalled };
+function activeItems(state, copiesDir) {
+  const items = [], problems = [];
+  for (const item of state.items) {
+    if (!item.on) continue;
+    try {
+      const b = fs.readFileSync(copyPath(copiesDir, item));
+      if ('sha256:' + sha(b) !== item.checksum) { problems.push({ kind: item.kind, id: item.id, error: 'the installed copy no longer matches its checksum; left out' }); continue; }
+      items.push({ item, content: JSON.parse(b.toString('utf8')) });
+    } catch (e) { problems.push({ kind: item.kind, id: item.id, error: 'the installed copy cannot be read; left out' }); }
+  }
+  return { items, problems };
+}
+
+module.exports = { activeItems, FORMAT, KINDS, offered, emptyInstalled, validateInstalled, loadInstalled, saveInstalled, installItem, setOn, removeItem, readInstalled };

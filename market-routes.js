@@ -11,10 +11,10 @@
 // Environment: MARKET_DATA_DIR (default ./data/market: installed.json, copies/, cache/), MARKETPLACE_DIR (a local clone to sync from; else the default web sources).
 // Self-test: node --test test/market-routes.test.js
 
-const path = require('path');
 const { loadMarketplace, MarketplaceError } = require('./connectome/marketplace/reader');
 const sync = require('./connectome/marketplace/sync');
 const M = require('./market-install');
+const { paths } = require('./market-active');
 
 const ID = /^[a-z0-9][a-z0-9.-]*$/;
 const UNREACHABLE = new Set(['fetch-failed', 'http-error', 'missing', 'no-source']);   // sync.js's own set plus no-source (every source skipped)
@@ -32,8 +32,7 @@ const fail = (res, k) => { const [s, c, e] = TEXT[k]; return res.status(s).json(
 class Refuse extends Error { constructor(k) { super(k); this.key = k; } }
 
 function register(app, { env = process.env, now = () => new Date(), syncFrom = sync.syncFrom } = {}) {
-  const dir = env.MARKET_DATA_DIR || path.join(__dirname, 'data', 'market');
-  const file = path.join(dir, 'installed.json'), copies = path.join(dir, 'copies'), cache = path.join(dir, 'cache');
+  const { file, copies, cache } = paths(env);
   let queue = Promise.resolve();   // one change at a time
   const exclusive = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
 

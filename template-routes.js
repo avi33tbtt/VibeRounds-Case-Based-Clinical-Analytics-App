@@ -37,8 +37,24 @@ function loadTemplates(dir = DIR, known = knownAnalytics()) {
     else if (!FILE_STATUSES.includes(t.status)) bad(`a template file must be ${FILE_STATUSES.join(' or ')}`);
     else templates.push(t);
   }
+  // S3.10c2a: pathways installed from the Marketplace and switched ON are used too (default folder only). The same checks as a file here; an installed
+  // pathway with a built-in key replaces that built-in only while it is on (off or removed: the built-in is back). A bad one is reported and left out.
+  if (dir === DIR) {
+    const a = activeInstalled();
+    for (const pr of a.problems) errors.push({ file: `marketplace:${pr.id}`, error: pr.error });
+    for (const t of a.pathways) {
+      const bad = error => errors.push({ file: `marketplace:${t && t.key}`, error });
+      const v = validateTemplate(t, known);
+      if (!v.ok) bad(v.errors[0]);
+      else if (JSON.stringify(t).length > MAX_BYTES) bad(`larger than ${MAX_BYTES} bytes`);
+      else if (!FILE_STATUSES.includes(t.status)) bad(`an installed pathway must be ${FILE_STATUSES.join(' or ')}`);
+      else { const i = templates.findIndex(x => x.key === t.key); if (i >= 0) templates.splice(i, 1, t); else templates.push(t); }
+    }
+  }
   return { templates: templates.sort((a, b) => (a.key < b.key ? -1 : 1)), errors };
 }
+let activeInstalled = () => ({ pathways: [], problems: [] });
+function setActive(fn) { activeInstalled = fn; }   // server.js: what the Marketplace installs make available (market-active.js)
 
 // Rows of one table section as objects keyed by column title. A missing section or column is an error, never read as "no data".
 function table(result, id, cols) {
@@ -183,7 +199,7 @@ function register(app, { engine, dir = DIR, pool } = {}) {
   });
 }
 
-module.exports = { loadTemplates, loadUserTemplates, USER_PREFIX, caseFacts, basketReadiness, register };
+module.exports = { setActive, loadTemplates, loadUserTemplates, USER_PREFIX, caseFacts, basketReadiness, register };
 
 module.exports.selftest = async () => {
   const assert = require('assert');
