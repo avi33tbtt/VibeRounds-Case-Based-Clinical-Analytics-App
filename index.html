@@ -1849,6 +1849,8 @@ var uiBusy = (function () {
     $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run);
     $('tpRunV4').addEventListener('click', () => { if (tp.busy) return; S.mode = 'v4'; const ms = $('modeSelect'); if (ms) ms.value = 'v4'; document.dispatchEvent(new CustomEvent('mode-changed', { detail: 'v4' })); run(); });
     document.addEventListener('basket-changed', () => { clearList(); tp.busy = false; enable(); say(S.basket.length ? 'The basket changed. Suggest again if you want suggestions for it.' : 'Add cases to the basket to suggest or run a template.'); });
+    // S3.10c2c: opening the workspace reads the list again, so a pathway installed, switched off or on, or removed in the Import tab shows at once (the chosen one is kept if it is still there).
+    document.querySelector('#tabBar [data-tab="workspace"]').addEventListener('click', () => { if (!tp.busy) loadList($('tpSelect').value); });
     enable(); loadList();
   });
 })();
