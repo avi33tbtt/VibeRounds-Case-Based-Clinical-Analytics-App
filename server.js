@@ -671,6 +671,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Check a case file (row S3.08b): stateless POST /api/case-file/check, one Bundle in, which profiles suit it out; app:access; nothing written, audited as case.file_check (no body kept)
   require('./case-file-routes').register(app, { env });
 
+  // Marketplace install (row S3.10b): admin only (market:admin); list, sync on request, install, on, off, remove; audited by action only (market.*)
+  require('./market-routes').register(app, { env });
+
   // Case report (rows E5b1a, E5b1b): stateless POST /api/report builds a report from a Result the page sends; app:access; audited as case.report_build (no body kept)
   require('./report').register(app);
 

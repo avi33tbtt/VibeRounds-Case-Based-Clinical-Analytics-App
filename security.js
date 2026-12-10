@@ -208,7 +208,8 @@ const ROUTE_PERMISSIONS = [
   ['*', /^\/api\/synthetic(\/|$)/, 'data:import'],                                   // B4d1: generating synthetic data needs the same permission as importing it
   ['POST', /^\/api\/ehr\/(test|fetch|jobs\/[^/]+\/cancel)$/, 'data:import'],   // B4d3: contacting a FHIR server, starting or cancelling a fetch needs the import permission
   ['DELETE', /^\/api\/(batches|batch-groups)\//, 'data:delete'],                 // B2d: only a role that holds data:delete (admin today) may delete batches
-  ['POST', /^\/api\/patterns\/[^/]+\/(status|certainty)$/, 'patterns:review']   // pattern review: reviewer or admin (patterns.js checks again)
+  ['POST', /^\/api\/patterns\/[^/]+\/(status|certainty)$/, 'patterns:review'],   // pattern review: reviewer or admin (patterns.js checks again)
+  ['*', /^\/api\/market(\/|$)/, 'market:admin']                                    // S3.10b: listing, syncing, installing from the Marketplace: admin only (admin has '*')
 ];
 
 function can(user, permission) {
@@ -727,6 +728,12 @@ const RULES = [
   ['POST',   /^\/api\/templates\/run$/, 'case.template_run', 'analytics', { capture: 'caserun' }],   // template key, mode, number of cases
   ['POST',   /^\/api\/templates\/user$/, 'template.save', 'data'],
   ['PUT',    /^\/api\/templates\/user\/([^/]+)$/, 'template.update', 'data'],
+  // S3.10b: Marketplace install, action only (no capture group, so no target; the item named in the body is not recorded)
+  ['POST',   /^\/api\/market\/sync$/, 'market.sync', 'admin'],
+  ['POST',   /^\/api\/market\/install$/, 'market.install', 'admin'],
+  ['POST',   /^\/api\/market\/on$/, 'market.on', 'admin'],
+  ['POST',   /^\/api\/market\/off$/, 'market.off', 'admin'],
+  ['POST',   /^\/api\/market\/remove$/, 'market.remove', 'admin'],
   ['POST',   /^\/api\/case-file\/check$/, 'case.file_check', 'analytics'],   // S3.08b: the uploaded Bundle is never recorded; only that a check was made
   ['POST',   /^\/api\/report(?:\/case-set)?$/, 'case.report_build', 'analytics'],   // the posted Result or case set is not recorded; only that a report was built
   ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],
