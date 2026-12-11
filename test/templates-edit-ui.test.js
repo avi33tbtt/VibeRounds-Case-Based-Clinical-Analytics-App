@@ -16,7 +16,7 @@ function makeDom() {
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
     async fire(t) { for (const f of this.listeners[t] || []) await f({ preventDefault() {} }); } });
   const els = {}; for (const id of IDS) els[id] = mk();
-  const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
+  const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), querySelector: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
   return { doc, els };
 }
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });

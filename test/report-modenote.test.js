@@ -42,7 +42,7 @@ const tick = () => new Promise(r => setImmediate(r));
 
 async function boot(ids, marker, fetcher, state) {
   const els = {}; for (const id of ids) els[id] = mk();
-  const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
+  const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), querySelector: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
   const shown = [], modes = [], calls = [];
   const sb = { document: doc, window: { print() {} }, history: { replaceState() {} }, URLSearchParams, location: { hash: '', assign() {} },
     CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
