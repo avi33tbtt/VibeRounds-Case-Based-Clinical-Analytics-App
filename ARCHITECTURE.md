@@ -26,6 +26,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 | EMR feed shape | `FHIR_EMR_INTEGRATION.md`, `case-schema` side in EMR `vendor/` |
 | check a case file against the slices (S3.08) | `slice-check.js`, `case-file-routes.js` (POST /api/case-file/check), `connectome/PROVENANCE.json` (copies from VCC, never edit), `test/slice-check.test.js`, `test/case-file-routes.test.js` |
 | what the Marketplace offers and what an admin installed (S3.10) | `market-install.js` (record), `market-routes.js` (admin routes `/api/market/*`), `market-ui.js` (the card in the Import tab), `market-active.js` (what the app uses: only items that are on; `template-routes.js` and `disease-profile.js` `setActive` hooks; installed profiles also reach `case-summary.js`), `test/browser/market-ui.check.py`, `test/browser/market-use.check.py` (installed pathway shows in the workspace only while on), `connectome/marketplace/` (VCC reader and sync copies, never edit), `test/market-install.test.js`, `test/market-routes.test.js`, `test/market-active.test.js`, `test/market-profiles.test.js` |
+| the Marketplace copy for analytics specs (S7.09b2) | `market-copy-sync.js` (copy and `--check` against a Marketplace clone), `market-copy/PROVENANCE.json` (byte copies, never edit), `test/market-copy.test.js` |
 | ignore | `CCIS_TASK_TRACKER.md` (belongs to the CCIS side) |
 
 ## File map (generated)
@@ -97,7 +98,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
 - `vendor-pin.json` (31 lines)
-- `ARCHITECTURE.md` (181 lines): Case analytics app architecture
+- `ARCHITECTURE.md` (182 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (704 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (57 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
@@ -168,7 +169,9 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 
 ### `test/browser/`
 - `market-ui-server.js` (23 lines): Starts the real app (in-memory sign-in, fake pool, a small Marketplace in a temp folder) for test/browser/market-ui.check.py. Prints one JSON line.
+- `market-use-server.js` (22 lines): Starts the real app (in-memory sign-in, fake pool, a Marketplace in a temp folder offering one valid pathway) for test/browser/market-use.check.py. Prints one JSON line.
 - `market-ui.check.py` (66 lines)
+- `market-use.check.py` (53 lines)
 
 ### `test/fixtures/emr-bundles/`
 - `pt-dm2-a.json` (228 lines)
