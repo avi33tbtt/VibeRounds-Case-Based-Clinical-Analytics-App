@@ -15,7 +15,7 @@
 
 ## Security (programme review `docs/SECURITY_REVIEW_S8_14.md` in the EMR repo; findings 11 to 19 cover Case and Cohort)
 - 12: a signed-in user may send up to 512 MB in one request.
-- 13: started on its own it listens on every network address; the stack holds it to this machine. Use a firewall or `HOST` settings in any other set-up.
+- 13: started on its own it listens on every network address; the stack holds it to this machine. In any other set-up, put it behind a firewall or a reverse proxy.
 - 15: with a remote database over TLS the server certificate is not checked.
 - 16: no Content-Security-Policy or frame protection; `X-Powered-By` is sent; no Host header check; pages use `innerHTML` widely.
 - 18: the FHIR server fetch accepts private-network addresses unless `EHR_ALLOWED_HOSTS` is set.
