@@ -364,6 +364,8 @@ function makePool(env = process.env) {
 function createApp({ pool, env = process.env, logger = console, authStore = null, auditStore = null, readonlyPool = null, port = null } = {}) {
   if (!pool) throw new Error('createApp needs a pool');
   const app = express();
+  app.disable('x-powered-by');
+  app.use(require('./http-headers').securityHeaders(env));   // S8.15g4b (finding 16): Host check and security headers on every answer, first
   const IMPORT_TOKEN = crypto.randomBytes(32).toString('hex');   // for the future FHIR connector, which imports over loopback
   app.locals.importToken = IMPORT_TOKEN;
 

@@ -17,7 +17,7 @@
 - 12: **fixed (S8.15g4a)**: every route reads at most `JSON_MAX_BYTES` (default 6 MB); only `POST /api/import-fhir` may take `IMPORT_MAX_BYTES` (default 512 MB).
 - 13: **fixed (S8.15g4a)**: it listens on 127.0.0.1 unless `HOST` is set (or `RENDER` is set, then 0.0.0.0). If you set `HOST` to a public address, put it behind a firewall or a reverse proxy.
 - 15: **fixed (S8.15g4a)**: the database certificate is checked. `DB_SSL_CA` adds a certificate authority; `DB_SSL_INSECURE=true` switches the check off (a warning is logged). Not tried against a real remote database here.
-- 16: no Content-Security-Policy or frame protection; `X-Powered-By` is sent; no Host header check; pages use `innerHTML` widely.
+- 16: **fixed (S8.15g4b)**: every answer carries a Content-Security-Policy, frame protection (`frame-ancestors 'none'`, `X-Frame-Options`), `nosniff`, `Referrer-Policy`, and HSTS over HTTPS; `X-Powered-By` is gone; a Host check answers 421 for other names (`CASE_ALLOWED_HOSTS`). The policy still allows inline script and style because the pages use them, and `connect-src` allows http and https for the browser's own LLM calls. `innerHTML` use is accepted. Not yet seen in a real browser.
 - 18: the FHIR server fetch accepts private-network addresses unless `EHR_ALLOWED_HOSTS` is set.
 - 19: Case and Cohort share accounts, sessions and the audit log in the stack. `AUTH_DISABLED=true` switches sign-in off outside production.
 - 14: Marketplace content is checked against checksums that travel with it; there is no signature check in the app.
