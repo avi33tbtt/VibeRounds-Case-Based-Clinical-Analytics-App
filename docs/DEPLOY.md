@@ -49,7 +49,7 @@ Set these on the service; do not upload a `.env` file.
 | `AUDIT_LEVEL` | `standard` or `verbose` | |
 | `LLM_CASE_DATA_ENABLED` | `false` | set `true` only after reading `docs/SECURITY-REVIEW.md` |
 | `EHR_BASE_URL` | optional | default FHIR server for fetch |
-| `EHR_ALLOWED_HOSTS` | comma-separated host names | recommended: without it any FHIR server address can be named |
+| `EHR_ALLOWED_HOSTS` | comma-separated host names | recommended. Names in it are trusted as given (also on a private network). Any other name that resolves to a private-network address is refused |
 | `IMPORT_MAX_BYTES` | optional, default `512mb` | the import route only; lower it on a small instance |
 | `JSON_MAX_BYTES` | optional, default `6mb` | every other route |
 | `CASE_ALLOWED_HOSTS` | comma-separated host names, no ports | other Host names get 421; loopback always allowed; on Render `RENDER_EXTERNAL_HOSTNAME` is added, and with no name known no check is made |
