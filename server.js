@@ -325,10 +325,19 @@ function resolveReadonly({ env = process.env, pool, logger = console, makeRo = m
   }
   return { pool: makeRo(env), isolated: true, required };
 }
+// S8.15g4 (finding 15): with TLS on, the database server's certificate is now checked. DB_SSL_CA (PEM text or a file path) adds
+// a certificate authority; DB_SSL_INSECURE=true restores the old no-check behaviour and is logged as a warning at start-up.
+function sslOption(env = process.env, useSsl = true) {
+  if (!useSsl) return false;
+  const o = { rejectUnauthorized: String(env.DB_SSL_INSECURE).toLowerCase() !== 'true' };
+  const ca = (env.DB_SSL_CA || '').trim();
+  if (ca) o.ca = /BEGIN CERTIFICATE/.test(ca) ? ca : fs.readFileSync(ca, 'utf8');
+  return o;
+}
 function makeReadonlyPool(env = process.env) {
   const url = env.DATABASE_READONLY_URL;
   const useSsl = env.DB_SSL === 'true' || (env.DB_SSL !== 'false' && /\.render\.com/.test(url));
-  return new Pool({ connectionString: url, ssl: useSsl ? { rejectUnauthorized: false } : false });
+  return new Pool({ connectionString: url, ssl: sslOption(env, useSsl) });
 }
 // Problems with a read-only pool (empty list = fine): superuser, or able to create objects in the public schema.
 async function checkReadonlyRole(db) {
@@ -340,12 +349,15 @@ async function checkReadonlyRole(db) {
   return problems;
 }
 
+// Address to listen on: HOST if set, else every address on Render (RENDER is set there), else this machine only.
+const listenHost = (env = process.env) => (env.HOST && env.HOST.trim()) || (env.RENDER ? '0.0.0.0' : '127.0.0.1');
+
 function makePool(env = process.env) {
   const dbUrl = env.DATABASE_URL;
   const useSsl = env.DB_SSL === 'true' || (env.DB_SSL !== 'false' && !!dbUrl && /\.render\.com/.test(dbUrl));
-  return new Pool(dbUrl ? { connectionString: dbUrl, ssl: useSsl ? { rejectUnauthorized: false } : false } : {
+  return new Pool(dbUrl ? { connectionString: dbUrl, ssl: sslOption(env, useSsl) } : {
     user: env.DB_USER || 'user', host: env.DB_HOST || 'localhost', database: env.DB_NAME || 'case_app',
-    password: env.DB_PASSWORD || 'password', port: parseInt(env.DB_PORT || '5432', 10), ssl: env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false
+    password: env.DB_PASSWORD || 'password', port: parseInt(env.DB_PORT || '5432', 10), ssl: sslOption(env, env.DB_SSL === 'true')
   });
 }
 
@@ -391,7 +403,10 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
     return res.status(401).json({ success: false, code: 'IMPORT_PASSWORD_REQUIRED', error: given ? 'Wrong import password.' : 'Import password required.' });
   });
   require('./case-file-routes').limitBody(app);   // S3.08b: the case-file check reads its own body with a 2 MB limit, before the import-sized parser
-  app.use(express.json({ limit: env.IMPORT_MAX_BYTES || '512mb' }));
+  // S8.15g4 (finding 12): a small default for every route (JSON_MAX_BYTES, default 6mb: saved outputs may hold 5 MB); only the import route
+  // may be large (IMPORT_MAX_BYTES, default 512mb). Both parsers skip a body that an earlier parser has read.
+  const smallJson = express.json({ limit: env.JSON_MAX_BYTES || '6mb' }), importJson = express.json({ limit: env.IMPORT_MAX_BYTES || '512mb' });
+  app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/import-fhir' ? importJson : smallJson)(req, res, next));
   // Bad JSON and similar parser errors: a JSON 400, not an HTML page
   app.use((err, req, res, next) => (err && err.status && err.status < 500) ? res.status(err.status).json({ success: false, error: 'Bad request: ' + (err.type || err.message) }) : next(err));
 
@@ -722,12 +737,14 @@ async function main() {
     }
   } catch (err) { console.error('Read-only connection check failed:', err.message); process.exit(1); }
   const port = parseInt(process.env.PORT || '3056', 10);
-  const srv = app.listen(port, () => console.log(`Case app running at http://localhost:${port}`));
+  if (String(process.env.DB_SSL_INSECURE).toLowerCase() === 'true') console.warn('WARNING: DB_SSL_INSECURE=true: the database server certificate is not checked.');
+  const host = listenHost(process.env);   // S8.15g4 (finding 13): this machine only, unless HOST is set or the app runs on Render
+  const srv = app.listen(port, host, () => console.log(`Case app running at http://${host}:${port}`));
   srv.requestTimeout = 0; srv.headersTimeout = 120000; srv.keepAliveTimeout = 65000;
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { srv.close(); pool.end().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); });
 }
 
-module.exports = { isReservedSuffix, createApp, makePool, resolveReadonly, checkReadonlyRole, lockReadonlyRole, SENSITIVE_TABLES, SCHEMA_SQL, FHIR_TABLES, MAX_SUFFIX, sanitizeBatchId, validSuffix, baseOf, groupMembers, keysLostBy, batchDdl, mapResource };
+module.exports = { isReservedSuffix, createApp, makePool, sslOption, listenHost, resolveReadonly, checkReadonlyRole, lockReadonlyRole, SENSITIVE_TABLES, SCHEMA_SQL, FHIR_TABLES, MAX_SUFFIX, sanitizeBatchId, validSuffix, baseOf, groupMembers, keysLostBy, batchDdl, mapResource };
 
 module.exports.selftest = () => {
   const assert = require('assert');
@@ -749,6 +766,10 @@ module.exports.selftest = () => {
   assert.strictEqual(safeDate('2024-13-40'), null);
   assert.ok(!/cohorts|pico_templates|concept_overrides/.test(SCHEMA_SQL), 'cohort tables must not be created here');
   assert.ok(/case_sets/.test(SCHEMA_SQL) && /llm_consent/.test(SCHEMA_SQL) && /provider_registry/.test(SCHEMA_SQL) && /case_templates/.test(SCHEMA_SQL));
+  assert.strictEqual(listenHost({}), '127.0.0.1'); assert.strictEqual(listenHost({ RENDER: 'true' }), '0.0.0.0'); assert.strictEqual(listenHost({ RENDER: 'true', HOST: ' 10.0.0.5 ' }), '10.0.0.5');
+  assert.strictEqual(sslOption({}, false), false); assert.strictEqual(sslOption({}, true).rejectUnauthorized, true);
+  assert.strictEqual(sslOption({ DB_SSL_INSECURE: 'true' }, true).rejectUnauthorized, false);
+  assert.strictEqual(sslOption({ DB_SSL_CA: '-----BEGIN CERTIFICATE-----\nx' }, true).ca.slice(0, 5), '-----');
   console.log('server.js self-test: all checks passed');
   return module.exports;
 };

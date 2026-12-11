@@ -50,11 +50,14 @@ Set these on the service; do not upload a `.env` file.
 | `LLM_CASE_DATA_ENABLED` | `false` | set `true` only after reading `docs/SECURITY-REVIEW.md` |
 | `EHR_BASE_URL` | optional | default FHIR server for fetch |
 | `EHR_ALLOWED_HOSTS` | comma-separated host names | recommended: without it any FHIR server address can be named |
-| `IMPORT_MAX_BYTES` | optional, default `512mb` | lower it on a small instance |
+| `IMPORT_MAX_BYTES` | optional, default `512mb` | the import route only; lower it on a small instance |
+| `JSON_MAX_BYTES` | optional, default `6mb` | every other route |
+| `HOST` | optional | default `127.0.0.1` (`0.0.0.0` when `RENDER` is set) |
+| `DB_SSL_CA`, `DB_SSL_INSECURE` | optional | PEM text or file path for a private certificate authority; `true` turns the certificate check off |
 
 Leave `AUTH_DISABLED` and `EHR_ALLOW_HTTP` unset.
 
-Database TLS is switched on automatically for hosts containing `.render.com`; `DB_SSL=true` or `false` overrides it. With TLS on, the server certificate is not verified. On Render, `trust proxy` is set automatically so the session cookie is marked Secure; behind another reverse proxy set `TRUST_PROXY=1`.
+Database TLS is switched on automatically for hosts containing `.render.com`; `DB_SSL=true` or `false` overrides it. With TLS on, the server certificate is verified (set `DB_SSL_CA` for a private authority). On Render, `trust proxy` is set automatically so the session cookie is marked Secure; behind another reverse proxy set `TRUST_PROXY=1`.
 
 ## 5. First admin
 

@@ -14,9 +14,9 @@
 - Not run against a real model in this programme; the end-to-end script uses a browser stand-in. Model answers are not clinical advice.
 
 ## Security (programme review `docs/SECURITY_REVIEW_S8_14.md` in the EMR repo; findings 11 to 19 cover Case and Cohort)
-- 12: a signed-in user may send up to 512 MB in one request.
-- 13: started on its own it listens on every network address; the stack holds it to this machine. In any other set-up, put it behind a firewall or a reverse proxy.
-- 15: with a remote database over TLS the server certificate is not checked.
+- 12: **fixed (S8.15g4a)**: every route reads at most `JSON_MAX_BYTES` (default 6 MB); only `POST /api/import-fhir` may take `IMPORT_MAX_BYTES` (default 512 MB).
+- 13: **fixed (S8.15g4a)**: it listens on 127.0.0.1 unless `HOST` is set (or `RENDER` is set, then 0.0.0.0). If you set `HOST` to a public address, put it behind a firewall or a reverse proxy.
+- 15: **fixed (S8.15g4a)**: the database certificate is checked. `DB_SSL_CA` adds a certificate authority; `DB_SSL_INSECURE=true` switches the check off (a warning is logged). Not tried against a real remote database here.
 - 16: no Content-Security-Policy or frame protection; `X-Powered-By` is sent; no Host header check; pages use `innerHTML` widely.
 - 18: the FHIR server fetch accepts private-network addresses unless `EHR_ALLOWED_HOSTS` is set.
 - 19: Case and Cohort share accounts, sessions and the audit log in the stack. `AUTH_DISABLED=true` switches sign-in off outside production.
