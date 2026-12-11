@@ -20,7 +20,7 @@
     "knowledge.js": {
       "upstream": "97817c32b50d37057964b2e4b27e240cbcdf72561d1d8f70d3c69e1c2e0a9b7f",
       "local": "f4a5b727fa8348b15cae78d9bc60949e62b992b7bbd7279c37ddd24e8248ddf5",
-      "localEdit": "S8.15g4c (finding 18): FHIR fetch refuses names that resolve to private-network addresses, redirects checked by hand; owner 2026-12-11 'fix as needed' (S8.15g). Same change due in the Cohort copy (S8.15g5)"
+      "localEdit": "B4d4: /api/ehr/fetch requires attested:true and the flusher forwards it to /api/import-fhir; D05: the flusher sends source (the FHIR server host) to /api/import-fhir; S8.15g4c (finding 18, owner 2026-12-11 'fix as needed'): FHIR fetch refuses names that resolve to private-network addresses and follows redirects by hand. The same change is in the Cohort copy (S8.15g5b, Cohort commit recorded in the programme tracker), so a later re-sync can drop it"
     },
     "db-readonly.sql": {
       "upstream": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4",
