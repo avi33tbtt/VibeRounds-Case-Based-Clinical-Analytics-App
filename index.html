@@ -309,10 +309,10 @@ var uiBusy = (function () {
   </div>
   <details class="card fold">
   <summary class="bkh">AI settings (this browser)</summary>
-  <p class="muted">Saved in this browser only (local storage); the server never receives your key. AI calls go from this browser straight to the endpoint you choose. Do not save a key on a shared computer. Whether case data may be prepared at all is set on the server (LLM_CASE_DATA_ENABLED), not here.</p>
+  <p class="muted">Saved in this browser only (local storage); the server never receives your key. AI calls go from this browser straight to the provider you choose: ChatGPT, Claude, Gemini, OpenRouter or a local Ollama. Do not save a key on a shared computer. Whether case data may be prepared at all is set on the server (LLM_CASE_DATA_ENABLED), not here.</p>
   <p id="aiSetNow" class="muted">Loading...</p>
   <div class="exrow">
-    <label>Preset <select id="aiSetPreset"><option value="openrouter">OpenRouter</option><option value="openai">OpenAI-compatible</option><option value="ollama">Local Ollama</option></select></label>
+    <label>Preset <select id="aiSetPreset"><option value="openrouter">OpenRouter</option><option value="openai">ChatGPT (OpenAI)</option><option value="anthropic">Claude (Anthropic)</option><option value="gemini">Gemini (Google)</option><option value="ollama">Local Ollama</option></select></label>
     <label>Endpoint <input id="aiSetUrl" type="url" maxlength="300" spellcheck="false"></label>
   </div>
   <div class="exrow">
@@ -375,7 +375,7 @@ var uiBusy = (function () {
   const say = (t, bad, good) => { const m = $('aiSetMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
   function show() {
     const s = LLMBrowser.settings();
-    $('aiSetPreset').value = s.preset; $('aiSetUrl').value = s.endpoint; $('aiSetModel').value = s.model;
+    $('aiSetPreset').value = s.preset; $('aiSetUrl').value = s.endpoint; $('aiSetModel').value = s.model; $('aiSetModel').placeholder = (LLMBrowser.PRESETS[s.preset] || {}).modelHint || 'model-name';
     $('aiSetNow').textContent = `API key: ${s.hasKey ? (s.keyLast4 ? 'ends in ' + s.keyLast4 : 'set') : 'none'}. Model: ${s.model || 'none'}.`;
   }
   function save() {
@@ -392,7 +392,7 @@ var uiBusy = (function () {
     try { const j = await LLMBrowser.test(); say(j.ok ? `The model ${j.model} answered in ${j.ms} ms.` : `Test failed: ${j.error}`, !j.ok, j.ok); }
     finally { busy = false; lock(false); }
   }
-  const preset = () => { const p = LLMBrowser.PRESETS[$('aiSetPreset').value]; if (p) $('aiSetUrl').value = p.endpoint; };
+  const preset = () => { const p = LLMBrowser.PRESETS[$('aiSetPreset').value]; if (p) { $('aiSetUrl').value = p.endpoint; $('aiSetModel').placeholder = p.modelHint || 'model-name'; } };
   document.addEventListener('DOMContentLoaded', () => {
     $('aiSetSave').addEventListener('click', save); $('aiSetTest').addEventListener('click', check); $('aiSetClear').addEventListener('click', clear);
     $('aiSetPreset').addEventListener('change', preset);

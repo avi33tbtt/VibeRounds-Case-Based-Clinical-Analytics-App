@@ -8,13 +8,15 @@
 (function (root) {
   const STORE = 'vr_llm_settings';
   const PRESETS = Object.freeze({
-    openrouter: { label: 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1', needsKey: true },
-    openai: { label: 'OpenAI-compatible', endpoint: 'https://api.openai.com/v1', needsKey: true },
-    ollama: { label: 'Local Ollama', endpoint: 'http://localhost:11434/v1', needsKey: false }
+    openrouter: { label: 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1', needsKey: true, kind: 'openai', modelHint: 'provider/model-name' },
+    openai: { label: 'ChatGPT (OpenAI)', endpoint: 'https://api.openai.com/v1', needsKey: true, kind: 'openai', modelHint: 'gpt-4o-mini' },
+    anthropic: { label: 'Claude (Anthropic)', endpoint: 'https://api.anthropic.com/v1', needsKey: true, kind: 'anthropic', modelHint: 'claude-sonnet-4-5' },
+    gemini: { label: 'Gemini (Google)', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', needsKey: true, kind: 'openai', modelHint: 'gemini-2.5-flash' },
+    ollama: { label: 'Local Ollama', endpoint: 'http://localhost:11434/v1', needsKey: false, kind: 'openai', modelHint: 'llama3' }
   });
   const TEST_TOKENS = 512;   // reasoning models spend tokens before the first word, so a tiny limit gives an empty reply
   const MODEL_RE = /^[A-Za-z0-9._:/-]{1,100}$/, KEY_RE = /^[\x21-\x7e]{8,500}$/, LOCAL = ['localhost', '127.0.0.1', '[::1]'];
-  const HTTP_MSG = { 401: 'Unauthorized: the endpoint rejected the API key', 402: 'Payment required: the account has no credits for this model', 403: 'Forbidden: the API key is not allowed to use this model (a local server may also be refusing this page\'s origin)', 404: 'Not found: check the endpoint and the model name', 408: 'The endpoint timed out', 429: 'Rate limited: try again in a minute' };
+  const HTTP_MSG = { 401: 'Unauthorized: the provider rejected the API key', 402: 'Payment required: the account has no credits for this model', 403: 'Forbidden: the API key is not allowed to use this model (a local server may also be refusing this page\'s origin)', 404: 'Not found: check the endpoint and the model name', 408: 'The endpoint timed out', 429: 'Rate limited: try again in a minute' };
   class LlmBrowserError extends Error { constructor(message, code) { super(message); this.name = 'LlmBrowserError'; this.code = code; } }
   const fail = (m, c) => new LlmBrowserError(m, c || 'LLM_BAD_SETTINGS');
 
@@ -22,7 +24,7 @@
     let u; try { u = new URL(String(v || '').trim()); } catch { throw fail('The endpoint must be a full address, for example https://openrouter.ai/api/v1'); }
     if (u.username || u.password || u.search || u.hash) throw fail('The endpoint must not contain a user name, password, ? or #');
     if (!(u.protocol === 'https:' || (u.protocol === 'http:' && LOCAL.includes(u.hostname)))) throw fail('The endpoint must use https (plain http is allowed for localhost only)');
-    return u.origin + u.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+    return u.origin + u.pathname.replace(/\/+$/, '').replace(/\/(chat\/completions|messages)$/, '');
   }
 
   function create({ storage, fetchImpl, timeoutMs = 60000 } = {}) {
@@ -58,12 +60,29 @@
       if (!Array.isArray(messages) || !messages.length || messages.length > 50 || messages.some(m => !m || !['system', 'user', 'assistant'].includes(m.role) || typeof m.content !== 'string')) throw fail('There is nothing valid to send', 'LLM_BAD_MESSAGES');
       const doFetch = fetchImpl || ((...a) => root.fetch(...a)), ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), tm);
       try {
-        const headers = { 'Content-Type': 'application/json' }; if (s.apiKey) headers.Authorization = 'Bearer ' + s.apiKey;
-        const r = await doFetch(endpoint + '/chat/completions', { method: 'POST', signal: ctl.signal, headers, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
-          body: JSON.stringify({ model: s.model, messages, ...(Number.isInteger(maxTokens) && maxTokens > 0 ? { max_tokens: maxTokens } : {}) }) });
+        const anthropic = PRESETS[s.preset].kind === 'anthropic', headers = { 'Content-Type': 'application/json' }; let url, body;
+        if (anthropic) {   // Claude uses its own Messages API; this header is Anthropic's opt-in for calls made straight from a browser
+          headers['x-api-key'] = s.apiKey; headers['anthropic-version'] = '2023-06-01'; headers['anthropic-dangerous-direct-browser-access'] = 'true';
+          const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n'), turns = [];
+          for (const m of messages.filter(m => m.role !== 'system')) { const last = turns[turns.length - 1]; if (last && last.role === m.role) last.content += '\n\n' + m.content; else turns.push({ role: m.role, content: m.content }); }
+          if (!turns.length || turns[0].role !== 'user') turns.unshift({ role: 'user', content: system ? 'Follow the instructions above.' : 'Hello' });
+          url = endpoint + '/messages'; body = { model: s.model, max_tokens: Number.isInteger(maxTokens) && maxTokens > 0 ? maxTokens : 4096, ...(system ? { system } : {}), messages: turns };
+        } else {
+          if (s.apiKey) headers.Authorization = 'Bearer ' + s.apiKey;
+          const tokenField = s.preset === 'openai' ? 'max_completion_tokens' : 'max_tokens';   // newer ChatGPT models reject max_tokens
+          url = endpoint + '/chat/completions'; body = { model: s.model, messages, ...(Number.isInteger(maxTokens) && maxTokens > 0 ? { [tokenField]: maxTokens } : {}) };
+        }
+        const r = await doFetch(url, { method: 'POST', signal: ctl.signal, headers, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', body: JSON.stringify(body) });
         if (!r.ok) throw fail(HTTP_MSG[r.status] || 'The endpoint returned HTTP ' + Number(r.status), 'LLM_HTTP');
         let j = null; try { j = await r.json(); } catch { /* below */ }
         if (j && j.error) throw fail('The endpoint reported an error: check the model name and your account', 'LLM_UPSTREAM');
+        if (anthropic) {
+          const parts = j && Array.isArray(j.content) ? j.content.filter(p => p && p.type === 'text' && typeof p.text === 'string') : [], text = parts.map(p => p.text).join('');
+          if (!text.trim() && j && j.stop_reason === 'max_tokens') throw fail('The model reached the token limit before writing an answer (common with reasoning models): try another model', 'LLM_CUT_OFF');
+          if (!parts.length) throw fail('The reply had no completion', 'LLM_BAD_REPLY');
+          const u = j.usage && typeof j.usage === 'object' ? j.usage : {};
+          return { text, model: typeof j.model === 'string' ? j.model : s.model, usage: { promptTokens: Number.isInteger(u.input_tokens) ? u.input_tokens : null, completionTokens: Number.isInteger(u.output_tokens) ? u.output_tokens : null } };
+        }
         const choice = j && Array.isArray(j.choices) ? j.choices[0] : null;
         let text = choice && choice.message ? choice.message.content : undefined;
         if (Array.isArray(text)) { const parts = text.filter(p => p && p.type === 'text' && typeof p.text === 'string'); text = parts.length ? parts.map(p => p.text).join('') : null; }   // some endpoints answer in parts

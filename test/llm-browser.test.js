@@ -59,3 +59,18 @@ test('a reply in text parts is joined', async () => {
   const c = create({ storage: mem(), fetchImpl: ok({ choices: [{ message: { content: [{ type: 'text', text: 'O' }, { type: 'text', text: 'K' }] } }] }) }); c.save({ model: 'v/m', apiKey: KEY });
   assert.strictEqual((await c.chat([{ role: 'user', content: 'hi' }])).text, 'OK');
 });
+
+test('ChatGPT, Gemini: OpenAI-style calls to their own hosts; Claude: native Messages API with its own headers and reply shape', async () => {
+  const calls = [], fetchImpl = async (u, o) => { calls.push([u, o]); const b = JSON.parse(o.body); return ok(String(u).endsWith('/messages') ? { model: b.model, content: [{ type: 'text', text: 'O' }, { type: 'text', text: 'K' }], usage: { input_tokens: 3, output_tokens: 2 } } : { choices: [{ message: { content: 'OK' } }] })(); };
+  const c = create({ storage: mem(), fetchImpl }), msgs = [{ role: 'system', content: 'be brief' }, { role: 'user', content: 'a' }, { role: 'user', content: 'b' }];
+  c.save({ preset: 'openai', model: 'gpt-4o-mini', apiKey: KEY }); assert.strictEqual((await c.chat(msgs, { maxTokens: 9 })).text, 'OK');
+  assert.strictEqual(calls[0][0], 'https://api.openai.com/v1/chat/completions'); assert.strictEqual(JSON.parse(calls[0][1].body).max_completion_tokens, 9); assert.strictEqual(calls[0][1].headers.Authorization, 'Bearer ' + KEY);
+  c.save({ preset: 'gemini', model: 'gemini-2.5-flash', apiKey: KEY }); await c.chat(msgs);
+  assert.strictEqual(calls[1][0], 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+  c.save({ preset: 'anthropic', model: 'claude-sonnet-4-5', apiKey: KEY }); const r = await c.chat(msgs, { maxTokens: 50 });
+  const [url, init] = calls[2], body = JSON.parse(init.body);
+  assert.strictEqual(url, 'https://api.anthropic.com/v1/messages'); assert.strictEqual(init.headers['x-api-key'], KEY); assert.strictEqual(init.headers.Authorization, undefined);
+  assert.strictEqual(init.headers['anthropic-dangerous-direct-browser-access'], 'true'); assert.strictEqual(body.system, 'be brief'); assert.strictEqual(body.max_tokens, 50);
+  assert.deepStrictEqual(body.messages, [{ role: 'user', content: 'a\n\nb' }]); assert.strictEqual(r.text, 'OK'); assert.strictEqual(r.usage.promptTokens, 3);
+  assert.strictEqual((await c.test()).ok, true);
+});
