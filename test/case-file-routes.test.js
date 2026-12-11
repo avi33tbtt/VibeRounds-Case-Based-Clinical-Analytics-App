@@ -79,3 +79,20 @@ test('nothing is written and nothing from the file is logged or audited', async 
   assert.ok(s.audit.some(a => a.action === 'case.file_check'));
   assert.doesNotMatch(JSON.stringify(s.audit), /Zzsecretfamily|cond-dm2|obs-/);
 });
+
+test('S7.09b4: the answer also says which analytics specs the file can feed (draft only with SLICES_DEMO)', async t => {
+  const d = await serve(t, { SLICES_DEMO: 'true' });
+  const j = await (await d.post(URL, bundle('pt-dm2htn-c'), d.cookie)).json();
+  assert.strictEqual(j.specs.format, 'case-spec-check/1');
+  assert.deepStrictEqual(j.specs.specs.map(s => [s.id, s.state, s.draft]), [['dm.hba1c-recency', 'ready', true]]);
+  assert.deepStrictEqual(j.result.profiles.map(p => p.key), ['dm2', 'dm2-htn', 'htn']);   // the profile answer is unchanged
+  const f = await (await d.post(URL, bundle('pt-fever-d'), d.cookie)).json();
+  assert.deepStrictEqual(f.specs.specs.map(s => s.state), ['missing']);
+  const n = await serve(t);
+  const k = await (await n.post(URL, bundle('pt-dm2htn-c'), n.cookie)).json();
+  assert.deepStrictEqual([k.specs.demo, k.specs.specs.map(s => s.state)], [false, ['missing']]);
+  const bad = await n.post(URL, { resourceType: 'Patient' }, n.cookie);
+  assert.strictEqual(bad.status, 400);
+  const text = JSON.stringify(j.specs);
+  assert.ok(!/pt-dm2htn-c|Synthetic/.test(text));
+});

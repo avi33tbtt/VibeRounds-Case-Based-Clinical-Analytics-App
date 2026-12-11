@@ -12,7 +12,7 @@ const html = read('index.html'), ui = read('case-file-ui.js'), imp = read('impor
 test('the card sits in the Import tab and every id the script uses exists once', () => {
   const block = html.slice(html.indexOf('<!-- BEGIN:import -->'), html.indexOf('<!-- END:import -->'));
   assert.ok(block.includes('src="/case-file-ui.js"'));
-  for (const id of ['cfFile', 'cfCheck', 'cfMsg', 'cfResult', 'cfImport', 'cfOpen']) assert.strictEqual((block.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, id);
+  for (const id of ['cfFile', 'cfCheck', 'cfMsg', 'cfResult', 'cfSpecs', 'cfImport', 'cfOpen']) assert.strictEqual((block.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, id);
   assert.ok(block.indexOf('id="cfCard"') < block.indexOf('id="impAttest"'), 'the check comes before the import');
 });
 

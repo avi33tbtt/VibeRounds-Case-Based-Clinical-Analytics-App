@@ -12,6 +12,7 @@ const ID_RE = /^[A-Za-z0-9.-]{1,64}$/;             // same rule as case-scope.js
 const RESERVED = /^emr(_\d+)?$/;                   // same rule as server.js isReservedSuffix
 const suffixOf = v => String(v || '').replace(/[^a-zA-Z0-9]/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
 const FIT = { complete: 'all the data is there', partial: 'some of the data is there', none: 'not enough data' };
+const STATE = { ready: 'all the data is there', partial: 'the measure is there, some grouping data is not', missing: 'the measure is not in the file', refused: 'cannot be used' };
 let file = null, patientId = null, busy = false, token = 0, imported = null;
 
 const say = (t, bad, good) => { const m = el('cfMsg'); m.textContent = t; m.className = bad ? 'chip bad' : good ? 'chip ok' : 'muted'; };
@@ -21,6 +22,29 @@ function patientOf(bundle) {
   const e = bundle && Array.isArray(bundle.entry) ? bundle.entry.find(x => x && x.resource && x.resource.resourceType === 'Patient') : null;
   const id = e && e.resource.id;
   return typeof id === 'string' && ID_RE.test(id) ? id : null;
+}
+
+// S7.09b4: which analytics specs (what can be measured) the file can feed. Nothing is computed here: it says what is in the file.
+function drawSpecs(sp) {
+  const box = el('cfSpecs');
+  if (!box) return;
+  clear(box);
+  if (!sp || !Array.isArray(sp.specs)) return;
+  if (!sp.specs.length) { box.appendChild(node('p', 'No measures are installed for the case app.')); return; }
+  box.appendChild(node('p', 'Measures this file can feed:'));
+  for (const s of sp.specs) {
+    const row = node('div'); row.className = 'card';
+    row.appendChild(node('h4', `${s.name}: ${STATE[s.state] || s.state}${s.draft ? ' (draft)' : ''}`));
+    if (s.measure) row.appendChild(node('p', `Measures: ${s.measure.label}.`));
+    if (s.state === 'refused') row.appendChild(node('p', `This spec was refused (${s.reason}).`));
+    else {
+      const found = s.inputs.filter(i => i.state === 'available').map(i => i.name), lost = s.inputs.filter(i => i.state === 'missing').map(i => i.name);
+      if (found.length) row.appendChild(node('p', 'Found in the file: ' + found.join(', ') + '.'));
+      if (lost.length) row.appendChild(node('p', 'Not in the file: ' + lost.join(', ') + '.'));
+    }
+    box.appendChild(row);
+  }
+  if (!sp.demo && sp.counts && sp.counts.ready === 0) box.appendChild(node('p', '(Draft content is hidden unless demo mode is on.)'));
 }
 
 function draw(r) {
@@ -50,7 +74,7 @@ async function check() {
   if (busy) return;
   const f = el('cfFile').files && el('cfFile').files[0];
   const mine = ++token;
-  imported = null; el('cfOpen').classList.add('hidden'); el('cfImport').classList.add('hidden'); clear(el('cfResult')); file = null; patientId = null;
+  imported = null; el('cfOpen').classList.add('hidden'); el('cfImport').classList.add('hidden'); clear(el('cfResult')); clear(el('cfSpecs')); file = null; patientId = null;
   if (!f) { say('Choose a file.', true); return; }
   if (f.size > MAX_BYTES) { say('The file is larger than 2 MB.', true); return; }
   busy = true; el('cfCheck').disabled = true; say('Checking...');
@@ -60,7 +84,7 @@ async function check() {
     const j = await api('/api/case-file/check', { method: 'POST', body: bundle });
     if (mine !== token) return;
     file = f; patientId = patientOf(bundle);
-    draw(j.result);
+    draw(j.result); drawSpecs(j.specs);
     say('Checked. Nothing was stored.', false, true);
   } catch (e) { if (mine === token) say(e.message, true); }
   finally { busy = false; el('cfCheck').disabled = false; }
@@ -94,7 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
   on('cfCheck', 'click', check);
   on('cfImport', 'click', toImport);
   on('cfOpen', 'click', openCase);
-  on('cfFile', 'change', () => { token++; imported = null; file = null; clear(el('cfResult')); el('cfImport').classList.add('hidden'); el('cfOpen').classList.add('hidden'); say(''); });
+  on('cfFile', 'change', () => { token++; imported = null; file = null; clear(el('cfResult')); clear(el('cfSpecs')); el('cfImport').classList.add('hidden'); el('cfOpen').classList.add('hidden'); say(''); });
   document.addEventListener('import-done', e => opened(e.detail));
 });
 })();

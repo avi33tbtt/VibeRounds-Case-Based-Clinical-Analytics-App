@@ -421,6 +421,7 @@ var uiBusy = (function () {
   <p class="muted">Choose one case file downloaded from the EMR (a FHIR Bundle, one patient, up to 2 MB). The check shows which analytics suit it. It does not import or save anything. The file can hold identified records: use synthetic data only.</p>
   <p><label>Case file <input type="file" id="cfFile" accept=".json,application/json"></label> <button id="cfCheck" type="button">Check file</button> <span id="cfMsg" role="status" class="muted"></span></p>
   <div id="cfResult"></div>
+  <div id="cfSpecs"></div>
   <p><button id="cfImport" class="hidden" type="button">Import this file...</button> <button id="cfOpen" class="hidden" type="button">Open this patient as a case</button></p>
   </details>
   <details class="card fold" id="mkCard">

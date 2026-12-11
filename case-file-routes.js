@@ -1,5 +1,6 @@
 'use strict';
-// Check a case file, route (S3.08b). POST /api/case-file/check: one FHIR Bundle in, { success, result } out, result as slice-check.js `checkCase`.
+// Check a case file, route (S3.08b). POST /api/case-file/check: one FHIR Bundle in, { success, result, specs } out, result as slice-check.js `checkCase`,
+// specs (S7.09b4) as spec-check.js `checkSpecs`: which analytics specs the file can feed (ready, partial, missing).
 //   limitBody(app)   mounted in server.js right before the global body parser: this route's body is read with its own small limit (2 MB), not the 512 MB import limit
 //   register(app, { env })   the route. Signed in (app:access, the gate runs first), one patient per file, a Bundle only.
 // Nothing is written: no database is touched, nothing from the file is logged, and the audit rule (security.js, case.file_check) records only that a check was made.
@@ -9,6 +10,7 @@
 
 const express = require('express');
 const { checkCase } = require('./slice-check');
+const { checkSpecs } = require('./spec-check');
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const PATH = '/api/case-file/check';
@@ -29,14 +31,15 @@ function limitBody(app) {
 
 function register(app, { env = process.env } = {}) {
   app.post(PATH, (req, res) => {
-    let result;
-    try { result = checkCase(req.body, { demo: String(env.SLICES_DEMO).toLowerCase() === 'true' }); }
+    let result, specs;
+    const demo = String(env.SLICES_DEMO).toLowerCase() === 'true';
+    try { result = checkCase(req.body, { demo }); specs = checkSpecs(req.body, { demo }); }
     catch (e) {
       const r = REFUSALS[e && e.code];
       if (r) return res.status(r[0]).json({ success: false, code: r[1], error: r[2] });
       return res.status(400).json({ success: false, code: 'NOT_READABLE', error: 'The file could not be read as a case.' });
     }
-    res.json({ success: true, result });
+    res.json({ success: true, result, specs });
   });
 }
 
