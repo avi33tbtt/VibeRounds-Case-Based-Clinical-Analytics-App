@@ -8,12 +8,13 @@ Takes FHIR data, lets you choose one case (or a few) in the Patient Data Explore
 
 ## Status
 
-Phases A to H are built; phase I (hardening and docs) is in progress. The plan, decisions and progress tracker are in:
+A working prototype (programme stages S1 to S8). In the VibeRounds stack it reads the EMR's de-identified feed tables and can install extra pathways and analytics from the Marketplace. **Read [`docs/KNOWN-LIMITS.md`](docs/KNOWN-LIMITS.md) before relying on anything.** The plan, decisions and progress tracker are in:
 
 - [`CASE_APP_PLAN_AND_TRACKER.md`](CASE_APP_PLAN_AND_TRACKER.md): protocol, task rows, progress log
-- [`DECISIONS.md`](DECISIONS.md): accepted decisions CD-1 to CD-13
+- [`DECISIONS.md`](DECISIONS.md): accepted decisions CD-1 to CD-13 (and later)
 - [`docs/PLAN_REFERENCE.md`](docs/PLAN_REFERENCE.md): architecture, API and LLM policy
 - [`docs/SECURITY-REVIEW.md`](docs/SECURITY-REVIEW.md): what can leave the server, threats, non-guarantees
+- Programme tracker and stack security review: the EMR repo (`program/TRACKER.md`, `docs/SECURITY_REVIEW_S8_14.md`)
 
 Reference app (cohort analytics, source of copied modules): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App
 
@@ -78,7 +79,7 @@ Lab results are marked Low, Normal or High only against a range with the same te
 
 | Command | Needs | What it does |
 |---------|-------|--------------|
-| `npm test` | nothing else (no database, no real model) | unit, route and page tests |
+| `npm test` | nothing else (no database, no real model; database tests are skipped) | unit, route and page tests (204 files). Run as one command it can take over four minutes; running the files one by one is faster |
 | `npm run smoke` | `SMOKE_DATABASE_URL` | imports the demo pack and checks analytic values |
 | `node e2e-case.js` | `SMOKE_DATABASE_URL` | import, choose case, template, AI question with a browser stand-in, compare |
 
