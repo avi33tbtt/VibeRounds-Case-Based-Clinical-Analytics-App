@@ -19,7 +19,7 @@ const stub = (calls = []) => ({ run: async r => {
 test('the shipped template files all load', () => {
   const r = loadTemplates();
   assert.deepStrictEqual(r.errors, []);
-  assert.deepStrictEqual(r.templates.map(t => t.key), ['ckd', 'data-quality', 'diabetes', 'dm2-comprehensive', 'dm2-htn-cardiometabolic', 'generic', 'htn-comprehensive', 'hypertension', 'medication-safety', 'post-admission']);
+  assert.deepStrictEqual(r.templates.map(t => t.key), ['ckd', 'data-quality', 'diabetes', 'dm2-comprehensive', 'dm2-htn-cardiometabolic', 'fever', 'generic', 'htn-comprehensive', 'hypertension', 'medication-safety', 'post-admission']);
 });
 
 test('a bad file is reported and left out; the good one still loads', t => {

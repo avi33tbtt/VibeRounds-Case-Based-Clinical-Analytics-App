@@ -1,0 +1,26 @@
+{
+  "key": "fever",
+  "title": "Fever review",
+  "status": "starter",
+  "appliesWhen": {"conditions": ["fever", "pyrexia", "febrile"], "minData": ["problems"]},
+  "steps": [
+    {"analytic": "case-snapshot", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "problem-list", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "lab-trends", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
+    {"analytic": "medication-history", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
+    {"analytic": "encounter-history", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
+    {"analytic": "what-changed", "params": {"since": "{window.sinceDate}"}, "modes": ["v4"], "optional": true}
+  ],
+  "layout": [
+    {"step": 0, "title": "Snapshot"},
+    {"step": 1, "title": "Problems"},
+    {"step": 2, "title": "Temperature and other vitals"},
+    {"step": 3, "title": "Medications"},
+    {"step": 4, "title": "Encounters"},
+    {"step": 5, "title": "What changed"}
+  ],
+  "narrative": [
+    "Demo starter template, not clinician reviewed. Not for clinical use.",
+    "{stepsRun} step(s) ran and {stepsSkipped} did not, for {caseCount} case(s) as of {asOf} in {mode}."
+  ]
+}
