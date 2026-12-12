@@ -126,10 +126,13 @@ function loadBuiltIn() {
 
 // -> { profiles, errors: [{ file: 'marketplace:<key>', error }] }
 function loadProfilesChecked() {
-  const profiles = loadBuiltIn().slice(), errors = [];
-  const a = activeInstalled();
+  const a = activeInstalled(), errors = [];
+  // S13.06c2: a built-in that was seeded as an installed item comes from its installed copy, or not at all when removed or off.
+  const seeded = new Set(a.seeded || []);
+  const profiles = loadBuiltIn().filter(p => !seeded.has(`profile|${p.key}`));
   for (const pr of a.problems || []) if (pr.kind !== 'pathway') errors.push({ file: `marketplace:${pr.id}`, error: pr.error });
   const templates = allTemplates();
+  for (const k of [...templates.keys()]) if (seeded.has(`pathway|${k}`)) templates.delete(k);
   for (const t of a.pathways || []) if (isObj(t) && typeof t.key === 'string' && Array.isArray(t.steps)) templates.set(t.key, t);
   for (const p of a.profiles || []) {
     const bad = error => errors.push({ file: `marketplace:${isObj(p) && typeof p.key === 'string' ? p.key : 'unknown'}`, error });
@@ -149,7 +152,7 @@ module.exports = { validateProfile, loadProfiles, loadProfilesChecked, setActive
 
 module.exports.selftest = () => {
   const assert = require('assert'), all = loadProfiles();
-  assert.deepStrictEqual(all.map(p => p.key), ['dm2-htn', 'dm2', 'htn']);
+  assert.deepStrictEqual(all.map(p => p.key), ['ckd', 'dm2-htn', 'dm2', 'htn']);
   assert.ok(!validateProfile({ ...all[0], threshold: 7 }).ok);
   assert.ok(!validateProfile(null).ok);
   console.log('disease-profile selftest ok');

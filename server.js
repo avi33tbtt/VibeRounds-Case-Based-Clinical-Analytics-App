@@ -722,6 +722,8 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
 // Start-up: create the schema, then listen (no request timeout, so long imports are not cut off)
 async function main() {
+  // S13.06c2: the built-in diseases become installed items once, so an admin can remove them and install them again.
+  try { require('./market-active').ensureDefaults(process.env); } catch (err) { console.warn('[marketplace] built-in diseases are not seeded:', err.message); }
   const pool = makePool();
   pool.on('error', e => console.error('Database pool error:', e.message));
   let app;

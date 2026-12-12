@@ -41,6 +41,9 @@ function loadTemplates(dir = DIR, known = knownAnalytics()) {
   // pathway with a built-in key replaces that built-in only while it is on (off or removed: the built-in is back). A bad one is reported and left out.
   if (dir === DIR) {
     const a = activeInstalled();
+    // S13.06c2: a built-in that was seeded as an installed item comes from its installed copy, or not at all when removed or off.
+    const seeded = new Set(a.seeded || []);
+    for (let i = templates.length - 1; i >= 0; i--) if (seeded.has(`pathway|${templates[i].key}`)) templates.splice(i, 1);
     for (const pr of a.problems) errors.push({ file: `marketplace:${pr.id}`, error: pr.error });
     for (const t of a.pathways) {
       const bad = error => errors.push({ file: `marketplace:${t && t.key}`, error });
