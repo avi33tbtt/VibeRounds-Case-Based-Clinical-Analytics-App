@@ -54,7 +54,17 @@ function loadTemplates(dir = DIR, known = knownAnalytics()) {
       else { const i = templates.findIndex(x => x.key === t.key); if (i >= 0) templates.splice(i, 1, t); else templates.push(t); }
     }
   }
-  return { templates: templates.sort((a, b) => (a.key < b.key ? -1 : 1)), errors };
+  const shown = dir === DIR ? withoutHidden(templates, errors, t => `pathway:${t.key}`) : templates;
+  return { templates: shown.sort((a, b) => (a.key < b.key ? -1 : 1)), errors };
+}
+// S13.06c3: a pathway that names an analytic of a removed disease is left out and said.
+function withoutHidden(templates, errors, name) {
+  let isHidden; try { ({ isHidden } = require('./disease-profile').usable()); } catch (e) { return templates; }
+  return templates.filter(t => {
+    const step = t.steps.find(s => isHidden(s.analytic));
+    if (step) errors.push({ file: name(t), error: `left out: ${step.analytic} is not available while its disease is not installed and on` });
+    return !step;
+  });
 }
 // S3.10c2b: installed profiles left out are said in the same list (only the Marketplace ones; built-in profile files throw when the app loads).
 const profileErrors = () => { try { return require('./disease-profile').loadProfilesChecked().errors; } catch (e) { return [{ file: 'profiles', error: 'could not be read' }]; } };
@@ -133,7 +143,7 @@ async function loadUserTemplates(pool, ownerId, known = knownAnalytics()) {
     else if (seen.has(t.key)) errors.push({ file: 'saved template ' + name, error: 'another saved template has the same key' });
     else { seen.add(t.key); templates.push(t); }
   }
-  return { templates, errors };
+  return { templates: withoutHidden(templates, errors, t => 'saved template ' + t.key), errors };
 }
 const prefixed = list => list.map(x => ({ ...x, key: USER_PREFIX + x.key }));
 

@@ -16,10 +16,12 @@ const FORMAT = 'case-slice-check/1';
 const read = dir => fs.readdirSync(path.join(__dirname, dir)).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(fs.readFileSync(path.join(__dirname, dir, f), 'utf8')));
 
 let cache = null;
-// Installed profiles are the files in profiles/; a profile slice is installed when its package is case.profile.<key> of one of them. The module slice has no profile and is always installed.
+// A profile slice is installed when its package is case.profile.<key> of a profile in use (disease-profile.js usable()). The module slice has no profile and is always installed.
 function installed() {
-  if (cache) return cache;
-  const profiles = new Map(read('profiles').map(p => [p.key, { key: p.key, title: p.title, template: p.template }]));
+  // S13.06c3: the profiles in use now (built-in, or installed and on), not the files; the merge is kept until that set changes.
+  const profiles = new Map(require('./disease-profile').usable().profiles.map(p => [p.key, { key: p.key, title: p.title, template: p.template }]));
+  const stamp = JSON.stringify([...profiles.values()]);
+  if (cache && cache.stamp === stamp) return cache;
   const slices = read('connectome/slices').filter(s => {
     const m = /^case\.profile\.(.+)$/.exec(s.package.id);
     return !m || profiles.has(m[1]);
@@ -27,7 +29,7 @@ function installed() {
   for (const s of slices) { const v = validateSlice(s); if (!v.ok) throw new Error(`slice ${s.id}: ${v.errors[0]}`); }
   const merged = mergeSlices(slices);
   if (merged.conflicts.length) throw new Error(`slice conflict: ${merged.conflicts[0].kind} ${merged.conflicts[0].key}`);
-  return (cache = { profiles, merged });
+  return (cache = { stamp, profiles, merged });
 }
 
 function checkCase(bundle, opts = {}) {

@@ -124,7 +124,7 @@ function loadBuiltIn() {
   return builtIn;
 }
 
-// -> { profiles, errors: [{ file: 'marketplace:<key>', error }] }
+// -> { profiles, errors: [{ file: 'marketplace:<key>', error }], templates: Map of the pathways they were checked against }
 function loadProfilesChecked() {
   const a = activeInstalled(), errors = [];
   // S13.06c2: a built-in that was seeded as an installed item comes from its installed copy, or not at all when removed or off.
@@ -143,12 +143,28 @@ function loadProfilesChecked() {
     const i = profiles.findIndex(x => x.key === p.key);
     if (i >= 0) profiles.splice(i, 1, p); else profiles.push(p);
   }
-  return { profiles, errors };
+  return { profiles, errors, templates };
 }
 
 const loadProfiles = () => loadProfilesChecked().profiles;
 
-module.exports = { validateProfile, loadProfiles, loadProfilesChecked, setActive };
+// S13.06c3: the code analytics of a disease (case-ckd.js, case-dm-htn.js) are offered only while its profile is in use. A profile whose own pathway names
+// a hidden analytic is not in use either, so the combined DM2 and HTN one goes when DM2 or HTN goes.
+//   usable() -> { profiles, isHidden(analyticId) }
+const GATES = [[/^ckd-/, 'ckd'], [/^dm2-htn-/, 'dm2-htn'], [/^dm2-/, 'dm2'], [/^htn-/, 'htn']];   // first match wins
+function usable() {
+  const { profiles: all, templates } = loadProfilesChecked();
+  let profiles = all;
+  for (;;) {
+    const keys = new Set(profiles.map(p => p.key));
+    const isHidden = id => { const g = GATES.find(([re]) => re.test(id)); return !!g && !keys.has(g[1]); };
+    const next = profiles.filter(p => !templates.get(p.template).steps.some(s => isHidden(s.analytic)));
+    if (next.length === profiles.length) return { profiles, isHidden };
+    profiles = next;
+  }
+}
+
+module.exports = { validateProfile, loadProfiles, loadProfilesChecked, usable, setActive };
 
 module.exports.selftest = () => {
   const assert = require('assert'), all = loadProfiles();

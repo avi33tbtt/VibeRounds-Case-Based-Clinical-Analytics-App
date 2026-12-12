@@ -2024,6 +2024,7 @@ const withRefs = a => { const b = LINKED.has(a.id) ? { ...a, ...Object.fromEntri
 function registerAll(engine) {
   if (!engine || typeof engine.register !== 'function') throw new Error('registerAll needs an engine with register()');
   for (const a of ANALYTICS) engine.register(withRefs(a));
+  if (engine.setGate) engine.setGate(() => require('./disease-profile').usable().isHidden);   // S13.06c3: a removed disease hides its analytics
 }
 
 module.exports = { ANALYTICS, MAX_ROWS, registerAll, rangeFor, AGE_AT, snapshotV1, snapshotV2, snapshotV3, snapshotV4, snapshotV5, problemsV1, problemsV2, problemsV3, problemsV4, problemsV5, comorbidV1, comorbidV2, comorbidV3, comorbidV4, comorbidV5, medsV1, medsV2, medsV3, medsV4, medsV5, safetyV1, safetyV2, safetyV3, safetyV4, safetyV5, allergyV1, allergyV2, allergyV3, allergyV4, allergyV5, labsV1, labsV2, labsV3, labsV4, labsV5, controlV1, controlV2, controlV3, controlV4, controlV5, MEASURES, encountersV1, encountersV2, encountersV4, careGapsV1, careGapsV2, careGapsV3, careGapsV4, careGapsV5, pathwayV4, changedV4, qualityV1, qualityV2, qualityV4, SCREEN_RULES, eligibleOf, addYears };

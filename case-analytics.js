@@ -212,12 +212,15 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
     if (catalog.has(a.id)) throw new Error(`Analytic "${a.id}" is already registered`);
     catalog.set(a.id, a);
   };
-  const list = () => [...catalog.values()].map(a => ({ id: a.id, title: a.title, modes: modesOf(a) }));
+  // S13.06c3: setGate(fn): fn() -> isHidden(id), read on each call. A hidden analytic is not listed and cannot run (as if unknown).
+  let gate = () => () => false;
+  const setGate = fn => { gate = fn; };
+  const list = () => { const hidden = gate(); return [...catalog.values()].filter(a => !hidden(a.id)).map(a => ({ id: a.id, title: a.title, modes: modesOf(a) })) };
 
   async function run(req) {
     const r = req && typeof req === 'object' ? req : {};
     const a = typeof r.analyticId === 'string' ? catalog.get(r.analyticId) : undefined;
-    if (!a) throw new EngineError(404, 'UNKNOWN_ANALYTIC', 'Unknown analytic.');
+    if (!a || gate()(a.id)) throw new EngineError(404, 'UNKNOWN_ANALYTIC', 'Unknown analytic.');
     const m = parseMode(r.mode, true); if (m.error) throw new EngineError(400, 'BAD_MODE', m.error);
     if (!hasMode(a, m.mode)) throw new EngineError(400, 'MODE_NOT_OFFERED', `${a.title} is not offered in mode ${m.mode.toUpperCase()}. It offers: ${modesOf(a).map(x => x.toUpperCase()).join(', ')}.`);
     const asOf = r.asOf === undefined || r.asOf === null ? null : r.asOf;
@@ -280,7 +283,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       client.release(caught && !(caught instanceof EngineError && caught.status < 500) ? caught : undefined);
     }
   }
-  return { register, list, run };
+  return { register, list, run, setGate };
 }
 
 // ---- Compare (tracker row G3b9) ----

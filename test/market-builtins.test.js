@@ -12,6 +12,9 @@ const T = require('../template-routes');
 const M = require('../market-install');
 const A = require('../market-active');
 const G = require('../synthetic');
+const E = require('../case-analytics');
+const C = require('../case-catalog');
+const { checkCase } = require('../slice-check');
 const { loadMarketplace } = require('../connectome/marketplace/reader');
 
 const ROOT = path.join(__dirname, '..');
@@ -77,4 +80,41 @@ test('a damaged installed list is not touched, and the built-in files load as be
   try { assert.deepStrictEqual(A.ensureDefaults(env), []); } finally { console.warn = warn; }
   assert.strictEqual(fs.readFileSync(A.paths(env).file, 'utf8'), '{not json');
   point(env); assert.ok(profiles().includes('ckd') && templates().includes('ckd'));
+});
+
+const engine = () => { const e = E.createEngine({ getPool: () => null }); C.registerAll(e); return e; };
+const offered = e => e.list().map(a => a.id);
+const gated = ids => ids.filter(id => /^(ckd|dm2|htn)-/.test(id));
+const change = (env, fn) => { const p = A.paths(env); M.saveInstalled(p.file, fn(M.loadInstalled(p.file), p)); };
+const remove = (env, id) => change(env, s => M.removeItem(s, { kind: 'profile', id }, who));
+const bundle = n => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'emr-bundles', `${n}.json`), 'utf8'));
+const suits = n => checkCase(bundle(n), { demo: true }).profiles.map(p => p.key);
+
+test('remove the CKD profile: ckd-staging is not listed, cannot run and its pathway is left out; install again: back', async () => {
+  const env = { MARKET_DATA_DIR: tmp() };
+  A.ensureDefaults(env); point(env);
+  const e = engine(), all = offered(e);
+  assert.ok(all.includes('ckd-staging'));
+  remove(env, 'ckd');
+  assert.deepStrictEqual(offered(e), all.filter(id => id !== 'ckd-staging'));
+  await assert.rejects(e.run({ analyticId: 'ckd-staging' }), { code: 'UNKNOWN_ANALYTIC' });
+  const r = T.loadTemplates();
+  assert.ok(!r.templates.some(t => t.key === 'ckd'));
+  assert.ok(r.errors.some(x => x.file === 'pathway:ckd' && /ckd-staging/.test(x.error)));
+  const mp = await loadMarketplace(ckdMarketplace());
+  change(env, (s, p) => M.installItem(s, mp, { kind: 'profile', id: 'ckd' }, who, { copiesDir: p.copies }));
+  assert.deepStrictEqual(offered(e), all); assert.ok(templates().includes('ckd'));
+});
+
+test('remove DM2 or HTN: its analytics and the combined one are hidden, the other disease stays', () => {
+  for (const [gone, stays] of [['dm2', 'htn'], ['htn', 'dm2']]) {
+    const env = { MARKET_DATA_DIR: tmp() };
+    A.ensureDefaults(env); point(env);
+    const e = engine(), all = gated(offered(e));
+    assert.ok(suits('pt-dm2htn-c').includes('dm2-htn'));
+    remove(env, gone);
+    assert.deepStrictEqual(gated(offered(e)), all.filter(id => !id.startsWith(`${gone}-`) && id !== 'dm2-htn-bundle'));
+    assert.ok(!templates().includes('dm2-htn-cardiometabolic'));
+    assert.deepStrictEqual(suits('pt-dm2htn-c'), [stays]);
+  }
 });
