@@ -69,3 +69,16 @@ test('dm2 profile generator: T2DM for everyone, HbA1c, eGFR and UACR present, sa
   const dx = new Set(of(a, 'Condition').filter(c => JSON.stringify(c.code).includes('44054006')).map(c => c.subject.reference));
   assert.strictEqual(dx.size, 30);
 });
+
+test('S12.11b: the htn profile makes hypertension patients with blood pressure, kidney labs and drugs from its own block', () => {
+  const p = read('profiles/htn.json');
+  assert.deepStrictEqual(P.validateProfile(p).errors, []);
+  assert.ok(S.PROFILE_NAMES.includes('htn'));
+  const run1 = () => S.generateBundle({ profile: 'htn', seed: 3, count: 50, endDate: '2026-06-30' });
+  const b = run1(), obs = of(b, 'Observation');
+  assert.strictEqual(hash(b), hash(run1()), 'same seed, same patients');
+  const cond = of(b, 'Condition').filter(c => c.code.coding[0].code === '38341003');
+  assert.strictEqual(new Set(cond.map(c => c.subject.reference)).size, 50, 'everyone has hypertension');
+  for (const code of ['8480-6', '8462-4', '33914-3', '9318-7', '18262-6']) assert.ok(obs.some(o => o.code.coding[0].code === code), code);
+  assert.ok(of(b, 'MedicationStatement').length > 50);
+});

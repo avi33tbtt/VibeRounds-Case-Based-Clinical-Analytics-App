@@ -2,6 +2,20 @@
   "key": "htn",
   "title": "Hypertension",
   "template": "htn-comprehensive",
+  "generator": {"condition": {"snomed": "38341003", "name": "Hypertension"}, "minAge": 35, "maxAge": 85,
+    "labs": [
+      {"name": "Systolic blood pressure", "loinc": "8480-6", "unit": "mmHg", "typical": 148, "spread": 14},
+      {"name": "Diastolic blood pressure", "loinc": "8462-4", "unit": "mmHg", "typical": 90, "spread": 9},
+      {"name": "eGFR", "loinc": "33914-3", "unit": "mL/min/{1.73_m2}", "typical": 72, "spread": 18},
+      {"name": "UACR", "loinc": "9318-7", "unit": "mg/g", "typical": 25, "spread": 30},
+      {"name": "LDL", "loinc": "18262-6", "unit": "mg/dL", "typical": 125, "spread": 30}],
+    "drugs": [
+      {"name": "Lisinopril", "rxnorm": "314077", "share": 0.5},
+      {"name": "Amlodipine", "rxnorm": "197361", "share": 0.4},
+      {"name": "Losartan", "rxnorm": "979492", "share": 0.3},
+      {"name": "Hydrochlorothiazide", "rxnorm": "310798", "share": 0.3},
+      {"name": "Metoprolol", "rxnorm": "866924", "share": 0.15}],
+    "comorbidities": {"diabetes": 0.25}},
   "summary": [
     {"name":"Blood pressure (mmHg)","when":["htn-bp-control"],"from":[{"analytic":"htn-bp-control","values":["Latest systolic","Latest diastolic"],"day":"Latest day"}]},
     {"name":"eGFR","when":["htn-bp-control"],"from":[{"analytic":"htn-risk-followup","values":["Latest eGFR"],"day":null}]},
