@@ -17,7 +17,7 @@ test('default output is byte-identical to the pre-profile generator', () => {
 });
 
 test('profiles are known, deterministic, and recorded in the summary', () => {
-  assert.deepStrictEqual(PROFILE_NAMES, ['rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates', 'dm2-htn', 'ckd']);
+  assert.deepStrictEqual(PROFILE_NAMES, ['rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates', 'dm2-htn', 'ckd', 'dm2']);
   for (const p of PROFILE_NAMES) {
     const a = generateBundle({ ...base, profile: p }), b = generateBundle({ ...base, profile: p });
     assert.strictEqual(sha(a), sha(b), p + ' is deterministic');

@@ -2,6 +2,23 @@
   "key": "dm2",
   "title": "Type 2 diabetes",
   "template": "dm2-comprehensive",
+  "generator": {
+    "condition": {"snomed":"44054006","name":"Type 2 diabetes mellitus"},
+    "minAge": 35, "maxAge": 80,
+    "labs": [
+      {"name":"HbA1c","loinc":"4548-4","unit":"%","typical":7.8,"spread":1.4},
+      {"name":"eGFR","loinc":"33914-3","unit":"mL/min/{1.73_m2}","typical":78,"spread":20},
+      {"name":"UACR","loinc":"9318-7","unit":"mg/g","typical":35,"spread":40}
+    ],
+    "drugs": [
+      {"name":"Metformin","rxnorm":"861007","share":0.85},
+      {"name":"Glipizide","rxnorm":"310488","share":0.18},
+      {"name":"Sitagliptin","rxnorm":"665033","share":0.15},
+      {"name":"Empagliflozin","rxnorm":"1545653","share":0.2},
+      {"name":"Dulaglutide","rxnorm":"1551291","share":0.1}
+    ],
+    "comorbidities": {"hypertension": 0.6}
+  },
   "summary": [
     {"name":"HbA1c (%)","when":["dm2-hba1c-control"],"from":[{"analytic":"dm2-hba1c-control","values":["Latest HbA1c (%)"],"day":"Latest result day"}]},
     {"name":"eGFR","when":["dm2-hba1c-control"],"from":[{"analytic":"dm2-complications","values":["Latest eGFR"],"day":"eGFR date"},{"analytic":"dm2-safety","values":["Latest eGFR"],"day":"eGFR date"}]},

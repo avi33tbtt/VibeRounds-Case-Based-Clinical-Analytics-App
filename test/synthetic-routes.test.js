@@ -38,12 +38,12 @@ async function setup() {
   return { call, events, close: () => new Promise(r => srv.close(r)) };
 }
 
-test('profiles lists default plus the seven case profiles', async () => {
+test('profiles lists default plus the eight case profiles', async () => {
   const s = await setup();
   try {
     const r = await s.call('GET', '/api/synthetic/profiles', 'admin');
     assert.strictEqual(r.status, 200);
-    assert.deepStrictEqual(r.json.profiles, ['default', 'rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates', 'dm2-htn', 'ckd']);
+    assert.deepStrictEqual(r.json.profiles, ['default', 'rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates', 'dm2-htn', 'ckd', 'dm2']);
     assert.strictEqual(r.json.limits.count.max, 200);
     assert.deepStrictEqual(r.json.codings, ['full', 'partial', 'none', 'dx_only']);
   } finally { await s.close(); }

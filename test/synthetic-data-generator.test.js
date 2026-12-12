@@ -57,3 +57,15 @@ test('with the profile gone or off its generator is gone; the kidney shape and t
   const golden = { 'ckd:1': 'd68fd51fbe30', 'ckd:7': 'a57cc24753f2', 'rich-chronic:1': '6a44b48ab1e2', 'dm2-htn:7': '0322a8e6035c', 'inpatient:1': '8ff4d69475cf' };
   for (const [k, h] of Object.entries(golden)) { const [p, seed] = k.split(':'); assert.strictEqual(hash(S.generateBundle({ profile: p, seed: Number(seed), count: 40, endDate: '2026-06-30' })), h, k); }
 });
+
+// S12.06b: the built-in dm2 profile carries a data-shape generator; a diabetes-only cohort of adults with HbA1c, eGFR and UACR, deterministic per seed.
+test('dm2 profile generator: T2DM for everyone, HbA1c, eGFR and UACR present, same seed same bundle', () => {
+  const dm = read('profiles/dm2.json'), o = { profile: 'dm2', seed: 11, count: 30, endDate: '2026-06-30' };
+  assert.deepStrictEqual(P.validateProfile(dm).errors, []);
+  const a = S.generateBundle(o), b = S.generateBundle(o), codes = {};
+  assert.strictEqual(hash(a), hash(b)); assert.strictEqual(a.summary.profile, 'dm2');
+  for (const r of of(a, 'Observation')) for (const c of ((r.code || {}).coding || [])) codes[c.code] = (codes[c.code] || 0) + 1;
+  for (const c of ['4548-4', '33914-3', '9318-7']) assert.ok(codes[c] > 0, c);
+  const dx = new Set(of(a, 'Condition').filter(c => JSON.stringify(c.code).includes('44054006')).map(c => c.subject.reference));
+  assert.strictEqual(dx.size, 30);
+});
