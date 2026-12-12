@@ -288,6 +288,8 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `market-ui-server.js` (24 lines): Starts the real app (in-memory sign-in, fake pool, a small Marketplace in a temp folder) for test/browser/market-ui.check.py. Prints one JSON line.
 - `market-use-server.js` (23 lines): Starts the real app (in-memory sign-in, fake pool, a Marketplace in a temp folder offering one valid pathway) for test/browser/market-use.check.py. Prints one JSON line.
 - `case-file-spec.check.py` (45 lines)
+- `copd-case.check.py` (103 lines)
+- `hf-case.check.py` (103 lines)
 - `market-ui.check.py` (130 lines)
 - `market-use.check.py` (58 lines)
 
