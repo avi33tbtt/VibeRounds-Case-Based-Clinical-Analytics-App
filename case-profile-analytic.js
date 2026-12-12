@@ -99,6 +99,7 @@ function build(profile) {
     notes.unshift(`V1 reads text only: the disease is found by the profile title "${profile.title}", each lab by its name and each drug class by its class name (a drug written by its own name is not found). A lab counts only when a number is written straight after its name, with no unit or the profile unit. No codes and no dates, so nothing is judged (V4 reads dates). A mention is not proof of a diagnosis or of current use.`);
     return { sections: [dr(ovDrill, section('overview', title, cols, overview)), dr(drill, section('detail', 'Drug classes named in text', ['Case', 'Kind', 'Name'], detail))], notes };
   }
+  require('./disease-profile').noteDataAnalytic(id, profile.key);   // S13.08c: gated by its profile
   return { id, title, version: '1', text: ['v1'], v1, v3: v2, v4 };
 }
 

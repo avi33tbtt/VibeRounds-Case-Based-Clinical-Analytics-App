@@ -174,20 +174,25 @@ const loadProfiles = () => loadProfilesChecked().profiles;
 // S13.06c3: the code analytics of a disease (case-ckd.js, case-dm-htn.js) are offered only while its profile is in use. A profile whose own pathway names
 // a hidden analytic is not in use either, so the combined DM2 and HTN one goes when DM2 or HTN goes.
 //   usable() -> { profiles, isHidden(analyticId) }
-const GATES = [[/^ckd-/, 'ckd'], [/^dm2-htn-/, 'dm2-htn'], [/^dm2-/, 'dm2'], [/^htn-/, 'htn']];   // first match wins
+const GATES = [[/^ckd-/, 'ckd'], [/^dm2-htn-/, 'dm2-htn'], [/^dm2-/, 'dm2'], [/^htn-/, 'htn']];   // first match wins; the four built-in diseases
+// S13.08c: an analytic made from a profile's `analytic` block (case-profile-analytic.js) is gated by that profile too. It is noted when built, so it stays
+// hidden after its profile is removed or turned off, until the app restarts and does not build it any more.
+const DATA_GATES = new Map();   // analytic id -> profile key
+const noteDataAnalytic = (id, key) => { DATA_GATES.set(id, key); };
+const gateOf = id => { const g = GATES.find(([re]) => re.test(id)); return g ? g[1] : DATA_GATES.get(id); };
 function usable() {
   const { profiles: all, templates } = loadProfilesChecked();
   let profiles = all;
   for (;;) {
     const keys = new Set(profiles.map(p => p.key));
-    const isHidden = id => { const g = GATES.find(([re]) => re.test(id)); return !!g && !keys.has(g[1]); };
+    const isHidden = id => { const k = gateOf(id); return k !== undefined && !keys.has(k); };
     const next = profiles.filter(p => !templates.get(p.template).steps.some(s => isHidden(s.analytic)));
     if (next.length === profiles.length) return { profiles, isHidden };
     profiles = next;
   }
 }
 
-module.exports = { validateProfile, loadProfiles, loadProfilesChecked, usable, setActive };
+module.exports = { validateProfile, loadProfiles, loadProfilesChecked, usable, setActive, noteDataAnalytic };
 
 module.exports.selftest = () => {
   const assert = require('assert'), all = loadProfiles();
