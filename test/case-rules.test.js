@@ -18,3 +18,19 @@ test('a missing pack key is an error, not a default', () => {
   assert.throws(() => R.value('dm2', 'noSuchKey'), /missing or not a number/);
   assert.throws(() => R.value('nope', 'hba1cGoal'), /missing or not a number/);
 });
+
+test('BP goals, stages and HTN safety values come from the pack', () => {
+  const T = D.THRESHOLDS;
+  assert.deepStrictEqual(T.bpGoals['130/80'], { s: R.value('htn', 'sbpGoal'), d: R.value('htn', 'dbpGoal') });
+  assert.deepStrictEqual(T.bpGoals['140/90'], { s: R.value('htn', 'sbpGoalRelaxed'), d: R.value('htn', 'dbpGoalRelaxed') });
+  assert.strictEqual(T.resistantClasses, R.value('htn', 'resistantClasses'));
+  assert.strictEqual(T.hyperK, R.value('htn', 'hyperK'));
+  assert.strictEqual(T.raasMonitorMinDays, R.value('htn', 'raasMonitorMinDays'));
+});
+test('BP stage: either reading decides; severe stays a case-only rule', () => {
+  assert.strictEqual(D.bpStage(119, 79), 'normal');
+  assert.strictEqual(D.bpStage(125, 70), 'elevated');
+  assert.strictEqual(D.bpStage(129, 85), 'stage 1');
+  assert.strictEqual(D.bpStage(135, 95), 'stage 2');
+  assert.match(D.bpStage(181, 70), /^severe/);
+});

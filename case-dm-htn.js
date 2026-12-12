@@ -841,11 +841,12 @@ async function complV4(params, ctx) {
 // Blood pressure control. Judgements (stage, goal, share at goal, time to control) show only with params.demoThresholds = true (CD-8).
 // params.bpGoal picks the goal: '130/80' (default) or '140/90'. At goal = systolic AND diastolic below the goal.
 Object.assign(THRESHOLDS, {
-  bpGoals: { '130/80': { s: 130, d: 80 }, '140/90': { s: 140, d: 90 } },
+  bpGoals: { '130/80': { s: R.value('htn', 'sbpGoal'), d: R.value('htn', 'dbpGoal') }, '140/90': { s: R.value('htn', 'sbpGoalRelaxed'), d: R.value('htn', 'dbpGoalRelaxed') } },   // from the shared rule pack
+  bpStages: { elevated: R.value('htn', 'sbpElevated'), stage1: { s: R.value('htn', 'sbpStage1'), d: R.value('htn', 'dbpStage1') }, stage2: { s: R.value('htn', 'sbpStage2'), d: R.value('htn', 'dbpStage2') } },
   bpGoalDefault: '130/80',
   bpMeanN: 3,                                     // mean of the last N blood pressure days
   bpTrendDelta: 5,                                // mmHg: a smaller change in systolic (last minus first of the last trendPoints days) is "stable"
-  resistantClasses: 3,                            // resistant hypertension: at least this many classes (incl. a diuretic) and not at goal
+  resistantClasses: R.value('htn', 'resistantClasses'),                            // resistant hypertension: at least this many classes (incl. a diuretic) and not at goal
   bpSevere: { s: 180, d: 120 }                    // above either: severe
 });
 const SBP = T.LABS.sbp, DBP = T.LABS.dbp, BP_IN = `code IN ('${SBP.code}', '${DBP.code}')`;   // dictionary constants only
@@ -864,9 +865,10 @@ function bpGoalOf(params) {
 const atBpGoal = (s, d, goal) => s < THRESHOLDS.bpGoals[goal].s && d < THRESHOLDS.bpGoals[goal].d;
 function bpStage(s, d) {
   if (s > THRESHOLDS.bpSevere.s || d > THRESHOLDS.bpSevere.d) return `severe (above ${THRESHOLDS.bpSevere.s}/${THRESHOLDS.bpSevere.d})`;
-  if (s >= 140 || d >= 90) return 'stage 2';
-  if (s >= 130 || d >= 80) return 'stage 1';
-  return s >= 120 ? 'elevated' : 'normal';
+  const g = THRESHOLDS.bpStages;
+  if (s >= g.stage2.s || d >= g.stage2.d) return 'stage 2';
+  if (s >= g.stage1.s || d >= g.stage1.d) return 'stage 1';
+  return s >= g.elevated ? 'elevated' : 'normal';
 }
 // Days that have both a systolic and a diastolic result (each day's results are already one mean per day), oldest first.
 function pairDays(rows, asOf) {
@@ -1077,8 +1079,8 @@ async function htnTreatV4(params, ctx) {
 // ---- Analytic: htn-safety ----
 // Monitoring and safety around ACEi / ARB, thiazide and beta blocker. Judgements show only with params.demoThresholds = true (CD-8).
 Object.assign(THRESHOLDS, {
-  raasMonitorMinDays: 14, raasMonitorMaxDays: 90, // potassium and creatinine (or eGFR) expected from the first to the last of these days after the first ACEi / ARB record
-  hyperK: 5.5,                                    // potassium (mmol/L) above this after the start is flagged
+  raasMonitorMinDays: R.value('htn', 'raasMonitorMinDays'), raasMonitorMaxDays: R.value('htn', 'raasMonitorMaxDays'), // potassium and creatinine (or eGFR) expected from the first to the last of these days after the first ACEi / ARB record
+  hyperK: R.value('htn', 'hyperK'),                                    // potassium (mmol/L) above this after the start is flagged
   egfrDropPct: 30, egfrDropDays: 90,              // eGFR fall (%) from the last result on or before the start to the lowest within these days after it
   hypoNa: 135                                     // sodium (mmol/L) below this on a thiazide is flagged
 });
