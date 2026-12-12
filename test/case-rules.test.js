@@ -34,3 +34,12 @@ test('BP stage: either reading decides; severe stays a case-only rule', () => {
   assert.strictEqual(D.bpStage(135, 95), 'stage 2');
   assert.match(D.bpStage(181, 70), /^severe/);
 });
+
+test('LDL goals, albuminuria cutoffs and statin ages come from the pack', () => {
+  const T = D.THRESHOLDS;
+  for (const k of ['ldlGoal', 'ldlGoalAscvd', 'albuminuriaA2', 'albuminuriaA3', 'statinAgeMin', 'statinAgeMax']) assert.strictEqual(T[k], R.value('dm2', k), k);
+  assert.strictEqual(D.albCategory(29), 'A1');
+  assert.strictEqual(D.albCategory(30), 'A2');
+  assert.strictEqual(D.albCategory(300), 'A2');
+  assert.strictEqual(D.albCategory(301), 'A3');
+});

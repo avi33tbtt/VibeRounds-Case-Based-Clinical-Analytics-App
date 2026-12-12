@@ -673,9 +673,9 @@ async function safetyV4(params, ctx) {
 // Complications (CKD stage, albuminuria category, retinopathy, neuropathy, CAD, HF, stroke, obesity) and cardiovascular protection
 // (statin, ACEi / ARB, SGLT2i / GLP1-RA, LDL goal, aspirin). Judgements show only with params.demoThresholds = true (CD-8).
 Object.assign(THRESHOLDS, {
-  statinAgeMin: 40, statinAgeMax: 75,             // statin expected in this age range (or with ASCVD)
-  ldlGoal: 100, ldlGoalAscvd: 70,                 // LDL goal (mg/dL): below this; the lower one with ASCVD
-  albuminuriaA2: 30, albuminuriaA3: 300,          // UACR (mg/g): A1 below the first, A3 above the second
+  statinAgeMin: R.value('dm2', 'statinAgeMin'), statinAgeMax: R.value('dm2', 'statinAgeMax'),             // statin expected in this age range (or with ASCVD)
+  ldlGoal: R.value('dm2', 'ldlGoal'), ldlGoalAscvd: R.value('dm2', 'ldlGoalAscvd'),                 // LDL goal (mg/dL): below this; the lower one with ASCVD
+  albuminuriaA2: R.value('dm2', 'albuminuriaA2'), albuminuriaA3: R.value('dm2', 'albuminuriaA3'),          // UACR (mg/g): A1 below the first, A3 above the second
   obeseBmi: 30                                    // BMI (kg/m2) at or above this counts as obesity
 });
 Object.assign(CLASS_NAMES, { statin: 'statin', acei: 'ACE inhibitor', arb: 'ARB', aspirin: 'aspirin' });
