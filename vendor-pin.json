@@ -9,8 +9,8 @@
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
-      "local": "4a1dd91a9209c5d7b75e559f39d3299858a8122e87f0e818b38424827e2cd414",
-      "localEdit": "B3a/B3b: case richness profiles (rich-chronic, sparse, text-only, inpatient, no-dates) via opts.profile; DM2/HTN plan: coding option and dm2-htn profile; output of the earlier profiles unchanged; IR11a: dm2-htn writes courses with no record for over a year as completed (opts.courseStatus false keeps them active)"
+      "local": "22b90606b1d75abab9b39f5b81c5d1b1a2f36c437c273f57cf0026284da319b0",
+      "localEdit": "B3a/B3b: case richness profiles (rich-chronic, sparse, text-only, inpatient, no-dates) via opts.profile; DM2/HTN plan: coding option and dm2-htn profile; output of the earlier profiles unchanged; IR11a: dm2-htn writes courses with no record for over a year as completed (opts.courseStatus false keeps them active); S13.04: ckd profile (CKD cohort from the generator block of profiles/ckd.json); output of the earlier profiles unchanged"
     },
     "terminology.js": {
       "upstream": "e3ea588e645f304c024d9961357d71e008750adb4788144bf68d1750206a6680",

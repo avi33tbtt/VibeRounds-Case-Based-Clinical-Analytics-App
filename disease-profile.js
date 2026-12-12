@@ -23,11 +23,23 @@ const readDir = dir => fs.readdirSync(path.join(__dirname, dir)).filter(f => f.e
   .map(f => ({ file: f, data: JSON.parse(fs.readFileSync(path.join(__dirname, dir, f), 'utf8')) }));
 const allTemplates = () => new Map(readDir('templates').map(t => [t.data.key, t.data]));
 
+// Settings of the synthetic data profile for this disease (synthetic.js). Demo values.
+function checkGenerator(g, errors) {
+  const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
+  const shares = ['diabetes', 'hypertension', 'acei', 'arb', 'sglt2i'];
+  const ok = isObj(g) && Object.keys(g).every(k => ['minAge', 'maxAge', 'egfrStart', 'uacrMedian', 'share'].includes(k))
+    && num(g.minAge, 18, 95) && num(g.maxAge, g.minAge, 95)
+    && Array.isArray(g.egfrStart) && g.egfrStart.length === 2 && num(g.egfrStart[0], 5, 120) && num(g.egfrStart[1], g.egfrStart[0], 120)
+    && num(g.uacrMedian, 1, 2500) && isObj(g.share) && Object.keys(g.share).every(k => shares.includes(k)) && shares.every(k => num(g.share[k], 0, 1));
+  if (!ok) errors.push('generator must hold minAge, maxAge, egfrStart [low, high], uacrMedian and share (diabetes, hypertension, acei, arb, sglt2i)');
+}
+
 function validateProfile(p, { templates = allTemplates() } = {}) {
   const errors = [], bad = m => errors.push(m);
   const only = (o, fields, where) => { for (const k of Object.keys(o)) if (!fields.includes(k)) bad(`${where} has a field that is not allowed: ${k}`); };
   if (!isObj(p)) return { ok: false, errors: ['a profile must be an object'] };
-  only(p, ['key', 'title', 'template', 'summary', 'charts', 'drillCodes'], 'profile');
+  only(p, ['key', 'title', 'template', 'summary', 'charts', 'drillCodes', 'generator'], 'profile');
+  if (p.generator !== undefined) checkGenerator(p.generator, errors);
   if (typeof p.key !== 'string' || !KEY.test(p.key)) bad('key must be lower case letters, digits and hyphens');
   if (!isText(p.title)) bad('title is required');
   const t = templates.get(p.template);

@@ -391,12 +391,15 @@ const PROFILES = {
   inpatient: { defaults: { inpatient: true } },         // admissions with stay detail
   'no-dates': { noDates: true },                        // codes and text kept, every clinical date removed (V2 only)
   'dm2-htn': { defaults: { years: 8 }, dm2htn: true },  // every patient is an adult with BOTH T2DM and HTN (combine with `coding`)
+  ckd: { defaults: { years: 8 }, ckdCohort: true },     // every patient is an adult with CKD; numbers from the `generator` block of profiles/ckd.json
 };
 const PROFILE_NAMES = Object.keys(PROFILES);
 function profileOf(name) {
   if (name === undefined || name === null || name === '' || name === 'default') return null;
   if (!Object.prototype.hasOwnProperty.call(PROFILES, name)) throw new Error(`Unknown profile "${name}". Known: ${PROFILE_NAMES.join(', ')}`);
-  return { name, ...PROFILES[name] };
+  const p = { name, ...PROFILES[name] };
+  if (p.ckdCohort) p.gen = require('./profiles/ckd.json').generator;   // demo values, no clinician review
+  return p;
 }
 // Drop a share of non-Patient resources (deterministic per resource id); recount stats from what is left.
 function trimSparse(entries, rng2, keep, stats) {
@@ -470,6 +473,7 @@ function generateBundle(opts = {}) {
     const female = rnd() < 0.51;
     const r = rnd();
     const age = prof && prof.dm2htn ? between(38, 72)   // dm2-htn: adults old enough for T2DM onset at 35-70
+      : prof && prof.ckdCohort ? between(prof.gen.minAge, prof.gen.maxAge)
       : r < 0.20 ? between(0, 18) : r < 0.45 ? between(18, 40) : r < 0.80 ? between(40, 65) : r < 0.97 ? between(65, 85) : between(85, 97);
     const birth = end - age * YEAR - rnd() * 30 * DAY;
     const pid = `${prefix}-p${n}`;
@@ -576,12 +580,14 @@ function generateBundle(opts = {}) {
         addCondition('diabetes', dmAt);
         addCondition('hypertension', htnAt);
       } else {
-      chance('diabetes', clamp((age - 30) / 160, 0, 0.3) * (ob ? 1.8 : 1));
-      chance('hypertension', clamp((age - 25) / 90, 0, 0.6) * (onset.diabetes ? 1.3 : 1));
+      const atLeast = (key, p) => (prof && prof.ckdCohort ? prof.gen.share[key] : p);   // CKD cohort: diabetes and hypertension are common
+      chance('diabetes', atLeast('diabetes', clamp((age - 30) / 160, 0, 0.3) * (ob ? 1.8 : 1)));
+      chance('hypertension', atLeast('hypertension', clamp((age - 25) / 90, 0, 0.6) * (onset.diabetes ? 1.3 : 1)));
       }
       chance('hyperlipidemia', clamp((age - 30) / 100, 0, 0.5) * (onset.diabetes ? 1.3 : 1));
       // dm2-htn: CKD risk rises with poor control and long T2DM duration; CAD a bit denser
-      chance('ckd', prof && prof.dm2htn ? clamp(0.05 + (1 - adherence) * 0.30 + ((end - onset.diabetes) / YEAR) * 0.015, 0.03, 0.6) : clamp(age / 60 * (onset.diabetes ? 0.2 : 0.05), 0, 0.4));
+      if (prof && prof.ckdCohort) addCondition('ckd', between(Math.max(start, birth + 40 * YEAR), end - 400 * DAY));
+      else chance('ckd', prof && prof.dm2htn ? clamp(0.05 + (1 - adherence) * 0.30 + ((end - onset.diabetes) / YEAR) * 0.015, 0.03, 0.6) : clamp(age / 60 * (onset.diabetes ? 0.2 : 0.05), 0, 0.4));
       chance('cad', clamp((age - 45) / 150, 0, 0.3) * (female ? 0.7 : 1.4) * (prof && prof.dm2htn ? 1.8 : 1));
       if (onset.cad !== undefined || age > 60) chance('heart_failure', onset.cad !== undefined ? 0.15 : 0.02);
       chance('afib', clamp((age - 55) / 250, 0, 0.18));
@@ -607,6 +613,12 @@ function generateBundle(opts = {}) {
     startFor('cad', 0.85, 'aspirin'); startFor('cad', 0.25, 'clopidogrel'); startFor('cad', 0.6, 'atorvastatin');
     if (onset.afib !== undefined) { const m = rnd(); if (m < 0.4) startFor('afib', 1, 'warfarin'); else if (m < 0.9) startFor('afib', 1, 'apixaban'); }
     startFor('stroke', 0.8, 'aspirin');
+    // CKD cohort: kidney-relevant drugs (ACE inhibitor or ARB, SGLT2 inhibitor)
+    if (prof && prof.ckdCohort) {
+      const s = prof.gen.share, m = rnd(), at = onset.ckd + between(0, 120) * DAY;
+      if (firstMed.lisinopril === undefined && firstMed.losartan === undefined && m < s.acei + s.arb && at < end) addMedSeries(m < s.acei ? 'lisinopril' : 'losartan', at);
+      if (rnd() < s.sglt2i && at < end) addMedSeries('empagliflozin', at);
+    }
     // deliberate risky co-prescriptions so polypharmacy / safety analytics have signal
     if ((firstMed.warfarin !== undefined || firstMed.apixaban !== undefined) && rnd() < 0.3 && firstMed.aspirin === undefined) addMedSeries('aspirin', Math.min(end - 30 * DAY, (firstMed.warfarin ?? firstMed.apixaban) + between(30, 400) * DAY));
     if (firstMed.warfarin !== undefined && firstMed.clopidogrel === undefined && rnd() < 0.1) addMedSeries('clopidogrel', Math.min(end - 30 * DAY, firstMed.warfarin + between(30, 300) * DAY));
@@ -692,9 +704,14 @@ function generateBundle(opts = {}) {
       const hdl = clamp((female ? 55 : 45) + randn() * 8, 20, 90), tg = clamp(150 + randn() * 40, 60, 450);
       addObs('ldl', t, ldl); addObs('hdl', t, hdl); addObs('tg', t, tg); addObs('tchol', t, ldl + hdl + tg / 5);
     });
+    // CKD cohort only: a wider spread of starting eGFR (so every stage occurs), and UACR and potassium with each result
+    const cohort = prof && prof.ckdCohort ? { egfr: between(...prof.gen.egfrStart), uacr: Math.log(prof.gen.uacrMedian) + randn() * 1.4 } : null;
     if (onset.ckd !== undefined) series(onset.ckd, 180, t => {
-      const egfr = clamp(egfr0 - ((t - onset.ckd) / YEAR) * 2 + randn() * 3, 8, 90);
+      const egfr = clamp((cohort ? cohort.egfr : egfr0) - ((t - onset.ckd) / YEAR) * 2 + randn() * 3, 8, 90);
       addObs('egfr', t, egfr); addObs('creatinine', t, 1 + (75 - egfr) / 45);
+      if (!cohort) return;
+      addObs('uacr', t, clamp(Math.exp(cohort.uacr + randn() * 0.3), 2, 2500));
+      addObs('potassium', t, clamp(4.4 + randn() * 0.4, 3.0, 6.8));
     });
     if (onset.copd !== undefined || onset.asthma !== undefined) series(Math.min(onset.copd ?? Infinity, onset.asthma ?? Infinity), 270, t => addObs('spo2', t, clamp((onset.copd ? 91 : 96) + randn() * 2.5, 78, 100)));
 

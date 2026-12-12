@@ -17,7 +17,7 @@ test('default output is byte-identical to the pre-profile generator', () => {
 });
 
 test('profiles are known, deterministic, and recorded in the summary', () => {
-  assert.deepStrictEqual(PROFILE_NAMES, ['rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates', 'dm2-htn']);
+  assert.deepStrictEqual(PROFILE_NAMES, ['rich-chronic', 'sparse', 'text-only', 'inpatient', 'no-dates', 'dm2-htn', 'ckd']);
   for (const p of PROFILE_NAMES) {
     const a = generateBundle({ ...base, profile: p }), b = generateBundle({ ...base, profile: p });
     assert.strictEqual(sha(a), sha(b), p + ' is deterministic');
@@ -144,4 +144,17 @@ test('coding: unknown value throws; absent keeps the default output byte-identic
   assert.throws(() => generateBundle({ ...base, coding: 'nope' }), /Unknown coding/);
   assert.throws(() => generateBundle({ ...dmBase, coding: '__proto__' }), /Unknown coding/);
   assert.strictEqual(sha(generateBundle(base)), DEFAULT_HASH);
+});
+
+// S13.04: the CKD data profile must fill the ckd-staging analytic
+test('ckd profile: every patient has coded CKD, dated eGFR and UACR, all albuminuria levels and most stages', () => {
+  const r = generateBundle({ ...base, profile: 'ckd' }), res = r.bundle.entry.map(e => e.resource);
+  const of = code => res.filter(x => x.resourceType === 'Observation' && x.code.coding[0].code === code);
+  const who = list => new Set(list.map(x => x.subject.reference));
+  assert.strictEqual(who(res.filter(x => x.resourceType === 'Condition' && x.code.coding[0].code === '709044004')).size, 40);
+  assert.strictEqual(who(of('33914-3')).size, 40); assert.strictEqual(who(of('9318-7')).size, 40);
+  const latest = code => { const m = new Map(); for (const o of of(code)) { const c = m.get(o.subject.reference); if (!c || o.effectiveDateTime > c.effectiveDateTime) m.set(o.subject.reference, o); } return [...m.values()].map(o => o.valueQuantity.value); };
+  const stage = v => (v >= 60 ? 'G2+' : v >= 45 ? 'G3a' : v >= 30 ? 'G3b' : v >= 15 ? 'G4' : 'G5');
+  assert.ok(new Set(latest('33914-3').map(stage)).size >= 4, 'at least four stages');
+  assert.strictEqual(new Set(latest('9318-7').map(v => (v < 30 ? 'A1' : v <= 300 ? 'A2' : 'A3'))).size, 3, 'A1, A2 and A3');
 });

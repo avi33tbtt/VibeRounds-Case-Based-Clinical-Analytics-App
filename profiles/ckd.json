@@ -2,6 +2,13 @@
   "key": "ckd",
   "title": "Chronic kidney disease",
   "template": "ckd",
+  "generator": {
+    "minAge": 45,
+    "maxAge": 80,
+    "egfrStart": [22, 70],
+    "uacrMedian": 120,
+    "share": { "diabetes": 0.45, "hypertension": 0.75, "acei": 0.4, "arb": 0.3, "sglt2i": 0.35 }
+  },
   "summary": [
     {
       "name": "eGFR",
