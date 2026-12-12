@@ -391,15 +391,18 @@ const PROFILES = {
   inpatient: { defaults: { inpatient: true } },         // admissions with stay detail
   'no-dates': { noDates: true },                        // codes and text kept, every clinical date removed (V2 only)
   'dm2-htn': { defaults: { years: 8 }, dm2htn: true },  // every patient is an adult with BOTH T2DM and HTN (combine with `coding`)
-  ckd: { defaults: { years: 8 }, ckdCohort: true },     // every patient is an adult with CKD; numbers from the `generator` block of profiles/ckd.json
 };
-const PROFILE_NAMES = Object.keys(PROFILES);
+// S13.05: a disease comes with its generator. Any loaded disease profile (built-in, or installed from the Marketplace and switched on, see
+// disease-profile.js) that has a `generator` block is a synthetic data profile of the same name; one that is off or removed is not loaded, so it is gone.
+// Today the one generator kind is the kidney shape that checkGenerator (disease-profile.js) accepts (S13.08 makes it data driven).
+const diseaseGenerators = () => require('./disease-profile').loadProfiles().filter(d => d.generator);
+const profileNames = () => [...Object.keys(PROFILES), ...diseaseGenerators().map(d => d.key)];
 function profileOf(name) {
   if (name === undefined || name === null || name === '' || name === 'default') return null;
-  if (!Object.prototype.hasOwnProperty.call(PROFILES, name)) throw new Error(`Unknown profile "${name}". Known: ${PROFILE_NAMES.join(', ')}`);
-  const p = { name, ...PROFILES[name] };
-  if (p.ckdCohort) p.gen = require('./profiles/ckd.json').generator;   // demo values, no clinician review
-  return p;
+  if (Object.prototype.hasOwnProperty.call(PROFILES, name)) return { name, ...PROFILES[name] };
+  const d = diseaseGenerators().find(x => x.key === name);
+  if (!d) throw new Error(`Unknown profile "${name}". Known: ${profileNames().join(', ')}`);
+  return { name, defaults: { years: 8 }, ckdCohort: true, gen: d.generator };   // demo values, no clinician review
 }
 // Drop a share of non-Patient resources (deterministic per resource id); recount stats from what is left.
 function trimSparse(entries, rng2, keep, stats) {
@@ -898,7 +901,9 @@ function generateBundle(opts = {}) {
   };
 }
 
-module.exports = { generateBundle, PROFILE_NAMES, CODINGS };
+module.exports = { generateBundle, profileNames, CODINGS };
+// the list is worked out each time it is read: an install, switch-off or removal changes it (a name taken at load time is a snapshot)
+Object.defineProperty(module.exports, 'PROFILE_NAMES', { get: profileNames, enumerable: true });
 
 // ---------- self-test ----------
 if (require.main === module && process.argv.includes('--selftest')) {

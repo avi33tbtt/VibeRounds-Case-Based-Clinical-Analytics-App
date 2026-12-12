@@ -158,3 +158,33 @@ test('ckd profile: every patient has coded CKD, dated eGFR and UACR, all albumin
   assert.ok(new Set(latest('33914-3').map(stage)).size >= 4, 'at least four stages');
   assert.strictEqual(new Set(latest('9318-7').map(v => (v < 30 ? 'A1' : v <= 300 ? 'A2' : 'A3'))).size, 3, 'A1, A2 and A3');
 });
+
+// S13.05: an installed disease profile with a `generator` block is offered as a synthetic data profile; off or removed, it is gone
+test('a made-up installed disease brings its generator, and loses it when it is off or removed', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const DP = require('../disease-profile'), S = require('../synthetic');
+  const read = f => JSON.parse(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
+  const tpl = { ...read('templates/ckd.json'), key: 'madeup-path' };
+  const prof = { ...read('profiles/ckd.json'), key: 'madeup', title: 'Made-up disease (test)', template: 'madeup-path' };
+  const plain = { ...prof, key: 'madeplain', template: 'madeplain-path' }; delete plain.generator;
+  const set = (profiles, pathways) => DP.setActive(() => ({ pathways, profiles, problems: [] }));
+  try {
+    set([], []);
+    assert.ok(S.PROFILE_NAMES.includes('ckd') && !S.PROFILE_NAMES.includes('madeup'), 'clean app: ckd offered, the made-up disease is not');
+    assert.throws(() => generateBundle({ ...base, profile: 'madeup' }), /Unknown profile/);
+    set([prof], [tpl]);
+    assert.ok(S.PROFILE_NAMES.includes('madeup'), 'installed and on: offered');
+    const a = generateBundle({ ...base, profile: 'madeup' }), b = generateBundle({ ...base, profile: 'madeup' });
+    assert.strictEqual(sha(a), sha(b)); assert.strictEqual(a.summary.profile, 'madeup'); assert.ok(count(a, 'Patient') > 0);
+    // its generator block is the one read: change a number, the output changes
+    const g2 = { ...prof, generator: { ...prof.generator, egfrStart: [55, 60] } };
+    set([g2], [tpl]);
+    assert.notStrictEqual(sha(generateBundle({ ...base, profile: 'madeup' })), sha(a), 'the installed block is the one used');
+    set([{ ...plain, template: 'madeup-path' }], [tpl]);
+    assert.ok(!S.PROFILE_NAMES.includes('madeplain') && !S.PROFILE_NAMES.includes('madeup'), 'a profile without a generator block is not offered');
+    set([], []);   // switched off or removed
+    assert.ok(!S.PROFILE_NAMES.includes('madeup'));
+    assert.throws(() => generateBundle({ ...base, profile: 'madeup' }), /Unknown profile/);
+    assert.deepStrictEqual(PROFILE_NAMES, S.PROFILE_NAMES, 'built-in list unchanged');
+  } finally { DP.setActive(() => ({ pathways: [], profiles: [], problems: [] })); }
+});
