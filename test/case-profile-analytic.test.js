@@ -1,5 +1,5 @@
 'use strict';
-// S13.08a: a profile with an `analytic` block brings the analytic `<key>-review` into the catalog; a profile without it brings none.
+// S13.08a, S13.08b: a profile with an `analytic` block brings the analytic `<key>-review` into the catalog; a profile without it brings none.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -33,7 +33,7 @@ test('an installed profile with the block is in the catalog and in the template 
   assert.ok(P.loadProfilesChecked().errors.length === 0, JSON.stringify(P.loadProfilesChecked().errors));
   assert.deepStrictEqual(PA.analytics().map(a => a.id), ['zz-review']);
   assert.ok(registered().includes('zz-review'));
-  assert.deepStrictEqual(E.modesOf(PA.analytics()[0]), ['v2']);
+  assert.deepStrictEqual(E.modesOf(PA.analytics()[0]), ['v1', 'v2', 'v4']);
   assert.ok(TPL.knownAnalytics().has('zz-review'), 'a pathway may name it');
   point([m.profile], [m.template]);
   assert.ok(!registered().includes('zz-review') && !TPL.knownAnalytics().has('zz-review'));
