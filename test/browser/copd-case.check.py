@@ -56,6 +56,7 @@ with sync_playwright() as p:
             pg.goto(base + '/'); pg.click('#tabBar [data-tab="import"]'); pg.click('#mkCard summary')
             check('market card drawn', until(pg, "document.querySelectorAll('#mkList .card').length > 0"))
         def act(label, button, done):
+            pg.evaluate("document.getElementById('mkMsg').textContent = ''")   # else the message of the click before can satisfy the wait (a race found in S13.11)
             pg.locator('#mkList .card', has_text=label).get_by_role('button', name=button).click()
             if button == 'Remove': pg.get_by_role('button', name='Yes, remove').click()
             check(f'{button} {label}', until(pg, "document.getElementById('mkMsg').textContent.startsWith(%s)" % json.dumps(done)))
