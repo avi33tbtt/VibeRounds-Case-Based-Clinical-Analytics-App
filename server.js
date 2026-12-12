@@ -664,6 +664,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Case analytics (rows D1c1, D1c2): catalog and run routes; the engine reads through the read-only pool; audited as case.run by the rule in security.js
   require('./case-analytics').register(app, { pool });
 
+  // S13.08f: installed profiles must be known BEFORE the catalog is built, because a profile's `analytic` block makes an analytic (`<key>-review`) at registration.
+  require('./disease-profile').setActive(() => require('./market-active').active(env));   // S3.10c2b: installed profiles that are ON are used
+
   // Case analytic catalog (row D1c3): puts the analytics (today Case snapshot, V2) into the engine created just above
   require('./case-catalog').registerAll(app.locals.caseAnalytics);
 
@@ -678,7 +681,6 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Templates (rows E4a2a, E4a2b): list and suggest routes, on the same case engine; audit rules in security.js
   require('./template-routes').setActive(() => require('./market-active').active(env));   // S3.10c2a: installed pathways that are ON are used
-  require('./disease-profile').setActive(() => require('./market-active').active(env));   // S3.10c2b: installed profiles that are ON are used
   require('./template-routes').register(app, { engine: app.locals.caseAnalytics, pool });
 
   // User-saved templates (row E4b3): owner-private, main pool; app:access like the other case routes; audited by the template.* rules in security.js

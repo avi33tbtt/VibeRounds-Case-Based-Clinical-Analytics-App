@@ -9,8 +9,8 @@
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
-      "local": "8ca9f518ae69e181a336cdf31d009e382afe8ddafbf577e5bb39f7cf330805c4",
-      "localEdit": "B3a/B3b: case richness profiles (rich-chronic, sparse, text-only, inpatient, no-dates) via opts.profile; DM2/HTN plan: coding option and dm2-htn profile; output of the earlier profiles unchanged; IR11a: dm2-htn writes courses with no record for over a year as completed (opts.courseStatus false keeps them active); S13.04: ckd profile (CKD cohort from the generator block of profiles/ckd.json); S13.05: profiles with a generator block come from the loaded disease profiles (installed ones that are on), PROFILE_NAMES is worked out each time; output of the earlier profiles unchanged"
+      "local": "a61642f97a830699810fb775920962f312f7cdbb970e6173e214c874c0b5e4d4",
+      "localEdit": "B3a/B3b: case richness profiles (rich-chronic, sparse, text-only, inpatient, no-dates) via opts.profile; DM2/HTN plan: coding option and dm2-htn profile; output of the earlier profiles unchanged; IR11a: dm2-htn writes courses with no record for over a year as completed (opts.courseStatus false keeps them active); S13.04: ckd profile (CKD cohort from the generator block of profiles/ckd.json); S13.05: profiles with a generator block come from the loaded disease profiles (installed ones that are on), PROFILE_NAMES is worked out each time; output of the earlier profiles unchanged; S13.08d: profile generator accepts a data shape (condition, labs with typical and spread, drug shares), the kidney shape and every earlier profile give the same output (recorded in S13.08f, when the full npm test showed the pin was not updated)"
     },
     "terminology.js": {
       "upstream": "e3ea588e645f304c024d9961357d71e008750adb4788144bf68d1750206a6680",

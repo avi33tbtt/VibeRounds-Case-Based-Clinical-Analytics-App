@@ -65,7 +65,7 @@ function build(profile) {
         row.push(coded.length ? drugs.filter(d => recent.some(r => d.rxnorm.includes(String(r.code).trim()))).map(d => d.name).join(', ') || 'none recently' : null);
       }
       row.push(has || coded.length || per.some(s => s.points.length) ? 'coded data found' : NOT_ENOUGH);
-      overview.push(row); ovDrill.push(refs);
+      overview.push(row); ovDrill.push(refs.slice(0, 50));   // S13.08f: a drill list holds 50 records at most (a long history has more)
     }
     notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}. Each lab shows the latest value on or before that date, the earliest dated value, and the change (a day with several results shows their mean).` : 'V4 uses codes and record dates. No as-of date was given: the latest results are used.')
       + ` A drug class counts as recent with a record in the last ${TH.recentRxDays} days; records have no stop date, so that is not proof of current use. A value is read only when its code AND unit match the profile. Nothing is judged: no stage, goal or flag. Demo codes only. A case with no coded diagnosis, medication or result says "${NOT_ENOUGH}".`);
@@ -94,7 +94,7 @@ function build(profile) {
         row.push(meds.length ? found.map(d => d.name).join(', ') || 'none named' : null);
       }
       row.push(dxRows.length || meds.length || obRows.length ? 'text read' : 'not enough data in text');
-      overview.push(row); ovDrill.push(refs);
+      overview.push(row); ovDrill.push(refs.slice(0, 50));   // S13.08f: a drill list holds 50 records at most (a long history has more)
     }
     notes.unshift(`V1 reads text only: the disease is found by the profile title "${profile.title}", each lab by its name and each drug class by its class name (a drug written by its own name is not found). A lab counts only when a number is written straight after its name, with no unit or the profile unit. No codes and no dates, so nothing is judged (V4 reads dates). A mention is not proof of a diagnosis or of current use.`);
     return { sections: [dr(ovDrill, section('overview', title, cols, overview)), dr(drill, section('detail', 'Drug classes named in text', ['Case', 'Kind', 'Name'], detail))], notes };
