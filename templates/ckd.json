@@ -11,7 +11,8 @@
     {"analytic": "medication-safety", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false},
     {"analytic": "comorbidity-burden", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
     {"analytic": "encounter-history", "params": {}, "modes": ["v1", "v2", "v4"], "optional": true},
-    {"analytic": "what-changed", "params": {"since": "{window.sinceDate}"}, "modes": ["v4"], "optional": true}
+    {"analytic": "what-changed", "params": {"since": "{window.sinceDate}"}, "modes": ["v4"], "optional": true},
+    {"analytic": "ckd-staging", "params": {}, "modes": ["v1", "v2", "v4"], "optional": false}
   ],
   "layout": [
     {"step": 0, "title": "Snapshot"},
@@ -21,7 +22,8 @@
     {"step": 4, "title": "Medication safety"},
     {"step": 5, "title": "Comorbidity"},
     {"step": 6, "title": "Encounters"},
-    {"step": 7, "title": "What changed"}
+    {"step": 7, "title": "What changed"},
+    {"step": 8, "title": "CKD stage and kidney drugs"}
   ],
   "narrative": [
     "Demo starter template, not clinician reviewed. Not for clinical use.",

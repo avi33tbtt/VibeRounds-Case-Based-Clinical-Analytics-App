@@ -78,7 +78,7 @@ test('narrative: fixed sentences, only the five placeholders, no markup, no temp
 
 test('the real catalog: every analytic and each of its offered modes is accepted; pathway and what-changed are V4 only', () => {
   const known = T.knownAnalytics();
-  assert.strictEqual(known.size, 23);
+  assert.strictEqual(known.size, 24);
   for (const [id, modes] of known) {
     const t = good(); t.steps = [{ analytic: id, params: {}, modes, optional: false }]; t.layout = [{ step: 0 }];
     assert.deepStrictEqual(T.validateTemplate(t), { ok: true, errors: [] }, id);

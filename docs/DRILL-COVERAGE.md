@@ -6,7 +6,7 @@ Made-up rows from a stub pool; no database. First part: V1, V2 and V4. Second pa
 
 ## V1, V2 and V4
 
-Sections: 74 covered, 3 partial, 66 gap, 13 not exercised, 0 not run.
+Sections: 77 covered, 3 partial, 67 gap, 13 not exercised, 0 not run.
 
 A summary table with one row per case holds counts, so it has no references; since task D04c it carries an `explain` (rule, what was searched) instead.
 
@@ -171,6 +171,10 @@ Still without `explain` (open): row-level explain, the other DM2 / HTN tables (t
 | dm2-htn-bundle | V4 | trend-chart-egfr | covered | 2 / 2 |
 | dm2-htn-bundle | V4 | trend-chart-bmi | covered | 1 / 1 |
 | dm2-htn-bundle | V4 | trend-chart-weight | covered | 2 / 2 |
+| ckd-staging | V1 | overview | covered | 1 / 1 |
+| ckd-staging | V1 | detail | covered | 3 / 3 |
+| ckd-staging | V2 | overview | gap | 0 / 1 |
+| ckd-staging | V4 | overview | covered | 1 / 1 |
 
 ## V3 and V5
 

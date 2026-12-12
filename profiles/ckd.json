@@ -1,0 +1,64 @@
+{
+  "key": "ckd",
+  "title": "Chronic kidney disease",
+  "template": "ckd",
+  "summary": [
+    {
+      "name": "eGFR",
+      "when": [
+        "ckd-staging"
+      ],
+      "from": [
+        {
+          "analytic": "ckd-staging",
+          "values": [
+            "Latest eGFR"
+          ],
+          "day": "eGFR date"
+        }
+      ]
+    },
+    {
+      "name": "UACR (mg/g)",
+      "when": [
+        "ckd-staging"
+      ],
+      "from": [
+        {
+          "analytic": "ckd-staging",
+          "values": [
+            "Latest UACR (mg/g)"
+          ],
+          "day": "UACR date"
+        }
+      ]
+    }
+  ],
+  "charts": [
+    {
+      "id": "detail-chart",
+      "analytic": "ckd-staging",
+      "mode": "V4",
+      "chart": "line",
+      "value": "eGFR",
+      "unit": "mL/min/{1.73_m2}",
+      "pairedWith": "detail"
+    }
+  ],
+  "drillCodes": [
+    {
+      "analytic": "ckd-staging",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "33914-3",
+      "source": "terminology:LABS.egfr"
+    },
+    {
+      "analytic": "ckd-staging",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "9318-7",
+      "source": "sql:uc4"
+    }
+  ]
+}

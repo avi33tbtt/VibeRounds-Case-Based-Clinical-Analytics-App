@@ -26,6 +26,7 @@ const ROWS = {
   V2: { ob2: [lab(T.LABS.hba1c.code, '%', 7.4)], bp2: [lab(T.LABS.sbp.code, 'mm[Hg]', 150), lab(T.LABS.dbp.code, 'mm[Hg]', 90)] },
   V4: { ob4: [lab(T.LABS.hba1c.code, '%', 7.4, '2024-01-01'), lab(T.LABS.hba1c.code, '%', 7.1, '2024-05-01')],
     bp4: ['2024-01-01', '2024-03-01'].flatMap(d => [lab(T.LABS.sbp.code, 'mm[Hg]', 150, d), lab(T.LABS.dbp.code, 'mm[Hg]', 90, d)]),
+    ck4: [lab(T.LABS.egfr.code, T.LABS.egfr.unit, 50, '2024-01-01'), lab(T.LABS.egfr.code, T.LABS.egfr.unit, 42, '2024-05-01')],
     bu4: Object.values({ e: [T.LABS.egfr.code, T.LABS.egfr.unit], u: ['9318-7', 'mg/g'], k: ['2823-3', 'mmol/L'], b: [T.LABS.bmi.code, T.LABS.bmi.unit], w: [T.LABS.weight.code, T.LABS.weight.unit] }).map(([c, u]) => lab(c, u, 50, '2024-02-01')) },
 };
 

@@ -22,8 +22,8 @@ function engine(rows) {
   const eng = E.createEngine({ getPool: () => ({ connect: async () => client }) }); C.registerAll(eng); return eng;
 }
 const BP = [['8480-6', 150], ['8462-4', 95]].map(([code, v]) => ({ patient_id: 'p1', code, code_system: 'http://loinc.org', unit: 'mm[Hg]', d: '2024-05-01', v, n: 1 }));
-const glance = async (key, mode) => {
-  const eng = engine(mode === 'v4' ? { bp4: BP } : {}), t = load(key);
+const glance = async (key, mode, extra = {}) => {
+  const eng = engine(mode === 'v4' ? { bp4: BP, ...extra } : {}), t = load(key);
   const readiness = t.steps.map(s => ({ id: s.analytic, offered: true, ok: true, reasons: ['off'] }));
   const r = await R.runTemplateResult(t, { mode, ctx: { asOf: '2024-07-01' }, readiness, cases: ['p1'], run: q => eng.run({ ...q, scope: 'batch:demo', patientIds: ['p1'] }) });
   return r.sections.filter(s => /^glance/.test(s.id));
@@ -38,7 +38,8 @@ test('the three reports give the same summary tables as before the profiles (V2 
 test('every V4 summary item is an item of the template profile, and no item comes from anywhere else', async () => {
   for (const p of P.loadProfiles()) {
     const names = new Set(p.summary.map(i => i.name));
-    const rows = (await glance(p.template, 'v4'))[0].rows;
+    const extra = p.key === 'ckd' ? { egd4: [{ patient_id: 'p1', v: 44, d: '2024-05-01', id: 'e1' }], uc4: [{ patient_id: 'p1', v: 80, d: '2024-05-01', id: 'u1' }] } : {};
+    const rows = (await glance(p.template, 'v4', extra))[0].rows;
     assert.ok(rows.length > 0 && rows.every(r => names.has(r[1])), p.key);
   }
 });

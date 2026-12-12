@@ -8,8 +8,9 @@ const all = loadProfiles(), by = k => all.find(p => p.key === k);
 const copy = k => JSON.parse(JSON.stringify(by(k)));
 const names = k => by(k).summary.map(i => i.name.split(' (')[0]);
 
-test('three profiles load; each lists only what its template can read', () => {
-  assert.deepStrictEqual(all.map(p => p.template), ['dm2-htn-cardiometabolic', 'dm2-comprehensive', 'htn-comprehensive']);
+test('four profiles load; each lists only what its template can read', () => {
+  assert.deepStrictEqual(all.map(p => p.template).sort(), ['ckd', 'dm2-comprehensive', 'dm2-htn-cardiometabolic', 'htn-comprehensive']);
+  assert.deepStrictEqual(names('ckd'), ['eGFR', 'UACR']);
   assert.deepStrictEqual(names('dm2'), ['HbA1c', 'eGFR', 'UACR']);
   assert.deepStrictEqual(names('htn'), ['Blood pressure', 'eGFR', 'UACR', 'LDL']);
   assert.deepStrictEqual(names('dm2-htn'), ['HbA1c', 'Blood pressure', 'eGFR', 'UACR', 'LDL']);

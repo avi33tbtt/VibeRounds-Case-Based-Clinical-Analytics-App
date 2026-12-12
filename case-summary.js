@@ -6,7 +6,7 @@
 // Self-test:  node case-summary.js --selftest
 
 // The step overviews the V1/V2 rows list, in this order (kept so the three reports read as before).
-const TRIGGERS = ['dm2-hba1c-control', 'htn-bp-control', 'dm2-htn-bundle'];
+const TRIGGERS = ['dm2-hba1c-control', 'htn-bp-control', 'dm2-htn-bundle', 'ckd-staging'];
 const FOUND = 'record found', NONE = 'no usable record found', NOT_RUN = 'step did not run', UNREAD = 'not read (row limit reached)';
 // IR12b: the items (who each belongs to, and where its latest value is read from, best source first) come from the disease profile of the
 // template (profiles/*.json, checked by disease-profile.js). A template with no profile gets no summary.

@@ -1436,7 +1436,7 @@ const ANALYTICS = [
   { id: 'dm2-htn-bundle', title: BU_TITLE, version: '1', text: ['v1'], v1: buV1, v3: buV2, v4: buV4 }
 ];
 
-module.exports = { ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
+module.exports = { CKD, EGFR, UACR, CLASS_NAMES, codedRows, group, section, dr, yn, refsOf, checkCases, capRows, ANALYTICS, THRESHOLDS, NOT_ENOUGH, MAX_ROWS, SQL, LAB, CONDITION, DRUG_CLASSES, ICD10,
   mention, writtenValue, sameUnit, isLab, hasCondition, drugClass, realDate, daysBetween, ageAt, seriesOf, trendOf, bandOf, thresholdsOn,
   GLUCOSE_CLASSES, INDICATIONS, changesOf, inertiaPairs, targetFor, SCREENS, HYPO, metforminCheck, ckdStage, albCategory, judgeCv, bpStage, atBpGoal, pairDays, timeToControl };
 

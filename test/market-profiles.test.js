@@ -53,7 +53,7 @@ test.afterEach(() => { P.setActive(() => ({ pathways: [], profiles: [], problems
 
 test('nothing installed: the built-in profiles only', () => {
   point({ MARKET_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'mp-none-')) });
-  assert.deepStrictEqual(keys(), ['dm2-htn', 'dm2', 'htn']); assert.deepStrictEqual(P.loadProfilesChecked().errors, []);
+  assert.deepStrictEqual(keys(), ['ckd', 'dm2-htn', 'dm2', 'htn']); assert.deepStrictEqual(P.loadProfilesChecked().errors, []);
 });
 
 test('on: an installed profile is used; off: it is not; on again: it is; removed: it is not', async () => {
@@ -103,7 +103,7 @@ test('an invalid profile, a second profile for a template and an unknown templat
   const { env } = await installed([{ kind: 'pathway', content: PATH }, { kind: 'profile', content: BAD }, { kind: 'profile', content: RIVAL }, { kind: 'profile', content: NOTPL }]);
   point(env);
   const r = P.loadProfilesChecked();
-  assert.deepStrictEqual(r.profiles.map(x => x.key), ['dm2-htn', 'dm2', 'htn']);
+  assert.deepStrictEqual(r.profiles.map(x => x.key), ['ckd', 'dm2-htn', 'dm2', 'htn']);
   assert.deepStrictEqual(r.errors.map(e => e.file).sort(), ['marketplace:htn-bad', 'marketplace:htn-lost', 'marketplace:htn-second']);
   assert.match(r.errors.find(e => e.file === 'marketplace:htn-second').error, /already has the profile htn/);
 });
