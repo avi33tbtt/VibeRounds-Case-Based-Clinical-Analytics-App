@@ -18,28 +18,29 @@ function bandFor(ctx, lab) {
 }
 
 // ---- Demo thresholds (editable) ----
+const R = require('./case-rules');
 const THRESHOLDS = {
-  hba1cBands: [                                   // read in order; the first match wins
-    { label: '<7.0', test: v => v < 7 },
-    { label: '7.0 to <8.0', test: v => v < 8 },
-    { label: '8.0 to 9.0', test: v => v <= 9 },
+  hba1cBands: [                                   // read in order; the first match wins. Edges come from the shared rule pack; 9.0 stays in the 8.0 band (inclusive)
+    { label: '<7.0', test: v => v < R.value('dm2', 'hba1cBand1') },
+    { label: '7.0 to <8.0', test: v => v < R.value('dm2', 'hba1cBand2') },
+    { label: '8.0 to 9.0', test: v => v <= R.value('dm2', 'hba1cBand3') },
     { label: '>9.0', test: () => true }
   ],
   trendPoints: 4,                                 // trend looks at the last N result days
   trendDelta: 0.5,                                // HbA1c points: a smaller change (last minus first) is called "stable"
-  target: 7.0,                                    // default individual HbA1c target (%): at or below is on target
-  targetRelaxed: 8.0,                             // used at age relaxedAge+ or with advanced CKD
-  relaxedAge: 75,
-  advancedCkdEgfr: 30,                            // latest eGFR below this counts as advanced CKD
-  inertiaMinDays: 90,                             // after the second above-target result: no change before this is "too early to judge"
-  inertiaMaxDays: 180,                            // a change up to this many days after it counts as a response
+  target: R.value('dm2', 'hba1cGoal'),                                    // default individual HbA1c target (%): at or below is on target
+  targetRelaxed: R.value('dm2', 'hba1cGoalRelaxed'),                             // used at age relaxedAge+ or with advanced CKD
+  relaxedAge: R.value('dm2', 'relaxedAge'),
+  advancedCkdEgfr: R.value('dm2', 'advancedCkdEgfr'),                            // latest eGFR below this counts as advanced CKD
+  inertiaMinDays: R.value('dm2', 'inertiaMinDays'),                             // after the second above-target result: no change before this is "too early to judge"
+  inertiaMaxDays: R.value('dm2', 'inertiaMaxDays'),                            // a change up to this many days after it counts as a response
   screenDays: 365,                                // annual screening: a record this close to the as-of date is "done"
   recentRxDays: 365,                              // "recorded recently": a medication record this close to the as-of date
-  metforminStopEgfr: 30,                          // metformin: latest eGFR below this is contraindicated
-  metforminReviewEgfr: 45,                        // metformin: latest eGFR below this (and at or above the line above) needs a dose review
-  hypoHba1c: 6.5,                                 // insulin / sulfonylurea with a latest HbA1c below this (%) in the risk groups below is flagged
-  hypoAge: 75,                                    // risk group: this age or older (or CKD)
-  ckdEgfr: 60                                     // CKD for the safety checks: coded, or latest eGFR below this
+  metforminStopEgfr: R.value('dm2', 'metforminStopEgfr'),                          // metformin: latest eGFR below this is contraindicated
+  metforminReviewEgfr: R.value('dm2', 'metforminReviewEgfr'),                        // metformin: latest eGFR below this (and at or above the line above) needs a dose review
+  hypoHba1c: R.value('dm2', 'hypoHba1c'),                                 // insulin / sulfonylurea with a latest HbA1c below this (%) in the risk groups below is flagged
+  hypoAge: R.value('dm2', 'hypoAge'),                                    // risk group: this age or older (or CKD)
+  ckdEgfr: R.value('dm2', 'ckdEgfr')                                     // CKD for the safety checks: coded, or latest eGFR below this
 };
 const NOT_ENOUGH = 'not enough coded data';
 const MAX_ROWS = 2000;
