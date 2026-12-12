@@ -394,7 +394,16 @@ const PROFILES = {
 };
 // S13.05: a disease comes with its generator. Any loaded disease profile (built-in, or installed from the Marketplace and switched on, see
 // disease-profile.js) that has a `generator` block is a synthetic data profile of the same name; one that is off or removed is not loaded, so it is gone.
-// Today the one generator kind is the kidney shape that checkGenerator (disease-profile.js) accepts (S13.08 makes it data driven).
+// Two shapes (checkGenerator, disease-profile.js): the kidney shape, and (S13.08d) a data shape: the condition by SNOMED code, an age range, labs with a typical
+// value and spread, drug shares and diabetes / hypertension shares. The data shape builds its patients from the block alone, through a dictionary made per run
+// (dataDictionary) that the resource helpers fall back to, so the existing profiles draw exactly what they did. Demo values, no clinician review.
+function dataDictionary(g) {
+  const slug = (p, i) => `dg_${p}${i}`, DG = { cond: 'dg_condition', C: {}, L: {}, M: {}, labs: [], drugs: [] };
+  DG.C[DG.cond] = { code: g.condition.snomed, display: g.condition.name, terms: [g.condition.name.toLowerCase()], chronic: true };
+  g.labs.forEach((l, i) => { DG.L[slug('lab', i)] = { code: l.loinc, display: l.name, unit: l.unit }; DG.labs.push({ key: slug('lab', i), typical: l.typical, spread: l.spread }); });
+  (g.drugs || []).forEach((d, i) => { DG.M[slug('drug', i)] = { code: d.rxnorm, display: d.name, terms: [d.name.toLowerCase()] }; DG.drugs.push({ key: slug('drug', i), share: d.share }); });
+  return DG;
+}
 const diseaseGenerators = () => require('./disease-profile').loadProfiles().filter(d => d.generator);
 const profileNames = () => [...Object.keys(PROFILES), ...diseaseGenerators().map(d => d.key)];
 function profileOf(name) {
@@ -402,6 +411,7 @@ function profileOf(name) {
   if (Object.prototype.hasOwnProperty.call(PROFILES, name)) return { name, ...PROFILES[name] };
   const d = diseaseGenerators().find(x => x.key === name);
   if (!d) throw new Error(`Unknown profile "${name}". Known: ${profileNames().join(', ')}`);
+  if (d.generator.condition !== undefined) return { name, defaults: { years: 8 }, dataCohort: true, gen: d.generator };   // S13.08d: the data shape
   return { name, defaults: { years: 8 }, ckdCohort: true, gen: d.generator };   // demo values, no clinician review
 }
 // Drop a share of non-Patient resources (deterministic per resource id); recount stats from what is left.
@@ -444,7 +454,7 @@ function codingOf(v) {
 }
 
 function generateBundle(opts = {}) {
-  const prof = profileOf(opts.profile);
+  const prof = profileOf(opts.profile), DG = prof && prof.dataCohort ? dataDictionary(prof.gen) : null;
   const coding = codingOf(opts.coding);
   const o = { count: 100, seed: 42, years: 8, endDate: new Date(), ...(prof ? prof.defaults : {}), ...opts };
   if (coding) o.uncoded = CODING_TO_UNCODED[coding];
@@ -476,7 +486,7 @@ function generateBundle(opts = {}) {
     const female = rnd() < 0.51;
     const r = rnd();
     const age = prof && prof.dm2htn ? between(38, 72)   // dm2-htn: adults old enough for T2DM onset at 35-70
-      : prof && prof.ckdCohort ? between(prof.gen.minAge, prof.gen.maxAge)
+      : prof && (prof.ckdCohort || prof.dataCohort) ? between(prof.gen.minAge, prof.gen.maxAge)
       : r < 0.20 ? between(0, 18) : r < 0.45 ? between(18, 40) : r < 0.80 ? between(40, 65) : r < 0.97 ? between(65, 85) : between(85, 97);
     const birth = end - age * YEAR - rnd() * 30 * DAY;
     const pid = `${prefix}-p${n}`;
@@ -511,7 +521,7 @@ function generateBundle(opts = {}) {
     const effOf = (arr, t) => arr.reduce((a, x) => a + (t >= x.at ? x.eff * (1 - Math.exp(-(t - x.at) / (90 * DAY))) : 0), 0);
     const penicillinAllergyAt = [];
     const addCondition = (key, at, note) => {
-      const d = T.CONDITIONS[key];
+      const d = T.CONDITIONS[key] || (DG && DG.C[key]);
       const term = pick(d.terms);
       const txt = note || pick([d.display, `Patient with ${term}`, `History of ${term}`, `${term} - follow up`, term.toUpperCase()]);
       push({ resourceType: 'Condition', id: nid('c'), clinicalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/condition-clinical', code: 'active' }] }, code: cc(SNOMED, d, rnd() < 0.15 ? term : d.display), subject: { reference: ref }, onsetDateTime: iso(at), recordedDate: iso(at), text: div(txt) });
@@ -533,7 +543,7 @@ function generateBundle(opts = {}) {
       return endAt;
     };
     const addObs = (key, at, value) => {
-      const d = T.LABS[key] || DMX.LABS[key];
+      const d = T.LABS[key] || DMX.LABS[key] || (DG && DG.L[key]);
       const v = Math.round(value * 10) / 10;
       push({ resourceType: 'Observation', id: nid('o'), status: 'final', category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: ['sbp', 'dbp', 'bmi', 'hr', 'weight', 'spo2'].includes(key) ? 'vital-signs' : 'laboratory' }] }], code: cc(LOINC, d), subject: { reference: ref }, effectiveDateTime: iso(at), valueQuantity: { value: v, unit: d.unit, system: 'http://unitsofmeasure.org', code: d.unit }, text: div(`${d.display}: ${v} ${d.unit}`) });
       stats.observations++;
@@ -544,7 +554,7 @@ function generateBundle(opts = {}) {
       stats.procedures++;
     };
     const addMedSeries = (key, at, renew = true) => {
-      const d = T.MEDICATIONS[key] || DMX.MEDICATIONS[key];
+      const d = T.MEDICATIONS[key] || DMX.MEDICATIONS[key] || (DG && DG.M[key]);
       if (firstMed[key] === undefined) firstMed[key] = at;
       let t = at, last = at;
       const course = [];
@@ -583,13 +593,14 @@ function generateBundle(opts = {}) {
         addCondition('diabetes', dmAt);
         addCondition('hypertension', htnAt);
       } else {
-      const atLeast = (key, p) => (prof && prof.ckdCohort ? prof.gen.share[key] : p);   // CKD cohort: diabetes and hypertension are common
+      const atLeast = (key, p) => (prof && prof.ckdCohort ? prof.gen.share[key] : prof && prof.dataCohort && prof.gen.comorbidities && prof.gen.comorbidities[key] !== undefined ? prof.gen.comorbidities[key] : p);   // CKD cohort: diabetes and hypertension are common
       chance('diabetes', atLeast('diabetes', clamp((age - 30) / 160, 0, 0.3) * (ob ? 1.8 : 1)));
       chance('hypertension', atLeast('hypertension', clamp((age - 25) / 90, 0, 0.6) * (onset.diabetes ? 1.3 : 1)));
       }
       chance('hyperlipidemia', clamp((age - 30) / 100, 0, 0.5) * (onset.diabetes ? 1.3 : 1));
       // dm2-htn: CKD risk rises with poor control and long T2DM duration; CAD a bit denser
       if (prof && prof.ckdCohort) addCondition('ckd', between(Math.max(start, birth + 40 * YEAR), end - 400 * DAY));
+      else if (DG) { const hi = end - 400 * DAY; addCondition(DG.cond, between(Math.min(Math.max(start, birth + 18 * YEAR), hi - 30 * DAY), hi)); }   // S13.08d: everyone has the disease
       else chance('ckd', prof && prof.dm2htn ? clamp(0.05 + (1 - adherence) * 0.30 + ((end - onset.diabetes) / YEAR) * 0.015, 0.03, 0.6) : clamp(age / 60 * (onset.diabetes ? 0.2 : 0.05), 0, 0.4));
       chance('cad', clamp((age - 45) / 150, 0, 0.3) * (female ? 0.7 : 1.4) * (prof && prof.dm2htn ? 1.8 : 1));
       if (onset.cad !== undefined || age > 60) chance('heart_failure', onset.cad !== undefined ? 0.15 : 0.02);
@@ -622,6 +633,8 @@ function generateBundle(opts = {}) {
       if (firstMed.lisinopril === undefined && firstMed.losartan === undefined && m < s.acei + s.arb && at < end) addMedSeries(m < s.acei ? 'lisinopril' : 'losartan', at);
       if (rnd() < s.sglt2i && at < end) addMedSeries('empagliflozin', at);
     }
+    // S13.08d: data shape: each drug of the block by its share, started after the condition
+    if (DG) for (const d of DG.drugs) { const at = onset[DG.cond] + between(0, 120) * DAY; if (rnd() < d.share && at < end) addMedSeries(d.key, at); }
     // deliberate risky co-prescriptions so polypharmacy / safety analytics have signal
     if ((firstMed.warfarin !== undefined || firstMed.apixaban !== undefined) && rnd() < 0.3 && firstMed.aspirin === undefined) addMedSeries('aspirin', Math.min(end - 30 * DAY, (firstMed.warfarin ?? firstMed.apixaban) + between(30, 400) * DAY));
     if (firstMed.warfarin !== undefined && firstMed.clopidogrel === undefined && rnd() < 0.1) addMedSeries('clopidogrel', Math.min(end - 30 * DAY, firstMed.warfarin + between(30, 300) * DAY));
@@ -716,10 +729,12 @@ function generateBundle(opts = {}) {
       addObs('uacr', t, clamp(Math.exp(cohort.uacr + randn() * 0.3), 2, 2500));
       addObs('potassium', t, clamp(4.4 + randn() * 0.4, 3.0, 6.8));
     });
+    // S13.08d: data shape: every lab of the block twice a year from the condition on, around the patient's own level (typical + spread * N(0,1)), never below 0
+    if (DG && onset[DG.cond] !== undefined) { const base = DG.labs.map(l => l.typical + randn() * l.spread); series(onset[DG.cond], 180, t => DG.labs.forEach((l, i) => addObs(l.key, t, Math.max(0, base[i] + randn() * l.spread * 0.3)))); }
     if (onset.copd !== undefined || onset.asthma !== undefined) series(Math.min(onset.copd ?? Infinity, onset.asthma ?? Infinity), 270, t => addObs('spo2', t, clamp((onset.copd ? 91 : 96) + randn() * 2.5, 78, 100)));
 
     // ---------- routine ambulatory visits with vitals ----------
-    const chronicCount = Object.keys(onset).filter(k => T.CONDITIONS[k].chronic).length;
+    const chronicCount = Object.keys(onset).filter(k => (T.CONDITIONS[k] || DG.C[k]).chronic).length;
     const visits = Math.round(((end - start) / YEAR) * clamp(1 + chronicCount * 1.2, 1, 6) * between(0.6, 1.2));
     for (let i = 0; i < visits; i++) {
       const t = between(start, end - DAY);

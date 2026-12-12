@@ -24,14 +24,39 @@ const readDir = dir => fs.readdirSync(path.join(__dirname, dir)).filter(f => f.e
 const allTemplates = () => new Map(readDir('templates').map(t => [t.data.key, t.data]));
 
 // Settings of the synthetic data profile for this disease (synthetic.js). Demo values.
+// Two shapes. The kidney shape (minAge, maxAge, egfrStart, uacrMedian, share) is the one the built-in CKD profile uses. S13.08d: the data shape has a `condition`
+// and builds its patients from the block alone:
+//   { condition: { snomed, name }, minAge, maxAge, labs: [{ name, loinc, unit, typical, spread }], drugs?: [{ name, rxnorm, share }], comorbidities?: { diabetes?, hypertension? } }
+const DATA_GEN_KEYS = ['condition', 'minAge', 'maxAge', 'labs', 'drugs', 'comorbidities'];
 function checkGenerator(g, errors) {
-  const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
+  const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  if (isObj(g) && g.condition !== undefined) return checkDataGenerator(g, errors, num);
   const shares = ['diabetes', 'hypertension', 'acei', 'arb', 'sglt2i'];
   const ok = isObj(g) && Object.keys(g).every(k => ['minAge', 'maxAge', 'egfrStart', 'uacrMedian', 'share'].includes(k))
     && num(g.minAge, 18, 95) && num(g.maxAge, g.minAge, 95)
     && Array.isArray(g.egfrStart) && g.egfrStart.length === 2 && num(g.egfrStart[0], 5, 120) && num(g.egfrStart[1], g.egfrStart[0], 120)
     && num(g.uacrMedian, 1, 2500) && isObj(g.share) && Object.keys(g.share).every(k => shares.includes(k)) && shares.every(k => num(g.share[k], 0, 1));
-  if (!ok) errors.push('generator must hold minAge, maxAge, egfrStart [low, high], uacrMedian and share (diabetes, hypertension, acei, arb, sglt2i)');
+  if (!ok) errors.push('generator must hold minAge, maxAge, egfrStart [low, high], uacrMedian and share (diabetes, hypertension, acei, arb, sglt2i), or condition, minAge, maxAge, labs, drugs and comorbidities');
+}
+function checkDataGenerator(g, errors, num) {
+  const bad = m => errors.push(`generator: ${m}`), code = (v, re) => typeof v === 'string' && re.test(v);
+  for (const k of Object.keys(g)) if (!DATA_GEN_KEYS.includes(k)) bad(`field not allowed: ${k}`);
+  const c = g.condition;
+  if (!isObj(c) || Object.keys(c).some(k => !['snomed', 'name'].includes(k)) || !code(c.snomed, /^\d{5,18}$/) || !isText(c.name)) bad('condition must hold snomed (digits) and name only');
+  if (!num(g.minAge, 18, 95) || !num(g.maxAge, g.minAge, 95)) bad('minAge and maxAge must be ages from 18 to 95, minAge first');
+  if (!isList(g.labs, 8)) bad('labs must list 1 to 8 labs'); else {
+    const seen = new Set();
+    g.labs.forEach((l, i) => {
+      if (!isObj(l) || Object.keys(l).some(k => !['name', 'loinc', 'unit', 'typical', 'spread'].includes(k)) || !isText(l.name) || !code(l.loinc, /^\d{1,7}-\d$/) || !code(l.unit, /^[A-Za-z0-9%{}\/._^*-]{1,30}$/) || !num(l.typical, 0, 1e6) || !num(l.spread, 0, 1e6)) return bad(`labs[${i}] must hold name, loinc, unit, typical (0 or more) and spread (0 or more) only`);
+      if (seen.has(l.name)) bad(`labs[${i}].name repeats`); seen.add(l.name);
+    });
+  }
+  if (g.drugs !== undefined) {
+    if (!Array.isArray(g.drugs) || g.drugs.length > 10) bad('drugs must list at most 10 drugs');
+    else g.drugs.forEach((d, i) => { if (!isObj(d) || Object.keys(d).some(k => !['name', 'rxnorm', 'share'].includes(k)) || !isText(d.name) || !code(d.rxnorm, /^\d{1,10}$/) || !num(d.share, 0, 1)) bad(`drugs[${i}] must hold name, rxnorm (digits) and share (0 to 1) only`); });
+  }
+  const cm = g.comorbidities;
+  if (cm !== undefined && (!isObj(cm) || Object.keys(cm).some(k => !['diabetes', 'hypertension'].includes(k) || !num(cm[k], 0, 1)))) bad('comorbidities may hold diabetes and hypertension, each a share from 0 to 1');
 }
 
 // S13.08a: the data behind the analytic `<key>-review` (case-profile-analytic.js). Codes and units are limited to plain signs because they stand in the query text.
