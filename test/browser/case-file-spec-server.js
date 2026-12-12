@@ -1,4 +1,5 @@
 'use strict';
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);   // `node --test` also starts this helper server, which never ends; only the .check.py scripts run it
 // Starts the real app (in-memory sign-in, fake pool) for test/browser/case-file-spec.check.py. Argument: demo | nodemo (SLICES_DEMO). Prints one JSON line.
 const S = require('../../server');
 const demo = process.argv[2] === 'demo';

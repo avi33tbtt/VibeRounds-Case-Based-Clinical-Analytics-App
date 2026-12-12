@@ -1,4 +1,5 @@
 'use strict';
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);   // `node --test` also starts this helper server, which never ends; only the .check.py scripts run it
 // Starts the real app (in-memory sign-in, fake pool, a Marketplace in a temp folder offering one valid pathway) for test/browser/market-use.check.py. Prints one JSON line.
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 const S = require('../../server');
