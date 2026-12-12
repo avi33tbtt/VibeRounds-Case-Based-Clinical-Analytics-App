@@ -34,12 +34,35 @@ function checkGenerator(g, errors) {
   if (!ok) errors.push('generator must hold minAge, maxAge, egfrStart [low, high], uacrMedian and share (diabetes, hypertension, acei, arb, sglt2i)');
 }
 
+// S13.08a: the data behind the analytic `<key>-review` (case-profile-analytic.js). Codes and units are limited to plain signs because they stand in the query text.
+function checkAnalytic(a, errors) {
+  const bad = m => errors.push(`analytic: ${m}`), code = (v, re) => typeof v === 'string' && re.test(v);
+  if (!isObj(a)) return bad('must be an object');
+  for (const k of Object.keys(a)) if (!['title', 'condition', 'labs', 'drugClasses'].includes(k)) bad(`field not allowed: ${k}`);
+  if (a.title !== undefined && !isText(a.title)) bad('title must be short text');
+  const c = a.condition;
+  if (!isObj(c) || Object.keys(c).some(k => !['snomed', 'icd10'].includes(k)) || (c.snomed === undefined && c.icd10 === undefined)
+    || (c.snomed !== undefined && !code(c.snomed, /^\d{5,18}$/)) || (c.icd10 !== undefined && !code(c.icd10, /^[A-Z]\d{2}(\.[0-9A-Z]{1,4})?$/))) bad('condition must hold snomed (digits) and/or icd10 (a code start such as I50)');
+  if (!isList(a.labs, 8)) bad('labs must list 1 to 8 labs'); else {
+    const seen = new Set();
+    a.labs.forEach((l, i) => {
+      if (!isObj(l) || Object.keys(l).some(k => !['name', 'loinc', 'unit'].includes(k)) || !isText(l.name) || !code(l.loinc, /^\d{1,7}-\d$/) || !code(l.unit, /^[A-Za-z0-9%{}\/._^*-]{1,30}$/)) return bad(`labs[${i}] must hold name, loinc and unit only`);
+      if (seen.has(l.name)) bad(`labs[${i}].name repeats`); seen.add(l.name);
+    });
+  }
+  if (a.drugClasses !== undefined) {
+    if (!Array.isArray(a.drugClasses) || a.drugClasses.length > 10) bad('drugClasses must list at most 10 classes');
+    else a.drugClasses.forEach((d, i) => { if (!isObj(d) || Object.keys(d).some(k => !['name', 'rxnorm'].includes(k)) || !isText(d.name) || !isList(d.rxnorm, 10) || !d.rxnorm.every(x => code(x, /^\d{1,10}$/))) bad(`drugClasses[${i}] must hold name and 1 to 10 RxNorm codes (digits)`); });
+  }
+}
+
 function validateProfile(p, { templates = allTemplates() } = {}) {
   const errors = [], bad = m => errors.push(m);
   const only = (o, fields, where) => { for (const k of Object.keys(o)) if (!fields.includes(k)) bad(`${where} has a field that is not allowed: ${k}`); };
   if (!isObj(p)) return { ok: false, errors: ['a profile must be an object'] };
-  only(p, ['key', 'title', 'template', 'summary', 'charts', 'drillCodes', 'generator'], 'profile');
+  only(p, ['key', 'title', 'template', 'summary', 'charts', 'drillCodes', 'generator', 'analytic'], 'profile');
   if (p.generator !== undefined) checkGenerator(p.generator, errors);
+  if (p.analytic !== undefined) checkAnalytic(p.analytic, errors);
   if (typeof p.key !== 'string' || !KEY.test(p.key)) bad('key must be lower case letters, digits and hyphens');
   if (!isText(p.title)) bad('title is required');
   const t = templates.get(p.template);

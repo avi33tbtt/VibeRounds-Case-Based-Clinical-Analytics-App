@@ -23,7 +23,7 @@ const TEMPLATE_MODES = ['v1', 'v2', 'v4'];
 // Analytic id -> offered modes usable in a template, read from the case catalog (lazy, so this file loads on its own).
 function knownAnalytics() {
   const { ANALYTICS } = require('./case-catalog'), { modesOf } = require('./case-analytics');
-  return new Map(ANALYTICS.map(a => [a.id, modesOf(a).filter(m => TEMPLATE_MODES.includes(m))]));
+  return new Map([...ANALYTICS, ...require('./case-profile-analytic').analytics()].map(a => [a.id, modesOf(a).filter(m => TEMPLATE_MODES.includes(m))]));
 }
 
 // JSON data only: null, booleans, finite numbers, strings, arrays and plain objects; no functions, no cycles, no odd keys.

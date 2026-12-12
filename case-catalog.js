@@ -2023,7 +2023,7 @@ const withRefs = a => { const b = LINKED.has(a.id) ? { ...a, ...Object.fromEntri
 
 function registerAll(engine) {
   if (!engine || typeof engine.register !== 'function') throw new Error('registerAll needs an engine with register()');
-  for (const a of ANALYTICS) engine.register(withRefs(a));
+  for (const a of [...ANALYTICS, ...require('./case-profile-analytic').analytics()]) engine.register(withRefs(a));   // S13.08a: plus one per profile that carries an `analytic` block
   if (engine.setGate) engine.setGate(() => require('./disease-profile').usable().isHidden);   // S13.06c3: a removed disease hides its analytics
 }
 
