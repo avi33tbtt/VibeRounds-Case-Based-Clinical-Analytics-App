@@ -9,6 +9,9 @@
 //   setOn(state, { kind, id }, on, who) / removeItem(state, { kind, id }, who)
 //   readInstalled(state, copiesDir)  -> [{ item, content }] only copies whose bytes still have the pinned checksum
 //   activeItems(state, copiesDir)    -> { items: [{ item, content }], problems: [{ kind, id, error }] } ONLY items that are on (S3.10c2a); an on item whose copy is missing, altered or not JSON is a problem, never used
+//   seedDefaults(state, files, { by, at }, { copiesDir })  -> new state (S13.06c1). The built-in profiles and pathways become installed items, once each: `files` is [{ kind, id, bytes }],
+//                                     recorded as a `seed` history entry (who: the app) and a pinned copy; a kind and id that has a `seed` entry is never seeded again, so a removed one stays removed
+//   seededIds(state)                  -> ['<kind>|<id>', ...] that were seeded at any time (the loaders leave the built-in file of these out and use the installed copy, or nothing if removed)
 // version: the file's own `version` if it has one, else `sha-` and the first 8 hex of its checksum (the Marketplace files carry none today).
 // sliceId is null: the Marketplace publishes no slice for these items yet (S7.11); the install says so and does not invent one.
 // Self-test: node --test test/market-install.test.js
@@ -57,7 +60,7 @@ function validateInstalled(s) {
     if (x.sliceId !== null) bad(`${a}.sliceId`, 'must be null until a slice is published (S7.11)');
     who(x, a); if (seen.has(keyOf(x))) bad(a, 'is listed twice'); seen.add(keyOf(x));
   });
-  s.history.forEach((x, i) => { if (!isObj(x) || !['install', 'on', 'off', 'remove'].includes(x.action)) bad(`history[${i}]`, 'unknown action'); else who(x, `history[${i}]`); });
+  s.history.forEach((x, i) => { if (!isObj(x) || !['install', 'on', 'off', 'remove', 'seed'].includes(x.action)) bad(`history[${i}]`, 'unknown action'); else who(x, `history[${i}]`); });
   return { ok: !errors.length, errors };
 }
 const checked = s => { const v = validateInstalled(s); if (!v.ok) throw new Error('invalid installed list: ' + v.errors.join('; ')); return s; };
@@ -101,6 +104,27 @@ function removeItem(state, { kind, id }, { by, at } = {}) {
   if (!state.items.some(i => keyOf(i) === keyOf({ kind, id }))) throw Object.assign(new Error('not installed'), { code: 'not-installed' });
   return checked({ ...state, items: state.items.filter(i => keyOf(i) !== keyOf({ kind, id })), history: [...state.history, { action: 'remove', kind, id, by, at }] });
 }
+const BUILTIN_DIR = { pathway: 'templates', profile: 'profiles' };   // where the app keeps each built-in kind
+function seededIds(state) { return [...new Set(state.history.filter(h => h.action === 'seed').map(h => keyOf(h)))].sort(); }
+
+function seedDefaults(state, files, { by, at } = {}, { copiesDir } = {}) {
+  checked(state);
+  const done = new Set(seededIds(state));
+  let next = state;
+  for (const f of files) {
+    if (!KINDS.includes(f.kind) || typeof f.id !== 'string' || !ID.test(f.id)) throw new Error(`seed: bad kind or id ${JSON.stringify([f.kind, f.id])}`);
+    if (done.has(keyOf(f))) continue;
+    const c = JSON.parse(Buffer.from(f.bytes).toString('utf8')), checksum = 'sha256:' + sha(f.bytes);
+    const status = typeof c.status === 'string' ? c.status : 'demo';
+    const version = typeof c.version === 'string' && c.version ? c.version : 'sha-' + checksum.slice(7, 15);
+    const own = next.items.find(x => keyOf(x) === keyOf(f));   // an admin's own install of this item wins: only the marker is written
+    const entry = own ? null : { kind: f.kind, id: f.id, version, checksum, status, draft: status !== 'reviewed', title: typeof c.title === 'string' ? c.title : f.id, path: `${BUILTIN_DIR[f.kind]}/${f.id}.json`, on: true, sliceId: null, by, at };
+    next = checked({ ...next, items: entry ? [...next.items, entry].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1)) : next.items, history: [...next.history, { action: 'seed', kind: f.kind, id: f.id, version: own ? own.version : version, checksum: own ? own.checksum : checksum, by, at }] });
+    if (entry && copiesDir) { const file = copyPath(copiesDir, entry); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, f.bytes); }
+  }
+  return next;
+}
+
 function readInstalled(state, copiesDir) {
   const out = [];
   for (const item of state.items) {
@@ -122,4 +146,4 @@ function activeItems(state, copiesDir) {
   return { items, problems };
 }
 
-module.exports = { activeItems, FORMAT, KINDS, offered, emptyInstalled, validateInstalled, loadInstalled, saveInstalled, installItem, setOn, removeItem, readInstalled };
+module.exports = { seedDefaults, seededIds, BUILTIN_DIR, activeItems, FORMAT, KINDS, offered, emptyInstalled, validateInstalled, loadInstalled, saveInstalled, installItem, setOn, removeItem, readInstalled };

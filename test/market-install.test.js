@@ -76,3 +76,43 @@ test('the file: missing is empty, round trip, a stale writer refused, damaged re
   fs.writeFileSync(file, '{'); assert.throws(() => M.loadInstalled(file), /damaged/);
   fs.writeFileSync(file, JSON.stringify({ ...s1, items: [{ ...s1.items[0], sliceId: 'x' }] })); assert.throws(() => M.loadInstalled(file), /sliceId/);
 });
+
+// ---- S13.06c1: the built-in profiles and pathways become installed items, once each ----
+const BUILTIN = (kind, id) => ({ kind, id, bytes: Buffer.from(JSON.stringify({ key: id, title: id.toUpperCase(), status: 'starter', version: '0.1.0' }, null, 2)) });
+const SEEDER = { by: 'built-in', at: '2026-12-12T08:00:00Z' };
+
+test('seed: each built-in profile and pathway becomes an installed item (on, by the app) with a pinned copy and a seed entry', () => {
+  const copies = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-'));
+  const s = M.seedDefaults(M.emptyInstalled(), [BUILTIN('profile', 'ckd'), BUILTIN('pathway', 'ckd'), BUILTIN('profile', 'dm2')], SEEDER, { copiesDir: copies });
+  assert.deepStrictEqual(s.items.map(x => `${x.kind}:${x.id}:${x.on}:${x.by}:${x.path}`), ['pathway:ckd:true:built-in:templates/ckd.json', 'profile:ckd:true:built-in:profiles/ckd.json', 'profile:dm2:true:built-in:profiles/dm2.json']);
+  assert.deepStrictEqual(M.seededIds(s), ['pathway|ckd', 'profile|ckd', 'profile|dm2']);
+  assert.strictEqual(M.activeItems(s, copies).items.length, 3);   // the pinned copies are the built-in bytes, so they load
+  assert.ok(M.validateInstalled(s).ok);
+});
+
+test('seed: only once per kind and id; a removed built-in stays removed; a new one is still seeded', () => {
+  const copies = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-'));
+  let s = M.seedDefaults(M.emptyInstalled(), [BUILTIN('profile', 'ckd'), BUILTIN('pathway', 'ckd')], SEEDER, { copiesDir: copies });
+  assert.strictEqual(M.seedDefaults(s, [BUILTIN('profile', 'ckd')], SEEDER, { copiesDir: copies }), s);
+  s = M.removeItem(s, { kind: 'profile', id: 'ckd' }, who);
+  s = M.seedDefaults(s, [BUILTIN('profile', 'ckd'), BUILTIN('pathway', 'ckd'), BUILTIN('profile', 'htn')], SEEDER, { copiesDir: copies });
+  assert.deepStrictEqual(s.items.map(x => `${x.kind}:${x.id}`), ['pathway:ckd', 'profile:htn']);   // the removed profile is not back; the pathway with the same id is a different item
+  assert.deepStrictEqual(M.seededIds(s), ['pathway|ckd', 'profile|ckd', 'profile|htn']);
+});
+
+test('seed: an item an admin already installed is kept as it is; only the marker is added', async () => {
+  const dir = make(), copies = path.join(dir, 'copies'), mp = await loadMarketplace(dir);
+  const s0 = M.installItem(M.emptyInstalled(), mp, { kind: 'profile', id: 'dm2' }, who, { copiesDir: copies });
+  const s = M.seedDefaults(s0, [BUILTIN('profile', 'dm2')], SEEDER, { copiesDir: copies });
+  assert.deepStrictEqual(s.items, s0.items); assert.deepStrictEqual(M.seededIds(s), ['profile|dm2']);
+});
+
+test('seed: a removed built-in can be installed again from the Marketplace; a bad kind or id is refused', async () => {
+  const dir = make(), copies = path.join(dir, 'copies'), mp = await loadMarketplace(dir);
+  let s = M.seedDefaults(M.emptyInstalled(), [BUILTIN('pathway', 'dm2-comprehensive')], SEEDER, { copiesDir: copies });
+  s = M.removeItem(s, { kind: 'pathway', id: 'dm2-comprehensive' }, who);
+  s = M.installItem(s, mp, { kind: 'pathway', id: 'dm2-comprehensive' }, who, { copiesDir: copies });
+  assert.deepStrictEqual(s.items.map(x => `${x.id}:${x.by}`), ['dm2-comprehensive:Dr A']);
+  assert.throws(() => M.seedDefaults(M.emptyInstalled(), [{ kind: 'module', id: 'dm2', bytes: Buffer.from('{}') }], SEEDER), /bad kind or id/);
+  assert.throws(() => M.seedDefaults(M.emptyInstalled(), [{ kind: 'profile', id: 'Bad Id', bytes: Buffer.from('{}') }], SEEDER), /bad kind or id/);
+});
