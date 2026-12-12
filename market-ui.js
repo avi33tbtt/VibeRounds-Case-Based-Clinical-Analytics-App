@@ -1,5 +1,6 @@
 // Marketplace install, screen (S3.10c1). Card in the Import tab, for administrators: what the last synced Marketplace offers to the Case app
 // (pathways and profiles, draft or reviewed label), Sync (only when pressed), Install, Off, On, Remove (asks first). Talks to /api/market/* (market-routes.js).
+// Built-in diseases show as installed, "built in" (S13.06c4).
 // Text only (textContent). Nothing is stored in the browser. Nothing installs by itself. Self-test: node --test test/market-ui.test.js
 (function () {
 'use strict';
@@ -22,7 +23,7 @@ function row(x, installed) {
   const box = node('div'); box.className = 'card';
   box.appendChild(node('h4', `${label(x)} (${state(x)})`));
   const meta = [`version ${x.version}`, installed ? (installed.on ? 'installed, on' : 'installed, off') : 'not installed'];
-  if (installed) meta.push(`by ${installed.by} at ${installed.at}`);
+  if (installed) meta.push(installed.by === 'built-in' ? `built in, installed on the first start (${installed.at})` : `by ${installed.by} at ${installed.at}`);   // S13.06c4
   box.appendChild(node('p', meta.join('; ') + '.'));
   if (x.newerOffered) box.appendChild(node('p', 'The Marketplace now offers a different version. It is not applied; the pinned version stays.'));
   const p = node('p');
@@ -51,6 +52,7 @@ function draw(j) {
     for (const i of gone) box.appendChild(row({ ...i, newerOffered: false }, i));
   }
   if (!offered.length && !gone.length) box.appendChild(node('p', 'Nothing is offered or installed.'));
+  if (!offered.length) box.appendChild(node('p', 'Press Sync to see what the Marketplace offers. An item you remove can be installed again from there.'));   // S13.06c4
 }
 
 async function call(path, method, body, done) {
@@ -65,7 +67,7 @@ async function call(path, method, body, done) {
   } finally { busy = false; for (const b of el('mkCard').querySelectorAll('button')) b.disabled = false; }
 }
 
-const DONE = { install: 'Installed.', on: 'Switched on.', off: 'Switched off.', remove: 'Removed.' };
+const DONE = { install: 'Installed.', on: 'Switched on.', off: 'Switched off.', remove: 'Removed. It can be installed again from the Marketplace (Sync first).' };
 const act = (a, x) => call('/api/market/' + a, 'POST', { kind: x.kind, id: x.id }, DONE[a]);
 const load = () => call('/api/market/items', 'GET', undefined, 'Read from the last synced copy, checked just now.');
 const sync = () => call('/api/market/sync', 'POST', {}, 'Synced and checked. Nothing was installed.');
