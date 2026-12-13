@@ -141,6 +141,10 @@ const TEXT_COLS = {   // alias -> [[column name, fixed SQL expression]]; constan
   pr: [['display', "left(COALESCE(json_content->'code'->'coding'->0->>'display', json_content->'code'->>'text'), 200)"], ['note', NOTE_EXPR]]
 };
 
+// Row J1d1: opt-in `{ facts: true }` adds the source facts of an observation exactly as the SOURCE stored them: status (code, 50), effective_dt (effectiveDateTime text, 40)
+// and last_updated (meta.lastUpdated text, 40). Short codes and time text only, no free text. Nothing is worked out, zoned or defaulted here.
+const FACT_COLS = { ob: [['status', "left(json_content->>'status', 50)"], ['effective_dt', "left(json_content->>'effectiveDateTime', 40)"], ['last_updated', "left(json_content->'meta'->>'lastUpdated', 40)"]] };
+
 function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
   if (!parseScope(scope)) throw new Error('Invalid scope key');
   const sfx = scopeSuffixes(scope, allSuffixes);
@@ -152,10 +156,11 @@ function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
   const want = opts.aliases === undefined ? VIEW_ALIASES : opts.aliases;
   if (!Array.isArray(want) || !want.length || !want.every(a => Object.prototype.hasOwnProperty.call(VIEW_DEFS, a))) throw new Error('Unknown view alias');
   if (opts.text !== undefined && typeof opts.text !== 'boolean') throw new Error('The text option must be true or false');
+  if (opts.facts !== undefined && typeof opts.facts !== 'boolean') throw new Error('The facts option must be true or false');
   if (opts.ranges !== undefined && typeof opts.ranges !== 'boolean') throw new Error('The ranges option must be true or false');
   const aliases = VIEW_ALIASES.filter(a => want.includes(a));
   const parts = aliases.map(a => {
-    const d = VIEW_DEFS[a], cols = opts.text && TEXT_COLS[a] ? TEXT_COLS[a] : (opts.ranges && a === 'ob' ? TEXT_COLS.ob.filter(c => /^(ref_|abnormal_flag$)/.test(c[0])) : []), extra = cols.map(([n, e]) => `${e} AS ${n}`);   // `ranges`: only the source range and the source's own flag of ob (ref_low, ref_high, ref_unit, abnormal_flag: numbers and a code), no free text
+    const d = VIEW_DEFS[a], cols = opts.text && TEXT_COLS[a] ? TEXT_COLS[a] : (opts.ranges && a === 'ob' ? TEXT_COLS.ob.filter(c => /^(ref_|abnormal_flag$)/.test(c[0])) : []), extra = cols.concat(opts.facts && FACT_COLS[a] ? FACT_COLS[a] : []).map(([n, e]) => `${e} AS ${n}`);   // `ranges`: only the source range and the source's own flag of ob (ref_low, ref_high, ref_unit, abnormal_flag: numbers and a code), no free text
     const sel = sfx.map(x => `SELECT ${d.cols.concat(extra).join(', ')} FROM "${d.tbl}_${x}"${d.noPatient ? '' : ' WHERE patient_id = ANY($1::text[])'}`);
     return `${a} AS (${sel.join(' UNION ALL ')})`;
   });

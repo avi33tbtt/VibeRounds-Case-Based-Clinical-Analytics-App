@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1d1.
+Phases A to I and IR are done. Next rows: J1d2.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-14 | J1d1 | none (pushed direct) | `library-load.js` and opt-in `facts` on the scoped ob view (`case-scope.js`): source facts as stored, class imported, origin from import_sources. Test written, not run |
 | 2026-12-14 | J1d | none (pushed direct) | Split into J1d1 loader, J1d2 run, J1d3 Result, J1d4 route. Tracker only. J1d1 needs owner OK on sourceClass for imported batches |
 | 2026-12-14 | J1c | none (pushed direct) | `library-adapter.js`: case rows to a CCIS context envelope, exact code match only, unmapped and left-out counted, egress false. Test written, not run |
-| 2026-12-13 | J1b | none (pushed direct) | `library-reader.js`: analytics packages and referenced artefacts from the synced Marketplace, checksums checked. Test written, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -64,8 +64,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | J1d | J1c | Run through CCIS, wrap as `Result`; route, permission, audit; test. Too big for one chunk: split below. | SPLIT | 2026-12-14 | `docs/J0-CCIS-MAPPING.md` | J1d1 to J1d4 |
-| J1d1 | J1c | Loader: opt-in `facts` option on the scoped `ob` view (`case-scope.js`) adding status, effectiveDateTime and meta.lastUpdated exactly as stored; `library-load.js` turns rows into `observations` for the adapter (source from `import_sources`); test. | TODO |  | `docs/J0-CCIS-MAPPING.md` | Needs owner OK (YOU): sourceClass `imported` and origin = `import_sources.source_label` for imported batches. No other source for sourceClass or provenance exists; without OK those records stay left out. Still open: do element binding code systems match the demo codes? |
-| J1d2 | J1d1 | `library-run.js`: load vendored CCIS with `await import()`, importEnvelope, planRun, executeRun; returns the run record or the refusal; parameters off unless typed; test with a stub package. | TODO |  | `docs/J0-CCIS-MAPPING.md` | No route. Decision 7 and 8 |
+| J1d2 | J1c | `library-run.js`: load vendored CCIS with `await import()`, importEnvelope, planRun, executeRun; returns the run record or the refusal; parameters off unless typed; test with a stub package. | TODO |  | `docs/J0-CCIS-MAPPING.md` | No route. Decision 7 and 8 |
 | J1d3 | J1d2 | `library-result.js`: run record to `Result` (one section per output, warnings, limitations, missing-data notes unchanged; runId, versions, checksums in notes; skipped packages and draft status shown); test. | TODO |  | `docs/J0-CCIS-MAPPING.md` | Decision 9 |
 | J1d4 | J1d3 | Route `POST` run for one case: permission check, audit, V4 only, one run per case; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` | One endpoint family |
 | J2 | J1d4 | Marketplace tab live: list packages, inputs, checksums, enable/disable. (Split when unlocked.) | LOCKED |  | §7.3 |  |
