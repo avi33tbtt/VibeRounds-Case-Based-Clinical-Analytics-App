@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1b, L5, L6.
+Phases A to I and IR are done. Next rows: J1b, L6, L10.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L5 | case-L5-2026-12-13.zip | Snapshot: "latest labs compared with the same batch (unadjusted)" table from /api/case-vs-cohort. Matching on age, sex and diagnosis is still L10. Test written, not run |
 | 2026-12-13 | L3c | Cohort commit 4eab382 | Pattern Builder result: "Open in Case app" (first 20 ids of the page), run reply adds population and caseApp. Test written, not run |
 | 2026-12-13 | L3b | Cohort commit 5feba8d | Cohort explorer: tick up to 20 patients, "Open in Case app" (only when CASE_APP_URL is set); POST /api/explorer/case-link; audit phi.case_handoff. Test written, not run |
-| 2026-12-13 | J1a | case-J1a-2026-12-13.zip | CCIS 285a70f engine copied to `ccis-copy/` (ES modules, pin and checksums), `ccis-copy-sync.js`, Node 22 in engines and CI; vendor pin for security.js refreshed (L4 edit). Test written, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -75,12 +75,11 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | L3 | L2 | SPLIT into L3a to L3c (Cohort repo, delivered as Cohort zips). Open in Case app from patient lists, at most 20 ids. | SPLIT | 2026-12-13 |  | Found: Cohort explorer list is a sample with no batch name; Pattern Builder shows no patient list yet. |
-| L5 | L4 | Case versus cohort, UI: "compared with similar patients" column in the snapshot, labelled unadjusted. | TODO |  |  |  |
 | L6 |  | Criteria check, core: copy cohort `pattern-blocks.js` / `pattern-query.js` (vendor-pin); run a block tree for basket cases only; met / not met per block; test. | TODO |  |  |  |
 | L7 | L6 | Criteria check, route: audited, permission-checked, scoped views only; test. | TODO |  |  |  |
 | L8 | L7 | Criteria check, UI: simple condition list (no drag canvas), AND / OR / NOT, result per case with the failing criterion shown. | TODO |  |  |  |
 | L9 | L8 | Criteria check: "within N days" time relation and saved checks (V4 only). | TODO |  |  |  |
-| L10 | L4 | Similar patients, server: match on problems, drugs, age and sex; aggregate outcomes, minimum group 5; test. | TODO |  |  |  |
+| L10 |  | Similar patients, server: match on problems, drugs, age and sex; aggregate outcomes, minimum group 5; test. | TODO |  |  |  |
 | L11 | L10 | Similar patients, UI: who matched and why, outcomes, unadjusted warning. | TODO |  |  |  |
 | L12 |  | Expected versus done, core: per diagnosis drugs, labs and screening from `terminology.js` links, marked demo data; test. | TODO |  |  |  |
 | L13 | L12 | Expected versus done, UI: one checklist in Care gaps. | TODO |  |  |  |

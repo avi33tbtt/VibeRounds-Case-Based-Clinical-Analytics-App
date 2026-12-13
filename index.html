@@ -1687,8 +1687,36 @@ var uiBusy = (function () {
   }
   async function load(key) {
     const t = ++sn.token; sn.key = key; say('Loading...');
-    try { const d = await api(urlOf(key)); if (t !== sn.token) return; render(d); say(''); }
+    try { const d = await api(urlOf(key)); if (t !== sn.token) return; render(d); say(''); compareLabs(d, key, t); }
     catch (e) { if (t !== sn.token) return; clear($('snBody')); say(e.message, true); }
+  }
+  // Row L5: where this case's latest labs sit among the same batch (POST /api/case-vs-cohort, row L4). UNADJUSTED: not matched on age, sex or
+  // diagnosis, so it is not a "similar patients" comparison (that is row L10). Groups under 5 patients are hidden by the server. Runs after the
+  // snapshot is shown; a failure only leaves a short note. Page text is set with textContent.
+  const LABCAP = 12, f1 = v => (v === null || v === undefined ? '' : String(Math.round(v * 100) / 100));
+  async function compareLabs(d, key, t) {
+    const box = el('div'); box.className = 'snitem'; box.style.gridColumn = '1 / -1'; box.appendChild(el('strong', 'Latest labs compared with the same batch (unadjusted)'));
+    const note = el('span', 'Loading...'); box.appendChild(note); $('snBody').appendChild(box);
+    try {
+      const r = await api('/api/case-vs-cohort', { method: 'POST', body: { cases: [key] } }); if (t !== sn.token) return;
+      const names = {}; for (const x of d.labs || []) if (x.code && x.display && !names[x.code]) names[x.code] = x.display;
+      const labs = (r.labs || []).filter(l => l.cases && l.cases.length);
+      if (!labs.length) { note.textContent = 'No numeric lab results to compare.'; return; }
+      const tb = el('table'), hr = el('tr');
+      for (const h2 of ['Lab', 'Latest value', 'Batch median (middle half)', 'Place in batch']) { const th = el('th', h2); th.style.textAlign = 'left'; th.style.paddingRight = '12px'; hr.appendChild(th); }
+      const th0 = el('thead'); th0.appendChild(hr); tb.appendChild(th0); const tbd = el('tbody');
+      for (const l of labs.slice(0, LABCAP)) {
+        const c = l.cases[0], tr = el('tr'), unit = l.unit ? ' ' + l.unit : '';
+        const cells = [(names[l.code] || l.code) + (names[l.code] ? ` (${l.code})` : ''), f1(c.value) + unit + (c.date ? ` on ${c.date}` : ''),
+          l.hidden ? 'fewer than 5 patients in the batch, not shown' : `${f1(l.median)}${unit} (${f1(l.q1)} to ${f1(l.q3)}), ${l.groupSize} patients`,
+          l.hidden || c.percentile === null ? 'not shown' : `${c.percentile}th percentile`];
+        for (const x of cells) { const td = el('td', x); td.style.paddingRight = '12px'; tr.appendChild(td); }
+        tbd.appendChild(tr);
+      }
+      tb.appendChild(tbd); const wrap = el('div'); wrap.style.overflowX = 'auto'; wrap.appendChild(tb);
+      note.textContent = `Compared with every patient in ${r.scope}, newest result per patient, same unit only. Not matched on age, sex or diagnosis. Batch groups under ${r.minGroup} patients are hidden.` + (labs.length > LABCAP ? ` Showing ${LABCAP} of ${labs.length}.` : '');
+      box.appendChild(wrap);
+    } catch (e) { if (t !== sn.token) return; note.textContent = 'Comparison with the batch is not available: ' + e.message; }
   }
   function sync() {   // after any basket change: keep the shown case if it is still in the basket, else show the first
     const sel = $('snPick'), keys = S.basket; clear(sel);
