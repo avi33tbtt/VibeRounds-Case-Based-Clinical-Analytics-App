@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to H are done. Next rows: see the first `TODO` below; Phase L waits for "start phase L".
+Phases A to H are done. Next row: IR10c; Phase L waits for "start phase L".
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | IR10b | case-IR10b-2026-12-13.zip | HbA1c target in case context; no UI until IR10c. Full suite: 1496 pass, 0 fail |
 | 2026-12-06 | C12 | viberounds-C12-CASE.zip | `DECISIONS.md` (CD-12 supersedes CD-8 for lab ranges, CD-13 sex and age bands), `README.md`, `CHANGES.txt`, this file, `test/lab-ranges-c12.test.js` | ne ... |
 | 2026-12-04 | IR10a | case-IR10a-2026-12-04.zip | IR10 split into IR10a to IR10c; IR10a built: `cases.js` (`demoThresholds`, `bpGoal` in the context), `template-runner.js` (passed to every step), `te ... |
-| 2026-12-04 | IR9 | case-IR9-2026-12-04.zip | `demo-names.js` (new, 9 names, source and how far checked), `case-catalog.js` (names merged into the dx, rx and lab name maps; shared dictionary wins), ` ... |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -60,7 +60,6 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | IR9 | IR1 | **(YOU confirm names)** Demo dictionary names for DM2 / HTN codes that show blank (drugs, problems, labs). Claude lists each code with a proposed name and source; only confirmed ones are added. | IN PROGRESS | 2026-12-04 | §7, §8 | You said "do ir 9": 9 looked-up names added in `demo-names.js` (not vendored). Open, still blank: 310488 (10 MG vs 5 MG), 1545653, 1551291, 866427. YOU decid... |
-| IR10b | IR10a | Individual HbA1c target in the case context (`hba1cTarget`, a number you type; the analytics use it instead of the default `THRESHOLDS.target` only when the thresholds setting is on). Checked as a number, no clinical default added. Test. | TODO |  | §7, §8 |  |
 | IR10c | IR10a, IR10b | Case context form (workspace): visible demo thresholds switch (off), banner when on, blood pressure goal and HbA1c target fields; template run sends them. vm test. | TODO |  | §7, §8 |  |
 
 ## PHASE J: Marketplace / CCIS library

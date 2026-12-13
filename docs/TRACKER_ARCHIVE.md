@@ -730,3 +730,5 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 | L16 |  | Readmission and risk flags that list their factors (no score); test. | LOCKED |  |  |  |
 | L17 |  | Evidence search: case question to PICO and a literature query, no patient identifiers sent; test. | LOCKED |  |  |  |
 | L18 |  | Accept / reject suggested problems and drug links, per user, audited; test. | LOCKED |  |  |  |
+
+| IR10b | IR10a | Individual HbA1c target in the case context (`hba1cTarget`, a number you type; the analytics use it instead of the default `THRESHOLDS.target` only when the thresholds setting is on). Checked as a number, no clinical default added. Test. | DONE | 2026-12-13 | §7, §8 | `context.hba1cTarget` (4 to 15), passed only with thresholds on; used by treatment and bundle V4. |

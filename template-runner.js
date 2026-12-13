@@ -58,7 +58,7 @@ function planSteps(t, { mode, ctx = {}, readiness }, known = knownAnalytics()) {
     if (r.unknown.length) return skip('unknown-reference', `Step ${index + 1} (${s.analytic}) uses {${r.unknown.join('}, {')}}, which is not a context value.`);
     if (r.unset.length) return skip('missing-context', `Step ${index + 1} (${s.analytic}) needs ${r.unset.join(', ')} from the case context, and it is not set.`);
     // Row IR10a: settings from the case context reach every step; a value written in the step itself wins. Demo thresholds only when exactly true.
-    const fromCtx = { ...(ctx && ctx.demoThresholds === true ? { demoThresholds: true } : {}), ...(ctx && typeof ctx.bpGoal === 'string' && ctx.bpGoal ? { bpGoal: ctx.bpGoal } : {}) };
+    const fromCtx = { ...(ctx && ctx.demoThresholds === true ? { demoThresholds: true } : {}), ...(ctx && typeof ctx.bpGoal === 'string' && ctx.bpGoal ? { bpGoal: ctx.bpGoal } : {}), ...(ctx && ctx.demoThresholds === true && typeof ctx.hba1cTarget === 'number' ? { hba1cTarget: ctx.hba1cTarget } : {}) };
     return { ...base, status: 'run', code: null, reasons: [], params: { ...fromCtx, ...r.params } };
   });
 }

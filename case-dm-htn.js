@@ -138,6 +138,13 @@ function thresholdsOn(params) {
   if (v === true) return true;
   throw new EngineError(400, 'BAD_REQUEST', 'demoThresholds must be true or false (or left out).');
 }
+// Row IR10b: the target typed in the case context. Read only where the demo thresholds are on.
+function ownTargetOf(params) {
+  const v = params && params.hba1cTarget;
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'number' && v >= 4 && v <= 15) return v;
+  throw new EngineError(400, 'BAD_REQUEST', 'hba1cTarget must be a number from 4 to 15 (or left out).');
+}
 function capRows(rows, notes, what) {
   if (rows.length <= MAX_ROWS) return rows;
   notes.push(`Only the first ${MAX_ROWS} ${what} rows are read; more exist.`);
@@ -315,7 +322,8 @@ function inertiaPairs(points, changes, target, asOf) {
   }
   return out;
 }
-function targetFor(age, advancedCkd) {
+function targetFor(age, advancedCkd, own = null) {
+  if (own !== null) return { value: own, why: 'typed for this case' };
   const why = [age !== null && age >= THRESHOLDS.relaxedAge ? `age ${age}` : null, advancedCkd ? 'advanced CKD' : null].filter(Boolean);
   return why.length ? { value: THRESHOLDS.targetRelaxed, why: why.join(', ') } : { value: THRESHOLDS.target, why: age === null ? 'default (age unknown)' : 'default' };
 }
@@ -395,7 +403,7 @@ async function treatV4(params, ctx) {
       ok && dxRows.length ? cardioRenal(ind, asOf ? recent : found) : NOT_ENOUGH];
     if (on) {
       const e = egfr.get(id), advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim())) || (e !== undefined && e < THRESHOLDS.advancedCkdEgfr);
-      const target = targetFor(ageAt(birth.get(id), asOf), advanced);
+      const target = targetFor(ageAt(birth.get(id), asOf), advanced, ownTargetOf(params));
       const points = cut && !complete.has(id) ? [] : seriesOf(ob.get(id) || [], LAB.hba1c, asOf).points;
       const pairs = inertiaPairs(points, changes, target.value, asOf), n = points.length;
       const current = n >= 2 && points[n - 1].v > target.value && points[n - 2].v > target.value ? pairs[pairs.length - 1] : null;
@@ -410,6 +418,7 @@ async function treatV4(params, ctx) {
   notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}. "Recorded recently" means a record in the last ${THRESHOLDS.recentRxDays} days; SGLT2i / GLP1-RA is judged on recent records.`
     : 'V4 uses codes and record dates. No as-of date was given, so recent use cannot be told and SGLT2i / GLP1-RA is judged on any record.')
     + ' Medication records have no stop date. A "new class" is the first record of a class in the data (it may have started earlier); a different code in the same class is a drug or dose change; a dose change under an unchanged code, or to a code outside the demo list, is not seen. Undated medication records are not used as changes.', treatmentThresholdNote(on));
+  if (on && ownTargetOf(params) !== null) notes.push(`The HbA1c target ${ownTargetOf(params)}% was typed for this case context; it replaces the demo default for every case in this run.`);
   const sections = [
     section('overview', TREAT_TITLE, ['Case', 'Coded medication records', 'Medication records without a code', 'Glucose-lowering classes recorded', `Recorded in last ${THRESHOLDS.recentRxDays} days`, 'Metformin (first line)', 'CKD / HF / ASCVD coded', 'SGLT2i or GLP1-RA where indicated',
       ...(on ? ['HbA1c target (%, demo)', 'Target basis', 'Latest HbA1c (%)', 'Inertia now (demo)', 'Past inertia pairs (demo)'] : []), 'Data status'], overview),
@@ -1388,7 +1397,7 @@ async function buV4(params, ctx) {
     const row = [id, a1c ? a1c.v : null, a1c ? a1c.d : null, l ? `${l.s}/${l.dd}` : null, l ? l.d : null, ld ? ld.v : null, u ? u.v : null, e ? e.v : null, smoke.get(id) || 0];
     const nodata = !(a1c || l || has || ok || e || u);                     // nothing coded: no goal, no gap, "not enough coded data"
     if (on && !skipped && !nodata) {
-      const advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim())) || (e !== undefined && e.v < THRESHOLDS.advancedCkdEgfr), target = targetFor(ageAt(birth.get(id), asOf), advanced);
+      const advanced = dxRows.some(r => r.code_system === ICD10 && ADVANCED_CKD_ICD.test(r.code.trim())) || (e !== undefined && e.v < THRESHOLDS.advancedCkdEgfr), target = targetFor(ageAt(birth.get(id), asOf), advanced, ownTargetOf(params));
       const j = judgeCv({ medOk: ok, hasDx: has, has: recent, dxRows, e: e ? e.v : undefined, u: u ? u.v : undefined, ldl: ld ? ld.v : undefined, age: ageAt(birth.get(id), asOf) });
       const A = a1c ? (a1c.v <= target.value ? `at goal (${a1c.v}% vs target ${target.value}%)` : `above goal (${a1c.v}% vs target ${target.value}%)`) : 'no HbA1c';
       const B = l ? (atBpGoal(l.s, l.dd, goal) ? `at goal (${l.s}/${l.dd})` : `above goal (${l.s}/${l.dd})`) : 'no blood pressure';
@@ -1411,6 +1420,7 @@ async function buV4(params, ctx) {
   }
   notes.unshift((asOf ? `V4 uses codes and record dates, cut at ${asOf}; every value is the latest on or before that date. A drug counts as recent with a record in the last ${THRESHOLDS.recentRxDays} days.` : 'V4 uses codes and record dates. No as-of date was given: "no recent" checks cannot be judged by date and any medication record counts as recent.')
     + ` ${BU_ITEMS} A blood pressure reading is a day with both a systolic and a diastolic result. Demo codes only. A case with no coded data is "${NOT_ENOUGH}".`, buNote(on, goal));
+  if (on && ownTargetOf(params) !== null) notes.push(`The HbA1c target ${ownTargetOf(params)}% was typed for this case context; it replaces the demo default for every case in this run.`);
   const sections = [section('overview', BU_TITLE, ['Case', 'Latest HbA1c (%)', 'HbA1c day', 'Latest BP', 'BP day', 'Latest LDL (mg/dL)', 'Latest UACR (mg/g)', 'Latest eGFR', 'Smoking-status records',
     ...(on ? ['HbA1c target (%, demo)', 'A: HbA1c (demo)', 'B: blood pressure (demo)', 'C: statin (demo)', 'S: smoking', 'All goals met (demo)', 'ACEi / ARB with albuminuria (demo)', 'SGLT2i with CKD or HF (demo)', 'Gaps to review (demo)', 'Top priority gap (demo)'] : []), 'Data status'], overview)];
   if (on) sections.push(section('gaps', 'Care gaps in priority order (demo)', ['Case', 'Priority', 'Gap', 'Basis'], gapRows));

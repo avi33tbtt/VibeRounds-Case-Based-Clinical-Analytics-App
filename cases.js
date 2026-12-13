@@ -16,7 +16,7 @@
 const C = require('./case-scope');
 const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
 const MAX_NAME = 255, MAX_CTX_BYTES = 8192, MAX_SETS = 200, MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];
-const CTX_KEYS = ['reason', 'focusConcepts', 'indexEvent', 'window', 'asOf', 'mode', 'demoThresholds', 'bpGoal'];
+const CTX_KEYS = ['reason', 'focusConcepts', 'indexEvent', 'window', 'asOf', 'mode', 'demoThresholds', 'bpGoal', 'hba1cTarget'];
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const parseId = v => (typeof v === 'string' && /^\d{1,9}$/.test(v) && Number(v) > 0 ? Number(v) : null);
 
@@ -51,6 +51,8 @@ function parseContext(v) {
   // Row IR10a: the demo thresholds setting (off unless exactly true) and the blood pressure goal setting. Stored with the case context; templates pass them to every step.
   if (v.demoThresholds !== undefined) { if (typeof v.demoThresholds !== 'boolean') return { error: 'context.demoThresholds must be true or false.' }; out.demoThresholds = v.demoThresholds; }
   if (v.bpGoal !== undefined) { if (v.bpGoal === null) out.bpGoal = null; else if (typeof v.bpGoal === 'string' && /^[A-Za-z0-9_/-]{1,20}$/.test(v.bpGoal)) out.bpGoal = v.bpGoal; else return { error: 'context.bpGoal must be a short name such as the goal list offers, or null.' }; }
+  // Row IR10b: an individual HbA1c target (%) typed by the person. No default; 4 to 15 only guards against typing slips.
+  if (v.hba1cTarget !== undefined) { const t = v.hba1cTarget; if (t !== null && !(typeof t === 'number' && t >= 4 && t <= 15)) return { error: 'context.hba1cTarget must be a number from 4 to 15, or null.' }; out.hba1cTarget = t; }
   if (v.mode !== undefined) { if (!MODES.includes(v.mode)) return { error: `context.mode must be one of ${MODES.join(', ')}.` }; out.mode = v.mode; }
   if (Buffer.byteLength(JSON.stringify(out)) > MAX_CTX_BYTES) return { error: 'context is too large.' };
   return { context: out };
