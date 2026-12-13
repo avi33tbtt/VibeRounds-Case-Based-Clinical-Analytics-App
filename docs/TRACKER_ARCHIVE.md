@@ -745,3 +745,5 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 | L4 | | Case versus cohort, server: aggregates for latest lab values in the same batch, minimum group 5; percentile per case; test. | DONE | 2026-12-13 | | case-L4-2026-12-13.zip; case-vs-cohort.js, route POST /api/case-vs-cohort |
 
 | J1a | | Vendor CCIS pure modules into `ccis-copy/` with pin and checksum test; Node 22 in `engines` and CI. | DONE | 2026-12-13 | `docs/J0-CCIS-MAPPING.md` | case-J1a-2026-12-13.zip; ccis-copy-sync.js, ccis-copy/ (CCIS 285a70f) |
+
+| L3b | L3a | Cohort repo: explorer Patients view, "Open in Case app" for ticked rows (at most 20); button only when CASE_APP_URL is set. | DONE | 2026-12-13 | | Cohort commit 5feba8d; the explorer knows its population key (scope.population) |
