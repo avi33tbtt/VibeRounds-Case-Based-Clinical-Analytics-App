@@ -41,3 +41,11 @@ test('exact codes only, labelled; page text is set with textContent, never inner
 test('a failed check shows a short note and hides the old table', () => {
   assert.ok(js.includes("'The check did not run: ' + e.message") && js.includes("$('crOut').hidden = true"));
 });
+
+test('row L9a: a time relation in V4 only, event conditions only, anchor never NOT-ed or itself timed', () => {
+  assert.ok(js.includes("mode() === 'v4' && timed(r)") && js.includes("leaf.time = { rel: r.rel.value, anchor: r.anchor.value }"));
+  assert.ok(js.includes("['within_days', 'within N days of'], ['after', 'after'], ['before', 'before']"));
+  assert.ok(js.includes("a !== r && timed(a) && !a.not.checked && !a.rel.value"));
+  assert.ok(js.includes("r.block.value !== 'demographic' && r.block.value !== 'allergy'"));
+  assert.ok(js.includes('function timeText(r)') && !/innerHTML/.test(js));
+});

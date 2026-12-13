@@ -1229,7 +1229,7 @@ var uiBusy = (function () {
   </details>
 <details id="wsCriteria" class="wsfold card">
   <summary><h3 class="bkh">Criteria check</h3></summary>
-  <p class="muted">Does each case in the basket meet your criteria? Add conditions, choose AND or OR, and tick "must NOT" to exclude. Exact codes only: no code families, and no insurance or claims (this app holds none). Works in V1, V2 and V4; the method is the one chosen in the header. Prototype, not for clinical use.</p>
+  <p class="muted">Does each case in the basket meet your criteria? Add conditions, choose AND or OR, and tick "must NOT" to exclude. Exact codes only: no code families, and no insurance or claims (this app holds none). Works in V1, V2 and V4; the method is the one chosen in the header. In V4 a condition can also be tied in time to another one (within N days of, after, before). Prototype, not for clinical use.</p>
   <div class="exrow">
     <label>Cases must meet <select id="crJoin"><option value="and">all conditions (AND)</option><option value="or">any condition (OR)</option></select></label>
     <label>As-of date <input id="crAsOf" type="date"></label>
@@ -2929,7 +2929,12 @@ var uiBusy = (function () {
       return (r.not.checked ? 'NOT ' : '') + (bits.join(', ') || 'age or sex');
     }
     const sys = BLOCKS[b].sys.find(x => x[0] === r.sys.value);
-    return (r.not.checked ? 'NOT ' : '') + BLOCKS[b].label + ' ' + (sys ? sys[1] + ' ' : '') + (r.code.value.trim() || '?') + (r.name.value.trim() ? ' (' + r.name.value.trim() + ')' : '');
+    return (r.not.checked ? 'NOT ' : '') + BLOCKS[b].label + ' ' + (sys ? sys[1] + ' ' : '') + (r.code.value.trim() || '?') + (r.name.value.trim() ? ' (' + r.name.value.trim() + ')' : '') + timeText(r);
+  }
+  function timeText(r) {   // ' within 30 days of Condition ICD-10 E11.9'
+    if (!r.rel || !r.rel.value || r.relL.hidden) return '';
+    const a = rows.find(x => x.id === r.anchor.value), n = r.days.value !== '' ? r.days.value + ' days ' : '';
+    return ' ' + (r.rel.value === 'within_days' ? 'within ' + n + 'of' : n + r.rel.value) + ' ' + (a ? describe(a) : '?');
   }
   function layout(r) {   // show only the fields the chosen block uses
     const dem = r.block.value === 'demographic';
@@ -2949,6 +2954,9 @@ var uiBusy = (function () {
     r.age = mk('input'); r.age.type = 'number'; r.age.min = 0; r.age.max = 120; r.ageL = lab('Years', r.age);
     r.sex = mk('select'); opt(r.sex, '', 'any'); for (const x of ['female', 'male', 'other', 'unknown']) opt(r.sex, x, x); r.sexL = lab('Sex', r.sex);
     r.not = mk('input'); r.not.type = 'checkbox'; lab('must NOT', r.not);
+    r.rel = mk('select'); for (const x of [['', 'no time relation'], ['within_days', 'within N days of'], ['after', 'after'], ['before', 'before']]) opt(r.rel, x[0], x[1]); r.relL = lab('Time (V4)', r.rel);
+    r.days = mk('input'); r.days.type = 'number'; r.days.min = 0; r.days.max = 3650; r.daysL = lab('Days', r.days);
+    r.anchor = mk('select'); r.anchorL = lab('this condition', r.anchor);
     const rm = mk('button', 'Remove'); rm.type = 'button'; rm.addEventListener('click', () => { rows.splice(rows.indexOf(r), 1); r.el.remove(); refresh(); });
     r.el.appendChild(rm); r.block.addEventListener('change', () => layout(r));
     layout(r); rows.push(r); $('crRows').appendChild(r.el); refresh();
@@ -2963,12 +2971,24 @@ var uiBusy = (function () {
       } else {
         const c = { sys: r.sys.value, code: r.code.value.trim() }; if (r.name.value.trim()) c.display = r.name.value.trim();
         leaf = { id: r.id, block: r.block.value, codes: [c] };
+        if (r.rel.value && !r.relL.hidden) { leaf.time = { rel: r.rel.value, anchor: r.anchor.value }; if (r.days.value !== '') leaf.time.days = Number(r.days.value); }
       }
       return r.not.checked ? { id: 'not_' + r.id, op: 'not', children: [leaf] } : leaf;
     });
     return { version: 1, mode: mode(), root: { id: 'top', op: $('crJoin').value, children: kids } };
   }
+  const timed = r => r.block.value !== 'demographic' && r.block.value !== 'allergy';   // blocks with an event date
+  function refreshTimes() {   // time relation: V4 only, event blocks only; the anchor is another event condition that is not NOT-ed and has no relation of its own
+    for (const r of rows) {
+      const show = mode() === 'v4' && timed(r); if (!show) r.rel.value = '';
+      r.relL.hidden = !show; r.daysL.hidden = !show || !r.rel.value; r.anchorL.hidden = !show || !r.rel.value;
+      const keep = r.anchor.value; r.anchor.textContent = '';
+      for (const a of rows) if (a !== r && timed(a) && !a.not.checked && !a.rel.value) opt(r.anchor, a.id, describe(a));
+      if ([...r.anchor.options].some(o => o.value === keep)) r.anchor.value = keep;
+    }
+  }
   function refresh() {
+    refreshTimes();
     const ok = MODES.includes(mode());
     $('crMode').textContent = 'Method: ' + mode().toUpperCase() + (ok ? '' : ' (not supported here)');
     $('crRun').disabled = busy || !ok || !basket().length || !rows.length;
@@ -3001,6 +3021,7 @@ var uiBusy = (function () {
     if (!$('crAdd')) return;
     $('crAdd').addEventListener('click', addRow); $('crRun').addEventListener('click', run);
     document.addEventListener('basket-changed', refresh); document.addEventListener('mode-changed', refresh);
+    $('crRows').addEventListener('change', refreshTimes); $('crRows').addEventListener('input', e => { if (e.target !== null && e.target.tagName === 'INPUT') refreshTimes(); });
     refresh();
   });
 })();
