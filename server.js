@@ -190,6 +190,17 @@ CREATE TABLE IF NOT EXISTS case_checks (
   updated_at TIMESTAMP DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_case_checks_owner ON case_checks(owner_id, updated_at DESC);
+-- Row L18: a user's accept / reject of a suggested problem or drug link. Holds patient ids, so not readable by the read-only role.
+CREATE TABLE IF NOT EXISTS case_suggestions (
+  id SERIAL PRIMARY KEY,
+  owner_id INTEGER,
+  scope VARCHAR(40) NOT NULL,
+  patient_id VARCHAR(64) NOT NULL,
+  item VARCHAR(90) NOT NULL,
+  decision VARCHAR(8) NOT NULL CHECK (decision IN ('accepted','rejected')),
+  decided_at TIMESTAMP DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_case_suggestions_one ON case_suggestions((COALESCE(owner_id, 0)), scope, patient_id, item);
 -- User-saved or AI-drafted templates. A reviewed template must say who reviewed it and when (CD-8).
 CREATE TABLE IF NOT EXISTS case_templates (
   id SERIAL PRIMARY KEY,
@@ -308,7 +319,7 @@ function mapResource(resource, resourceId, jsonContent, batchId) {
 // Everything that runs generated or user-written SQL (case analytics, the LLM query tier) must use this pool, never the owner pool.
 // DATABASE_READONLY_URL names a SELECT-only role (see db-readonly.sql). With REQUIRE_READONLY=true the server refuses to start
 // without one (fails closed); without it the owner pool is used and a warning is logged.
-const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets', 'saved_outputs', 'case_checks', 'lab_ranges'];
+const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets', 'saved_outputs', 'case_checks', 'case_suggestions', 'lab_ranges'];
 const LOCK_READONLY_SQL = `
 DO $$
 DECLARE t text;
@@ -702,6 +713,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Evidence search (row L17): a case question to PICO and a PubMed query from fixed word lists; the server sends nothing out; audited as phi.view
   require('./case-evidence').register(app, { pool });
+
+  // Suggested problems and drug links (row L18): from the demo dictionary links; each user's accept / reject is kept and audited
+  require('./case-suggest').register(app, { pool });
 
   // Run everything that fits (row L15): every analytic ready for the whole basket, one Result for Output; audited as case.run_all (mode and number of cases only)
   require('./case-run-all').register(app);

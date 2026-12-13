@@ -726,6 +726,8 @@ const RULES = [
   ['POST',   /^\/api\/case-expected$/, 'phi.view', 'phi', { capture: 'drill' }],   // L12: demo expected-versus-done per diagnosis for a basket; audit keeps counts only (cases, no ids)
   ['POST',   /^\/api\/case-flags$/, 'phi.view', 'phi', { capture: 'drill' }],   // L16: readmission and risk flags for a basket; audit keeps counts only (cases, no ids)
   ['POST',   /^\/api\/case-evidence$/, 'phi.view', 'phi', { capture: 'drill' }],   // L17: PICO and literature query for one case; audit keeps counts only, never the question
+  ['POST',   /^\/api\/case-suggestions$/, 'phi.view', 'phi', { capture: 'drill' }],   // L18: suggested problems and drug links; counts only
+  ['POST',   /^\/api\/case-suggestions\/decide$/, 'case.suggestion', 'case', { capture: 'suggestion' }],   // L18: one user's accept / reject; item and decision, no patient id
   ['GET',    /^\/api\/case-checks$/, 'check.list', 'access', { throttle: 30000 }],   // L9b: saved criteria checks hold criteria only, no patient data; the model is never recorded
   ['GET',    /^\/api\/case-checks\/([^/]+)$/, 'check.view', 'access', { throttle: 30000 }],
   ['POST',   /^\/api\/case-checks$/, 'check.save', 'case'],
@@ -784,6 +786,7 @@ const CAPTURE = {
   research: b => ({ params: scalars(b.spec) }),
   drill: b => ({ mode: clean(b.mode, 10), cases: Array.isArray(b.cases) ? b.cases.length : undefined, refs: Array.isArray(b.refs) ? b.refs.length : undefined }),
   caserun: b => ({ analytic: clean(b.id, 60), mode: clean(b.mode, 10), params: scalars(b.args), cases: Array.isArray(b.cases) ? b.cases.length : undefined, enrich: Array.isArray(b.enrich) ? b.enrich.slice(0, 8).map(x => clean(x, 10)).join(',') : undefined }),
+  suggestion: b => ({ item: clean(b.item, 90), decision: clean(b.decision, 10) }),
   sql: b => ({ mode: clean(b.mode, 10), ...sqlInfo(b.sql, 'sql'), question: clean(b.question, 200) }),
   explorev: b => ({ decision: clean(b.decision, 10), cases: Array.isArray(b.cases) ? b.cases.length : undefined, ...sqlInfo(b.sql, 'sql') }),
   recommend: b => ({ mode: clean(b.mode, 10), concepts: Array.isArray(b.concepts) ? b.concepts.length : undefined, concepts_sha256: Array.isArray(b.concepts) ? sha16(JSON.stringify(b.concepts)) : undefined }),
