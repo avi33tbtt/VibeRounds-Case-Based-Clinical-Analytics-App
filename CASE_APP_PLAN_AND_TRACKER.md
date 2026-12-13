@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1a, L3b (Cohort repo), L4.
+Phases A to I and IR are done. Next rows: J1a, L3b (Cohort repo), L5.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L4 | case-L4-2026-12-13.zip | `case-vs-cohort.js` POST /api/case-vs-cohort: latest lab per patient, quartiles, percentile, groups under 5 hidden. Audited phi.view. Test written, not run |
 | 2026-12-13 | L3a | Cohort commit | `case-handoff-link.js` link builder, selftest and test written, not run. I5 and IR9 closed by you |
 | 2026-12-13 | L3 | none | Split into L3a to L3c; nothing built. Docs only |
-| 2026-12-13 | L2 | case-L2-2026-12-13.zip | Explorer: paste patient ids into the basket, checked by the handoff route. Test written, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -78,7 +78,6 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | L3 | L2 | SPLIT into L3a to L3c (Cohort repo, delivered as Cohort zips). Open in Case app from patient lists, at most 20 ids. | SPLIT | 2026-12-13 |  | Found: Cohort explorer list is a sample with no batch name; Pattern Builder shows no patient list yet. |
 | L3b | L3a | Cohort repo: explorer Patients view, "Open in Case app" for ticked rows (at most 20); show the button only when `CASE_APP_URL` is set. | TODO |  |  | Check first which batch name the explorer knows. |
 | L3c | L3b | Cohort repo: Pattern Builder result, list matching patient ids (at most 20 shown) with the same button. | TODO |  |  | Check first whether the pattern result returns ids. |
-| L4 |  | Case versus cohort, server: aggregates for latest lab values in the same batch, minimum group 5; percentile per case; test. | TODO |  |  |  |
 | L5 | L4 | Case versus cohort, UI: "compared with similar patients" column in the snapshot, labelled unadjusted. | TODO |  |  |  |
 | L6 |  | Criteria check, core: copy cohort `pattern-blocks.js` / `pattern-query.js` (vendor-pin); run a block tree for basket cases only; met / not met per block; test. | TODO |  |  |  |
 | L7 | L6 | Criteria check, route: audited, permission-checked, scoped views only; test. | TODO |  |  |  |

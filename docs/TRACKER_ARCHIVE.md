@@ -741,3 +741,5 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 | I5 | I4b | Deploy notes (Render, env vars, read-only role, first admin). **(YOU)** run the deployment. | DONE | 2026-12-13 |  | You marked it done (deployment is yours; not seen by Claude). Notes in `docs/DEPLOY.md`. |
 | IR9 | IR1 | **(YOU confirm names)** Demo dictionary names for DM2 / HTN codes that show blank (drugs, problems, labs). Claude lists each code with a proposed name and source; only confirmed ones are added. | DONE | 2026-12-13 | §7, §8 | You accepted the blank names: 310488, 1545653, 1551291, 866427 stay blank. 9 looked-up names are in `demo-names.js`. |
 | L3a | L2 | Cohort repo: `case-handoff-link.js` pure module (`CASE_APP_URL` env, batch name, up to 20 ids to `<base>/#handoff=batch:<n>&ids=a,b`; ids encoded, refuses over 20 or empty); `--selftest`; test. | DONE | 2026-12-13 |  | Format must match Case `ui-handoff` (L1). |
+
+| L4 | | Case versus cohort, server: aggregates for latest lab values in the same batch, minimum group 5; percentile per case; test. | DONE | 2026-12-13 | | case-L4-2026-12-13.zip; case-vs-cohort.js, route POST /api/case-vs-cohort |

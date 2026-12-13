@@ -676,6 +676,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Drill-down (rows IR6a1, IR6a2): source records behind a table row or chart point, basket only, read-only pool; audited as phi.view (counts only)
   require('./case-drill').register(app, { pool });
 
+  // Case versus cohort (row L4): latest lab values of each case against its batch, groups under 5 hidden; audited as phi.view (counts only)
+  require('./case-vs-cohort').register(app, { pool });
+
   // Reference ranges (row C2): list, save, delete, demo-defaults switch and the units seen for a code; audited by the range.* rules in security.js
   require('./range-routes').register(app, { pool });
 
