@@ -1190,6 +1190,12 @@ var uiBusy = (function () {
     <button id="ctxSave" type="button" disabled>Save context</button>
     <button id="ctxClear" class="btn-danger" type="button" disabled>Clear saved context</button>
   </div>
+  <div class="exrow">
+    <label><input type="checkbox" id="ctxThresholds"> Demo thresholds (not clinician reviewed)</label>
+    <label>Blood pressure goal <select id="ctxBpGoal"><option value="">Default (130/80)</option><option value="130/80">130/80</option><option value="140/90">140/90</option></select></label>
+    <label>HbA1c target % (this case set) <input id="ctxHba1c" type="number" min="4" max="15" step="0.1"></label>
+  </div>
+  <p id="ctxThrBanner" class="note" role="status" hidden>Demo thresholds are ON: template results judge values against demo goals that need clinician review. Not for clinical use.</p>
   <p id="ctxMsg" class="muted" role="status">Load or save a case set to keep its context. The form still applies to this session.</p>
   </details>
   <h3 class="bkh">Readiness</h3>
@@ -1569,9 +1575,13 @@ var uiBusy = (function () {
     if (asOf && !realDate(asOf)) return { error: 'As of must be a real date like 2026-01-31.' };
     if (reason) c.reason = reason; if (index) c.indexEvent = index; if (concepts.length) c.focusConcepts = concepts; if (asOf) c.asOf = asOf;
     if (!b.none || !a.none) c.window = { ...(b.none ? {} : { daysBefore: b.n }), ...(a.none ? {} : { daysAfter: a.n }) };
+    // Row IR10c: demo thresholds switch (off unless ticked), blood pressure goal and HbA1c target.
+    const on = !!($('ctxThresholds') || {}).checked, bp = ($('ctxBpGoal') || {}).value || '', t = (($('ctxHba1c') || {}).value || '').trim();
+    if (t && !(Number(t) >= 4 && Number(t) <= 15)) return { error: 'The HbA1c target must be a number from 4 to 15.' };
+    if (on) c.demoThresholds = true; if (bp) c.bpGoal = bp; if (t) c.hba1cTarget = Number(t);
     return { context: c };
   }
-  const sync = () => { const r = readForm(); S.context = r.context || null; return r; };
+  const sync = () => { const r = readForm(); S.context = r.context || null; const b = $('ctxThrBanner'); if (b) b.hidden = !($('ctxThresholds') || {}).checked; return r; };
   const showMode = () => { $('ctxMode').textContent = 'Mode: ' + (MODES[S.mode] || S.mode); };
   function setMode(m) { if (!MODES[m] || S.mode === m) return; S.mode = m; $('modeSelect').value = m; document.dispatchEvent(new CustomEvent('mode-changed', { detail: m })); }
   function fill(c) {
@@ -1579,6 +1589,7 @@ var uiBusy = (function () {
     const fold = $('wsContext'); if (fold && Object.keys(c).some(k => k !== 'mode' && c[k] !== undefined && c[k] !== null && String(c[k]) !== '')) fold.open = true;   // a saved context is never hidden
     $('ctxReason').value = c.reason || ''; $('ctxIndex').value = c.indexEvent || ''; $('ctxConcepts').value = (c.focusConcepts || []).join(', ');
     $('ctxBefore').value = w.daysBefore === undefined ? '' : String(w.daysBefore); $('ctxAfter').value = w.daysAfter === undefined ? '' : String(w.daysAfter); $('ctxAsOf').value = c.asOf || '';
+    if ($('ctxThresholds')) { $('ctxThresholds').checked = c.demoThresholds === true; $('ctxBpGoal').value = c.bpGoal || ''; $('ctxHba1c').value = typeof c.hba1cTarget === 'number' ? String(c.hba1cTarget) : ''; }
     if (c.mode) setMode(c.mode);
     showMode(); sync();
   }
@@ -1591,6 +1602,7 @@ var uiBusy = (function () {
   }
   document.addEventListener('DOMContentLoaded', () => {
     for (const id of FIELDS) $(id).addEventListener('input', sync);
+    for (const id of ['ctxThresholds', 'ctxBpGoal', 'ctxHba1c']) if ($(id)) for (const e of ['input', 'change']) $(id).addEventListener(e, sync);
     $('ctxSave').addEventListener('click', () => store(false)); $('ctxClear').addEventListener('click', () => store(true));
     document.addEventListener('case-set-changed', enable);
     document.addEventListener('case-set-loaded', e => fill(e.detail && e.detail.context));

@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const CTX = ['ctxReason', 'ctxConcepts', 'ctxIndex', 'ctxBefore', 'ctxAfter', 'ctxAsOf', 'ctxMode', 'ctxSave', 'ctxClear', 'ctxMsg'];
+const CTX = ['ctxReason', 'ctxConcepts', 'ctxIndex', 'ctxBefore', 'ctxAfter', 'ctxAsOf', 'ctxThresholds', 'ctxBpGoal', 'ctxHba1c', 'ctxThrBanner', 'ctxMode', 'ctxSave', 'ctxClear', 'ctxMsg'];
 const IDS = [...CTX, 'modeSelect', 'basketChip', 'bkLoaded', 'bkEmpty', 'bkList', 'bkName', 'bkSave', 'bkUpdate', 'bkClear', 'bkMsg', 'bkSetsMsg', 'bkBody'];
 
 function makeDom() {
@@ -121,4 +121,24 @@ test('changing the mode in the header updates the chip and the context; deleting
   await act.children.find(n => n.textContent === 'Delete').fire('click');
   await d.els.bkBody.children[0].children[4].children.find(n => n.textContent === 'Confirm delete').fire('click');
   assert.strictEqual(d.els.ctxSave.disabled, true); assert.strictEqual(d.els.ctxClear.disabled, true);
+});
+
+// Row IR10c: demo thresholds switch, blood pressure goal and HbA1c target.
+test('threshold settings: off by default, sent when set, banner follows the switch', async () => {
+  const { d, ctx, type, loadSet, puts } = await boot();
+  assert.strictEqual(d.els.ctxThrBanner.hidden, true); assert.deepStrictEqual(ctx(), { mode: 'v2' });
+  await loadSet();
+  d.els.ctxThresholds.checked = true; await d.els.ctxThresholds.fire('change');
+  await type('ctxBpGoal', '140/90'); await type('ctxHba1c', '6.5');
+  assert.strictEqual(d.els.ctxThrBanner.hidden, false);
+  await d.els.ctxSave.fire('click');
+  assert.deepStrictEqual(puts()[0].body.context, { mode: 'v2', demoThresholds: true, bpGoal: '140/90', hba1cTarget: 6.5 });
+  await type('ctxHba1c', '30'); assert.strictEqual(ctx(), null);
+});
+
+test('threshold settings: a saved context fills them, an empty one switches them off', async () => {
+  const a = await boot({ context: { demoThresholds: true, hba1cTarget: 7.5, mode: 'v2' } }); await a.loadSet();
+  assert.strictEqual(a.d.els.ctxThresholds.checked, true); assert.strictEqual(a.d.els.ctxHba1c.value, '7.5'); assert.strictEqual(a.d.els.ctxThrBanner.hidden, false);
+  await a.d.els.ctxClear.fire('click');
+  assert.strictEqual(a.d.els.ctxThresholds.checked, false); assert.strictEqual(a.d.els.ctxHba1c.value, ''); assert.strictEqual(a.d.els.ctxThrBanner.hidden, true);
 });
