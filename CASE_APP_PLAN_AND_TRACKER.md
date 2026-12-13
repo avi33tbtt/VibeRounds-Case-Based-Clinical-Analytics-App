@@ -9,14 +9,14 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1b, L14.
+Phases A to I and IR are done. Next rows: J1b, L15.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L14 | none (pushed direct) | Case pathway (V4) now also returns one swimlane `timeline` section per case (journey-N), built from the placed events only; the Output drawer already draws it. Test written, not run |
 | 2026-12-13 | L13 | none (pushed direct) | Care gaps result: checklist "Expected versus done (demo links)" under the screenings section, from /api/case-expected; demo note, "no record found" wording. Test written, not run |
-| 2026-12-13 | L12 | none (pushed direct) | `case-expected.js`: POST /api/case-expected, per known diagnosis the demo dictionary's drugs, labs, screening and whether an exact-code record exists; demo flag and note; phi.view audit; pin recorded. Test written, not run |
 | 2026-12-13 | L9b | none (pushed direct) | `case-checks.js`: /api/case-checks list, save, open, rename, delete; table `case_checks` (server.js), closed to the read-only role; check.* audit rules (pin recorded). `validateModel` split out of case-criteria.js. Test written, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
@@ -76,7 +76,6 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 |----|-------|------------------|--------|------|-----|-------|
 | L3 | L2 | SPLIT into L3a to L3c (Cohort repo, delivered as Cohort zips). Open in Case app from patient lists, at most 20 ids. | SPLIT | 2026-12-13 |  | Found: Cohort explorer list is a sample with no batch name; Pattern Builder shows no patient list yet. |
 | L6 |  | SPLIT into L6a to L6c. Criteria check, core: run a cohort block tree for basket cases only; met / not met per block. | SPLIT | 2026-12-13 |  | Found: the cohort compiler `compile()` reads views this app does not build: `j` (json_content) on dx, ob, rx, pr, al, im, en; `cls` on en; an as-of `ref` CTE (`ref(d date)`), which clashes with this app's `ref` (organization); `lf` lab flags; `cv`, `cl`. `knowledge.snomedQuery._test` already exists here. |
-| L14 |  | Patient journey chart from the Case pathway events (diagnosis, drug, admission, outcome). | TODO |  |  |  |
 | L15 |  | "Run everything that fits": one button runs all ready analytics for the basket into Output. | TODO |  |  |  |
 | L16 |  | Readmission and risk flags that list their factors (no score); test. | TODO |  |  |  |
 | L17 |  | Evidence search: case question to PICO and a literature query, no patient identifiers sent; test. | TODO |  |  |  |

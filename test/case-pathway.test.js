@@ -45,7 +45,7 @@ test('places the four lanes in date order with day gaps', async () => {
     enr: [en('p1', 'IMP', '2020-05-01', '2020-05-04'), en('p1', 'AMB', '2020-05-10'), en('p1', 'IMP', '2020-09-01', '2020-09-02')]
   });
   const r = await run(s);
-  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'events']);
+  assert.deepStrictEqual(r.sections.map(x => x.id), ['overview', 'events', 'journey-1']);   // L14: one journey timeline per case with placed events
   assert.deepStrictEqual(r.sections[1].rows.filter(x => x[0] === 'p1'), [
     ['p1', 1, '2019-12-30', 'Problem', 'First coded problem', null, 0],
     ['p1', 2, '2020-01-01', 'Drug', 'First coded drug prescribed', 2, 2],
@@ -100,4 +100,19 @@ test('D03g: first problem and first drug events carry a reference to the first d
   const at = label => ev.rows.findIndex(x => x[4] === label);
   assert.deepStrictEqual(drill[at('First coded problem')], [{ resource: 'Condition', id: 'c1' }]);
   assert.deepStrictEqual(drill[at('First coded drug prescribed')] || [], [], 'a record with another date is not linked');
+});
+
+test('L14: one swimlane journey per case, drawn from the placed events only (same dates and labels), paired with the events table', async () => {
+  const r = await run(stub({ dxr: [dx('p1', '44054006', '2020-03-01')], rxr: [dx('p1', '860975', '2020-03-11')], obr: [ob('p1', '2020-04-01')], enr: [en('p1', 'IMP', '2020-05-01', '2020-05-04')] }));
+  const j = r.sections.filter(x => x.kind === 'timeline'), ev = r.sections.find(x => x.id === 'events');
+  assert.strictEqual(j.length, 1); assert.strictEqual(j[0].pairedWith, 'events'); assert.ok(/p1/.test(j[0].title));
+  assert.deepStrictEqual(j[0].lanes.map(l => l.name), ['Problem', 'Drug', 'Labs', 'Admission']);
+  const fromChart = j[0].lanes.flatMap(l => l.events.map(e => [e.date, l.name, e.label]));
+  const fromTable = ev.rows.map(x => [x[2], x[3], x[4]]);
+  assert.deepStrictEqual(fromChart.sort(), fromTable.sort());
+});
+
+test('L14: a case with no placed event gets no journey chart', async () => {
+  const r = await run(stub({}));
+  assert.strictEqual(r.sections.filter(x => x.kind === 'timeline').length, 0);
 });

@@ -1718,6 +1718,19 @@ const SQL_FIRST = {
 // (first and last dated record) and admissions (class code exactly IMP, each start date). Dates only: no cause, no sequence of care is claimed. V2 has no dates and V1
 // has no order to read, so only V4 is offered (D6a2).
 const LANES = ['Problem', 'Drug', 'Labs', 'Admission'];
+// Row L14: the patient journey chart. One swimlane timeline per case, drawn from the events already placed above (same dates, same lanes, same labels):
+// nothing new is read, nothing is inferred. Cases with no placed event get no chart. At most JOURNEY_MAX charts.
+const JOURNEY_MAX = 20;
+function journeySections(ids, events, asOf) {
+  const out = [];
+  for (const id of ids) {
+    const mine = events.filter(e => e[0] === id); if (!mine.length) continue;
+    const lanes = LANES.map(name => ({ name, events: mine.filter(e => e[3] === name).map(e => ({ date: e[2], label: e[4] })) })).filter(l => l.events.length);
+    if (!lanes.length || out.length >= JOURNEY_MAX) continue;
+    out.push(Object.assign({ id: `journey-${out.length + 1}`, title: `Patient journey: ${id}`, kind: 'timeline', pairedWith: 'events', lanes }, asOf ? { asOf } : {}));
+  }
+  return out;
+}
 async function pathwayV4(params, ctx) {
   const ids = ctx.cases, asOf = ctx.asOf || null, notes = [], cmpCase = caseOrder(ids); await patients(ctx, notes);
   const st = new Map(ids.map(id => [id, { dx: null, rx: null, lo: null, hi: null, adm: new Set(), loIds: [], hiIds: [], admIds: new Map(), dxId: null, rxId: null, after: 0, undated: 0 }]));
@@ -1770,7 +1783,7 @@ async function pathwayV4(params, ctx) {
   return { sections: [
     { id: 'overview', title: 'Case pathway', kind: 'table', cols: ['Case', 'Events placed', 'First coded problem', 'First coded drug prescribed', 'First lab or vital record', 'Last lab or vital record', 'Admissions (distinct start dates)', 'First event', 'Last event', 'Days from first to last event', 'Records after as-of (left out)', 'Undated records (not placed)'], rows: overview },
     { id: 'events', title: 'Pathway events in date order', kind: 'table', cols: ['Case', 'Order', 'Date', 'Lane', 'Event', 'Days since previous event', 'Days since first event'], rows: events }
-  ], notes };
+  ].concat(journeySections(ids, events, asOf)), notes };
 }
 
 // ---- Analytic 12: What changed since (D6b: V4 only) ----
