@@ -756,3 +756,4 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 
 | L6b | | `case-criteria-views.js`: WITH clause for the cohort compiler over the basket only; test with a stub pool. | DONE | 2026-12-13 | | pushed direct; lf uses the source flag or source range only (reviewer and demo ranges are JS, not SQL) |
 | L6c | L6b | `case-criteria.js`: validate, compile exact codes, run, met / not met per case and block. | DONE | 2026-12-13 | | pushed direct; V3, V5 and descendants / ancestors refused; K.sysCase installed by the module (pinned knowledge.js untouched); compiled params shifted by 2 |
+| L7 | L6c | Criteria check, route: audited, permission-checked, scoped views only; test. | DONE | 2026-12-13 | | pushed direct; case-criteria-routes.js; security.js audit rule (pin recorded with --accept-local) |

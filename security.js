@@ -722,6 +722,7 @@ const RULES = [
   ['DELETE', /^\/api\/saved-outputs\/([^/]+)$/, 'output.delete', 'case'],
   ['GET',    /^\/api\/saved-outputs\/([^/]+)$/, 'phi.output_view', 'phi', { query: true }],
   ['POST',   /^\/api\/case-vs-cohort$/, 'phi.view', 'phi', { capture: 'drill' }],   // L4: where a case's labs sit in its batch; audit keeps counts only (cases, no ids)
+  ['POST',   /^\/api\/case-criteria$/, 'phi.view', 'phi', { capture: 'drill' }],   // L7: criteria check over a basket; audit keeps counts only (cases), never the criteria or ids
   ['POST',   /^\/api\/case-drill$/, 'phi.view', 'phi', { capture: 'drill' }],   // IR6a2: source records of a basket; the audit keeps counts only, never ref ids or case keys
   ['POST',   /^\/api\/case-analytics\/run$/, 'case.run', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/case-analytics\/compare$/, 'case.compare', 'analytics', { capture: 'caserun' }],

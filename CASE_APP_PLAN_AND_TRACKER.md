@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1b, L7, L10.
+Phases A to I and IR are done. Next rows: J1b, L8, L10.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L7 | none (pushed direct) | `case-criteria-routes.js`: POST /api/case-criteria (basket, model, asOf), read-only pool, audit phi.view counts only (security.js rule, pin local hash recorded), registered in server.js. Test written, not run |
 | 2026-12-13 | L6c | none (pushed direct) | `case-criteria.js`: validate, compile (V1, V2, V4; exact codes), run on a read-only pool, met / not met per case and block. sysCase installed at run time (knowledge.js is pinned). Test written, not run |
 | 2026-12-13 | L6b | none (pushed direct) | `case-criteria-views.js`: WITH clause for the compiler over the basket (p dx ob rx pr en al im, ref as-of $2, empty cv cl, lf from source flag or range). Test written, not run |
-| 2026-12-13 | L6a | case-L6a-2026-12-13.zip | `pattern-blocks.js`, `pattern-query.js` copied from cohort 4eab382 into `pin.extra` (own commit; the five files keep theirs); `--add-extra` in the sync script. Test written, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -76,7 +76,6 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 |----|-------|------------------|--------|------|-----|-------|
 | L3 | L2 | SPLIT into L3a to L3c (Cohort repo, delivered as Cohort zips). Open in Case app from patient lists, at most 20 ids. | SPLIT | 2026-12-13 |  | Found: Cohort explorer list is a sample with no batch name; Pattern Builder shows no patient list yet. |
 | L6 |  | SPLIT into L6a to L6c. Criteria check, core: run a cohort block tree for basket cases only; met / not met per block. | SPLIT | 2026-12-13 |  | Found: the cohort compiler `compile()` reads views this app does not build: `j` (json_content) on dx, ob, rx, pr, al, im, en; `cls` on en; an as-of `ref` CTE (`ref(d date)`), which clashes with this app's `ref` (organization); `lf` lab flags; `cv`, `cl`. `knowledge.snomedQuery._test` already exists here. |
-| L7 | L6c | Criteria check, route: audited, permission-checked, scoped views only; test. | TODO |  |  |  |
 | L8 | L7 | Criteria check, UI: simple condition list (no drag canvas), AND / OR / NOT, result per case with the failing criterion shown. | TODO |  |  |  |
 | L9 | L8 | Criteria check: "within N days" time relation and saved checks (V4 only). | TODO |  |  |  |
 | L10 |  | Similar patients, server: match on problems, drugs, age and sex; aggregate outcomes, minimum group 5; test. | TODO |  |  |  |

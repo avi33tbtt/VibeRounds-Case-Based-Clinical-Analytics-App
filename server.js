@@ -679,6 +679,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Case versus cohort (row L4): latest lab values of each case against its batch, groups under 5 hidden; audited as phi.view (counts only)
   require('./case-vs-cohort').register(app, { pool });
 
+  // Criteria check (row L7): a cohort block tree run over one basket, met / not met per case and block; read-only pool; audited as phi.view (counts only)
+  require('./case-criteria-routes').register(app, { pool });
+
   // Reference ranges (row C2): list, save, delete, demo-defaults switch and the units seen for a code; audited by the range.* rules in security.js
   require('./range-routes').register(app, { pool });
 
