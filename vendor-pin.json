@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "11515dc83f3cb9db12f0ecc6d88123004a6b7822f78d1fb5ba9dacdb29883dcf",
-      "localEdit": "Row L1 (2026-12-13): audit rule phi.case_handoff. to be sorted later (owner's reason, 2026-12-10; edit: S3.10b market:admin permission and market.* audit rules). Earlier: S0.04b2g (owner approved): audit rules for /api/lab-ranges (range.save, range.delete, range.settings, range.import) and the earlier A6 and F1 edits"
+      "local": "557d1a3dfce227bf6cc3d4f5448c2e68e6fb26ceb6086c1021a41fd5cc7ff542",
+      "localEdit": "Row L4 (2026-12-13): audit rule phi.view for /api/case-vs-cohort (counts only). Row L1 (2026-12-13): audit rule phi.case_handoff. to be sorted later (owner's reason, 2026-12-10; edit: S3.10b market:admin permission and market.* audit rules). Earlier: S0.04b2g (owner approved): audit rules for /api/lab-ranges (range.save, range.delete, range.settings, range.import) and the earlier A6 and F1 edits"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",

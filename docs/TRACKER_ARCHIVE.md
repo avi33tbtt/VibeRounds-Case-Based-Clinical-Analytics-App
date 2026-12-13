@@ -743,3 +743,5 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 | L3a | L2 | Cohort repo: `case-handoff-link.js` pure module (`CASE_APP_URL` env, batch name, up to 20 ids to `<base>/#handoff=batch:<n>&ids=a,b`; ids encoded, refuses over 20 or empty); `--selftest`; test. | DONE | 2026-12-13 |  | Format must match Case `ui-handoff` (L1). |
 
 | L4 | | Case versus cohort, server: aggregates for latest lab values in the same batch, minimum group 5; percentile per case; test. | DONE | 2026-12-13 | | case-L4-2026-12-13.zip; case-vs-cohort.js, route POST /api/case-vs-cohort |
+
+| J1a | | Vendor CCIS pure modules into `ccis-copy/` with pin and checksum test; Node 22 in `engines` and CI. | DONE | 2026-12-13 | `docs/J0-CCIS-MAPPING.md` | case-J1a-2026-12-13.zip; ccis-copy-sync.js, ccis-copy/ (CCIS 285a70f) |

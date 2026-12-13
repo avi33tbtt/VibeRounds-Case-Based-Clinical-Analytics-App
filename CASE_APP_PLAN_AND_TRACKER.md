@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1a, L3b (Cohort repo), L5.
+Phases A to I and IR are done. Next rows: J1b, L3b (Cohort repo), L5.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | J1a | case-J1a-2026-12-13.zip | CCIS 285a70f engine copied to `ccis-copy/` (ES modules, pin and checksums), `ccis-copy-sync.js`, Node 22 in engines and CI; vendor pin for security.js refreshed (L4 edit). Test written, not run |
 | 2026-12-13 | L4 | case-L4-2026-12-13.zip | `case-vs-cohort.js` POST /api/case-vs-cohort: latest lab per patient, quartiles, percentile, groups under 5 hidden. Audited phi.view. Test written, not run |
 | 2026-12-13 | L3a | Cohort commit | `case-handoff-link.js` link builder, selftest and test written, not run. I5 and IR9 closed by you |
-| 2026-12-13 | L3 | none | Split into L3a to L3c; nothing built. Docs only |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -63,8 +63,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| J1a |  | Vendor CCIS pure modules into `ccis-copy/` with pin and checksum test; Node 22 in `engines` and CI. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
-| J1b | J1a | Read `analytics-package` and referenced artefacts from a synced Marketplace copy; checksum check; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
+| J1b | | Read `analytics-package` and referenced artefacts from a synced Marketplace copy; checksum check; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
 | J1c | J1b | `library-adapter.js`: case data to context envelope (exact code match only, unmapped counted); test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
 | J1d | J1c | Run through CCIS, wrap as `Result`; route, permission, audit; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
 | J2 | J1d | Marketplace tab live: list packages, inputs, checksums, enable/disable. (Split when unlocked.) | LOCKED |  | §7.3 |  |

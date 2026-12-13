@@ -1,0 +1,138 @@
+{
+  "format": "ccis-copy-provenance/1",
+  "note": "Byte-identical copies, never edited here. A change is made in CCIS and copied again (node ccis-copy-sync.js <clone>). Draft and synthetic content; demo codes only.",
+  "source": "https://github.com/avi33tbtt/Vibe-Rounds---CCIS",
+  "commit": "285a70f",
+  "files": [
+    {
+      "upstream": "ccis-compile.js",
+      "local": "ccis-copy/ccis-compile.js",
+      "sha256": "c7268cb671ad6354bd59dd8f5a5c53f3e699ca27391cc697bb8b329358cb478a"
+    },
+    {
+      "upstream": "ccis-import.js",
+      "local": "ccis-copy/ccis-import.js",
+      "sha256": "117e9a2853f31785be593fddd4c988a4f9397cbda23008bbe0b9c7af0d9c17ab"
+    },
+    {
+      "upstream": "ccis-compat.js",
+      "local": "ccis-copy/ccis-compat.js",
+      "sha256": "b1b3d465cebdae4f5536965c2e5046fb5f0a0ee7eca75dca5cd46273e2dc43e4"
+    },
+    {
+      "upstream": "ccis-exec.js",
+      "local": "ccis-copy/ccis-exec.js",
+      "sha256": "fe084f708a0e73f5ea6b9534a5991001a69541b8e6287d24d99b134151a5b0a9"
+    },
+    {
+      "upstream": "ccis-bind.js",
+      "local": "ccis-copy/ccis-bind.js",
+      "sha256": "16c6c360e376db71ce21bf579b8377755694a69cac0e615bc70f455c6c9cebaa"
+    },
+    {
+      "upstream": "ccis-walk.js",
+      "local": "ccis-copy/ccis-walk.js",
+      "sha256": "ed9f4391b36e3080b1e22f4b97f684f882136f31359f4b0b74c9b43abb23608b"
+    },
+    {
+      "upstream": "ccis-cycles.js",
+      "local": "ccis-copy/ccis-cycles.js",
+      "sha256": "40a527e27dcd7d6ea29fd8a9ebc22b1c448168c851025a074cec0b1c30e828b7"
+    },
+    {
+      "upstream": "ccis-run.js",
+      "local": "ccis-copy/ccis-run.js",
+      "sha256": "7af0868472948871b81f777b716e56d967ffedd7fd2f3ea9d5bb8eae2e5944ab"
+    },
+    {
+      "upstream": "ccis/validators/ccis-validators.js",
+      "local": "ccis-copy/ccis/validators/ccis-validators.js",
+      "sha256": "e496623bfa3a9ea3fe93e20fc97b4aad6d3be5797a7c4bcfd6277b0b2a111984"
+    },
+    {
+      "upstream": "ccis-concept-owners.js",
+      "local": "ccis-copy/ccis-concept-owners.js",
+      "sha256": "96713b3b047d646c42a18a5b9e109445f254bed0b139508a76a00afbc54dd678"
+    },
+    {
+      "upstream": "ccis-validator.js",
+      "local": "ccis-copy/ccis-validator.js",
+      "sha256": "dcbe07120fa1285405eaa1d5d18d2b3d409d27f1cb67c70fac2ddbba9d8525f5"
+    },
+    {
+      "upstream": "ccis-validator-concept-package.js",
+      "local": "ccis-copy/ccis-validator-concept-package.js",
+      "sha256": "73a8c4ea79ff0d5e848ac9126a38d665efc90c6bd7da5f0ac109d700ac291123"
+    },
+    {
+      "upstream": "ccis-validator-concept.js",
+      "local": "ccis-copy/ccis-validator-concept.js",
+      "sha256": "fa18bc3302b7384e2b164fbe1d4c211e01e72d662739090dd3edeb2788a6332e"
+    },
+    {
+      "upstream": "ccis-validator-contexts.js",
+      "local": "ccis-copy/ccis-validator-contexts.js",
+      "sha256": "5042c1fa40832394168cb93655a1e107d987aceb2b9350ae246e44d4a9d4af8f"
+    },
+    {
+      "upstream": "ccis-validator-entryform.js",
+      "local": "ccis-copy/ccis-validator-entryform.js",
+      "sha256": "d7ce6f943d1d428c37a4ae7a26ab2582b7246f59b613664ffb2d065ff22495f0"
+    },
+    {
+      "upstream": "ccis-validator-governance.js",
+      "local": "ccis-copy/ccis-validator-governance.js",
+      "sha256": "69bb99ea7f4b9789a3036b9daaf023b8994c22e6ddb52e42b80b47ee00d5297e"
+    },
+    {
+      "upstream": "ccis-validator-graph.js",
+      "local": "ccis-copy/ccis-validator-graph.js",
+      "sha256": "1cfc904dd721e001b0622de79b69c2737452cc1b2bf6a8a6bf101d3337f8b48d"
+    },
+    {
+      "upstream": "ccis-validator-group.js",
+      "local": "ccis-copy/ccis-validator-group.js",
+      "sha256": "f2ee85aea8c36c8203615270da327b591d0c06a193a21619588bb0a6df097f7c"
+    },
+    {
+      "upstream": "ccis-validator-owner.js",
+      "local": "ccis-copy/ccis-validator-owner.js",
+      "sha256": "7b1aeb08ebb21af5147ae00b2c3445bfe2d6f5f421cee59fd6ee22309d400912"
+    },
+    {
+      "upstream": "ccis-validator-rulepack-cases.js",
+      "local": "ccis-copy/ccis-validator-rulepack-cases.js",
+      "sha256": "0350c96b508e4baaa019b692fe3bb30bcbd77d0ec37458b8cdffd81d1df522f7"
+    },
+    {
+      "upstream": "ccis-validator-rulepack-checks.js",
+      "local": "ccis-copy/ccis-validator-rulepack-checks.js",
+      "sha256": "7a27a4395c742e0d479c035ba9559988c1f5ad9816e6b3d7071d850bb5a9c38b"
+    },
+    {
+      "upstream": "ccis-validator-rulepack-governance.js",
+      "local": "ccis-copy/ccis-validator-rulepack-governance.js",
+      "sha256": "d367a0ae9626477580f8a19a42b4fe513086d5b49277989777597ce8cbf655d6"
+    },
+    {
+      "upstream": "ccis-validator-rulepack-shape.js",
+      "local": "ccis-copy/ccis-validator-rulepack-shape.js",
+      "sha256": "0362f9b1da58dedd8f7015cc5a10df1171cce165136f75636e2df9322fccb63b"
+    },
+    {
+      "upstream": "ccis-validator-rulepack.js",
+      "local": "ccis-copy/ccis-validator-rulepack.js",
+      "sha256": "1ac641585065237baf800c527e6851d509cd4e54a0685897e9a43c4d89cf3351"
+    },
+    {
+      "upstream": "ccis-validator-semantic.js",
+      "local": "ccis-copy/ccis-validator-semantic.js",
+      "sha256": "f44babcc4a070e10a33a4876d28aa1c0a0ee9aac46985e644d1a6ba2302d92bf"
+    },
+    {
+      "upstream": "ccis-validator-terminology.js",
+      "local": "ccis-copy/ccis-validator-terminology.js",
+      "sha256": "d4517d9e7cae05c44ecd1620ef7cb06e366020bb3499bc48352e40b7a782ddbf"
+    }
+  ]
+}

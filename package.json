@@ -9,7 +9,7 @@
     "smoke": "node smoke.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "keywords": ["fhir", "clinical-analytics", "case-based"],
   "author": "avi33tbtt",
