@@ -27,5 +27,17 @@
       "local": "9d16ef46bd7906b4c8ea6fb555d054e2b2df59ca4853b3031308bf0b700c9377",
       "localEdit": "B2c: revoke llm_consent and case_sets from the read-only role; D05: import_sources is granted SELECT to the read-only role; F1: revoke saved_outputs from the read-only role"
     }
+  },
+  "extra": {
+    "pattern-blocks.js": {
+      "commit": "4eab382834a2b45d39a91776b56dad395abb0936",
+      "upstream": "37d44a19344e7b9bd7a202ae0f7c850631e0801e670006baf22c9b0910468f28",
+      "local": "37d44a19344e7b9bd7a202ae0f7c850631e0801e670006baf22c9b0910468f28"
+    },
+    "pattern-query.js": {
+      "commit": "4eab382834a2b45d39a91776b56dad395abb0936",
+      "upstream": "83d4790a6cbb65a2d27fe251509b5737c364cc6bd8d6ebac3e6478e3d8835dff",
+      "local": "83d4790a6cbb65a2d27fe251509b5737c364cc6bd8d6ebac3e6478e3d8835dff"
+    }
   }
 }
