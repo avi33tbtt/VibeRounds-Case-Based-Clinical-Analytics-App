@@ -1697,6 +1697,34 @@ var uiBusy = (function () {
     const und = Object.values(d.undated || {}).reduce((a, b) => a + b, 0);
     return `${dates[0]} to ${dates[dates.length - 1]}` + (d.truncated && d.truncated.timeline ? ' (timeline truncated)' : '') + (und ? `; ${und} undated record(s)` : '');
   }
+  // Row L18b: suggested problems and drug links (row L18) with Accept / Reject / Undo. A decision is this user's own note and changes no data.
+  // Page text is set with textContent.
+  async function suggestions(key, t) {
+    const box = el('div'); box.className = 'snitem'; box.style.gridColumn = '1 / -1'; box.appendChild(el('strong', 'Suggested problems and drug links (demo)'));
+    const note = el('span', 'Loading...'); note.setAttribute('aria-live', 'polite'); box.appendChild(note); $('snBody').appendChild(box);
+    try {
+      const r = await api('/api/case-suggestions', { method: 'POST', body: { cases: [key] } }); if (t !== sn.token) return;
+      const list = ((r.cases || [])[0] || {}).suggestions || [];
+      note.textContent = (list.length ? '' : 'Nothing to suggest from the records read. ') + r.note;
+      for (const s of list) {
+        const row = el('div'), drugs = s.drugs.map(d => d.display).join(', ');
+        const what = s.kind === 'problem' ? `Possible problem not recorded: ${s.condition} (recorded drug: ${drugs})` : `Drug link: ${drugs} for ${s.condition}`;
+        const state = el('em'), buttons = [];
+        const show = d => { state.textContent = d ? ` ${d} ` : ' not decided '; for (const b of buttons) b.disabled = b.value === (d || 'none'); };
+        row.appendChild(el('span', what)); row.appendChild(state);
+        for (const [value, label] of [['accepted', 'Accept'], ['rejected', 'Reject'], ['none', 'Undo']]) {
+          const b = el('button', label); b.type = 'button'; b.value = value; b.setAttribute('aria-label', `${label}: ${what}`);
+          b.addEventListener('click', async () => {
+            for (const x of buttons) x.disabled = true;
+            try { const a = await api('/api/case-suggestions/decide', { method: 'POST', body: { cases: [key], item: s.item, decision: value } }); s.decision = a.decision; show(s.decision); }
+            catch (e) { show(s.decision); state.textContent = ' not saved: ' + e.message + ' '; }
+          });
+          buttons.push(b); row.appendChild(b);
+        }
+        show(s.decision); box.appendChild(row);
+      }
+    } catch (e) { if (t !== sn.token) return; note.textContent = 'Suggestions are not available: ' + e.message; }
+  }
   // Row L17b: evidence search (POST /api/case-evidence, row L17). Nothing is asked until the button is pressed. The server answers with PICO, a query
   // and a PubMed link; the link opens only when the user clicks it. Page text is set with textContent.
   function evidence(key, t) {
@@ -1731,6 +1759,7 @@ var uiBusy = (function () {
     add('Allergies', bullets(d.allergies.map(a => [a.substance || 'unnamed', a.reaction, a.severity].filter(Boolean).join(', ')), '', 'None recorded.'));
     add('Date range', el('span', range(d)));
     evidence(sn.key, sn.token);
+    suggestions(sn.key, sn.token);
   }
   async function load(key) {
     const t = ++sn.token; sn.key = key; say('Loading...');
