@@ -37,8 +37,8 @@ const shift = (sql, n) => String(sql).replace(/\$(\d+)::/g, (_, d) => '$' + (Num
 
 const LABEL = Object.fromEntries(PB.BLOCKS.map(b => [b.id, b.label]));
 
-function prepare(input) {
-  const { scope, suffixes, patientIds, model, asOf } = input || {};
+// Row L9b: the checks of prepare() without a basket, so a saved check can be validated the same way. -> { ok, errors } | { ok, model }
+function validateModel(model) {
   const v = PQ.validate(model);
   if (!v.ok) return { ok: false, errors: v.errors };
   const errors = [];
@@ -47,7 +47,13 @@ function prepare(input) {
     if (n.block && n.match && n.match !== 'exact') errors.push({ id: n.id, message: 'The criteria check matches exact codes only; "' + n.match + '" is not available yet.' });
     (n.children || []).forEach(walk);
   })(v.model.root);
-  if (errors.length) return { ok: false, errors };
+  return errors.length ? { ok: false, errors } : { ok: true, model: v.model };
+}
+
+function prepare(input) {
+  const { scope, suffixes, patientIds, model, asOf } = input || {};
+  const v = validateModel(model);
+  if (!v.ok) return { ok: false, errors: v.errors };
   let views;
   try { views = CV.buildCriteriaViews(scope, suffixes, patientIds, { asOf }); } catch (e) { return { ok: false, errors: [{ id: null, message: e.message }] }; }
   ensureSysCase();
@@ -74,7 +80,7 @@ async function check(db, input) {
   return { ok: true, asOf: p.asOf, mode: p.mode, explain: p.explain, blocks, cases };
 }
 
-module.exports = { prepare, check, shift, sysCase, ensureSysCase, ALLOWED_MODES };
+module.exports = { prepare, check, validateModel, shift, sysCase, ensureSysCase, ALLOWED_MODES };
 
 module.exports.selftest = () => {
   const assert = require('assert');

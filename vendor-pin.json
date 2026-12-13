@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "cc1983712bd165c1bee48df8a7ac2908e6414ddff1c923fa6c905c79f2d003fe",
-      "localEdit": "Row L7 (2026-12-13): audit rule phi.view for /api/case-criteria (counts only)"
+      "local": "6809ed4146127f71af72513413af1816ee1a3df60d884296f11aaebe4200c317",
+      "localEdit": "Row L9b (2026-12-13): audit rules check.list, check.view, check.save, check.update, check.delete for /api/case-checks (model never recorded)"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",

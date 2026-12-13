@@ -178,6 +178,18 @@ CREATE TABLE IF NOT EXISTS saved_outputs (
   updated_at TIMESTAMP DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_saved_outputs_owner ON saved_outputs(owner_id, updated_at DESC);
+-- Row L9b: saved criteria checks (a validated block tree per row: criteria only, no patient ids or results), per user. Not readable by the read-only role.
+CREATE TABLE IF NOT EXISTS case_checks (
+  id SERIAL PRIMARY KEY,
+  owner_id INTEGER,
+  name VARCHAR(255) NOT NULL,
+  mode VARCHAR(2) NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  body JSONB NOT NULL,
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_case_checks_owner ON case_checks(owner_id, updated_at DESC);
 -- User-saved or AI-drafted templates. A reviewed template must say who reviewed it and when (CD-8).
 CREATE TABLE IF NOT EXISTS case_templates (
   id SERIAL PRIMARY KEY,
@@ -296,7 +308,7 @@ function mapResource(resource, resourceId, jsonContent, batchId) {
 // Everything that runs generated or user-written SQL (case analytics, the LLM query tier) must use this pool, never the owner pool.
 // DATABASE_READONLY_URL names a SELECT-only role (see db-readonly.sql). With REQUIRE_READONLY=true the server refuses to start
 // without one (fails closed); without it the owner pool is used and a warning is logged.
-const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets', 'saved_outputs', 'lab_ranges'];
+const SENSITIVE_TABLES = ['users', 'sessions', 'audit_log', 'app_settings', 'llm_consent', 'case_sets', 'saved_outputs', 'case_checks', 'lab_ranges'];
 const LOCK_READONLY_SQL = `
 DO $$
 DECLARE t text;
@@ -681,6 +693,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Criteria check (row L7): a cohort block tree run over one basket, met / not met per case and block; read-only pool; audited as phi.view (counts only)
   require('./case-criteria-routes').register(app, { pool });
+
+  // Saved checks (row L9b): criteria models per user, owner-private, main pool; audited by the check.* rules in security.js (the model is never recorded)
+  require('./case-checks').register(app, { pool });
 
   // Reference ranges (row C2): list, save, delete, demo-defaults switch and the units seen for a code; audited by the range.* rules in security.js
   require('./range-routes').register(app, { pool });

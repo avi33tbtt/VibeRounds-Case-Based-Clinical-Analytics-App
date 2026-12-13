@@ -58,6 +58,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `case-criteria-views.js` (90 lines): Criteria check views (tracker row L6b): the WITH clause the cohort compiler (`pattern-query.js`) reads, over one basket only (p dx ob rx pr en al im, ref as the as-of date, empty cv and cl, lf). Pure; includes json_content as j, so criteria check only.
 - `case-criteria.js` (89 lines): Criteria check core (tracker row L6c): validate, compile and run a cohort block tree over one basket; met / not met per case and block. V1, V2, V4 with exact codes. Takes a read-only pool.
 - `case-criteria-routes.js` (45 lines): Criteria check route (tracker row L7): POST /api/case-criteria; basket and model in, met / not met per case and block out; read-only pool; audited as phi.view (counts only).
+- `case-checks.js` (103 lines): Saved criteria checks (tracker row L9b): /api/case-checks list, save, open, rename, delete; owner-scoped; table case_checks; criteria only, no patient data.
 - `case-summary.js` (66 lines): Report summary (tracker row IR7; docs/REPORT-V2.md). Pure. Builds the "at a glance" tables of the diabetes, hypertension and combined reports from
 - `cases.js` (223 lines): Saved case sets API (tracker row C4a): a case set is a saved basket (1 to 20 patients of ONE batch or group) plus an optional context.
 - `demo-names.js` (32 lines): Demo names for codes that showed blank in DM2 / HTN reports (tracker row IR9; list and sources in docs/IR9-NAMES.md). Local file, not vendored.
