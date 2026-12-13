@@ -700,6 +700,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Readmission and risk flags (row L16): per case, flags that list their recorded factors, no score; audited as phi.view (counts only)
   require('./case-flags').register(app, { pool });
 
+  // Evidence search (row L17): a case question to PICO and a PubMed query from fixed word lists; the server sends nothing out; audited as phi.view
+  require('./case-evidence').register(app, { pool });
+
   // Run everything that fits (row L15): every analytic ready for the whole basket, one Result for Output; audited as case.run_all (mode and number of cases only)
   require('./case-run-all').register(app);
 

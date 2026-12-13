@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "4a78421eec043290fb5fad581347dde9663b6440148fec363c7cb43f7bc22d61",
-      "localEdit": "L16: audit rule for /api/case-flags"
+      "local": "1b76cd7ca9c373906cbfc25af27a1238374b6c52e659d52fc6f99d053bdb3549",
+      "localEdit": "L17: audit rule for /api/case-evidence"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",

@@ -9,14 +9,14 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1b, L17.
+Phases A to I and IR are done. Next rows: J1b, L17b.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L17 | none (pushed direct) | `case-evidence.js`: POST /api/case-evidence gives PICO and a PubMed query from fixed word lists; nothing sent out. UI is L17b. Test written, not run |
 | 2026-12-13 | L16b | none (pushed direct) | Case snapshot lists readmission and risk flags with their factors and the demo note (index.html workspace). Test written, not run |
-| 2026-12-13 | L16 | none (pushed direct) | `case-flags.js`: POST /api/case-flags lists readmission and demo risk flags with factors, no score; audited. Server only (UI is L16b). Test written, not run |
 | 2026-12-13 | OUT-clean | none (pushed direct) | Output: all sections start collapsed (Expand / Collapse, Expand all); column switches Case id (off), Code (on), Code system (off), cells hidden only. Tests updated, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
@@ -76,5 +76,5 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 |----|-------|------------------|--------|------|-----|-------|
 | L3 | L2 | SPLIT into L3a to L3c (Cohort repo, delivered as Cohort zips). Open in Case app from patient lists, at most 20 ids. | SPLIT | 2026-12-13 |  | Found: Cohort explorer list is a sample with no batch name; Pattern Builder shows no patient list yet. |
 | L6 |  | SPLIT into L6a to L6c. Criteria check, core: run a cohort block tree for basket cases only; met / not met per block. | SPLIT | 2026-12-13 |  | Found: the cohort compiler `compile()` reads views this app does not build: `j` (json_content) on dx, ob, rx, pr, al, im, en; `cls` on en; an as-of `ref` CTE (`ref(d date)`), which clashes with this app's `ref` (organization); `lf` lab flags; `cv`, `cl`. `knowledge.snomedQuery._test` already exists here. |
-| L17 |  | Evidence search: case question to PICO and a literature query, no patient identifiers sent; test. | TODO |  |  |  |
+| L17b | L17 | Evidence search, UI: question box in the case snapshot, show PICO, query and link (`POST /api/case-evidence`); vm test. | TODO |  |  |  |
 | L18 |  | Accept / reject suggested problems and drug links, per user, audited; test. | TODO |  |  |  |
