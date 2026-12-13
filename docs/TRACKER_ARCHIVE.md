@@ -747,3 +747,5 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 | J1a | | Vendor CCIS pure modules into `ccis-copy/` with pin and checksum test; Node 22 in `engines` and CI. | DONE | 2026-12-13 | `docs/J0-CCIS-MAPPING.md` | case-J1a-2026-12-13.zip; ccis-copy-sync.js, ccis-copy/ (CCIS 285a70f) |
 
 | L3b | L3a | Cohort repo: explorer Patients view, "Open in Case app" for ticked rows (at most 20); button only when CASE_APP_URL is set. | DONE | 2026-12-13 | | Cohort commit 5feba8d; the explorer knows its population key (scope.population) |
+
+| L3c | L3b | Cohort repo: Pattern Builder result, list matching patient ids (at most 20 shown) with the same button. | DONE | 2026-12-13 | | Cohort commit 4eab382; the run result returns ids (25 a page), button sends the first 20 |
