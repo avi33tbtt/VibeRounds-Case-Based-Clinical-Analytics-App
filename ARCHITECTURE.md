@@ -56,6 +56,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `case-rules.js` (21 lines): Reads the shared DM2/HTN rule pack (market-copy/shared/dm2-htn.rules.json) so the case engine's thresholds come from the same file as the Cohort app's.
 - `case-scope.js` (230 lines): Case scope (tracker row C1a): the one place that decides what a "case" and a "case basket" are. Pure functions, no database.
 - `case-criteria-views.js` (90 lines): Criteria check views (tracker row L6b): the WITH clause the cohort compiler (`pattern-query.js`) reads, over one basket only (p dx ob rx pr en al im, ref as the as-of date, empty cv and cl, lf). Pure; includes json_content as j, so criteria check only.
+- `case-criteria.js` (89 lines): Criteria check core (tracker row L6c): validate, compile and run a cohort block tree over one basket; met / not met per case and block. V1, V2, V4 with exact codes. Takes a read-only pool.
 - `case-summary.js` (66 lines): Report summary (tracker row IR7; docs/REPORT-V2.md). Pure. Builds the "at a glance" tables of the diabetes, hypertension and combined reports from
 - `cases.js` (223 lines): Saved case sets API (tracker row C4a): a case set is a saved basket (1 to 20 patients of ONE batch or group) plus an optional context.
 - `demo-names.js` (32 lines): Demo names for codes that showed blank in DM2 / HTN reports (tracker row IR9; list and sources in docs/IR9-NAMES.md). Local file, not vendored.
