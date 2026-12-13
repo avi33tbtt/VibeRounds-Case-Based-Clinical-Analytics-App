@@ -9,14 +9,14 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1b.
+Phases A to I and IR are done. Next rows: J1c.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | J1b | none (pushed direct) | `library-reader.js`: analytics packages and referenced artefacts from the synced Marketplace, checksums checked. Test written, not run |
 | 2026-12-13 | L18b | none (pushed direct) | Case snapshot lists suggested problems and drug links with Accept / Reject / Undo (index.html workspace) |
-| 2026-12-13 | L18 | none (pushed direct) | `case-suggest.js`: suggested problems and drug links; accept / reject per user, audited. UI is L18b. Added missing POLICY routes. Test not run |
 | 2026-12-13 | OUT-clean | none (pushed direct) | Output: all sections start collapsed (Expand / Collapse, Expand all); column switches Case id (off), Code (on), Code system (off), cells hidden only. Tests updated, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
@@ -63,7 +63,6 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| J1b | | Read `analytics-package` and referenced artefacts from a synced Marketplace copy; checksum check; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
 | J1c | J1b | `library-adapter.js`: case data to context envelope (exact code match only, unmapped counted); test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
 | J1d | J1c | Run through CCIS, wrap as `Result`; route, permission, audit; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
 | J2 | J1d | Marketplace tab live: list packages, inputs, checksums, enable/disable. (Split when unlocked.) | LOCKED |  | §7.3 |  |
