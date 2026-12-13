@@ -1708,7 +1708,7 @@ var uiBusy = (function () {
   }
   async function load(key) {
     const t = ++sn.token; sn.key = key; say('Loading...');
-    try { const d = await api(urlOf(key)); if (t !== sn.token) return; render(d); say(''); compareLabs(d, key, t); }
+    try { const d = await api(urlOf(key)); if (t !== sn.token) return; render(d); say(''); compareLabs(d, key, t); similar(key, t); }
     catch (e) { if (t !== sn.token) return; clear($('snBody')); say(e.message, true); }
   }
   // Row L5: where this case's latest labs sit among the same batch (POST /api/case-vs-cohort, row L4). UNADJUSTED: not matched on age, sex or
@@ -1738,6 +1738,29 @@ var uiBusy = (function () {
       note.textContent = `Compared with every patient in ${r.scope}, newest result per patient, same unit only. Not matched on age, sex or diagnosis. Batch groups under ${r.minGroup} patients are hidden.` + (labs.length > LABCAP ? ` Showing ${LABCAP} of ${labs.length}.` : '');
       box.appendChild(wrap);
     } catch (e) { if (t !== sn.token) return; note.textContent = 'Comparison with the batch is not available: ' + e.message; }
+  }
+  // Row L11: similar patients (POST /api/case-similar, row L10). Who matched (the rules, as counts, never another patient) and why (the case's own
+  // codes that the matches share), then what happened to them (admission and emergency visit shares). UNADJUSTED. Groups under 5 are hidden by the
+  // server. Runs after the snapshot is shown; a failure only leaves a short note. Page text is set with textContent.
+  async function similar(key, t) {
+    const box = el('div'); box.className = 'snitem'; box.style.gridColumn = '1 / -1'; box.appendChild(el('strong', 'Similar patients in the same batch (unadjusted)'));
+    const note = el('span', 'Loading...'); box.appendChild(note); $('snBody').appendChild(box);
+    try {
+      const r = await api('/api/case-similar', { method: 'POST', body: { cases: [key] } }); if (t !== sn.token) return;
+      const c = (r.cases || [])[0], ru = r.rules || {};
+      if (!c) { note.textContent = 'No answer for this case.'; return; }
+      const rule = `Matched on the same sex, age within ${ru.ageYears} years (on ${r.asOf}), at least ${ru.minProblems} shared diagnosis code(s)` + (ru.minDrugs ? ` and at least ${ru.minDrugs} shared medication code(s)` : '') + '.';
+      const warn = 'Unadjusted: no weighting, no risk adjustment, not a prediction. Other patients are never listed, only counts. Groups under ' + r.minGroup + ' are hidden.';
+      note.textContent = c.hidden ? `${rule} ${c.note || ''} ${warn}` : `${c.matched} similar patients (${c.withEncounters} with an encounter record). ${rule} ${warn}`;
+      if (c.hidden) return;
+      const list = (title, items, none) => { const d2 = el('div'); d2.appendChild(el('em', title)); const u = el('ul'); for (const x of items.length ? items : [null]) u.appendChild(el('li', x ? `${x.code}: shared by ${x.n} similar patients` : none)); d2.appendChild(u); box.appendChild(d2); };
+      list('Why they matched: shared problem codes of this case', c.sharedProblems || [], 'No single code is shared by at least ' + r.minGroup + ' of them.');
+      if (ru.minDrugs || (c.sharedDrugs || []).length) list('Shared medication codes of this case', c.sharedDrugs || [], 'None shared by at least ' + r.minGroup + ' of them.');
+      const o = el('div'); o.appendChild(el('em', 'What happened to them (encounter class codes as stored)'));
+      if (!c.outcomes.length) o.appendChild(el('div', c.note || 'No outcomes shown.'));
+      else { const u = el('ul'); for (const x of c.outcomes) u.appendChild(el('li', `${x.label}: ${x.n} of ${c.withEncounters} (${x.pct}%)`)); o.appendChild(u); }
+      box.appendChild(o);
+    } catch (e) { if (t !== sn.token) return; note.textContent = 'Similar patients are not available: ' + e.message; }
   }
   function sync() {   // after any basket change: keep the shown case if it is still in the basket, else show the first
     const sel = $('snPick'), keys = S.basket; clear(sel);
