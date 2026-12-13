@@ -3547,11 +3547,13 @@ var uiBusy = (function () {
   });
 })();
 </script>
+</section>
+<!-- END:output -->
 <script>
 (function () {
   // Row L13: Expected versus done, inside the Care gaps result (POST /api/case-expected, row L12). Shown under the "Screenings by demo rule" section of a
   // Care gaps result for the cases of that result that are still in the basket. DEMO links from the shared dictionary, not clinical guidance: a missing
-  // record is "no record found", never "not done". Counts and the case's own codes only. Page text is set with textContent; nothing is stored.
+  // record is shown as "no record found", which is not a finding about the care given. Counts and the case's own codes only. Page text is set with textContent; nothing is stored.
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
   const KIND = { drug: 'Drug', lab: 'Lab', screening: 'Screening' };
   let token = 0;
@@ -3580,8 +3582,6 @@ var uiBusy = (function () {
   document.addEventListener('output-drawn', draw);
 })();
 </script>
-</section>
-<!-- END:output -->
 <script>
 // INSIGHTS-UI (TASKS.md E2 to E4): AI insights on the Output tab. The prompt comes from insight-prompt.js; the person sees exactly what will be sent and presses Send;
 // the browser sends it to the person's own AI model (llm-browser.js). The app server is only asked whether case-data AI is switched on and the disclaimer accepted.

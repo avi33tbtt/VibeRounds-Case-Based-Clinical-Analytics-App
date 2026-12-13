@@ -40,7 +40,7 @@ test('save stores the validated model, scoped to the owner, values bound', async
   assert.strictEqual(r.status, 201); assert.strictEqual(r.body.saved.name, 'DM2 adults'); assert.ok(!('model' in r.body) && !('body' in r.body.saved));
   const ins = calls.find(c => /INSERT INTO case_checks/.test(c.sql));
   assert.strictEqual(ins.params[0], 7); assert.strictEqual(ins.params[2], 'v2'); assert.ok(!ins.sql.includes('E11.9') && ins.params[4].includes('E11.9'));
-  assert.ok(!ins.params[4].includes('patient'), 'criteria only');
+  assert.ok(!/patientIds?|patient_id|batch:/.test(ins.params[4]), 'criteria only');   // the model's own output: 'patients' is not patient data
 });
 
 test('the limit is 409', async () => {

@@ -9,7 +9,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 test('package.json: name, engines, test script and the four cohort-app dependencies only', () => {
   const p = JSON.parse(read('package.json'));
   assert.strictEqual(p.name, 'viberounds-case-analytics');
-  assert.ok(p.engines.node.includes('18'));
+  assert.ok(p.engines.node.includes('22'));
   assert.ok(p.scripts.test && p.scripts.smoke && p.scripts.start);
   assert.deepStrictEqual(Object.keys(p.dependencies).sort(), ['dotenv', 'express', 'pg', 'pg-copy-streams']);
 });

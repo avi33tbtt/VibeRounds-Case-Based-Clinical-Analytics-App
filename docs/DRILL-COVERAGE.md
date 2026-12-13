@@ -6,7 +6,7 @@ Made-up rows from a stub pool; no database. First part: V1, V2 and V4. Second pa
 
 ## V1, V2 and V4
 
-Sections: 77 covered, 3 partial, 67 gap, 13 not exercised, 0 not run.
+Sections: 80 covered, 3 partial, 67 gap, 13 not exercised, 0 not run.
 
 A summary table with one row per case holds counts, so it has no references; since task D04c it carries an `explain` (rule, what was searched) instead.
 
@@ -94,6 +94,7 @@ Still without `explain` (open): row-level explain, the other DM2 / HTN tables (t
 | care-gaps | V4 | screenings | covered | 2 / 2 |
 | case-pathway | V4 | overview | gap | 0 / 1 |
 | case-pathway | V4 | events | covered | 4 / 4 |
+| case-pathway | V4 | journey-1 | covered | 4 / 4 |
 | what-changed | V4 | overview | gap | 0 / 1 |
 | what-changed | V4 | problems | not exercised | 0 / 0 |
 | what-changed | V4 | drugs | not exercised | 0 / 0 |
@@ -175,6 +176,8 @@ Still without `explain` (open): row-level explain, the other DM2 / HTN tables (t
 | ckd-staging | V1 | detail | covered | 3 / 3 |
 | ckd-staging | V2 | overview | gap | 0 / 1 |
 | ckd-staging | V4 | overview | covered | 1 / 1 |
+| ckd-staging | V4 | detail | covered | 2 / 2 |
+| ckd-staging | V4 | detail-chart | covered | 2 / 2 |
 
 ## V3 and V5
 

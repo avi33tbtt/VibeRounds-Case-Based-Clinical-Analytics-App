@@ -29,7 +29,7 @@ function register(app, { pool } = {}) {
       if (!CS.scopeSuffixes(basket.scope, names).length) return res.status(404).json({ success: false, error: 'That batch or group does not exist.', code: 'SCOPE_NOT_FOUND' });
       const out = await check(db, { scope: basket.scope, suffixes: names, patientIds: basket.patientIds, model: body.model, asOf: body.asOf });
       if (!out.ok) return res.status(400).json({ success: false, error: (out.errors[0] && out.errors[0].message) || 'The criteria are not valid.', code: 'BAD_REQUEST', errors: out.errors });
-      res.json(Object.assign({ success: true, scope: basket.scope }, out, { ok: undefined }));
+      res.json(Object.assign({ success: true, scope: basket.scope }, out, { ok: undefined, explain: undefined }));
     } catch (e) { logErr('case criteria failed:', e); res.status(500).json({ success: false, error: 'The criteria check failed.', code: 'INTERNAL' }); }
   });
 }

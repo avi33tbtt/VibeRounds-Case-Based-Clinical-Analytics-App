@@ -1725,7 +1725,7 @@ function journeySections(ids, events, asOf) {
   const out = [];
   for (const id of ids) {
     const mine = events.filter(e => e[0] === id); if (!mine.length) continue;
-    const lanes = LANES.map(name => ({ name, events: mine.filter(e => e[3] === name).map(e => ({ date: e[2], label: e[4] })) })).filter(l => l.events.length);
+    const lanes = LANES.map(name => ({ name, events: mine.filter(e => e[3] === name).map(e => Object.assign({ date: e[2], label: e[4] }, (REFS.get(e) || []).length ? { ref: REFS.get(e) } : {})) })).filter(l => l.events.length);
     if (!lanes.length || out.length >= JOURNEY_MAX) continue;
     out.push(Object.assign({ id: `journey-${out.length + 1}`, title: `Patient journey: ${id}`, kind: 'timeline', pairedWith: 'events', lanes }, asOf ? { asOf } : {}));
   }

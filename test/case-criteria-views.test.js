@@ -80,5 +80,5 @@ test('the compiler can read the views: its model needs no column this module lac
   const src = require('node:fs').readFileSync(require.resolve('../pattern-query.js'), 'utf8');
   const cols = new Set((V.ALIASES.join(' ') + ' ' + Object.values(V.DEFS).map(d => d.cols.join(' ')).join(' ')).split(/[^a-z_]+/));
   for (const c of ['cls', 'j', 'pj', 'abn', 'service_start', 'period_start', 'paid_amount']) assert.ok(cols.has(c) || /AS (abn|service_start|period_start|paid_amount)/.test(require('node:fs').readFileSync(require.resolve('../case-criteria-views.js'), 'utf8')), c);
-  assert.ok(src.includes('x.cls') && src.includes('FROM lf'));
+  assert.ok(src.includes('x.cls') && src.includes("'lf x'"));
 });
