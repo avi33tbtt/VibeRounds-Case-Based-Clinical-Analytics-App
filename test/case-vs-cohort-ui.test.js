@@ -8,7 +8,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const section = html.slice(html.indexOf('async function compareLabs'), html.indexOf('function sync() {   // after any basket change'));
 
 test('the snapshot calls the L4 route for the shown case only, after it is drawn', () => {
-  assert.ok(html.includes('render(d); say(\'\'); compareLabs(d, key, t);'));
+  assert.ok(html.includes('render(d); say(\'\'); flags(key, t); compareLabs(d, key, t);'));
   assert.ok(section.includes("api('/api/case-vs-cohort', { method: 'POST', body: { cases: [key] } })"));
 });
 
