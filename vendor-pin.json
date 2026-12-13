@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "6809ed4146127f71af72513413af1816ee1a3df60d884296f11aaebe4200c317",
-      "localEdit": "Row L9b (2026-12-13): audit rules check.list, check.view, check.save, check.update, check.delete for /api/case-checks (model never recorded)"
+      "local": "a61e7402eee3053852fcc166409a65bdd8c2bafbfed27db0f167d3934b818bb5",
+      "localEdit": "L10: audit rule for /api/case-similar"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
