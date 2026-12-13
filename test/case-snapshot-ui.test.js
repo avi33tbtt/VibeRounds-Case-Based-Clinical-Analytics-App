@@ -11,7 +11,7 @@ const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[
 const IDS = ['snPick', 'snRefresh', 'snMsg', 'snBody', 'basketChip'];
 
 function makeDom() {
-  const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], hidden: false, attrs: {}, listeners: {}, setAttribute(k, x) { this.attrs[k] = x; },
+  const mk = () => ({ value: '', textContent: '', className: '', disabled: false, style: {}, children: [], hidden: false, attrs: {}, listeners: {}, setAttribute(k, x) { this.attrs[k] = x; },
     appendChild(c) { this.children.push(c); }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); }, get firstChild() { return this.children[0] || null; },
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
     async fire(t, ev) { for (const f of this.listeners[t] || []) await f({ preventDefault() {}, ...ev }); } });
@@ -27,7 +27,8 @@ const detail = (over = {}) => ({ success: true, scope: 'batch:demo_1', batch: 'd
 async function boot(responder, keys = []) {
   const d = makeDom(), calls = [];
   const sb = { document: d.doc, window: {}, history: { replaceState() {} }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } }, URLSearchParams, location: { hash: '', assign() {} },
-    fetch: async p => { calls.push(p); return responder(p, calls); } };
+    // the blocks added after C5a ask their own routes and have their own tests: answered empty here, not counted
+    fetch: async p => { if (!p.startsWith('/api/explorer/')) return reply(200, {}); calls.push(p); return responder(p, calls); } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')) + '\nthis.$ = $;', sb);
   d.doc.l = [];
@@ -37,7 +38,8 @@ async function boot(responder, keys = []) {
   await new Promise(r => setImmediate(r));   // the first load starts from an event and is not awaited by the page
   const setBasket = async list => { vm.runInContext(`setBasket(${JSON.stringify(list)})`, sb); await new Promise(r => setImmediate(r)); };
   // label -> list of texts (bullets or a single span; a note comes after the bullets)
-  const items = () => Object.fromEntries(d.els.snBody.children.map(b => { const n = b.children[1]; return [b.children[0].textContent, n.children.length ? n.children.flatMap(c => (c.children.length ? c.children.map(x => x.textContent) : [c.textContent])) : [n.textContent]]; }));
+  const HEAD = ['Case', 'Age and sex', 'Key problems', 'Active drugs', 'Allergies', 'Date range'];
+  const items = () => Object.fromEntries(d.els.snBody.children.filter(b => HEAD.includes(b.children[0].textContent)).map(b => { const n = b.children[1]; return [b.children[0].textContent, n.children.length ? n.children.flatMap(c => (c.children.length ? c.children.map(x => x.textContent) : [c.textContent])) : [n.textContent]]; }));
   return { d, calls, items, setBasket };
 }
 const one = (over, keys = ['batch:demo_1/p1']) => boot(() => reply(200, detail(over)), keys);
@@ -106,7 +108,7 @@ test('a server refusal is shown with the body cleared; Refresh asks again', asyn
   let fail = true;
   const { d, calls } = await boot(() => (fail ? reply(409, { error: 'That patient id exists in several batches of the group; pass batch=.' }) : reply(200, detail())), ['group:demo/p1']);
   assert.strictEqual(d.els.snMsg.textContent, 'That patient id exists in several batches of the group; pass batch=.'); assert.match(d.els.snMsg.className, /bad/); assert.strictEqual(d.els.snBody.children.length, 0);
-  fail = false; await d.els.snRefresh.fire('click'); assert.strictEqual(calls.length, 2); assert.strictEqual(d.els.snBody.children.length, 6); assert.doesNotMatch(d.els.snMsg.className, /bad/);
+  fail = false; await d.els.snRefresh.fire('click'); assert.strictEqual(calls.length, 2); assert.ok(d.els.snBody.children.length >= 6); assert.doesNotMatch(d.els.snMsg.className, /bad/);
   fail = true; await d.els.snRefresh.fire('click');   // an error after a good load must not leave the old snapshot on screen
   assert.strictEqual(d.els.snBody.children.length, 0); assert.match(d.els.snMsg.className, /bad/);
 });
