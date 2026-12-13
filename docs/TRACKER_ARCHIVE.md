@@ -753,3 +753,5 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 | L5 | L4 | Case versus cohort, UI: column in the snapshot, labelled unadjusted. | DONE | 2026-12-13 | | case-L5-2026-12-13.zip; shown as a table of the same batch, not "similar patients" (L10) |
 
 | L6a | | Copy cohort pattern-blocks.js and pattern-query.js through the sync script; pin test. | DONE | 2026-12-13 | | case-L6a-2026-12-13.zip; pin.extra in vendor-pin.json, cohort 4eab382 |
+
+| L6b | | `case-criteria-views.js`: WITH clause for the cohort compiler over the basket only; test with a stub pool. | DONE | 2026-12-13 | | pushed direct; lf uses the source flag or source range only (reviewer and demo ranges are JS, not SQL) |
