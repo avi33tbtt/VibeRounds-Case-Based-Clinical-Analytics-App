@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to H are done. No unlocked TODO row left: IR9 and I5 need you; J and L are locked; Phase L waits for "start phase L".
+Phases A to H are done. Next row: J1a. IR9 and I5 need you; L is locked; Phase L waits for "start phase L".
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | J0 | case-J0-2026-12-13.zip | CCIS mapping decided; J1 split into J1a to J1d. Docs only |
 | 2026-12-13 | IR10c | case-IR10c-2026-12-13.zip | Threshold switch, BP goal, HbA1c target fields in Case context |
 | 2026-12-13 | IR10b | case-IR10b-2026-12-13.zip | HbA1c target in case context; no UI until IR10c. Full suite: 1496 pass, 0 fail |
-| 2026-12-06 | C12 | viberounds-C12-CASE.zip | `DECISIONS.md` (CD-12 supersedes CD-8 for lab ranges, CD-13 sex and age bands), `README.md`, `CHANGES.txt`, this file, `test/lab-ranges-c12.test.js` | ne ... |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -65,9 +65,11 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| J0 | I5 | Read CCIS contract and Studio `PACKAGE-DESIGN.md`; decide the envelope mapping and `dataEgress` declaration. Docs only. | LOCKED |  | §7.3 |  |
-| J1 | J0 | `library-adapter.js`: case data to envelope, run package through CCIS, wrap as `Result`. (Split when unlocked.) | LOCKED |  | §7.3 |  |
-| J2 | J1 | Marketplace tab live: list packages, inputs, checksums, enable/disable. (Split when unlocked.) | LOCKED |  | §7.3 |  |
+| J1a |  | Vendor CCIS pure modules into `ccis-copy/` with pin and checksum test; Node 22 in `engines` and CI. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
+| J1b | J1a | Read `analytics-package` and referenced artefacts from a synced Marketplace copy; checksum check; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
+| J1c | J1b | `library-adapter.js`: case data to context envelope (exact code match only, unmapped counted); test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
+| J1d | J1c | Run through CCIS, wrap as `Result`; route, permission, audit; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
+| J2 | J1d | Marketplace tab live: list packages, inputs, checksums, enable/disable. (Split when unlocked.) | LOCKED |  | §7.3 |  |
 | J3 | J2 | Package compatibility check shown in the readiness strip. | LOCKED |  | §7.3 |  |
 | J4 | J2 | First published package run end-to-end on a demo case. | LOCKED |  | §7.3 |  |
 

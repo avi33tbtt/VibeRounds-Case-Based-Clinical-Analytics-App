@@ -733,3 +733,4 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 
 | IR10b | IR10a | Individual HbA1c target in the case context (`hba1cTarget`, a number you type; the analytics use it instead of the default `THRESHOLDS.target` only when the thresholds setting is on). Checked as a number, no clinical default added. Test. | DONE | 2026-12-13 | §7, §8 | `context.hba1cTarget` (4 to 15), passed only with thresholds on; used by treatment and bundle V4. |
 | IR10c | IR10a, IR10b | Case context form (workspace): visible demo thresholds switch (off), banner when on, blood pressure goal and HbA1c target fields; template run sends them. vm test. | DONE | 2026-12-13 | §7, §8 | Three fields and a banner in Case context. |
+| J0 | I5 | Read CCIS contract and Studio `PACKAGE-DESIGN.md`; decide the envelope mapping and `dataEgress` declaration. Docs only. | DONE | 2026-12-13 | §7.3 | `docs/J0-CCIS-MAPPING.md`; started before I5 on request. |
