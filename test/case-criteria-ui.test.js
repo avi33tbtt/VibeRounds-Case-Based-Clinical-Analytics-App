@@ -49,3 +49,12 @@ test('row L9a: a time relation in V4 only, event conditions only, anchor never N
   assert.ok(js.includes("r.block.value !== 'demographic' && r.block.value !== 'allergy'"));
   assert.ok(js.includes('function timeText(r)') && !/innerHTML/.test(js));
 });
+
+test('row L9c: save, load and delete use the L9b routes; rows are rebuilt from the model; text via textContent', () => {
+  for (const id of ['crSaved', 'crLoad', 'crDelete', 'crName', 'crSave']) assert.ok(fold.includes('id="' + id + '"'), id);
+  assert.ok(js.includes("api('/api/case-checks', { method: 'POST', body: { name, model: model() } })"));
+  assert.ok(js.includes("api('/api/case-checks/' + encodeURIComponent(id))") && js.includes("{ method: 'DELETE' }"));
+  assert.ok(js.includes('function fromModel(m)') && js.includes('byId[leaf.time.anchor]') && js.includes("kid.op === 'not'"));
+  assert.ok(js.includes("window.confirm('Delete this saved check?')"));
+  assert.ok(js.includes('It was saved for ') && !/innerHTML/.test(js) && !/localStorage|sessionStorage/.test(js));
+});

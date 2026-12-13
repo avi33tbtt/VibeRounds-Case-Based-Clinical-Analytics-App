@@ -1237,6 +1237,13 @@ var uiBusy = (function () {
     <button id="crRun" type="button" disabled>Check cases</button>
     <span id="crMode" class="chip" role="status"></span>
   </div>
+  <div class="exrow">
+    <label>Saved checks <select id="crSaved"><option value="">(none)</option></select></label>
+    <button id="crLoad" type="button" disabled>Load</button>
+    <button id="crDelete" type="button" class="btn-danger" disabled>Delete</button>
+    <label>Save as <input id="crName" maxlength="255" placeholder="name of this check"></label>
+    <button id="crSave" type="button" disabled>Save check</button>
+  </div>
   <div id="crRows" role="group" aria-label="Conditions"></div>
   <p id="crMsg" class="muted" role="status">Add a case to the basket, then add a condition.</p>
   <div class="extable" id="crOut" hidden><table id="crTable"><thead><tr><th scope="col">Case</th><th scope="col">Result</th><th scope="col">Condition not met</th></tr></thead><tbody id="crBody"></tbody></table></div>
@@ -2959,7 +2966,7 @@ var uiBusy = (function () {
     r.anchor = mk('select'); r.anchorL = lab('this condition', r.anchor);
     const rm = mk('button', 'Remove'); rm.type = 'button'; rm.addEventListener('click', () => { rows.splice(rows.indexOf(r), 1); r.el.remove(); refresh(); });
     r.el.appendChild(rm); r.block.addEventListener('change', () => layout(r));
-    layout(r); rows.push(r); $('crRows').appendChild(r.el); refresh();
+    layout(r); rows.push(r); $('crRows').appendChild(r.el); refresh(); return r;
   }
   function model() {
     const kids = rows.map(r => {
@@ -2992,6 +2999,7 @@ var uiBusy = (function () {
     const ok = MODES.includes(mode());
     $('crMode').textContent = 'Method: ' + mode().toUpperCase() + (ok ? '' : ' (not supported here)');
     $('crRun').disabled = busy || !ok || !basket().length || !rows.length;
+    if ($('crSave')) buttons();
     if (!ok) say('The criteria check works in V1, V2 and V4. Change the method in the header.');
     else if (!basket().length) say('Add a case to the basket, then add a condition.');
     else if (!rows.length) say('Add a condition to check the cases against.');
@@ -3010,6 +3018,48 @@ var uiBusy = (function () {
     const n = r.cases.filter(c => c.met).length;
     say(n + ' of ' + r.cases.length + ' cases meet the criteria (as of ' + r.asOf + '). A condition under "must NOT" counts as not met when the case has it.');
   }
+  // Row L9c: saved checks (/api/case-checks, row L9b). The server keeps only the validated model; the rows are rebuilt from it.
+  function buttons() { const has = !!$('crSaved').value; $('crLoad').disabled = !has; $('crDelete').disabled = !has; $('crSave').disabled = !rows.length || !$('crName').value.trim(); }
+  async function loadList(keep) {
+    try {
+      const r = await api('/api/case-checks'), sel = $('crSaved'); sel.textContent = ''; opt(sel, '', r.checks.length ? '(choose one)' : '(none saved)');
+      for (const c of r.checks) opt(sel, String(c.id), c.name + ' (' + c.mode.toUpperCase() + ')');
+      if (keep && [...sel.options].some(o => o.value === String(keep))) sel.value = String(keep);
+    } catch (e) { say('Saved checks are not available: ' + e.message); }
+    buttons();
+  }
+  function fromModel(m) {   // model -> rows; leaf ids are mapped to the new row ids so time anchors still point at the right row
+    const top = m && m.root; if (!top || !Array.isArray(top.children)) throw new Error('The saved check has no conditions.');
+    rows.splice(0).forEach(r => r.el.remove()); $('crJoin').value = top.op === 'or' ? 'or' : 'and';
+    const made = [], byId = {};
+    for (const kid of top.children) {
+      const neg = kid.op === 'not', leaf = neg ? (kid.children || [])[0] : kid;
+      if (!leaf || !BLOCKS[leaf.block]) throw new Error('The saved check holds a condition this page cannot show.');
+      const r = addRow(); r.block.value = leaf.block; layout(r); r.not.checked = neg; byId[leaf.id] = r; made.push([r, leaf]);
+      if (leaf.block === 'demographic') { if (leaf.age) { r.op.value = leaf.age.op; r.age.value = leaf.age.value; } r.sex.value = leaf.sex || ''; }
+      else { const c = (leaf.codes || [])[0] || {}; r.sys.value = c.sys || r.sys.value; r.code.value = c.code || ''; r.name.value = c.display || ''; if (leaf.time) { r.rel.value = leaf.time.rel; r.days.value = leaf.time.days === undefined ? '' : leaf.time.days; } }
+    }
+    refreshTimes();
+    for (const [r, leaf] of made) if (leaf.time && byId[leaf.time.anchor]) r.anchor.value = byId[leaf.time.anchor].id;
+    refresh();
+  }
+  async function saveCheck() {
+    const name = $('crName').value.trim(); if (!name || !rows.length) return;
+    try { const r = await api('/api/case-checks', { method: 'POST', body: { name, model: model() } }); say('Saved "' + r.saved.name + '".'); $('crName').value = ''; await loadList(r.saved.id); }
+    catch (e) { say('Not saved: ' + e.message); }
+  }
+  async function loadCheck() {
+    const id = $('crSaved').value; if (!id) return;
+    try {
+      const r = await api('/api/case-checks/' + encodeURIComponent(id)); fromModel(r.model); $('crOut').hidden = true;
+      say('Loaded "' + r.saved.name + '".' + (r.model.mode !== mode() ? ' It was saved for ' + r.model.mode.toUpperCase() + ' and the header method is ' + mode().toUpperCase() + ': change the method to match before you check.' : ''));
+    } catch (e) { say('Not loaded: ' + e.message); }
+  }
+  async function deleteCheck() {
+    const id = $('crSaved').value; if (!id || !window.confirm('Delete this saved check?')) return;
+    try { await api('/api/case-checks/' + encodeURIComponent(id), { method: 'DELETE' }); say('Deleted.'); await loadList(); }
+    catch (e) { say('Not deleted: ' + e.message); }
+  }
   async function run() {
     if (busy) return; busy = true; refresh(); say('Checking...');
     const body = { cases: basket().slice(), model: model() }; if ($('crAsOf').value) body.asOf = $('crAsOf').value;
@@ -3020,6 +3070,9 @@ var uiBusy = (function () {
   document.addEventListener('DOMContentLoaded', () => {
     if (!$('crAdd')) return;
     $('crAdd').addEventListener('click', addRow); $('crRun').addEventListener('click', run);
+    $('crSave').addEventListener('click', saveCheck); $('crLoad').addEventListener('click', loadCheck); $('crDelete').addEventListener('click', deleteCheck);
+    $('crSaved').addEventListener('change', buttons); $('crName').addEventListener('input', buttons);
+    $('wsCriteria').addEventListener('toggle', () => { if ($('wsCriteria').open) loadList(); });
     document.addEventListener('basket-changed', refresh); document.addEventListener('mode-changed', refresh);
     $('crRows').addEventListener('change', refreshTimes); $('crRows').addEventListener('input', e => { if (e.target !== null && e.target.tagName === 'INPUT') refreshTimes(); });
     refresh();

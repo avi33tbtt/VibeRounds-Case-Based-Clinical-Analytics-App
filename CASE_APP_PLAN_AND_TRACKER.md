@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1b, L9c, L10.
+Phases A to I and IR are done. Next rows: J1b, L10.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L9c | none (pushed direct) | Saved checks in the criteria fold: list, save, load (rows rebuilt from the model), delete, over /api/case-checks. L9 finished. Test written, not run |
 | 2026-12-13 | L9b | none (pushed direct) | `case-checks.js`: /api/case-checks list, save, open, rename, delete; table `case_checks` (server.js), closed to the read-only role; check.* audit rules (pin recorded). `validateModel` split out of case-criteria.js. Test written, not run |
 | 2026-12-13 | L9a | none (pushed direct) | Time relation in the criteria UI (V4 only): within N days of / after / before another condition; model `time` field; row L9 split, saved checks are L9b and L9c. Test written, not run |
-| 2026-12-13 | L8 | none (pushed direct) | Criteria check UI: fold `wsCriteria` and script `ui-criteria` in the workspace section of index.html; condition list, AND / OR, must NOT, result per case with the failing condition. Test written, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -76,8 +76,6 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 |----|-------|------------------|--------|------|-----|-------|
 | L3 | L2 | SPLIT into L3a to L3c (Cohort repo, delivered as Cohort zips). Open in Case app from patient lists, at most 20 ids. | SPLIT | 2026-12-13 |  | Found: Cohort explorer list is a sample with no batch name; Pattern Builder shows no patient list yet. |
 | L6 |  | SPLIT into L6a to L6c. Criteria check, core: run a cohort block tree for basket cases only; met / not met per block. | SPLIT | 2026-12-13 |  | Found: the cohort compiler `compile()` reads views this app does not build: `j` (json_content) on dx, ob, rx, pr, al, im, en; `cls` on en; an as-of `ref` CTE (`ref(d date)`), which clashes with this app's `ref` (organization); `lf` lab flags; `cv`, `cl`. `knowledge.snomedQuery._test` already exists here. |
-| L9 | L8 | SPLIT into L9a to L9c. Criteria check: "within N days" time relation and saved checks (V4 only). | SPLIT | 2026-12-13 |  | Saved checks need a new table, routes, audit rules and a UI: too big for one chunk. |
-| L9c | L9b | Saved checks, UI: save, load and delete a check in the criteria fold (routes /api/case-checks); loading refills the condition list. | TODO |  |  | The server stores only the validated model, so rebuild the rows from it: leaf ids are the row ids, a `not` wrapper sets "must NOT", `time` fills the time fields, the top `op` sets AND / OR. |
 | L10 |  | Similar patients, server: match on problems, drugs, age and sex; aggregate outcomes, minimum group 5; test. | TODO |  |  |  |
 | L11 | L10 | Similar patients, UI: who matched and why, outcomes, unadjusted warning. | TODO |  |  |  |
 | L12 |  | Expected versus done, core: per diagnosis drugs, labs and screening from `terminology.js` links, marked demo data; test. | TODO |  |  |  |
