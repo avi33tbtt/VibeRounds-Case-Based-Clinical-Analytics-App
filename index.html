@@ -1697,6 +1697,30 @@ var uiBusy = (function () {
     const und = Object.values(d.undated || {}).reduce((a, b) => a + b, 0);
     return `${dates[0]} to ${dates[dates.length - 1]}` + (d.truncated && d.truncated.timeline ? ' (timeline truncated)' : '') + (und ? `; ${und} undated record(s)` : '');
   }
+  // Row L17b: evidence search (POST /api/case-evidence, row L17). Nothing is asked until the button is pressed. The server answers with PICO, a query
+  // and a PubMed link; the link opens only when the user clicks it. Page text is set with textContent.
+  function evidence(key, t) {
+    const box = el('div'); box.className = 'snitem'; box.style.gridColumn = '1 / -1'; box.appendChild(el('strong', 'Evidence search (PICO, demo word lists)'));
+    const q = el('input'); q.type = 'text'; q.maxLength = 500; q.setAttribute('aria-label', 'Case question'); q.setAttribute('placeholder', 'Question, e.g. metformin and mortality (no names or ids needed)');
+    const go = el('button', 'Build query'); go.type = 'button';
+    const out = el('div'); out.setAttribute('aria-live', 'polite');
+    const run = async () => {
+      clear(out); out.appendChild(el('span', 'Loading...')); go.disabled = true;
+      try {
+        const r = await api('/api/case-evidence', { method: 'POST', body: { cases: [key], question: q.value } }); if (t !== sn.token) return;
+        const p = r.pico, u = el('ul'); clear(out);
+        for (const [name, v] of [['Population', p.population.join(', ')], ['Intervention', p.intervention], ['Comparison', p.comparison], ['Outcome', p.outcome.join(', ')]]) u.appendChild(el('li', `${name}: ${v || 'none found'}`));
+        out.appendChild(u);
+        out.appendChild(el('div', r.query ? `Query: ${r.query}` : 'No listed condition, drug or outcome was found, so there is no query.'));
+        if (r.url) { const a = el('a', 'Open in PubMed'); a.href = r.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; out.appendChild(a); }
+        out.appendChild(el('div', r.note));
+      } catch (e) { if (t !== sn.token) return; clear(out); out.appendChild(el('span', 'Evidence search is not available: ' + e.message)); }
+      finally { go.disabled = false; }
+    };
+    go.addEventListener('click', run);
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!go.disabled) return run(); } });
+    box.appendChild(q); box.appendChild(go); box.appendChild(out); $('snBody').appendChild(box);
+  }
   function render(d) {
     const body = $('snBody'), p = d.patient, probs = pick(d.conditions), drugs = pick(d.medications); clear(body);
     const add = (name, node) => { const box = el('div'); box.className = 'snitem'; box.appendChild(el('strong', name)); box.appendChild(node); body.appendChild(box); };
@@ -1706,6 +1730,7 @@ var uiBusy = (function () {
     add('Active drugs', bullets(drugs.shown.map(label), drugs.note, drugs.none));
     add('Allergies', bullets(d.allergies.map(a => [a.substance || 'unnamed', a.reaction, a.severity].filter(Boolean).join(', ')), '', 'None recorded.'));
     add('Date range', el('span', range(d)));
+    evidence(sn.key, sn.token);
   }
   async function load(key) {
     const t = ++sn.token; sn.key = key; say('Loading...');
