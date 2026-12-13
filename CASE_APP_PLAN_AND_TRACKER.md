@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to H are done. Next rows: J1a, L3a (Cohort repo), L4. IR9 and I5 need you.
+Phases A to I and IR are done. Next rows: J1a, L3b (Cohort repo), L4.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L3a | Cohort commit | `case-handoff-link.js` link builder, selftest and test written, not run. I5 and IR9 closed by you |
 | 2026-12-13 | L3 | none | Split into L3a to L3c; nothing built. Docs only |
 | 2026-12-13 | L2 | case-L2-2026-12-13.zip | Explorer: paste patient ids into the basket, checked by the handoff route. Test written, not run |
-| 2026-12-13 | L1 | case-L1-2026-12-13.zip | Handoff link fills the basket. 1502 pass, 0 fail |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -53,13 +53,11 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| I5 | I4b | Deploy notes (Render, env vars, read-only role, first admin). **(YOU)** run the deployment. | IN PROGRESS | 2026-12-04 |  | Notes in `docs/DEPLOY.md`, not tried on Render. Open: YOU run the deployment, then `done I5`. |
 
 ## PHASE IR: DM2 / HTN report improvements
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| IR9 | IR1 | **(YOU confirm names)** Demo dictionary names for DM2 / HTN codes that show blank (drugs, problems, labs). Claude lists each code with a proposed name and source; only confirmed ones are added. | IN PROGRESS | 2026-12-04 | §7, §8 | You said "do ir 9": 9 looked-up names added in `demo-names.js` (not vendored). Open, still blank: 310488 (10 MG vs 5 MG), 1545653, 1551291, 866427. YOU decid... |
 
 ## PHASE J: Marketplace / CCIS library
 
@@ -78,7 +76,6 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | L3 | L2 | SPLIT into L3a to L3c (Cohort repo, delivered as Cohort zips). Open in Case app from patient lists, at most 20 ids. | SPLIT | 2026-12-13 |  | Found: Cohort explorer list is a sample with no batch name; Pattern Builder shows no patient list yet. |
-| L3a | L2 | Cohort repo: `case-handoff-link.js` pure module (`CASE_APP_URL` env, batch name, up to 20 ids to `<base>/#handoff=batch:<n>&ids=a,b`; ids encoded, refuses over 20 or empty); `--selftest`; test. | TODO |  |  | Format must match Case `ui-handoff` (L1). |
 | L3b | L3a | Cohort repo: explorer Patients view, "Open in Case app" for ticked rows (at most 20); show the button only when `CASE_APP_URL` is set. | TODO |  |  | Check first which batch name the explorer knows. |
 | L3c | L3b | Cohort repo: Pattern Builder result, list matching patient ids (at most 20 shown) with the same button. | TODO |  |  | Check first whether the pattern result returns ids. |
 | L4 |  | Case versus cohort, server: aggregates for latest lab values in the same batch, minimum group 5; percentile per case; test. | TODO |  |  |  |
