@@ -98,6 +98,16 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
 #auTable td:last-child { min-width:240px; }
 @media (max-width: 600px), (pointer: coarse) { #repView summary, #csView summary { min-height:44px; line-height:44px; } }
 </style>
+<style id="ui-declutter">
+/* One thing at a time: guidance on the first screen only, empty panels out of the way. */
+main:has(#tab-connect[hidden]) > #guideBox, main:has(#tab-connect[hidden]) #guideShow { display:none; }
+#tabBar:not(.more-open) :is([data-tab="ranges"],[data-tab="audit"],[data-tab="architecture"],[data-tab="capabilities"],[data-tab="about"]):not([aria-selected="true"]),
+#tabBar:not(.more-open) .tabsep { display:none; }
+#setPicker:has(#pkList:empty), #wsSaved:has(#bkBody:empty) { display:none; }
+#savOutCard:has(#savOutList:empty):has(#savOutSave:disabled) { display:none; }
+#tab-output:has(#outEmpty:not(.hidden)) #outMsg { display:none; }
+#tab-workspace:has(#wsEmpty:not(.hidden)) :is(#wsNav,.page-head p) { display:none; }
+</style>
 </head>
 <body>
 <div class="banner">Prototype. Synthetic or de-identified, ethically approved and legally permitted data only. Not for clinical use.</div>
@@ -133,6 +143,7 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
   <button role="tab" data-tab="architecture">Architecture</button>
   <button role="tab" data-tab="capabilities">Capabilities</button>
   <button role="tab" data-tab="about">About</button>
+  <button type="button" id="tabMore" aria-expanded="false">More &#9662;</button>
 </nav>
 <script id="ui-tabs">
   // Arrow keys, Home and End move between tabs. The tab is clicked so that its own loaders run as they do with a mouse.
@@ -140,12 +151,15 @@ table.tbl { width:100%; border-collapse:collapse; } .tbl th, .tbl td { padding:v
   document.addEventListener('DOMContentLoaded', () => {
     const bar = document.getElementById('tabBar');
     if (!bar || !bar.addEventListener) return;
+    const more = document.getElementById('tabMore');
+    const setMore = open => { bar.classList.toggle('more-open', open); more.setAttribute('aria-expanded', String(open)); };
+    if (more) more.addEventListener('click', () => setMore(more.getAttribute('aria-expanded') !== 'true'));
     bar.addEventListener('keydown', e => {
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const tabs = [...bar.querySelectorAll('[data-tab]')], i = tabs.indexOf(e.target), n = tabs.length;
       const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
       if (i < 0 || to === undefined) return;
-      e.preventDefault(); tabs[to].focus(); tabs[to].click();
+      e.preventDefault(); if (more) setMore(true); tabs[to].focus(); tabs[to].click();
     });
   });
 })();
@@ -416,19 +430,13 @@ var uiBusy = (function () {
     <h2>Import data</h2>
     <p>Confirm the data rule, name the batch, then choose one source.</p>
   </div>
-  <details class="card fold" id="cfCard" open>
+  <details class="card fold" id="cfCard">
   <summary>Check a case file (optional, stores nothing)</summary>
   <p class="muted">Choose one case file downloaded from the EMR (a FHIR Bundle, one patient, up to 2 MB). The check shows which analytics suit it. It does not import or save anything. The file can hold identified records: use synthetic data only.</p>
   <p><label>Case file <input type="file" id="cfFile" accept=".json,application/json"></label> <button id="cfCheck" type="button">Check file</button> <span id="cfMsg" role="status" class="muted"></span></p>
   <div id="cfResult"></div>
   <div id="cfSpecs"></div>
   <p><button id="cfImport" class="hidden" type="button">Import this file...</button> <button id="cfOpen" class="hidden" type="button">Open this patient as a case</button></p>
-  </details>
-  <details class="card fold" id="mkCard">
-  <summary>Marketplace: pathways and profiles (administrators)</summary>
-  <p class="muted">Lists what the last synced Marketplace offers to this app. Nothing is installed unless you press Install. Sync only reads the Marketplace and checks every file; a file that fails the check is refused and nothing changes. Draft items are labelled draft.</p>
-  <p><button id="mkSync" type="button">Sync from the Marketplace</button> <button id="mkRefresh" type="button">Refresh list</button> <span id="mkMsg" role="status" class="muted"></span></p>
-  <div id="mkList"></div>
   </details>
   <div class="card attest">
   <div class="note" id="impNotice"><strong>Data-use rule.</strong> Only de-identified, ethically approved and legally permitted data may be used here. The app's own de-identification options reduce what is sent to a model; they are data minimisation, not a certification that data is de-identified. You remain responsible for this confirmation.</div>
@@ -523,6 +531,12 @@ var uiBusy = (function () {
   <p class="exrow"><button id="impBatchesRefresh" type="button">Refresh</button> <span id="impBatchesMsg" class="muted" role="status"></span></p>
   <div id="impBatches" class="imppreview"></div>
   </div>
+  <details class="card fold" id="mkCard">
+  <summary>Marketplace: pathways and profiles (administrators)</summary>
+  <p class="muted">Lists what the last synced Marketplace offers to this app. Nothing is installed unless you press Install. Sync only reads the Marketplace and checks every file; a file that fails the check is refused and nothing changes. Draft items are labelled draft.</p>
+  <p><button id="mkSync" type="button">Sync from the Marketplace</button> <button id="mkRefresh" type="button">Refresh list</button> <span id="mkMsg" role="status" class="muted"></span></p>
+  <div id="mkList"></div>
+  </details>
 </section>
 <script>
 (() => {
