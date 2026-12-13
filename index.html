@@ -1709,8 +1709,25 @@ var uiBusy = (function () {
   }
   async function load(key) {
     const t = ++sn.token; sn.key = key; say('Loading...');
-    try { const d = await api(urlOf(key)); if (t !== sn.token) return; render(d); say(''); compareLabs(d, key, t); similar(key, t); }
+    try { const d = await api(urlOf(key)); if (t !== sn.token) return; render(d); say(''); flags(key, t); compareLabs(d, key, t); similar(key, t); }
     catch (e) { if (t !== sn.token) return; clear($('snBody')); say(e.message, true); }
+  }
+  // Row L16b: readmission and risk flags (POST /api/case-flags, row L16). Each flag lists its recorded factors; no score. The server's demo note is
+  // always shown. A failure only leaves a short note. Page text is set with textContent.
+  async function flags(key, t) {
+    const box = el('div'); box.className = 'snitem'; box.style.gridColumn = '1 / -1'; box.appendChild(el('strong', 'Readmission and risk flags (demo, no score)'));
+    const note = el('span', 'Loading...'); box.appendChild(note); $('snBody').appendChild(box);
+    try {
+      const r = await api('/api/case-flags', { method: 'POST', body: { cases: [key] } }); if (t !== sn.token) return;
+      const c = (r.cases || [])[0]; if (!c) { note.textContent = 'No answer for this case.'; return; }
+      note.textContent = (c.flags.length ? '' : 'No flags raised from the records read. ') + r.note + ` Dates checked as of ${r.asOf}.`
+        + (c.undatedEncounters ? ` ${c.undatedEncounters} encounter(s) without a start date were not used.` : '');
+      for (const f of c.flags) {
+        const d2 = el('div'); d2.appendChild(el('em', f.title)); const u = el('ul');
+        for (const x of f.factors) u.appendChild(el('li', x.text));
+        d2.appendChild(u); box.appendChild(d2);
+      }
+    } catch (e) { if (t !== sn.token) return; note.textContent = 'Flags are not available: ' + e.message; }
   }
   // Row L5: where this case's latest labs sit among the same batch (POST /api/case-vs-cohort, row L4). UNADJUSTED: not matched on age, sex or
   // diagnosis, so it is not a "similar patients" comparison (that is row L10). Groups under 5 patients are hidden by the server. Runs after the
