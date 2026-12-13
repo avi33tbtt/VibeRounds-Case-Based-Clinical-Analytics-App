@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1c.
+Phases A to I and IR are done. Next rows: J1d.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-14 | J1c | none (pushed direct) | `library-adapter.js`: case rows to a CCIS context envelope, exact code match only, unmapped and left-out counted, egress false. Test written, not run |
 | 2026-12-13 | J1b | none (pushed direct) | `library-reader.js`: analytics packages and referenced artefacts from the synced Marketplace, checksums checked. Test written, not run |
 | 2026-12-13 | L18b | none (pushed direct) | Case snapshot lists suggested problems and drug links with Accept / Reject / Undo (index.html workspace) |
-| 2026-12-13 | OUT-clean | none (pushed direct) | Output: all sections start collapsed (Expand / Collapse, Expand all); column switches Case id (off), Code (on), Code system (off), cells hidden only. Tests updated, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -63,8 +63,7 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| J1c | J1b | `library-adapter.js`: case data to context envelope (exact code match only, unmapped counted); test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
-| J1d | J1c | Run through CCIS, wrap as `Result`; route, permission, audit; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` |  |
+| J1d | J1c | Run through CCIS, wrap as `Result`; route, permission, audit; test. | TODO |  | `docs/J0-CCIS-MAPPING.md` | Needs the loader: ob rows carry no status, sourceClass, provenance or recorded time yet (add them to the scoped view or leave records out); code systems of element bindings vs demo codes still unchecked. Adapter takes rows as `observations` |
 | J2 | J1d | Marketplace tab live: list packages, inputs, checksums, enable/disable. (Split when unlocked.) | LOCKED |  | §7.3 |  |
 | J3 | J2 | Package compatibility check shown in the readiness strip. | LOCKED |  | §7.3 |  |
 | J4 | J2 | First published package run end-to-end on a demo case. | LOCKED |  | §7.3 |  |
