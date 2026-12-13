@@ -736,6 +736,7 @@ const RULES = [
   ['POST',   /^\/api\/case-analytics\/(?:multi|compare-cases)$/, 'case.run_multi', 'analytics', { capture: 'caserun' }],
   ['POST',   /^\/api\/templates\/suggest$/, 'case.template_suggest', 'analytics', { capture: 'caserun' }],   // reads case data; records the number of cases only
   ['POST',   /^\/api\/templates\/run$/, 'case.template_run', 'analytics', { capture: 'caserun' }],   // template key, mode, number of cases
+  ['POST',   /^\/api\/case-run-all$/, 'case.run_all', 'analytics', { capture: 'caserun' }],   // L15: every ready analytic for the basket; mode and number of cases only
   ['POST',   /^\/api\/templates\/user$/, 'template.save', 'data'],
   ['PUT',    /^\/api\/templates\/user\/([^/]+)$/, 'template.update', 'data'],
   // S3.10b: Marketplace install, action only (no capture group, so no target; the item named in the body is not recorded)

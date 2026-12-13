@@ -1267,6 +1267,7 @@ var uiBusy = (function () {
     <label>Template <select id="tpSelect" disabled></select></label>
     <button id="tpRun" class="btn-primary" type="button" disabled>Run template</button>
     <button id="tpRunV4" type="button" hidden>Run again in V4</button>
+    <button id="tpRunAll" type="button" disabled title="Runs every analytic that is ready for all cases in the chosen mode, into one Output">Run everything that fits</button>
   </div>
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
   <button id="nextOutput" class="hidden" type="button" data-go="output">Next: view Output</button>
@@ -1846,7 +1847,7 @@ var uiBusy = (function () {
   const titleOf = key => { const t = tp.list.find(x => x.key === key); return t ? t.title : key; };
   function enable() {
     const some = S.basket.length > 0;
-    $('tpSuggest').disabled = !some || tp.busy; $('tpRun').disabled = !some || tp.busy || !tp.list.length; $('tpSelect').disabled = !tp.list.length; $('tpEdit').disabled = tp.busy || !tp.list.length;
+    $('tpSuggest').disabled = !some || tp.busy; $('tpRun').disabled = !some || tp.busy || !tp.list.length; if ($('tpRunAll')) $('tpRunAll').disabled = !some || tp.busy; $('tpSelect').disabled = !tp.list.length; $('tpEdit').disabled = tp.busy || !tp.list.length;
   }
   const clearList = () => { tp.token++; wipe($('tpList')); };
   function check() {   // -> true when a request may go out
@@ -1907,6 +1908,21 @@ var uiBusy = (function () {
       document.dispatchEvent(new CustomEvent('result-ready', { detail: d.result }));
       if (typeof showTab === 'function') showTab('output');
     } catch (e) { if (t === tp.token) { say(e.message, true); tp.busy = false; enable(); refocus($('tpRun')); } }
+    finally { if (t === tp.token) { tp.busy = false; enable(); } }
+  }
+  // Row L15: every analytic that is ready for ALL cases in the chosen mode, run once with default settings, as one Result in Output (POST /api/case-run-all).
+  // Analytics that are not offered, not ready for every case or that fail are listed in that Result with the reason. Nothing is run on part of the basket.
+  async function runAll() {
+    if (tp.busy || !check()) return;
+    const t = ++tp.token, mode = S.mode, n = S.basket.length; tp.busy = true; enable(); say('Running every analytic that fits...'); $('tpRunV4').hidden = true;
+    try {
+      const d = await api('/api/case-run-all', { method: 'POST', body: { cases: S.basket.slice(), mode, context: S.context } });
+      if (t !== tp.token) return;
+      const sum = (d.result.sections || []).find(x => x.id === 'run-all-summary');
+      say(`${sum ? sum.text.split('. ')[0] + '. ' : ''}The result is in the Output tab.`);
+      document.dispatchEvent(new CustomEvent('result-ready', { detail: d.result }));
+      if (typeof showTab === 'function') showTab('output');
+    } catch (e) { if (t === tp.token) { say(e.message, true); tp.busy = false; enable(); refocus($('tpRunAll')); } }
     finally { if (t === tp.token) { tp.busy = false; enable(); } }
   }
   // Part 2 (row E4b5): edit the JSON settings (params, optional) of each step of the selected template and save the result as the user's own
@@ -1974,7 +1990,7 @@ var uiBusy = (function () {
   document.addEventListener('DOMContentLoaded', () => {
     $('tpEdit').addEventListener('click', openEditor);
     $('tpEditor').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
-    $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run);
+    $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run); if ($('tpRunAll')) $('tpRunAll').addEventListener('click', runAll);
     $('tpRunV4').addEventListener('click', () => { if (tp.busy) return; S.mode = 'v4'; const ms = $('modeSelect'); if (ms) ms.value = 'v4'; document.dispatchEvent(new CustomEvent('mode-changed', { detail: 'v4' })); run(); });
     document.addEventListener('basket-changed', () => { clearList(); tp.busy = false; enable(); say(S.basket.length ? 'The basket changed. Suggest again if you want suggestions for it.' : 'Add cases to the basket to suggest or run a template.'); });
     // S3.10c2c: opening the workspace reads the list again, so a pathway installed, switched off or on, or removed in the Import tab shows at once (the chosen one is kept if it is still there).
