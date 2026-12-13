@@ -16,7 +16,7 @@ function market(list) {
   const w = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
   const entries = list.map(a => { const m = a.manifest, rel = `artefacts/${m.id}/${m.version}.json`, text = JSON.stringify(a); w(rel, text); return { id: m.id, type: m.type, version: m.version, path: rel, checksum: 'sha256:' + sha(text) }; });
   w('index.json', JSON.stringify({ format: 'ccis-market/1', entries }));
-  w('fhir/manifest.json', JSON.stringify({ format: 'fhir-market/1', files: [] }));
+  w('fhir/manifest.json', JSON.stringify({ format: 'vibe-market-fhir/1', files: [] }));
   return { dir, entries };
 }
 
