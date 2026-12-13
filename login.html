@@ -44,7 +44,7 @@ $('loginForm').addEventListener('submit', async e => {
   try {
     const res = await fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: $('email').value, password: $('password').value }) });
     let data = null; try { data = await res.json(); } catch (x) { /* not JSON */ }
-    if (res.ok && data && data.success) { $('password').value = ''; location.assign('/'); return; }
+    if (res.ok && data && data.success) { $('password').value = ''; location.assign('/' + (String(location.hash || '').startsWith('#handoff=') ? location.hash : '')); return; }
     err.textContent = (data && data.error) || `Sign-in failed (HTTP ${res.status}).`;
   } catch (x) { err.textContent = 'Could not reach the server.'; }
   $('password').value = ''; btn.disabled = false;

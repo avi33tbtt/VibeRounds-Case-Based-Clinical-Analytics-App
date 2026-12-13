@@ -144,6 +144,15 @@ function register(app, { pool } = {}) {
       res.json({ success: true, case: shapeFull(row, C.findOrphans({ patientIds: row.patient_ids }, p.found).orphans), scopeExists: p.suffixes.length > 0 });
     } catch (err) { fail(res, 'case read failed:', err); }
   });
+  // Row L1: patients handed over from another app (ids in the page address). Checked like a saved set; nothing is stored.
+  app.post('/api/cases/handoff', async (req, res) => {
+    const body = bodyOf(req, res); if (!body) return;
+    const b = parseBasketInput({ scope: body.scope, patientIds: body.patientIds }); if (b.error) return res.status(400).json({ success: false, error: b.error });
+    try {
+      if (!(await checkBasket(b, res))) return;
+      res.json({ success: true, keys: b.patientIds.map(id => C.caseKey(b.scope, id)) });
+    } catch (err) { fail(res, 'case handoff failed:', err); }
+  });
   app.post('/api/cases', async (req, res) => {
     const body = bodyOf(req, res); if (!body) return;
     const n = parseName(body.name); if (n.error) return res.status(400).json({ success: false, error: n.error });

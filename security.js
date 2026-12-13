@@ -709,6 +709,7 @@ const RULES = [
   // matched here (action null): llm.js records `llm.case_data_sent` itself, only when data was really sent, so a refused call
   // is never logged as a send (a 401/403/5xx is still recorded by the fallbacks below).
   ['GET',    /^\/api\/cases$/, 'phi.case_list', 'phi', { query: true }],
+  ['POST',   /^\/api\/cases\/handoff$/, 'phi.case_handoff', 'phi'],   // row L1: patients passed in from another app
   ['POST',   /^\/api\/cases$/, 'case.create', 'case'],
   ['PUT',    /^\/api\/cases\/([^/]+)$/, 'case.update', 'case'],
   ['DELETE', /^\/api\/cases\/([^/]+)$/, 'case.delete', 'case'],

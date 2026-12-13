@@ -2818,6 +2818,22 @@ var uiBusy = (function () {
   });
 })();
 </script>
+<script id="ui-handoff">
+// Row L1: open the app with #handoff=<batch:name|group:name>&ids=<id>,<id>. The part after # is not sent to the server by the browser.
+(function () {
+  const hash = location.hash || '';
+  if (!hash.startsWith('#handoff=')) return;
+  document.addEventListener('DOMContentLoaded', async () => {
+    const p = new URLSearchParams(hash.slice(1)), ids = (p.get('ids') || '').split(',').filter(Boolean);
+    const say = (t, bad) => { const m = $('bkMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
+    history.replaceState(null, '', '#workspace');   // the ids do not stay in the address
+    try {
+      const d = await api('/api/cases/handoff', { method: 'POST', body: { scope: p.get('handoff'), patientIds: ids } });
+      setBasket(d.keys); showTab('workspace'); say(`${d.keys.length} case(s) opened from a link.`);
+    } catch (e) { showTab('workspace'); say(`The cases in the link could not be opened: ${e.message}`, true); }
+  });
+})();
+</script>
 <!-- END:workspace -->
 <!-- BEGIN:output -->
 <section class="tab page" id="tab-output" role="tabpanel" hidden>

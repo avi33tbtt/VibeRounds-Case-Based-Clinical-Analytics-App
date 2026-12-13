@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to H are done. Next row: J1a. IR9 and I5 need you; L is locked; Phase L waits for "start phase L".
+Phases A to H are done. Next rows: J1a, L2. IR9 and I5 need you.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L1 | case-L1-2026-12-13.zip | Handoff link fills the basket. 1502 pass, 0 fail |
 | 2026-12-13 | J0 | case-J0-2026-12-13.zip | CCIS mapping decided; J1 split into J1a to J1d. Docs only |
 | 2026-12-13 | IR10c | case-IR10c-2026-12-13.zip | Threshold switch, BP goal, HbA1c target fields in Case context |
-| 2026-12-13 | IR10b | case-IR10b-2026-12-13.zip | HbA1c target in case context; no UI until IR10c. Full suite: 1496 pass, 0 fail |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -73,25 +73,24 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | J3 | J2 | Package compatibility check shown in the readiness strip. | LOCKED |  | §7.3 |  |
 | J4 | J2 | First published package run end-to-end on a demo case. | LOCKED |  | §7.3 |  |
 
-## PHASE L: Cohort-inspired features (LOCKED; say "start phase L")
+## PHASE L: Cohort-inspired features (started 2026-12-13)
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| L1 |  | Case receives a handoff: read a batch and patient ids from the URL, check scope, fill the basket (1 to 20); audit; test. | LOCKED |  |  |  |
-| L2 | L1 | Explorer: paste a patient-id list (from Cohort Patterns or trajectory) into the basket, same checks; test. | LOCKED |  |  |  |
-| L3 | L2 | Cohort repo: "Open in Case app" on Pattern Builder and explorer patient lists (at most 20 ids). Delivered as a Cohort zip. | LOCKED |  |  |  |
-| L4 |  | Case versus cohort, server: aggregates for latest lab values in the same batch, minimum group 5; percentile per case; test. | LOCKED |  |  |  |
-| L5 | L4 | Case versus cohort, UI: "compared with similar patients" column in the snapshot, labelled unadjusted. | LOCKED |  |  |  |
-| L6 |  | Criteria check, core: copy cohort `pattern-blocks.js` / `pattern-query.js` (vendor-pin); run a block tree for basket cases only; met / not met per block; test. | LOCKED |  |  |  |
-| L7 | L6 | Criteria check, route: audited, permission-checked, scoped views only; test. | LOCKED |  |  |  |
-| L8 | L7 | Criteria check, UI: simple condition list (no drag canvas), AND / OR / NOT, result per case with the failing criterion shown. | LOCKED |  |  |  |
-| L9 | L8 | Criteria check: "within N days" time relation and saved checks (V4 only). | LOCKED |  |  |  |
-| L10 | L4 | Similar patients, server: match on problems, drugs, age and sex; aggregate outcomes, minimum group 5; test. | LOCKED |  |  |  |
-| L11 | L10 | Similar patients, UI: who matched and why, outcomes, unadjusted warning. | LOCKED |  |  |  |
-| L12 |  | Expected versus done, core: per diagnosis drugs, labs and screening from `terminology.js` links, marked demo data; test. | LOCKED |  |  |  |
-| L13 | L12 | Expected versus done, UI: one checklist in Care gaps. | LOCKED |  |  |  |
-| L14 |  | Patient journey chart from the Case pathway events (diagnosis, drug, admission, outcome). | LOCKED |  |  |  |
-| L15 |  | "Run everything that fits": one button runs all ready analytics for the basket into Output. | LOCKED |  |  |  |
-| L16 |  | Readmission and risk flags that list their factors (no score); test. | LOCKED |  |  |  |
-| L17 |  | Evidence search: case question to PICO and a literature query, no patient identifiers sent; test. | LOCKED |  |  |  |
-| L18 |  | Accept / reject suggested problems and drug links, per user, audited; test. | LOCKED |  |  |  |
+| L2 | L1 | Explorer: paste a patient-id list (from Cohort Patterns or trajectory) into the basket, same checks; test. | TODO |  |  |  |
+| L3 | L2 | Cohort repo: "Open in Case app" on Pattern Builder and explorer patient lists (at most 20 ids). Delivered as a Cohort zip. | TODO |  |  |  |
+| L4 |  | Case versus cohort, server: aggregates for latest lab values in the same batch, minimum group 5; percentile per case; test. | TODO |  |  |  |
+| L5 | L4 | Case versus cohort, UI: "compared with similar patients" column in the snapshot, labelled unadjusted. | TODO |  |  |  |
+| L6 |  | Criteria check, core: copy cohort `pattern-blocks.js` / `pattern-query.js` (vendor-pin); run a block tree for basket cases only; met / not met per block; test. | TODO |  |  |  |
+| L7 | L6 | Criteria check, route: audited, permission-checked, scoped views only; test. | TODO |  |  |  |
+| L8 | L7 | Criteria check, UI: simple condition list (no drag canvas), AND / OR / NOT, result per case with the failing criterion shown. | TODO |  |  |  |
+| L9 | L8 | Criteria check: "within N days" time relation and saved checks (V4 only). | TODO |  |  |  |
+| L10 | L4 | Similar patients, server: match on problems, drugs, age and sex; aggregate outcomes, minimum group 5; test. | TODO |  |  |  |
+| L11 | L10 | Similar patients, UI: who matched and why, outcomes, unadjusted warning. | TODO |  |  |  |
+| L12 |  | Expected versus done, core: per diagnosis drugs, labs and screening from `terminology.js` links, marked demo data; test. | TODO |  |  |  |
+| L13 | L12 | Expected versus done, UI: one checklist in Care gaps. | TODO |  |  |  |
+| L14 |  | Patient journey chart from the Case pathway events (diagnosis, drug, admission, outcome). | TODO |  |  |  |
+| L15 |  | "Run everything that fits": one button runs all ready analytics for the basket into Output. | TODO |  |  |  |
+| L16 |  | Readmission and risk flags that list their factors (no score); test. | TODO |  |  |  |
+| L17 |  | Evidence search: case question to PICO and a literature query, no patient identifiers sent; test. | TODO |  |  |  |
+| L18 |  | Accept / reject suggested problems and drug links, per user, audited; test. | TODO |  |  |  |
