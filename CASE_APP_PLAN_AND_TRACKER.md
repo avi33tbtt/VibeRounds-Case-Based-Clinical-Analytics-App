@@ -15,8 +15,8 @@ Phases A to I and IR are done. Next rows: J1b, L15.
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | OUT-clean | none (pushed direct) | Output: all sections start collapsed (Expand / Collapse, Expand all); column switches Case id (off), Code (on), Code system (off), cells hidden only. Tests updated, not run |
 | 2026-12-13 | L14 | none (pushed direct) | Case pathway (V4) now also returns one swimlane `timeline` section per case (journey-N), built from the placed events only; the Output drawer already draws it. Test written, not run |
-| 2026-12-13 | L13 | none (pushed direct) | Care gaps result: checklist "Expected versus done (demo links)" under the screenings section, from /api/case-expected; demo note, "no record found" wording. Test written, not run |
 | 2026-12-13 | L9b | none (pushed direct) | `case-checks.js`: /api/case-checks list, save, open, rename, delete; table `case_checks` (server.js), closed to the read-only role; check.* audit rules (pin recorded). `validateModel` split out of case-criteria.js. Test written, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)

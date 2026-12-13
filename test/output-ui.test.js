@@ -95,18 +95,19 @@ test('egress badge: none is ok; sent shows categories, bytes, short hash and is 
   assert.strictEqual(d.els.outEgress.cls.has('bad'), false);
 });
 
-test('hide and show one section, then all', async () => {
+test('sections start collapsed; expand one, then all, then collapse all', async () => {
   const { d, show } = await boot();
   show(result());
   const [s0, s1] = d.els.outSections.children;
   const btn = x => x.children[0].children[1], bodyOf = x => x.children[1];
-  assert.strictEqual(btn(s0).textContent, 'Hide');
+  assert.strictEqual(btn(s0).textContent, 'Expand'); assert.strictEqual(bodyOf(s0).cls.has('hidden'), true); assert.strictEqual(bodyOf(s1).cls.has('hidden'), true);
+  assert.strictEqual(btn(s0).attrs['aria-expanded'], 'false'); assert.strictEqual(d.els.outToggleAll.textContent, 'Expand all');
   btn(s0).click();
-  assert.strictEqual(bodyOf(s0).cls.has('hidden'), true); assert.strictEqual(bodyOf(s1).cls.has('hidden'), false); assert.strictEqual(btn(s0).textContent, 'Show'); assert.strictEqual(btn(s0).attrs['aria-expanded'], 'false');
-  d.els.outToggleAll.click();   // one still shown, so hide all
-  assert.strictEqual(bodyOf(s1).cls.has('hidden'), true); assert.strictEqual(d.els.outToggleAll.textContent, 'Show all');
+  assert.strictEqual(bodyOf(s0).cls.has('hidden'), false); assert.strictEqual(bodyOf(s1).cls.has('hidden'), true); assert.strictEqual(btn(s0).textContent, 'Collapse'); assert.strictEqual(btn(s0).attrs['aria-expanded'], 'true');
+  d.els.outToggleAll.click();   // one is open, so this collapses all
+  assert.strictEqual(bodyOf(s0).cls.has('hidden'), true); assert.strictEqual(bodyOf(s1).cls.has('hidden'), true); assert.strictEqual(d.els.outToggleAll.textContent, 'Expand all');
   d.els.outToggleAll.click();
-  assert.strictEqual(bodyOf(s0).cls.has('hidden'), false); assert.strictEqual(bodyOf(s1).cls.has('hidden'), false); assert.strictEqual(d.els.outToggleAll.textContent, 'Hide all');
+  assert.strictEqual(bodyOf(s0).cls.has('hidden'), false); assert.strictEqual(bodyOf(s1).cls.has('hidden'), false); assert.strictEqual(d.els.outToggleAll.textContent, 'Collapse all');
 });
 
 test('graph sections are listed with a not-drawn-yet note', async () => {
@@ -304,8 +305,8 @@ test('I6b4: section headings and buttons are named and keep their state; tables 
   const { d, show } = await boot(); show(result());
   const first = d.els.outSections.children[0], all = walk(first);
   const btn = all.find(x => x.tag === 'button'), head = all.find(x => x.tag === 'strong');
-  assert.strictEqual(head.attrs.role, 'heading'); assert.strictEqual(btn.attrs['aria-label'], 'Hide section: Problems'); assert.strictEqual(btn.attrs['aria-expanded'], 'true');
-  btn.click(); assert.strictEqual(btn.attrs['aria-label'], 'Show section: Problems'); assert.strictEqual(btn.attrs['aria-expanded'], 'false');
+  assert.strictEqual(head.attrs.role, 'heading'); assert.strictEqual(btn.attrs['aria-label'], 'Expand section: Problems'); assert.strictEqual(btn.attrs['aria-expanded'], 'false');
+  btn.click(); assert.strictEqual(btn.attrs['aria-label'], 'Collapse section: Problems'); assert.strictEqual(btn.attrs['aria-expanded'], 'true');
   assert.ok(all.filter(x => x.tag === 'th').every(x => x.attrs.scope === 'col'));
   assert.ok(all.some(x => x.attrs.role === 'region' && x.attrs.tabindex === '0'));
 });

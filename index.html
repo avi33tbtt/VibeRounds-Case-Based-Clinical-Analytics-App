@@ -3133,7 +3133,9 @@ var uiBusy = (function () {
   <div id="outHead" class="card hidden">
     <span id="outMeta" class="muted"></span> <span id="outEgress" class="chip" title="Whether any case data left this server for this result"></span>
     <label class="muted">View <select id="outView" aria-label="Show tables, charts or both"><option value="both">Both</option><option value="tables">Tables</option><option value="charts">Charts</option></select></label>
-    <button id="outToggleAll" type="button">Hide all</button>
+    <button id="outToggleAll" type="button">Expand all</button>
+    <span id="outCols" class="muted" role="group" aria-label="Columns to show in tables">Columns: <label><input type="checkbox" id="outColCase"> Case id</label> <label><input type="checkbox" id="outColCode" checked> Code</label> <label><input type="checkbox" id="outColSys"> Code system</label></span>
+    <span id="outColNote" class="muted"></span>
     <button id="outInsAll" type="button" disabled>Overall insights</button>
     <button id="outDownload" class="btn-primary" type="button" disabled>Download JSON</button>
   </div>
@@ -3144,7 +3146,7 @@ var uiBusy = (function () {
   <div id="outSections"></div>
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}
 /* row I6b4: mobile and accessibility, Output */
-#tab-output{overflow-wrap:anywhere} .outbody th,.outbody td{overflow-wrap:normal} .outhead strong{min-width:0} .outbody svg{display:block;min-width:480px} .outvals summary{cursor:pointer;padding:6px 0} .outsec.outviewhide{display:none}
+#outSections.hide-caseid .col-caseid,#outSections.hide-code .col-code,#outSections.hide-system .col-system{display:none} #outCols label{margin-right:8px;white-space:nowrap} #tab-output{overflow-wrap:anywhere} .outbody th,.outbody td{overflow-wrap:normal} .outhead strong{min-width:0} .outbody svg{display:block;min-width:480px} .outvals summary{cursor:pointer;padding:6px 0} .outsec.outviewhide{display:none}
 #tab-output button,#tab-output input{border-color:var(--muted)}
 @media (max-width:600px),(pointer:coarse){#tab-output button,#tab-output input[type="file"],.outvals summary{min-height:44px;min-width:44px}}
 @media (max-width:600px){#tab-output{padding:10px} #tab-output .exrow label{flex:1 1 100%;min-width:0} #tab-output input[type="file"]{width:100%;max-width:100%;min-width:0;font-size:16px}}</style>
@@ -3272,15 +3274,26 @@ var uiBusy = (function () {
     const nt = []; if (undated) nt.push(`${undated} event(s) without a valid date not drawn.`); if (cut) nt.push(`${cut} event(s) beyond ${MAXEV} per lane not drawn.`);
     if (nt.length) b.appendChild(el('p', nt.join(' '), 'muted'));
   }
+  // Clean default view: columns that only identify records (case id, code system) are off until the person switches them on; code is on. A column is
+  // grouped by its header text alone; nothing is removed from the result or the download, the cells are only hidden (CSS class on the sections box).
+  const colOn = { caseid: false, code: true, system: false };
+  const colGroup = h => { const t = String(h).trim(); if (/^(case|case id|patient|patient id)$/i.test(t)) return 'caseid'; if (/system/i.test(t)) return 'system'; if (/(^|\s)codes?$/i.test(t)) return 'code'; return null; };
+  function applyColumns() {
+    const box = $('outSections'); if (!box || !box.classList) return;
+    for (const g of Object.keys(colOn)) box.classList.toggle('hide-' + g, !colOn[g]);
+    const note = $('outColNote'), res = typeof S !== 'undefined' ? S.result : null, n = res && res.scope && Array.isArray(res.scope.cases) ? res.scope.cases.length : 0;
+    if (note) note.textContent = !colOn.caseid && n > 1 ? 'Case id is hidden: with several cases, switch it on to tell the rows apart.' : '';
+  }
   function body(sec) {
     curSec = sec; const b = el('div', undefined, 'outbody');
     if (sec.kind === 'text') { const pre = el('pre', sec.text); openable(pre, null, `${sec.title}, text`, 'This is a text section (a note or an explanation). It is not a value drawn from records.'); b.appendChild(pre); return b; }   // D09a
     if (sec.kind === 'table') {
       const t = el('table'), th = el('thead'), hr = el('tr');
-      for (const c of sec.cols) { const h = el('th', c); h.setAttribute('scope', 'col'); hr.appendChild(h); }
+      const grp = sec.cols.map(colGroup), gcls = i => (grp[i] ? 'col-' + grp[i] : undefined);
+      sec.cols.forEach((c, ci) => { const h = el('th', c, gcls(ci)); h.setAttribute('scope', 'col'); hr.appendChild(h); });
       th.appendChild(hr); t.appendChild(th);
       const tb = el('tbody');
-      (sec.rows || []).forEach((row, i) => { const tr = el('tr'); for (const v of row) tr.appendChild(el('td', cell(v))); openable(tr, Array.isArray(sec.drill) ? sec.drill[i] : null, `${sec.title}, row ${i + 1}`, Array.isArray(sec.drill) || Array.isArray(sec.enriched) ? 'This row has no record reference: it is a count or derived value, or no record id was returned for it.' : 'This table does not carry record references yet.', Array.isArray(sec.enriched) ? sec.enriched[i] : null); tb.appendChild(tr); });
+      (sec.rows || []).forEach((row, i) => { const tr = el('tr'); row.forEach((v, ci) => tr.appendChild(el('td', cell(v), gcls(ci)))); openable(tr, Array.isArray(sec.drill) ? sec.drill[i] : null, `${sec.title}, row ${i + 1}`, Array.isArray(sec.drill) || Array.isArray(sec.enriched) ? 'This row has no record reference: it is a count or derived value, or no record id was returned for it.' : 'This table does not carry record references yet.', Array.isArray(sec.enriched) ? sec.enriched[i] : null); tb.appendChild(tr); });
       t.appendChild(tb); b.appendChild(t);
       b.setAttribute('tabindex', '0'); b.setAttribute('role', 'region'); b.setAttribute('aria-label', `Table: ${sec.title}`);   // a wide table can be scrolled by keyboard
       if (!(sec.rows || []).length) b.appendChild(el('p', 'No rows.', 'muted'));
@@ -3321,7 +3334,7 @@ var uiBusy = (function () {
     try { if (section.kind === 'series') chart(host, section); else lanes(host, section); } finally { opening = prev; curSec = prevSec; }
     return true;
   };
-  function setShown(sec, node, shown) { node.classList.toggle('hidden', !shown); sec.btn.textContent = shown ? 'Hide' : 'Show'; sec.btn.setAttribute('aria-expanded', String(shown)); sec.btn.setAttribute('aria-label', `${sec.btn.textContent} section: ${sec.title}`); }
+  function setShown(sec, node, shown) { node.classList.toggle('hidden', !shown); sec.btn.textContent = shown ? 'Collapse' : 'Expand'; sec.btn.setAttribute('aria-expanded', String(shown)); sec.btn.setAttribute('aria-label', `${sec.btn.textContent} section: ${sec.title}`); }
 
   // IR5a: view choice Tables / Charts / Both (docs/REPORT-V2.md section 4). Page state only, nothing stored. A table that has a chart beside it
   // (a chart section with pairedWith = its id) hides in Charts; a chart whose table is in the result hides in Tables. A section that exists in one form only is always shown.
@@ -3355,7 +3368,7 @@ var uiBusy = (function () {
     if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('drill-close'));
     opening = source === 'file' || source === 'saved' ? null : result;
     for (const s of result.sections) {
-      const box = el('div', undefined, 'outsec'), head = el('div', undefined, 'outhead'), btn = el('button', 'Hide');
+      const box = el('div', undefined, 'outsec'), head = el('div', undefined, 'outhead'), btn = el('button', 'Collapse');
       const name = el('strong', s.title); name.setAttribute('role', 'heading'); name.setAttribute('aria-level', '3');
       btn.type = 'button'; btn.setAttribute('aria-expanded', 'true'); btn.setAttribute('aria-label', `Hide section: ${s.title}`); head.appendChild(name); head.appendChild(btn); box.appendChild(head);
       const b = body(s); box.appendChild(b); list.appendChild(box);
@@ -3363,7 +3376,9 @@ var uiBusy = (function () {
       btn.addEventListener('click', () => { rec.shown = !rec.shown; setShown(rec, b, rec.shown); });
     }
     opening = null;
-    $('outToggleAll').textContent = 'Hide all'; $('outToggleAll').disabled = current.length === 0; $('outDownload').disabled = false;
+    for (const r of current) { r.shown = false; setShown(r, r.b, false); }   // every section starts collapsed; Expand opens one, Expand all opens all
+    applyColumns();
+    $('outToggleAll').textContent = 'Expand all'; $('outToggleAll').disabled = current.length === 0; $('outDownload').disabled = false;
     window.applyOutputView();
     if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('output-drawn'));
     return true;
@@ -3432,10 +3447,14 @@ var uiBusy = (function () {
     $('outDownload').addEventListener('click', () => window.downloadOutput());
     $('outFile').addEventListener('change', e => loadFile(e.target.files && e.target.files[0]).then(() => { e.target.value = ''; }));
     const vsel = $('outView'); if (vsel) vsel.addEventListener('change', () => window.applyOutputView(vsel.value));
+    for (const [id, g] of [['outColCase', 'caseid'], ['outColCode', 'code'], ['outColSys', 'system']]) {
+      const cb = $(id); if (!cb) continue; cb.checked = colOn[g];
+      cb.addEventListener('change', () => { colOn[g] = !!cb.checked; applyColumns(); });
+    }
     $('outToggleAll').addEventListener('click', () => {
       const hide = current.some(r => r.shown);
       for (const r of current) { r.shown = !hide; setShown(r, r.b, r.shown); }
-      $('outToggleAll').textContent = hide ? 'Show all' : 'Hide all';
+      $('outToggleAll').textContent = hide ? 'Expand all' : 'Collapse all';
     });
     document.addEventListener('result-ready', e => { S.result = e.detail || null; window.showOutput(S.result); });
   });
