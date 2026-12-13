@@ -3441,6 +3441,39 @@ var uiBusy = (function () {
   });
 })();
 </script>
+<script>
+(function () {
+  // Row L13: Expected versus done, inside the Care gaps result (POST /api/case-expected, row L12). Shown under the "Screenings by demo rule" section of a
+  // Care gaps result for the cases of that result that are still in the basket. DEMO links from the shared dictionary, not clinical guidance: a missing
+  // record is "no record found", never "not done". Counts and the case's own codes only. Page text is set with textContent; nothing is stored.
+  const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+  const KIND = { drug: 'Drug', lab: 'Lab', screening: 'Screening' };
+  let token = 0;
+  async function draw() {
+    const t = ++token, r = S.result, secs = typeof window.outputSections === 'function' ? window.outputSections() : [];
+    const host = secs.find(s => s.id === 'screenings'); if (!host || !r || !r.scope || !Array.isArray(r.scope.cases)) return;
+    const ids = new Set(r.scope.cases), keys = (S.basket || []).filter(k => ids.has(k.slice(k.lastIndexOf('/') + 1)));
+    const box = el('div'); box.className = 'outsec'; box.id = 'outExpected'; box.appendChild(el('strong', 'Expected versus done (demo links)'));
+    const note = el('p', 'Loading...'); note.className = 'muted'; box.appendChild(note); host.box.appendChild(box);
+    if (!keys.length) { note.textContent = 'The cases of this result are no longer in the basket.'; return; }
+    try {
+      const j = await api('/api/case-expected', { method: 'POST', body: { cases: keys } }); if (t !== token) return;
+      note.textContent = j.note;
+      for (const c of j.cases || []) {
+        const h = el('div'); h.appendChild(el('em', c.key.slice(c.key.lastIndexOf('/') + 1))); box.appendChild(h);
+        if (!c.diagnoses.length) box.appendChild(el('p', 'No diagnosis with a dictionary code was found.' + (c.otherProblems ? ` ${c.otherProblems} other problem code(s) are not in the demo dictionary.` : '')));
+        for (const d of c.diagnoses) {
+          box.appendChild(el('strong', `${d.display} (${d.code})`));
+          if (d.noLinks) { box.appendChild(el('p', 'The dictionary links no drug, lab or screening to this diagnosis.')); continue; }
+          const u = el('ul'); for (const x of d.expected) u.appendChild(el('li', `${x.done ? '\u2713 record found' : '\u2717 no record found'}: ${KIND[x.kind] || x.kind} ${x.display}${x.line ? ` (line ${x.line})` : ''} [${x.code}]`)); box.appendChild(u);
+        }
+        if (c.diagnoses.length && c.otherProblems) box.appendChild(el('p', `${c.otherProblems} other problem code(s) are not in the demo dictionary.`));
+      }
+    } catch (e) { if (t !== token) return; note.textContent = 'Expected versus done is not available: ' + e.message; }
+  }
+  document.addEventListener('output-drawn', draw);
+})();
+</script>
 </section>
 <!-- END:output -->
 <script>
