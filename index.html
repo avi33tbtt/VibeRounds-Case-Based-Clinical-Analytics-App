@@ -845,6 +845,12 @@ var uiBusy = (function () {
   </div>
   </details>
   </div>
+  <details id="exPaste" class="card exmore">
+    <summary>Paste a patient id list</summary>
+    <p class="muted">Paste ids from Cohort Patterns or a trajectory (separated by spaces, commas or new lines, at most 20). They are checked against the scope chosen above, like any other basket addition.</p>
+    <label>Patient ids <textarea id="exPasteIds" rows="3" maxlength="2000" placeholder="p001, p002, p003"></textarea></label>
+    <div class="exrow"><button id="exPasteAdd" type="button">Add listed patients to basket</button><span id="exPasteMsg" class="muted" role="status"></span></div>
+  </details>
   <div class="card">
   <p id="exMsg" class="muted" role="status">Choose a scope to list patients.</p>
   <p id="exHint" class="muted">Select a patient row (click, tap, Enter or Space) to preview the record. Escape closes the preview.</p>
@@ -1123,6 +1129,29 @@ var uiBusy = (function () {
     $('exNext').addEventListener('click', () => { ex.offset += PAGE; return load(); });
     document.querySelector('#tabBar [data-tab="explorer"]').addEventListener('click', loadScopes);
     return loadScopes();
+  });
+})();
+</script>
+<script id="ui-paste-ids">
+// Row L2: paste a patient-id list into the basket. The server checks it like a saved set; nothing is stored.
+(function () {
+  const MAX = 20, scopeOf = k => k.slice(0, k.indexOf('/'));
+  const parse = t => [...new Set(String(t || '').split(/[\s,;]+/).filter(Boolean))];
+  document.addEventListener('DOMContentLoaded', () => {
+    const say = t => { $('exPasteMsg').textContent = t; };
+    $('exPasteAdd').addEventListener('click', async () => {
+      const scope = $('exScope').value, ids = parse($('exPasteIds').value);
+      if (!scope) return say('Choose a batch or group above first.');
+      if (!ids.length) return say('Paste at least one patient id.');
+      if (ids.length > MAX) return say(`A basket holds at most ${MAX} cases; the list has ${ids.length}.`);
+      if (S.basket.length && scopeOf(S.basket[0]) !== scope) return say('All cases in a basket must come from the same batch or group. Clear the basket first.');
+      try {
+        const d = await api('/api/cases/handoff', { method: 'POST', body: { scope, patientIds: ids } });
+        const merged = [...new Set([...S.basket, ...d.keys])];
+        if (merged.length > MAX) return say(`A basket holds at most ${MAX} cases; adding these would make ${merged.length}.`);
+        setBasket(merged); $('exPasteIds').value = ''; say(`${d.keys.length} patient(s) checked; ${merged.length} in the basket.`);
+      } catch (e) { say(`The list could not be added: ${e.message}`); }
+    });
   });
 })();
 </script>

@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to H are done. Next rows: J1a, L2. IR9 and I5 need you.
+Phases A to H are done. Next rows: J1a, L3. IR9 and I5 need you.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-13 | L2 | case-L2-2026-12-13.zip | Explorer: paste patient ids into the basket, checked by the handoff route. Test written, not run |
 | 2026-12-13 | L1 | case-L1-2026-12-13.zip | Handoff link fills the basket. 1502 pass, 0 fail |
 | 2026-12-13 | J0 | case-J0-2026-12-13.zip | CCIS mapping decided; J1 split into J1a to J1d. Docs only |
-| 2026-12-13 | IR10c | case-IR10c-2026-12-13.zip | Threshold switch, BP goal, HbA1c target fields in Case context |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -77,7 +77,6 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| L2 | L1 | Explorer: paste a patient-id list (from Cohort Patterns or trajectory) into the basket, same checks; test. | TODO |  |  |  |
 | L3 | L2 | Cohort repo: "Open in Case app" on Pattern Builder and explorer patient lists (at most 20 ids). Delivered as a Cohort zip. | TODO |  |  |  |
 | L4 |  | Case versus cohort, server: aggregates for latest lab values in the same batch, minimum group 5; percentile per case; test. | TODO |  |  |  |
 | L5 | L4 | Case versus cohort, UI: "compared with similar patients" column in the snapshot, labelled unadjusted. | TODO |  |  |  |

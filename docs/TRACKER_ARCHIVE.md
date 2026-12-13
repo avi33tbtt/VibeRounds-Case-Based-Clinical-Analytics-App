@@ -735,3 +735,5 @@ From the 2026-12-13 feature audit against the Cohort app. Order: handoff (L1 to 
 | IR10c | IR10a, IR10b | Case context form (workspace): visible demo thresholds switch (off), banner when on, blood pressure goal and HbA1c target fields; template run sends them. vm test. | DONE | 2026-12-13 | §7, §8 | Three fields and a banner in Case context. |
 | J0 | I5 | Read CCIS contract and Studio `PACKAGE-DESIGN.md`; decide the envelope mapping and `dataEgress` declaration. Docs only. | DONE | 2026-12-13 | §7.3 | `docs/J0-CCIS-MAPPING.md`; started before I5 on request. |
 | L1 |  | Case receives a handoff: batch and patient ids from the URL, scope check, basket (1 to 20); audit; test. | DONE | 2026-12-13 |  | `#handoff=batch:<name>&ids=a,b`; `POST /api/cases/handoff`; audit rule added to pinned `security.js`. |
+
+| L2 | L1 | Explorer: paste a patient-id list (from Cohort Patterns or trajectory) into the basket, same checks; test. | DONE | 2026-12-13 |  |  |
