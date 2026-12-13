@@ -697,6 +697,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Expected versus done (row L12): per diagnosis the demo dictionary's drugs, labs and screening and whether the case has a record with the exact code; audited as phi.view (counts only)
   require('./case-expected').register(app, { pool });
 
+  // Readmission and risk flags (row L16): per case, flags that list their recorded factors, no score; audited as phi.view (counts only)
+  require('./case-flags').register(app, { pool });
+
   // Run everything that fits (row L15): every analytic ready for the whole basket, one Result for Output; audited as case.run_all (mode and number of cases only)
   require('./case-run-all').register(app);
 
