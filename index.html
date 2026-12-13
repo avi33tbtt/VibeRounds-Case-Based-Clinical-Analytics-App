@@ -1227,6 +1227,20 @@ var uiBusy = (function () {
   <p id="ctxThrBanner" class="note" role="status" hidden>Demo thresholds are ON: template results judge values against demo goals that need clinician review. Not for clinical use.</p>
   <p id="ctxMsg" class="muted" role="status">Load or save a case set to keep its context. The form still applies to this session.</p>
   </details>
+<details id="wsCriteria" class="wsfold card">
+  <summary><h3 class="bkh">Criteria check</h3></summary>
+  <p class="muted">Does each case in the basket meet your criteria? Add conditions, choose AND or OR, and tick "must NOT" to exclude. Exact codes only: no code families, and no insurance or claims (this app holds none). Works in V1, V2 and V4; the method is the one chosen in the header. Prototype, not for clinical use.</p>
+  <div class="exrow">
+    <label>Cases must meet <select id="crJoin"><option value="and">all conditions (AND)</option><option value="or">any condition (OR)</option></select></label>
+    <label>As-of date <input id="crAsOf" type="date"></label>
+    <button id="crAdd" type="button">Add condition</button>
+    <button id="crRun" type="button" disabled>Check cases</button>
+    <span id="crMode" class="chip" role="status"></span>
+  </div>
+  <div id="crRows" role="group" aria-label="Conditions"></div>
+  <p id="crMsg" class="muted" role="status">Add a case to the basket, then add a condition.</p>
+  <div class="extable" id="crOut" hidden><table id="crTable"><thead><tr><th scope="col">Case</th><th scope="col">Result</th><th scope="col">Condition not met</th></tr></thead><tbody id="crBody"></tbody></table></div>
+</details>
   <h3 class="bkh">Readiness</h3>
   <div class="exrow"><button id="rdRefresh" type="button" disabled>Refresh readiness</button></div>
   <p id="rdMsg" class="muted" role="status">Load or save a case set to see which analyses can run.</p>
@@ -2888,6 +2902,106 @@ var uiBusy = (function () {
       const d = await api('/api/cases/handoff', { method: 'POST', body: { scope: p.get('handoff'), patientIds: ids } });
       setBasket(d.keys); showTab('workspace'); say(`${d.keys.length} case(s) opened from a link.`);
     } catch (e) { showTab('workspace'); say(`The cases in the link could not be opened: ${e.message}`, true); }
+  });
+})();
+</script>
+<script id="ui-criteria">
+// Row L8: criteria check. A simple condition list (no canvas) sent to POST /api/case-criteria (row L7). Page text is set with textContent only.
+(function () {
+  const $ = id => document.getElementById(id), MAXROWS = 8, MODES = ['v1', 'v2', 'v4'];
+  const BLOCKS = {
+    condition: { label: 'Condition', sys: [['icd10', 'ICD-10'], ['snomed', 'SNOMED CT']] }, medication: { label: 'Medication', sys: [['rxnorm', 'RxNorm']] },
+    lab: { label: 'Lab result', sys: [['loinc', 'LOINC']] }, procedure: { label: 'Procedure', sys: [['snomed', 'SNOMED CT']] },
+    immunization: { label: 'Immunization', sys: [['cvx', 'CVX']] }, allergy: { label: 'Allergy', sys: [['snomed', 'SNOMED CT']] }, demographic: { label: 'Age or sex' }
+  };
+  const OPS = [['gte', 'at least'], ['lte', 'at most'], ['gt', 'above'], ['lt', 'below'], ['eq', 'exactly']];
+  const rows = []; let seq = 0, busy = false;
+  const mk = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const opt = (sel, v, t) => { const o = mk('option', t); o.value = v; sel.appendChild(o); };
+  const say = t => { $('crMsg').textContent = t; };
+  const mode = () => (typeof S === 'object' && S ? S.mode : 'v2');
+  const basket = () => (typeof S === 'object' && S && Array.isArray(S.basket) ? S.basket : []);
+
+  function describe(r) {   // short text of one condition, from its own fields
+    const b = r.block.value;
+    if (b === 'demographic') {
+      const bits = []; if (r.age.value !== '') bits.push('age ' + OPS.find(o => o[0] === r.op.value)[1] + ' ' + r.age.value); if (r.sex.value) bits.push('sex ' + r.sex.value);
+      return (r.not.checked ? 'NOT ' : '') + (bits.join(', ') || 'age or sex');
+    }
+    const sys = BLOCKS[b].sys.find(x => x[0] === r.sys.value);
+    return (r.not.checked ? 'NOT ' : '') + BLOCKS[b].label + ' ' + (sys ? sys[1] + ' ' : '') + (r.code.value.trim() || '?') + (r.name.value.trim() ? ' (' + r.name.value.trim() + ')' : '');
+  }
+  function layout(r) {   // show only the fields the chosen block uses
+    const dem = r.block.value === 'demographic';
+    for (const e of [r.sysL, r.codeL, r.nameL]) e.hidden = dem;
+    for (const e of [r.opL, r.ageL, r.sexL]) e.hidden = !dem;
+    if (!dem) { r.sys.textContent = ''; for (const x of BLOCKS[r.block.value].sys) opt(r.sys, x[0], x[1]); }
+  }
+  function addRow() {
+    if (rows.length >= MAXROWS) return say('At most ' + MAXROWS + ' conditions.');
+    const r = { id: 'c' + (++seq), el: mk('div', undefined, 'exrow') };
+    const lab = (t, input) => { const l = mk('label', t + ' '); l.appendChild(input); r.el.appendChild(l); return l; };
+    r.block = mk('select'); for (const k of Object.keys(BLOCKS)) opt(r.block, k, BLOCKS[k].label); lab('Condition type', r.block);
+    r.sys = mk('select'); r.sysL = lab('Code system', r.sys);
+    r.code = mk('input'); r.code.maxLength = 40; r.code.placeholder = 'for example E11.9'; r.codeL = lab('Code', r.code);
+    r.name = mk('input'); r.name.maxLength = 120; r.name.placeholder = 'V1 only: the name to match'; r.nameL = lab('Name', r.name);
+    r.op = mk('select'); for (const o of OPS) opt(r.op, o[0], o[1]); r.opL = lab('Age is', r.op);
+    r.age = mk('input'); r.age.type = 'number'; r.age.min = 0; r.age.max = 120; r.ageL = lab('Years', r.age);
+    r.sex = mk('select'); opt(r.sex, '', 'any'); for (const x of ['female', 'male', 'other', 'unknown']) opt(r.sex, x, x); r.sexL = lab('Sex', r.sex);
+    r.not = mk('input'); r.not.type = 'checkbox'; lab('must NOT', r.not);
+    const rm = mk('button', 'Remove'); rm.type = 'button'; rm.addEventListener('click', () => { rows.splice(rows.indexOf(r), 1); r.el.remove(); refresh(); });
+    r.el.appendChild(rm); r.block.addEventListener('change', () => layout(r));
+    layout(r); rows.push(r); $('crRows').appendChild(r.el); refresh();
+  }
+  function model() {
+    const kids = rows.map(r => {
+      let leaf;
+      if (r.block.value === 'demographic') {
+        leaf = { id: r.id, block: 'demographic' };
+        if (r.age.value !== '') leaf.age = { op: r.op.value, value: Number(r.age.value) };
+        if (r.sex.value) leaf.sex = r.sex.value;
+      } else {
+        const c = { sys: r.sys.value, code: r.code.value.trim() }; if (r.name.value.trim()) c.display = r.name.value.trim();
+        leaf = { id: r.id, block: r.block.value, codes: [c] };
+      }
+      return r.not.checked ? { id: 'not_' + r.id, op: 'not', children: [leaf] } : leaf;
+    });
+    return { version: 1, mode: mode(), root: { id: 'top', op: $('crJoin').value, children: kids } };
+  }
+  function refresh() {
+    const ok = MODES.includes(mode());
+    $('crMode').textContent = 'Method: ' + mode().toUpperCase() + (ok ? '' : ' (not supported here)');
+    $('crRun').disabled = busy || !ok || !basket().length || !rows.length;
+    if (!ok) say('The criteria check works in V1, V2 and V4. Change the method in the header.');
+    else if (!basket().length) say('Add a case to the basket, then add a condition.');
+    else if (!rows.length) say('Add a condition to check the cases against.');
+  }
+  function show(r) {
+    const body = $('crBody'); body.textContent = '';
+    const text = {}; for (const x of rows) text[x.id] = describe(x);
+    for (const c of r.cases) {
+      const tr = mk('tr'); tr.appendChild(mk('td', c.patientId)); tr.appendChild(mk('td', c.met ? 'Meets the criteria' : 'Does not meet the criteria'));
+      const failing = c.failing.map(id => text[id] || id);
+      tr.appendChild(mk('td', c.met ? '' : (failing.length ? failing.join('; ') : 'The combination of conditions')));
+      for (const td of tr.children) td.style.paddingRight = '12px';
+      body.appendChild(tr);
+    }
+    $('crOut').hidden = false;
+    const n = r.cases.filter(c => c.met).length;
+    say(n + ' of ' + r.cases.length + ' cases meet the criteria (as of ' + r.asOf + '). A condition under "must NOT" counts as not met when the case has it.');
+  }
+  async function run() {
+    if (busy) return; busy = true; refresh(); say('Checking...');
+    const body = { cases: basket().slice(), model: model() }; if ($('crAsOf').value) body.asOf = $('crAsOf').value;
+    try { show(await api('/api/case-criteria', { method: 'POST', body })); }
+    catch (e) { $('crOut').hidden = true; say('The check did not run: ' + e.message); }
+    finally { busy = false; $('crRun').disabled = !basket().length || !rows.length || !MODES.includes(mode()); }
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!$('crAdd')) return;
+    $('crAdd').addEventListener('click', addRow); $('crRun').addEventListener('click', run);
+    document.addEventListener('basket-changed', refresh); document.addEventListener('mode-changed', refresh);
+    refresh();
   });
 })();
 </script>
