@@ -694,6 +694,9 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Similar patients (row L10): per case, other patients of the batch scope matched on sex, age, problems and drugs; outcome shares, groups under 5 hidden; audited as phi.view (counts only)
   require('./case-similar').register(app, { pool });
 
+  // Expected versus done (row L12): per diagnosis the demo dictionary's drugs, labs and screening and whether the case has a record with the exact code; audited as phi.view (counts only)
+  require('./case-expected').register(app, { pool });
+
   // Criteria check (row L7): a cohort block tree run over one basket, met / not met per case and block; read-only pool; audited as phi.view (counts only)
   require('./case-criteria-routes').register(app, { pool });
 

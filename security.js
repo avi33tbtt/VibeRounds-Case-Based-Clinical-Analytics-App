@@ -723,6 +723,7 @@ const RULES = [
   ['GET',    /^\/api\/saved-outputs\/([^/]+)$/, 'phi.output_view', 'phi', { query: true }],
   ['POST',   /^\/api\/case-vs-cohort$/, 'phi.view', 'phi', { capture: 'drill' }],   // L4: where a case's labs sit in its batch; audit keeps counts only (cases, no ids)
   ['POST',   /^\/api\/case-similar$/, 'phi.view', 'phi', { capture: 'drill' }],   // L10: similar patients and their outcomes for a basket; audit keeps counts only (cases, no ids)
+  ['POST',   /^\/api\/case-expected$/, 'phi.view', 'phi', { capture: 'drill' }],   // L12: demo expected-versus-done per diagnosis for a basket; audit keeps counts only (cases, no ids)
   ['GET',    /^\/api\/case-checks$/, 'check.list', 'access', { throttle: 30000 }],   // L9b: saved criteria checks hold criteria only, no patient data; the model is never recorded
   ['GET',    /^\/api\/case-checks\/([^/]+)$/, 'check.view', 'access', { throttle: 30000 }],
   ['POST',   /^\/api\/case-checks$/, 'check.save', 'case'],
