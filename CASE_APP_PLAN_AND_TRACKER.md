@@ -17,7 +17,7 @@ Phases A to I and IR are done. Next rows: J1b, L16.
 |------|-----|-----|--------|
 | 2026-12-13 | L15 | none (pushed direct) | `case-run-all.js`: POST /api/case-run-all runs every analytic ready for ALL cases (V1, V2, V4) into one Output Result; others listed with reasons; button in the template box; case.run_all audit; pin recorded. Test written, not run |
 | 2026-12-13 | OUT-clean | none (pushed direct) | Output: all sections start collapsed (Expand / Collapse, Expand all); column switches Case id (off), Code (on), Code system (off), cells hidden only. Tests updated, not run |
-| 2026-12-13 | L9b | none (pushed direct) | `case-checks.js`: /api/case-checks list, save, open, rename, delete; table `case_checks` (server.js), closed to the read-only role; check.* audit rules (pin recorded). `validateModel` split out of case-criteria.js. Test written, not run |
+| 2026-12-13 | L14 | none (pushed direct) | Case pathway (V4) also returns one swimlane `timeline` section per case (journey-N), built from the placed events only; the Output drawer draws it. Test written, not run |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
