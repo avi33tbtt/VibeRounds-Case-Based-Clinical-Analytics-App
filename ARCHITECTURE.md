@@ -23,6 +23,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 | architecture, API, LLM policy | `docs/PLAN_REFERENCE.md` (grep section), `docs/SECURITY-REVIEW.md` |
 | tracker / decisions | `CASE_APP_PLAN_AND_TRACKER.md`, `IMPROVE_PLAN.md`, `TASKS.md`, `DECISIONS.md` (grep; they are large) |
 | tests | `test/<feature>*.test.js` (~190 files, `node --test`; DB tests need a throwaway PostgreSQL) |
+| one canonical patient read from a FHIR source (S27.03c1) | `ehr-source-read.js` (uses the connector's auth), `interop/` (pinned copies from the EMR repo, never edit), `test/ehr-source-read.test.js` |
 | EMR feed shape | `FHIR_EMR_INTEGRATION.md`, `case-schema` side in EMR `vendor/` |
 | check a case file against the slices (S3.08) | `slice-check.js`, `case-file-routes.js` (POST /api/case-file/check), `connectome/PROVENANCE.json` (copies from VCC, never edit), `test/slice-check.test.js`, `test/case-file-routes.test.js` |
 | what the Marketplace offers and what an admin installed (S3.10) | `market-install.js` (record), `market-routes.js` (admin routes `/api/market/*`), `market-ui.js` (the card in the Import tab), `market-active.js` (what the app uses: only items that are on; `template-routes.js` and `disease-profile.js` `setActive` hooks; installed profiles also reach `case-summary.js`), `test/browser/market-ui.check.py`, `test/browser/market-use.check.py` (installed pathway shows in the workspace only while on), `connectome/marketplace/` (VCC reader and sync copies, never edit), `test/market-install.test.js`, `test/market-routes.test.js`, `test/market-active.test.js`, `test/market-profiles.test.js` |
@@ -39,32 +40,41 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### Root
 - `.env.example` (40 lines)
 - `.gitignore` (9 lines)
-- `index.html` (4239 lines): VibeRounds Case Based Clinical Analytics App
+- `index.html` (4688 lines): VibeRounds Case Based Clinical Analytics App
 - `login.html` (54 lines): Sign in - VibeRounds Case Based Clinical Analytics App
 - `case-analytics.js` (424 lines): Case analytics engine. Part 1 (tracker row D1a): the contracts and mode rules, pure. Part 2 (row D1b): the runner at the bottom (read-only database).
-- `case-catalog.js` (2071 lines): Case analytic catalog (tracker row D1c3). The analytics themselves; the engine, routes and cache live in case-analytics.js.
+- `case-catalog.js` (2084 lines): Case analytic catalog (tracker row D1c3). The analytics themselves; the engine, routes and cache live in case-analytics.js.
+- `case-checks.js` (103 lines): Saved checks, server (tracker row L9b). A saved check is one criteria-check model (a cohort block tree, row L6c) kept for the signed-in user.
 - `case-ckd.js` (88 lines): CKD analytic `ckd-staging`: latest eGFR and UACR, CKD stage and albuminuria category, kidney-relevant drugs and the metformin check.
+- `case-criteria-routes.js` (45 lines): Criteria check, route (tracker row L7). POST /api/case-criteria
+- `case-criteria-views.js` (90 lines): Row L6b: the scoped views the cohort block compiler (pattern-query.js compile()) reads, built over ONE case basket only.
+- `case-criteria.js` (95 lines): Row L6c: criteria check, core. Runs a cohort block tree (pattern-query.js) over ONE case basket and says, per case and per block, met or not met.
 - `case-diff.js` (65 lines): Case versus case differences (tracker row H2a). Pure: no database, no route, no model. The idea of the cohort app's compare.diffRuns, for two cases.
-- `case-dm-htn.js` (1471 lines): DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.10: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `
+- `case-dm-htn.js` (1481 lines): DM2 / HTN analytics (PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, Part 2). Tasks 2.1-2.10: constants, shared helpers, `dm2-hba1c-control`, `dm2-treatment`, `dm2-screening`, `
 - `case-drill-enrich.js` (87 lines): D11b: "Where did this enriched value come from?" Reached through POST /api/case-drill with { enriched: true, mode: "v3" | "v5", refs } (case-drill.js register).
 - `case-drill.js` (212 lines): Drill-down (tracker row IR6a1; docs/REPORT-V2.md section 6). Opens references { resource, id } as source records. Not mounted yet (row IR6a2 mounts it,
 - `case-enrich.js` (64 lines): Enrichment lookup for V3 / V5 (tracker row G3a1). A SEPARATE layer: the scoped views (case-scope.js) are NOT changed, so V1, V2 and V4 read exactly what they read before.
+- `case-evidence.js` (78 lines): Evidence search (tracker row L17): a case question turned into PICO and a literature query. NO LLM, and the server sends nothing anywhere: it returns
+- `case-expected.js` (97 lines): Expected versus done, core (tracker row L12). For each diagnosis of a case that the demo dictionary knows, the drugs, labs and screening that the
 - `case-file-routes.js` (46 lines): Check a case file, route (S3.08b). POST /api/case-file/check: one FHIR Bundle in, { success, result, specs } out, result as slice-check.js `checkCase`,
 - `case-file-ui.js` (124 lines): Check a case file, screen (S3.08c). Card at the top of the Import tab: choose one EMR case file (a FHIR Bundle), see which analytics suit it
+- `case-flags.js` (120 lines): Readmission and risk flags (tracker row L16). For each case in the basket: flags that LIST the recorded facts behind them. No score, no level, no
 - `case-multi.js` (149 lines): Multi-case results (tracker row H1a). Pure: no database, no route, no model.
 - `case-profile-analytic.js` (160 lines): S13.08a: a disease analytic made from DATA. A disease profile (profiles/*.json, or one installed from the Marketplace) may carry an `analytic` block;
 - `case-rules.js` (21 lines): Reads the shared DM2/HTN rule pack (market-copy/shared/dm2-htn.rules.json) so the case engine's thresholds come from the same file as the Cohort app's.
-- `case-scope.js` (230 lines): Case scope (tracker row C1a): the one place that decides what a "case" and a "case basket" are. Pure functions, no database.
-- `case-criteria-views.js` (90 lines): Criteria check views (tracker row L6b): the WITH clause the cohort compiler (`pattern-query.js`) reads, over one basket only (p dx ob rx pr en al im, ref as the as-of date, empty cv and cl, lf). Pure; includes json_content as j, so criteria check only.
-- `case-criteria.js` (89 lines): Criteria check core (tracker row L6c): validate, compile and run a cohort block tree over one basket; met / not met per case and block. V1, V2, V4 with exact codes. Takes a read-only pool.
-- `case-criteria-routes.js` (45 lines): Criteria check route (tracker row L7): POST /api/case-criteria; basket and model in, met / not met per case and block out; read-only pool; audited as phi.view (counts only).
-- `case-checks.js` (103 lines): Saved criteria checks (tracker row L9b): /api/case-checks list, save, open, rename, delete; owner-scoped; table case_checks; criteria only, no patient data.
+- `case-run-all.js` (95 lines): Run everything that fits (tracker row L15). One call runs every catalog analytic that is ready for the WHOLE basket in the chosen mode, one after
+- `case-scope.js` (235 lines): Case scope (tracker row C1a): the one place that decides what a "case" and a "case basket" are. Pure functions, no database.
+- `case-similar.js` (141 lines): Similar patients, server (tracker row L10). For each case in the basket: how many OTHER patients in the same batch scope are alike, and what
+- `case-suggest.js` (98 lines): Suggested problems and drug links, accept or reject (tracker row L18). Suggestions come from the demo dictionary's treated_by links and exact codes
 - `case-summary.js` (66 lines): Report summary (tracker row IR7; docs/REPORT-V2.md). Pure. Builds the "at a glance" tables of the diabetes, hypertension and combined reports from
-- `cases.js` (223 lines): Saved case sets API (tracker row C4a): a case set is a saved basket (1 to 20 patients of ONE batch or group) plus an optional context.
+- `case-vs-cohort.js` (106 lines): Case versus cohort, server (tracker row L4). Where each case's LATEST value of a lab sits among the latest values of every patient in the
+- `cases.js` (234 lines): Saved case sets API (tracker row C4a): a case set is a saved basket (1 to 20 patients of ONE batch or group) plus an optional context.
+- `ccis-copy-sync.js` (92 lines): J1a: byte-identical copy of the CCIS pure modules the Case app will run analytics packages with, from a CCIS clone, into ccis-copy/
 - `demo-names.js` (32 lines): Demo names for codes that showed blank in DM2 / HTN reports (tracker row IR9; list and sources in docs/IR9-NAMES.md). Local file, not vendored.
 - `demo-pack.js` (54 lines): Demo case pack (tracker B3c): six named, deterministic synthetic patients, one per data profile.
 - `disease-profile.js` (229 lines): Disease profile (tracker row IR12a; docs/REPORT-V2.md section 7). Pure data check: a profile says which template runs for a disease and which
 - `e2e-case.js` (123 lines): End-to-end walk (tracker I1): import the demo pack, choose a case, run a template, ask a case question with a browser stand-in, compare two cases.
+- `ehr-source-read.js` (16 lines): ehr-source-read.js: S27.03c1: one canonical patient read from a registry source, through the shared adapter, with the FHIR connector's own sign-in and URL guards (knowled
 - `enrichment-propose.js` (152 lines): Code enrichment, proposals part 1 (tracker row G2a1): the prompt, the reply check and ONE model call for a batch. No database, no route, nothing stored.
 - `enrichment-review.js` (87 lines): Code enrichment, review store (tracker row G2b1): a PERSON decides on a stored proposal. No model, no route (rows G2b2 and G2b4), nothing is read from patient data.
 - `enrichment-routes.js` (106 lines): Code enrichment, review routes (tracker row G2b2). A PERSON decides on stored proposals; the model is not involved and no patient data is read.
@@ -76,6 +86,9 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `insight-prompt.js` (103 lines): Insight prompt builder (TASKS.md E1). Pure: no network, no storage, no DOM. Runs in the browser (window.InsightPrompt) and in tests (require).
 - `knowledge.js` (1828 lines): knowledge.js: terminology, SNOMED query builder, cohort knowledge graph and the FHIR server connector, in one file
 - `lab-ranges.js` (411 lines): Reference ranges, shared by both VibeRounds apps (same file in MAIN and CASE). Pure functions, no database, no network.
+- `library-adapter.js` (132 lines): Case data -> CCIS context envelope (tracker row J1c, docs/J0-CCIS-MAPPING.md decisions 3 to 8). PROTOTYPE. Synthetic data only.
+- `library-load.js` (63 lines): Loader for the analytics library (tracker row J1d1, docs/J0-CCIS-MAPPING.md decisions 3 and 5). PROTOTYPE. Synthetic data only.
+- `library-reader.js` (66 lines): Marketplace reader for CCIS analytics packages (tracker row J1b, docs/J0-CCIS-MAPPING.md decision 2). PROTOTYPE. Synthetic data only.
 - `llm-browser.js` (111 lines): Browser LLM client (TASKS.md A2). The endpoint, key and model are kept in THIS browser (localStorage) and calls go browser -> your LLM. Nothing here talks to the app serv
 - `llm-evidence.js` (87 lines): Evidence verifier (tracker row F4a, plan 7.2): checks that what a model cites really is in what was sent. Pure: no network, no database, no model.
 - `llm-explore.js` (145 lines): AI case explorer, part 1 (tracker row F6a1, plan 7.2): explorer sessions held in memory. Pure: no network, no database, no model; sessions hold no case data.
@@ -93,13 +106,15 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `market-ui.js` (81 lines): Marketplace install, screen (S3.10c1). Card in the Import tab, for administrators: what the last synced Marketplace offers to the Case app
 - `patient-graph-view.js` (298 lines): Canvas view of one patient's knowledge graph (TASKS.md B2), ported from the cohort app's `KGC` drawing engine. Draws the data of patient-graph.js.
 - `patient-graph.js` (139 lines): Per-patient knowledge graph data (TASKS.md B1). Pure: no network, no storage, no DOM. Built in the browser from the record the Explorer already loaded
+- `pattern-blocks.js` (169 lines): Pattern block catalog (task P4b). Pure data and validators, no database.
+- `pattern-query.js` (616 lines): Pattern query model (task P6): validator and normalizer. Pure, no database. The compiler is P7 and goes in this file.
 - `query-runner.js` (95 lines): Query tier, part 3 (tracker row F3b2): runs ONE checked SELECT over the case-scoped views on the read-only connection. No model, no route.
 - `range-routes.js` (232 lines): Reference range routes (tracker row C2). Reviewer-edited ranges live in the table lab_ranges (server.js); the "use demo defaults" switch lives
 - `report-charts.js` (161 lines): Report charts (tracker row IR4a). Pure: no database, no network, no clock. Draws a Result `series` section as inline SVG for the exported
 - `report.js` (358 lines): Case report (tracker row E5a). Pure: no database, no network, no clock. Turns one validated Result (usually from a template run)
 - `saved-outputs.js` (132 lines): Saved outputs API (TASKS.md F1): a saved output is one Result from the Output tab, with its AI notes, kept on the server for the signed-in user.
-- `security.js` (1173 lines): security.js: sign-in, audit log and the read-only SQL guard, in one file (replaces sql-guard.js, auth.js, audit.js).
-- `server.js` (783 lines): VibeRounds Case Based Clinical Analytics App: server (row B1).
+- `security.js` (1189 lines): security.js: sign-in, audit log and the read-only SQL guard, in one file (replaces sql-guard.js, auth.js, audit.js).
+- `server.js` (833 lines): VibeRounds Case Based Clinical Analytics App: server (row B1).
 - `slice-check.js` (56 lines): Check a case file (S3.08a, program/CONNECTOME_SLICES.md in the EMR repo). Pure: no database, no network, no clock, nothing stored or logged from the file.
 - `smoke.js` (252 lines): npm run smoke (tracker D9a: analytics 1, 2, 3, 7, 8, 9; D9b: analytics 4, 5, 6, 10, 11, 12, 13). Runs the case analytics over the six-case demo pack
 - `spec-check.js` (56 lines): Which analytics specs can this case file feed? (S7.09b3; Marketplace encyclopedia chunk 7.3). Pure: no database, no network, no clock, nothing stored or logged from the f
@@ -110,9 +125,9 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `terminology.js` (336 lines): Shared clinical terminology used by the synthetic generator (synthetic.js)
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
-- `vendor-pin.json` (31 lines)
-- `ARCHITECTURE.md` (302 lines): Case analytics app architecture
-- `CASE_APP_PLAN_AND_TRACKER.md` (704 lines): VibeRounds Case Based Clinical Analytics App: Tracker
+- `vendor-pin.json` (43 lines)
+- `ARCHITECTURE.md` (309 lines): Case analytics app architecture
+- `CASE_APP_PLAN_AND_TRACKER.md` (79 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (57 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
 - `FHIR_EMR_INTEGRATION.md` (17 lines): FHIR EMR integration: what it means for this repo
@@ -125,6 +140,38 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 
 ### `.github/workflows/`
 - `ci.yml` (17 lines)
+
+### `ccis-copy/`
+- `ccis-bind.js` (454 lines): CCIS binder and result mapper (row 3.4a). Prototype. Synthetic data only. Not for clinical use.
+- `ccis-compat.js` (614 lines): CCIS compatibility resolver and execution policy v0 (row 3.2). Prototype. Synthetic data only. Not for clinical use.
+- `ccis-compile.js` (320 lines): CCIS COMPILER (row 2.4): canonical form, checksum, equivalence harness. Fails closed.
+- `ccis-concept-owners.js` (67 lines): CCIS CONCEPT OWNERS, row ECO-B2a: who owns each concept, who uses it, and layer 5 rows for one element (ED-12, ED-29). Prototype. Synthetic data only.
+- `ccis-cycles.js` (38 lines): CCIS, rows 5.3b and 5.3c: stages that sit in a cycle of transitions (shared by the validator and the walker). Prototype. Synthetic data only.
+- `ccis-exec.js` (431 lines): Prototype. Synthetic data only. Not for clinical use.
+- `ccis-import.js` (248 lines): CCIS importer (row 3.1). Prototype. Synthetic data only. Not for clinical use.
+- `ccis-run.js` (339 lines): CCIS run planner and run records (row 3.5). Prototype. Synthetic data only. Not for clinical use.
+- `ccis-validator-concept-package.js` (40 lines): CCIS VALIDATOR, row ECO-B2c: layer 5 check that a field's concept exists in the terminology package its element names (ED-28). Prototype. Synthetic data only.
+- `ccis-validator-concept.js` (52 lines): CCIS VALIDATOR, row ECO-B2: layer 5 checks for `concept` and `contexts` on one contextual element (ED-9, ED-27). Prototype. Synthetic data only.
+- `ccis-validator-contexts.js` (49 lines): CCIS VALIDATOR, row ECO-B6a: layer 5 checks for a pathway `contexts` list (design: PACKAGE-DESIGN section 4). Prototype. Synthetic data only.
+- `ccis-validator-entryform.js` (85 lines): CCIS VALIDATOR, row B6: layer 5 checks for a pathway entryForm (design: PACKAGE-DESIGN sections 3 and 9). Prototype. Synthetic data only.
+- `ccis-validator-governance.js` (179 lines): CCIS VALIDATOR, layers 6 to 8 (row 2.3): executable safety, test verification, governance.
+- `ccis-validator-graph.js` (74 lines): CCIS VALIDATOR, row 5.3a: layer 5 checks that every input of a decision node has its missing states routed. Prototype. Synthetic data only.
+- `ccis-validator-group.js` (100 lines): CCIS VALIDATOR, row 4.5c.1: layer 5 checks for an element group (CCIS-REQ-023, 024). Prototype. Synthetic data only.
+- `ccis-validator-owner.js` (51 lines): CCIS VALIDATOR, row ECO-B1e: layer 5 checks for a field that points at the owner of its concept (ED-12, ED-16). Prototype. Synthetic data only.
+- `ccis-validator-rulepack-cases.js` (44 lines): CCIS VALIDATOR, row ECO-B13a: layer 7 for a rule pack (RULE-PACK-DESIGN sections 8 and 10; ED-45). Prototype. Synthetic data only.
+- `ccis-validator-rulepack-checks.js` (67 lines): CCIS VALIDATOR, row ECO-B12a: layer 5 checks for a rule pack (RULE-PACK-DESIGN sections 4, 6 and 8; ED-43). Prototype. Synthetic data only.
+- `ccis-validator-rulepack-governance.js` (35 lines): CCIS VALIDATOR, row ECO-B13c: layer 8 for a rule pack (RULE-PACK-DESIGN sections 7 to 9; ED-47). Prototype. Synthetic data only.
+- `ccis-validator-rulepack-shape.js` (34 lines): CCIS VALIDATOR, row ECO-B13: layer 6 shape check for a data-quality rule pack (RULE-PACK-DESIGN sections 2 and 8; ED-18, ED-44). Prototype. Synthetic data only.
+- `ccis-validator-rulepack.js` (72 lines): CCIS VALIDATOR, row ECO-B12: layer 4 checks for a rule pack (design: RULE-PACK-DESIGN sections 4 and 8). Prototype. Synthetic data only.
+- `ccis-validator-semantic.js` (609 lines): CCIS VALIDATOR, layers 4 and 5 (row 2.2): semantic, and graph and compatibility.
+- `ccis-validator-terminology.js` (48 lines): CCIS VALIDATOR, row ECO-B1f: layer 5 checks for a local terminology package, against itself. Prototype. Synthetic data only.
+- `ccis-validator.js` (653 lines): CCIS VALIDATOR, layers 1 to 3 (row 2.1): syntax, structural, reference integrity.
+- `ccis-walk.js` (186 lines): CCIS decision-node walker (row 3.4b). Prototype. Synthetic data only. Not for clinical use.
+- `PROVENANCE.json` (138 lines)
+- `package.json` (5 lines)
+
+### `ccis-copy/ccis/validators/`
+- `ccis-validators.js` (8 lines): GENERATED by scripts/build-validators.js. Do not edit.
 
 ### `connectome/`
 - `PROVENANCE.json` (60 lines)
@@ -150,13 +197,21 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### `docs/`
 - `A1-LLM-AUDIT.md` (108 lines): A1: LLM audit (server-side LLM removal)
 - `DEPLOY.md` (81 lines): Deploy notes (Render)
-- `DRILL-COVERAGE.md` (250 lines): Drill-down coverage
+- `DRILL-COVERAGE.md` (253 lines): Drill-down coverage
 - `IR13-STUDIO-MAPPING.md` (42 lines): IR13: mapping the disease profile to Studio / CCIS artefacts
 - `IR9-NAMES.md` (34 lines): IR9: names for blank DM2 / HTN codes (awaiting your confirmation)
+- `J0-CCIS-MAPPING.md` (29 lines): J0: how the Case app will run CCIS analytics packages
 - `KNOWN-LIMITS.md` (32 lines): Known limits (Case app, v0.1.0-demo candidate)
 - `PLAN_REFERENCE.md` (336 lines): VibeRounds Case App: Plan Reference (read-only background)
 - `REPORT-V2.md` (101 lines): Report V2 contract (phase IR, row IR1)
 - `SECURITY-REVIEW.md` (90 lines): Security review: egress matrix, threat notes, non-guarantees
+- `TRACKER_ARCHIVE.md` (779 lines): Tracker archive (finished history). Do not read in a "do next" session.
+
+### `interop/`
+- `adapter.js` (89 lines): S27.03a (W158): the source adapter: capability discovery and one canonical read of one patient from any source described in registry/. PROTOTYPE. Synthetic data only. Not
+- `PROVENANCE.json` (19 lines)
+- `hapi.json` (49 lines)
+- `vibe-emr.json` (50 lines)
 
 ### `market-copy/`
 - `PROVENANCE.json` (188 lines)
@@ -269,20 +324,20 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### `profiles/`
 - `ckd.json` (71 lines)
 - `dm2-htn.json` (36 lines)
-- `dm2.json` (19 lines)
-- `htn.json` (24 lines)
+- `dm2.json` (36 lines)
+- `htn.json` (38 lines)
 
 ### `scripts/`
 - `drill-coverage.js` (87 lines): IMPROVE_PLAN D01: which parts of each analytic result can be traced to source records. Runs every registered analytic in every offered mode
 - `make-large-fixture.js` (67 lines): IMPROVE_PLAN T15: made-up data for a large import check, about 100,000 resources in each of three forms. No real patient data.
 - `part3-walkthrough.js` (38 lines): Part 3 walk-through through the API (plan: PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md, tasks 3.1 and 3.2).
-- `sync-from-cohort.js` (101 lines): Copies named modules from the cohort app into this repo at a pinned commit (CD-2, no submodules).
+- `sync-from-cohort.js` (133 lines): Copies named modules from the cohort app into this repo at a pinned commit (CD-2, no submodules).
 
 ### `templates/`
 - 10 `.json` files: `ckd.json`, `data-quality.json`, `diabetes.json`, `dm2-comprehensive.json`, `dm2-htn-cardiometabolic.json`, `generic.json`, `htn-comprehensive.json`, `hypertension.json`, `medication-safety.json`, `post-admission.json`
 
 ### `test/`
-- 214 `.js` files (tests, one per module or route): `about-ui.test.js`, `architecture-ui.test.js`, `audit.test.js`, `auth.test.js`, `batch-reserved.test.js`, `bp-charts.test.js`, `bundle-charts.test.js`, `case-allergy-enrich.test.js`, `case-allergy.test.js`, `case-analytics-cache.test.js`, `case-analytics-enrich.test.js`, `case-analytics-routes.test.js`, `case-analytics-run.test.js`, `case-analytics.test.js`, `case-caregaps-enrich.test.js`, `case-caregaps.test.js`, `case-catalog.test.js`, `case-changed.test.js`, `case-ckd.test.js`, `case-comorbidity-enrich.test.js`, `case-comorbidity.test.js`, `case-compare-draw.test.js`, `case-compare-ui.test.js`, `case-compare.test.js`, `case-context-ui.test.js`, `case-control-enrich.test.js`, `case-control.test.js`, `case-diff.test.js`, `case-dm-htn.test.js`, `case-drill-route.test.js`, `case-drill.test.js`, `case-encounters.test.js`, `case-enrich.test.js`, `case-file-routes.test.js`, `case-file-ui.test.js`, `case-lab-ranges-c6c7.test.js`, `case-labs-enrich.test.js`, `case-labs.test.js`, `case-med-safety-enrich.test.js`, `case-med-safety.test.js` ...
+- 242 `.js` files (tests, one per module or route): `about-ui.test.js`, `architecture-ui.test.js`, `audit.test.js`, `auth.test.js`, `batch-reserved.test.js`, `bp-charts.test.js`, `bundle-charts.test.js`, `case-allergy-enrich.test.js`, `case-allergy.test.js`, `case-analytics-cache.test.js`, `case-analytics-enrich.test.js`, `case-analytics-routes.test.js`, `case-analytics-run.test.js`, `case-analytics.test.js`, `case-caregaps-enrich.test.js`, `case-caregaps.test.js`, `case-catalog.test.js`, `case-changed.test.js`, `case-checks.test.js`, `case-ckd.test.js`, `case-comorbidity-enrich.test.js`, `case-comorbidity.test.js`, `case-compare-draw.test.js`, `case-compare-ui.test.js`, `case-compare.test.js`, `case-context-ui.test.js`, `case-control-enrich.test.js`, `case-control.test.js`, `case-criteria-routes.test.js`, `case-criteria-ui.test.js`, `case-criteria-views.test.js`, `case-criteria.test.js`, `case-diff.test.js`, `case-dm-htn.test.js`, `case-drill-route.test.js`, `case-drill.test.js`, `case-encounters.test.js`, `case-enrich.test.js`, `case-evidence-ui.test.js`, `case-evidence.test.js` ...
 - `case-summary-profile.golden.json` (400 lines)
 - `drill-coverage.allow.json` (103 lines)
 - `emr-feed.fixture.json` (78 lines)
@@ -291,9 +346,9 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `case-file-spec-server.js` (16 lines): Starts the real app (in-memory sign-in, fake pool) for test/browser/case-file-spec.check.py. Argument: demo | nodemo (SLICES_DEMO). Prints one JSON line.
 - `market-ui-server.js` (24 lines): Starts the real app (in-memory sign-in, fake pool, a small Marketplace in a temp folder) for test/browser/market-ui.check.py. Prints one JSON line.
 - `market-use-server.js` (23 lines): Starts the real app (in-memory sign-in, fake pool, a Marketplace in a temp folder offering one valid pathway) for test/browser/market-use.check.py. Prints one JSON line.
-- `case-file-spec.check.py` (45 lines)
-- `copd-case.check.py` (103 lines)
-- `hf-case.check.py` (103 lines)
+- `case-file-spec.check.py` (50 lines)
+- `copd-case.check.py` (104 lines)
+- `hf-case.check.py` (104 lines)
 - `market-ui.check.py` (130 lines)
 - `market-use.check.py` (58 lines)
 
