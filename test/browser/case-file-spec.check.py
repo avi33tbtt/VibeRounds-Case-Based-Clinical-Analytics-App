@@ -5,6 +5,11 @@ from playwright.sync_api import sync_playwright
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 fx = lambda n: os.path.join(root, 'test', 'fixtures', 'emr-bundles', n + '.json')
 ok = fail = 0
+def until(pg, js, secs=15):   # polls: the page's Content-Security-Policy blocks wait_for_function
+    for _ in range(secs * 10):
+        if pg.evaluate(js): return
+        pg.wait_for_timeout(100)
+    raise TimeoutError(js)
 def check(name, cond):
     global ok, fail
     if cond: ok += 1
@@ -23,10 +28,10 @@ with sync_playwright() as p:
                 pg = ctx.new_page(); errors, outside = [], []
                 pg.on('pageerror', lambda e: errors.append(str(e)))
                 pg.on('request', lambda q: outside.append(q.url) if not q.url.startswith((base, 'data:')) else None)
-                pg.goto(base + '/'); pg.click('#tabBar [data-tab="import"]')
+                pg.goto(base + '/'); pg.click('#tabBar [data-tab="import"]'); pg.click("#cfCard summary")
                 def run(name):
                     pg.set_input_files('#cfFile', fx(name)); pg.click('#cfCheck')
-                    pg.wait_for_function("document.getElementById('cfMsg').textContent.startsWith('Checked')", timeout=15000)
+                    until(pg, "document.getElementById('cfMsg').textContent.startsWith('Checked')")
                     return pg.inner_text('#cfSpecs')
                 t = run('pt-dm2htn-c')
                 if mode == 'demo':
