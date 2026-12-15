@@ -13,7 +13,11 @@
 //                      'after-diagnosis' (CP2: for each diagnosis the demo dictionary knows, the first linked drug and the first linked lab recorded on or after the
 //                                         diagnosis date, in days; "first recorded N days after", never a judgement)
 //                      'linked-care' (CP2: the dictionary links of each known diagnosis that have a record with the exact code; dates are NOT read here)
-//   later rows add: repeats, busiest period, order of events, undated note (CP3).
+//                      'repeats' (CP3: the same coded lab, procedure or drug at least minRepeats times: median days between, longest gap, days since the last one
+//                                 against its own usual gap; counted to the last dated record of the case, not to today)
+//                      'busiest-period' (CP3: the windowDays window with the most records, at least 4 records of at least 3 kinds)
+//                      'order' (CP3: record kinds that follow each other within windowDays, at least minRepeats times: count and median days)
+//   also: out.timeline (CP3: dated records for drawing, at most 400, the most recent) and a note that counts the records without a date.
 // The links are the demo links of case-expected.js (expectedFor), not a clinical reference (CD-8).
 // Self-test:  node case-patterns.js --selftest
 
@@ -140,24 +144,100 @@ function linkedCare(rec, known) {
     detail: { datesRead: false, conditions: conds }, evidence: ev.slice(0, EVIDENCE_MAX) };
 }
 
+// ---- CP3: repeats, busiest period, what follows what ----
+const TIMELINE_MAX = 400, REPEATS_MAX = 8, PAIRS_MAX = 6, BUSY_MIN_RECORDS = 4, BUSY_MIN_KINDS = 3;
+const median = a => { const x = a.slice().sort((p, q) => p - q), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : null; };
+const dateOnly = d => String(d).slice(0, 10);
+const daysText = n => (n === 0 ? 'on the same day' : `${plural(n, 'day')}`);
+
+// the same coded lab, procedure or drug seen again and again: its own rhythm, read only from its own dates
+function repeats(rec, P, span) {
+  const groups = new Map();
+  for (const [type, rows] of [['lab', rec.labs], ['medication', rec.medications], ['procedure', rec.procedures]]) {
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (!r || typeof r !== 'object' || !codeOf(r) || dayOf(r.date) === null) continue;
+      const k = type + '\u0000' + codeOf(r); if (!groups.has(k)) groups.set(k, { type, code: codeOf(r), rows: [] });
+      groups.get(k).rows.push(r);
+    }
+  }
+  const lastDay = dayOf(span.last), out = [];
+  for (const g of groups.values()) {
+    const n = g.rows.length; if (n < P.minRepeats) continue;
+    const rows = g.rows.slice().sort((a, b) => dayOf(a.date) - dayOf(b.date)), days = rows.map(r => dayOf(r.date));
+    if (days[n - 1] === days[0]) continue;
+    const gaps = days.slice(1).map((d, i) => d - days[i]), med = median(gaps), longest = Math.max(...gaps), since = lastDay - days[n - 1];
+    const name = String(rows[0].display || g.code).slice(0, 120), lab = r => (g.type === 'lab' && r.value !== null && r.value !== undefined && Number.isFinite(Number(r.value)) ? `${name}: ${round(Number(r.value), 2)}${r.unit ? ' ' + r.unit : ''}` : name);
+    out.push({ id: `repeats:${g.type}:${g.code}`, kind: 'repeats', title: `${name}: recorded ${n} times`,
+      summary: `${plural(n, 'record')} between ${dateOnly(rows[0].date)} and ${dateOnly(rows[n - 1].date)}; usually ${daysText(med)} apart, longest gap ${plural(longest, 'day')}; the last one is ${since === 0 ? 'on the last dated day of the record' : `${plural(since, 'day')} before the last dated record`}, against a usual gap of ${plural(round(med, 1), 'day')}.`,
+      detail: { recordKind: g.type, code: g.code, records: n, medianGapDays: round(med, 1), longestGapDays: longest, daysSinceLast: since, firstDate: dateOnly(rows[0].date), lastDate: dateOnly(rows[n - 1].date),
+        sinceLastVsUsual: med > 0 ? round(since / med, 1) : null, countedTo: span.last },
+      evidence: rows.slice(-EVIDENCE_MAX).map(r => ({ date: dateOnly(r.date), type: g.type, label: lab(r).slice(0, 120) })) });
+  }
+  return out.sort((a, b) => b.detail.records - a.detail.records || (a.id < b.id ? -1 : 1)).slice(0, REPEATS_MAX);
+}
+
+// the windowDays window that holds the most dated records; it must hold at least 4 records of at least 3 kinds to count as a period
+function busiestPeriod(timeline, P) {
+  let best = null;
+  for (let i = 0, j = 0; i < timeline.length; i++) {
+    if (j < i) j = i;
+    while (j + 1 < timeline.length && timeline[j + 1].day <= timeline[i].day + P.windowDays - 1) j++;
+    const n = j - i + 1; if (n < BUSY_MIN_RECORDS || (best && n <= best.n)) continue;
+    const kinds = {}; for (let k = i; k <= j; k++) kinds[timeline[k].type] = (kinds[timeline[k].type] || 0) + 1;
+    if (Object.keys(kinds).length >= BUSY_MIN_KINDS) best = { i, j, n, kinds };
+  }
+  if (!best) return null;
+  const rows = timeline.slice(best.i, best.j + 1), start = rows[0].date.slice(0, 10), end = rows[rows.length - 1].date.slice(0, 10);
+  const mix = Object.entries(best.kinds).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => `${c} ${k}`).join(', ');
+  return { id: 'busiest-period', kind: 'busiest-period', title: 'Busiest period', summary: `${plural(best.n, 'record')} of ${Object.keys(best.kinds).length} kinds between ${start} and ${end} (${mix}), within a ${plural(P.windowDays, 'day')} window.`,
+    detail: { start, end, records: best.n, kinds: best.kinds, windowDays: P.windowDays }, evidence: rows.slice(0, EVIDENCE_MAX).map(evidenceOf) };
+}
+
+// record kind A followed by a different kind B: for each record, the first later record of each other kind within windowDays (same-day records have no order and are left out)
+function order(timeline, P) {
+  const pairs = new Map();
+  for (let i = 0; i < timeline.length; i++) {
+    const seen = new Set();
+    for (let j = i + 1; j < timeline.length && timeline[j].day - timeline[i].day <= P.windowDays; j++) {
+      const a = timeline[i], b = timeline[j];
+      if (b.day === a.day || b.type === a.type || seen.has(b.type)) continue;
+      seen.add(b.type); const k = a.type + '\u0000' + b.type; if (!pairs.has(k)) pairs.set(k, { from: a.type, to: b.type, gaps: [], at: [] });
+      const e = pairs.get(k); e.gaps.push(b.day - a.day); e.at.push([i, j]);
+    }
+  }
+  const list = [...pairs.values()].filter(e => e.gaps.length >= P.minRepeats)
+    .map(e => ({ from: e.from, to: e.to, count: e.gaps.length, medianDays: round(median(e.gaps), 1), at: e.at }))
+    .sort((a, b) => b.count - a.count || a.medianDays - b.medianDays || (a.from + a.to < b.from + b.to ? -1 : 1)).slice(0, PAIRS_MAX);
+  if (!list.length) return null;
+  const say = e => `a ${e.from} record was followed by a ${e.to} record within ${plural(P.windowDays, 'day')} ${plural(e.count, 'time')} (median ${plural(e.medianDays, 'day')})`;
+  const top = list[0], ev = []; for (const [i, j] of top.at.slice(-EVIDENCE_MAX / 2)) ev.push(evidenceOf(timeline[i]), evidenceOf(timeline[j]));
+  return { id: 'order', kind: 'order', title: 'What follows what', summary: `${list.slice(0, 3).map(say).join('; ')}.`.replace(/^./, c => c.toUpperCase()),
+    detail: { windowDays: P.windowDays, minCount: P.minRepeats, pairs: list.map(({ at, ...e }) => e) }, evidence: ev };
+}
+
 function analyze(record, opts) {
   const P = normalizeOpts(opts), rec = record && typeof record === 'object' ? record : {};
   const timeline = (Array.isArray(rec.timeline) ? rec.timeline : []).map(e => ({ ...e, day: dayOf(e && e.date) })).filter(e => e.day !== null).sort((a, b) => a.day - b.day);
   const undated = Object.values(rec.undated || {}).reduce((s, n) => s + (Number(n) || 0), 0);
+  const undatedNote = () => (undated ? `${plural(undated, 'record')} ${undated === 1 ? 'has' : 'have'} no date and ${undated === 1 ? 'is' : 'are'} not part of the patterns.` : null);
   const out = { found: true, patient: rec.patient ? { ageYears: rec.patient.ageYears === undefined ? null : rec.patient.ageYears, gender: rec.patient.gender || null } : null,
     counts: { dated: timeline.length, undated, byType: {} }, span: null, patterns: [], notes: [] };
   for (const e of timeline) out.counts.byType[e.type] = (out.counts.byType[e.type] || 0) + 1;
   if (rec.truncated && Object.keys(rec.truncated).length) out.notes.push('Some records were cut at the Explorer limit, so patterns may be incomplete.');
-  if (timeline.length < 2) { out.notes.push(timeline.length ? 'Only one dated record: there is no sequence to read.' : 'No dated records: patterns need dates.'); return out; }
+  if (timeline.length < 2) { out.notes.push(timeline.length ? 'Only one dated record: there is no sequence to read.' : 'No dated records: patterns need dates.'); if (undatedNote()) out.notes.push(undatedNote()); return out; }
   out.span = { first: timeline[0].date.slice(0, 10), last: timeline[timeline.length - 1].date.slice(0, 10), days: timeline[timeline.length - 1].day - timeline[0].day };
   const adm = admissions(timeline, P, out.span);
   const known = knownConditions(rec), care = linkedCare(rec, known);
-  out.patterns = (adm ? [adm] : []).concat(afterDiagnosis(rec, known), care ? [care] : [], labTrends(rec.labs, P));
+  const busy = busiestPeriod(timeline, P), seq = order(timeline, P);
+  out.patterns = (adm ? [adm] : []).concat(afterDiagnosis(rec, known), care ? [care] : [], labTrends(rec.labs, P), repeats(rec, P, out.span), busy ? [busy] : [], seq ? [seq] : []);
+  out.timeline = timeline.slice(-TIMELINE_MAX).map(evidenceOf);
+  if (timeline.length > TIMELINE_MAX) out.notes.push(`Only the most recent ${TIMELINE_MAX} of ${timeline.length} dated records are kept for drawing; the patterns use all of them.`);
+  if (undatedNote()) out.notes.push(undatedNote());
   if (care) out.notes.push(LINKS_NOTE);
   return out;
 }
 
-module.exports = { DEFAULTS, EVIDENCE_MAX, dayOf, normalizeOpts, admissions, labTrends, knownConditions, afterDiagnosis, linkedCare, analyze };
+module.exports = { DEFAULTS, EVIDENCE_MAX, dayOf, normalizeOpts, admissions, labTrends, knownConditions, afterDiagnosis, linkedCare, repeats, busiestPeriod, order, TIMELINE_MAX, analyze };
 
 module.exports.selftest = () => {
   const assert = require('assert');
@@ -202,7 +282,29 @@ module.exports.selftest = () => {
   assert.strictEqual(analyze({ ...rec2, conditions: [{ code: String(dm.code), date: null }] }).patterns.some(p => p.kind === 'after-diagnosis'), false, 'an undated diagnosis has no day to count from');
   assert.ok(analyze({ ...rec2, conditions: [{ code: String(dm.code), date: null }] }).patterns.some(p => p.kind === 'linked-care'));
   assert.strictEqual(analyze({ ...rec2, medications: [{ code: String(met.code), display: 'Metformin', date: '2022-01-05' }] }).patterns.find(p => p.kind === 'after-diagnosis').detail.firstDrug.days, 0);
-  assert.ok(r2.patterns.map(p => p.kind).join() === 'admissions,after-diagnosis,linked-care,lab-trend', 'order is stable');
+  assert.ok(r2.patterns.map(p => p.kind).join().startsWith('admissions,after-diagnosis,linked-care,lab-trend'), 'order is stable');
+  // CP3: repeats, busiest period, what follows what, undated note, drawing timeline
+  const rp = r.patterns.find(p => p.kind === 'repeats');
+  assert.deepStrictEqual([rp.detail.records, rp.detail.medianGapDays, rp.detail.longestGapDays, rp.detail.daysSinceLast, rp.detail.recordKind], [4, 181, 184, 0, 'lab']);   // four HbA1c results, 181 days apart at the median; the last one is the last dated record
+  assert.ok(/4 records/.test(rp.summary) && rp.evidence.length === 4);
+  const flatLabs = (n) => Array.from({ length: n }, (_, i) => ({ code: 'X', display: 'X', value: 1, unit: 'u', date: `2023-01-${String(i + 1).padStart(2, '0')}` }));
+  assert.strictEqual(repeats({ labs: flatLabs(2) }, normalizeOpts(), { last: '2023-01-02' }).length, 0, 'two records do not reach three');
+  assert.strictEqual(repeats({ labs: Array(5).fill({ code: 'X', date: '2023-01-01' }) }, normalizeOpts(), { last: '2023-01-01' }).length, 0, 'all on one day has no rhythm');
+  const late = repeats({ labs: flatLabs(4) }, normalizeOpts(), { last: '2023-02-04' })[0];
+  assert.deepStrictEqual([late.detail.medianGapDays, late.detail.daysSinceLast, late.detail.sinceLastVsUsual], [1, 31, 31]);
+  const ev = (d, t) => ({ date: d, type: t, label: t, code: null });
+  const tl = [ev('2023-05-01', 'condition'), ev('2023-05-03', 'lab'), ev('2023-05-05', 'medication'), ev('2023-05-07', 'lab'), ev('2023-08-01', 'lab')].map(e => ({ ...e, day: dayOf(e.date) }));
+  const bp = busiestPeriod(tl, normalizeOpts());
+  assert.deepStrictEqual([bp.detail.records, bp.detail.start, bp.detail.end, Object.keys(bp.detail.kinds).length], [4, '2023-05-01', '2023-05-07', 3]);
+  assert.strictEqual(busiestPeriod(tl, normalizeOpts({ windowDays: 5 })), null, 'five days hold only three records');
+  assert.strictEqual(busiestPeriod(tl.filter(e => e.type !== 'medication'), normalizeOpts()), null, 'two kinds are not enough');
+  const seq = [0, 100, 200, 300].flatMap(o => [ev(`2023-0${1 + o / 100}-01`, 'condition'), ev(`2023-0${1 + o / 100}-05`, 'lab')]).map(e => ({ ...e, day: dayOf(e.date) }));
+  const od = order(seq, normalizeOpts());
+  assert.deepStrictEqual([od.detail.pairs[0].from, od.detail.pairs[0].to, od.detail.pairs[0].count, od.detail.pairs[0].medianDays], ['condition', 'lab', 4, 4]);
+  assert.strictEqual(order(seq, normalizeOpts({ minRepeats: 5 })), null); assert.strictEqual(order(seq.map(e => ({ ...e, day: seq[0].day })), normalizeOpts()), null, 'same-day records have no order');
+  assert.ok(analyze({ ...rec, undated: { allergy: 2 } }).notes.some(n => /2 records have no date/.test(n)) && analyze({ timeline: [], undated: { allergy: 1 } }).notes.some(n => /1 record has no date/.test(n)));
+  const big = { timeline: Array.from({ length: 450 }, (_, i) => ({ date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10), type: 'lab', label: 'x' })) };
+  const bigOut = analyze(big); assert.strictEqual(bigOut.timeline.length, TIMELINE_MAX); assert.strictEqual(bigOut.counts.dated, 450); assert.ok(bigOut.notes.some(n => /most recent 400 of 450/.test(n)));
   console.log('case-patterns selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();

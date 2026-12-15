@@ -64,9 +64,9 @@ test('linked care: counts the dictionary links that have an exact-code record, r
   assert.ok(p.evidence.every(e => e.date === null) && r.notes.some(n => /Demo links/.test(n)));
 });
 
-test('the CP1 record still gives the same two kinds plus the new ones, and CP2 wording stays descriptive', () => {
+test('the CP1 record still gives the CP1 and CP2 kinds in the same order, and the wording stays descriptive', () => {
   const r = V.analyze(explorerRecord());
-  assert.deepStrictEqual(r.patterns.map(p => p.kind), ['admissions', 'after-diagnosis', 'linked-care', 'lab-trend']);
+  assert.deepStrictEqual(r.patterns.map(p => p.kind).slice(0, 4), ['admissions', 'after-diagnosis', 'linked-care', 'lab-trend']);
   assert.strictEqual(r.patterns.find(p => p.kind === 'after-diagnosis').detail.firstDrug, null);
   for (const p of r.patterns) assert.ok(!/\b(missed|late|overdue|failed|non-?complian|should|recommend|poor|good|not done|never)\b/i.test(p.title + ' ' + p.summary), p.summary);
 });
@@ -78,4 +78,50 @@ test('no diagnosis the dictionary knows: neither new kind appears', () => {
 
 test('output stays plain data without ids after CP2', () => {
   assert.ok(!/p1|batch:demo/.test(JSON.stringify(V.analyze(withMetformin()))));
+});
+
+// CP3
+test('repeats: the four HbA1c results from the real record, counted to the last dated record', () => {
+  const p = V.analyze(explorerRecord()).patterns.find(x => x.kind === 'repeats');
+  assert.deepStrictEqual([p.detail.records, p.detail.medianGapDays, p.detail.longestGapDays, p.detail.daysSinceLast], [4, 181, 184, 0]);
+  assert.match(p.title, /Hemoglobin A1c: recorded 4 times/); assert.strictEqual(p.evidence.length, 4);
+  assert.strictEqual(V.analyze(explorerRecord(), { minRepeats: 5 }).patterns.some(x => x.kind === 'repeats'), false);
+});
+
+test('busiest period and what follows what appear on a busy real record, with the thresholds respected', () => {
+  const rec = shapeDetail({
+    conditions: [{ rid: 'c1', rtype: 'Condition', code: '44054006', display: 'Diabetes mellitus type 2', date: '2023-05-01' }],
+    labs: ['2023-05-03', '2023-05-20', '2023-08-03', '2023-08-20'].map((d, i) => ({ rid: 'o' + i, rtype: 'Observation', code: '4548-4', display: 'Hemoglobin A1c', value: 7 + i / 10, unit: '%', date: d })),
+    medications: [{ rid: 'm1', rtype: 'MedicationRequest', code: '861007', display: 'Metformin', date: '2023-05-05' }],
+    encounters: [{ rid: 'e1', rtype: 'Encounter', class: 'AMB', type: 'Visit', start: '2023-05-07' }], procedures: [], allergies: [], immunizations: []
+  }, { scope: 'batch:demo', id: 'p1', batch: 'demo', gender: 'male', age: 50, labRanges: { ranges: [], useDemo: false } });
+  const r = V.analyze(rec), b = r.patterns.find(p => p.kind === 'busiest-period');
+  assert.deepStrictEqual([b.detail.records, b.detail.start, b.detail.end], [5, '2023-05-01', '2023-05-20']);
+  assert.strictEqual(Object.keys(b.detail.kinds).length, 4);
+  assert.strictEqual(V.analyze(rec, { windowDays: 4 }).patterns.some(p => p.kind === 'busiest-period'), false, 'a 4-day window holds fewer than 4 records of 3 kinds');
+  assert.ok(!r.patterns.some(p => p.kind === 'order' && p.detail.pairs.some(x => x.count < 3)), 'a pair needs at least minRepeats');
+});
+
+test('what follows what: repeated condition then lab pairs, same-day records left out', () => {
+  const mk = (d, type) => ({ date: d, type, label: type });
+  const r = V.analyze({ timeline: ['2021-01-01', '2022-01-01', '2023-01-01'].flatMap(d => [mk(d, 'condition'), mk(d.replace('-01-01', '-01-04'), 'lab'), mk(d, 'lab')]) });
+  const o = r.patterns.find(p => p.kind === 'order');
+  assert.deepStrictEqual([o.detail.pairs[0].from, o.detail.pairs[0].to, o.detail.pairs[0].count, o.detail.pairs[0].medianDays], ['condition', 'lab', 3, 3]);
+  assert.match(o.summary, /^A condition record was followed by a lab record within 30 days 3 times/);
+  assert.ok(o.evidence.length === 6 && o.evidence.length <= V.EVIDENCE_MAX);
+});
+
+test('records without a date are counted in a note, and the drawing timeline is capped', () => {
+  const r = V.analyze(explorerRecord());
+  assert.ok(r.notes.some(n => /1 record has no date and is not part of the patterns/.test(n)));
+  assert.ok(Array.isArray(r.timeline) && r.timeline.length === 7 && r.timeline.every(e => e.date && e.type && e.label));
+  const big = V.analyze({ timeline: Array.from({ length: 450 }, (_, i) => ({ date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10), type: 'lab', label: 'x' })) });
+  assert.strictEqual(big.timeline.length, V.TIMELINE_MAX); assert.strictEqual(big.counts.dated, 450);
+});
+
+test('CP3 wording stays descriptive, output stays plain data, same input gives the same output', () => {
+  const rec = explorerRecord(), a = V.analyze(rec);
+  assert.deepStrictEqual(a, V.analyze(rec));
+  assert.ok(!/p1|batch:demo/.test(JSON.stringify(a)));
+  for (const p of a.patterns) { assert.ok(!/\b(missed|late|overdue|failed|non-?complian|should|recommend|poor|good|not done|never)\b/i.test(p.title + ' ' + p.summary), p.summary); assert.ok(p.evidence.length <= V.EVIDENCE_MAX); }
 });
