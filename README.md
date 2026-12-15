@@ -54,7 +54,7 @@ In an analytic result (Output tab, Compare, the case-set report) a row, chart po
 
 ## Patterns in a case (demo)
 
-The **Patterns in each case** section of the Case workspace (and `POST /api/case-patterns`, 1 to 5 cases) describes what stands out in one case's own dated record: hospital and emergency use, lab trends, what was recorded after a diagnosis, repeats, the busiest period and what follows what, each with the records behind it. With 2 or more found cases it also shows a small table of which pattern kinds each case has and which kinds are shared. These are counts of kinds only; nothing statistical is claimed from 2 to 5 cases, nothing is a diagnosis or advice, and "no record found" is not "not done". Engine: `case-patterns.js` (`node case-patterns.js --selftest`).
+The **Patterns in each case** section of the Case workspace (and `POST /api/case-patterns`, 1 to 5 cases) describes what stands out in one case's own dated record: hospital and emergency use, lab trends, what was recorded after a diagnosis, repeats, the busiest period and what follows what, each with the records behind it. With 2 or more found cases it also shows a small table of which pattern kinds each case has and which kinds are shared. These are counts of kinds only; nothing statistical is claimed from 2 to 5 cases, nothing is a diagnosis or advice, and "no record found" is not "not done". The stand-alone page `/patterns` (`patterns.html`) shows the same table of pattern kinds across 2 or more cases, and one screen-reader line per case. Engine: `case-patterns.js` (`node case-patterns.js --selftest`).
 
 ## Saved outputs
 

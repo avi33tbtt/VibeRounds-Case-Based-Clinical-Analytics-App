@@ -27,6 +27,9 @@ button[disabled] { opacity:.6; cursor:wait; }
 @media (prefers-color-scheme: dark) { .bad { color:#f85149; } }
 table { border-collapse:collapse; width:100%; margin-top:6px; } th, td { text-align:left; border-bottom:1px solid var(--line); padding:4px 8px; font-size:13px; }
 details { margin:6px 0; } summary { cursor:pointer; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.muted { color:var(--muted); }
+.tablewrap { overflow-x:auto; }
 
 </style>
 </head>
@@ -53,7 +56,7 @@ details { margin:6px 0; } summary { cursor:pointer; }
 'use strict';
 // Row CP8c: stand-alone Patterns page. POST /api/case-patterns (row CP4). DEMO, descriptive only: "no record found" is not "not done".
 // All page text is set with textContent; nothing is stored in the browser. A stale or failed call never leaves a half answer.
-// (Drawings and the comparison table arrive in CP8d.)
+// CP8d1: comparison table across cases (CP7) and one screen-reader line per case. (Drawings arrive in CP8d2.)
 (function () {
   const $ = id => document.getElementById(id);
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); return e; };
@@ -71,10 +74,36 @@ details { margin:6px 0; } summary { cursor:pointer; }
     for (const r of Array.isArray(rows) ? rows : []) { const tr = el('tr'); tr.appendChild(el('td', r.date || 'no date')); tr.appendChild(el('td', TYPES[r.type] || r.type || '')); tr.appendChild(el('td', r.label || '')); b.appendChild(tr); }
     t.appendChild(b); d.appendChild(t); return d;
   }
+  // Row CP8d1 (code copied from index.html CP7): which pattern kinds each case has and which are shared. Counts of kinds only.
+  const KIND_TITLE = { admissions: 'Hospital and emergency use', 'after-diagnosis': 'After a diagnosis', 'linked-care': 'Linked care found', 'lab-trend': 'Lab trend', repeats: 'Repeats', 'busiest-period': 'Busiest period', order: 'What follows what' };
+  const shortKey = k => String(k).slice(String(k).lastIndexOf('/') + 1);
+  function comparisonCard(cmp) {
+    if (!cmp || !Array.isArray(cmp.keys) || cmp.keys.length < 2) return null;
+    const card = el('div'); card.className = 'card'; card.appendChild(el('strong', 'Pattern kinds across these cases'));
+    if (!(cmp.rows || []).length) { card.appendChild(el('p', 'No pattern kinds were found in these cases with these settings.')); return card; }
+    const wrap = el('div'); wrap.className = 'tablewrap'; const t = el('table'), h = el('tr');
+    for (const c of ['Pattern kind'].concat(cmp.keys.map(k => 'Case ' + shortKey(k)), ['Shared'])) { const th = el('th', c); th.setAttribute('scope', 'col'); h.appendChild(th); }
+    const hd = el('thead'); hd.appendChild(h); t.appendChild(hd); const b = el('tbody');
+    for (const r of cmp.rows) {
+      const tr = el('tr'); tr.appendChild(el('td', KIND_TITLE[r.kind] || r.kind));
+      for (const n of r.counts || []) tr.appendChild(el('td', n ? n : 'none found'));
+      tr.appendChild(el('td', r.shared ? `yes (${r.casesWith} cases)` : 'no')); b.appendChild(tr);
+    }
+    t.appendChild(b); wrap.appendChild(t); card.appendChild(wrap);
+    const line = el('p', (cmp.sharedKinds || []).length ? 'Shared by 2 or more cases: ' + cmp.sharedKinds.map(k => KIND_TITLE[k] || k).join('; ') + '.' : 'No pattern kind is shared by 2 or more cases.'); line.className = 'muted'; card.appendChild(line);
+    if (cmp.note) { const n = el('p', cmp.note); n.className = 'muted'; card.appendChild(n); }
+    return card;
+  }
+  // One line per case for screen readers: the pattern kinds found, in words. Text only.
+  function srLine(c) {
+    const kinds = [...new Set((c.patterns || []).map(p => KIND_TITLE[p.kind] || p.kind).filter(Boolean))];
+    const p = el('p', `Case ${shortKey(c.key)}: ${kinds.length ? kinds.length + ' pattern kind(s) found: ' + kinds.join('; ') : 'no patterns found'}.`); p.className = 'sr-only'; return p;
+  }
   function caseCard(c) {
     const card = el('div'); card.className = 'card';
     card.appendChild(el('strong', 'Case ' + String(c.key).slice(String(c.key).lastIndexOf('/') + 1)));
     if (!c.found) { card.appendChild(el('p', 'This case was not found.')); return card; }
+    card.appendChild(srLine(c));
     const n = c.counts || {};
     card.appendChild(el('p', `${n.dated || 0} dated record(s)${c.span ? ` from ${c.span.first} to ${c.span.last}` : ''}${n.undated ? `; ${n.undated} without a date` : ''}.`));
     for (const t of c.notes || []) { const p = el('p', t); p.style.color = 'var(--muted)'; card.appendChild(p); }
@@ -103,6 +132,7 @@ details { margin:6px 0; } summary { cursor:pointer; }
       if (res.status === 401 && j && j.code === 'AUTH_REQUIRED') { location.assign('/login?next=/patterns'); return; }
       if (!res.ok || !j || !j.success) throw new Error((j && (j.error || j.message)) || `HTTP ${res.status}`);
       const frag = document.createDocumentFragment();
+      const cmpCard = comparisonCard(j.comparison); if (cmpCard) frag.appendChild(cmpCard);
       for (const c of j.cases || []) frag.appendChild(caseCard(c));
       wipe(out); out.appendChild(frag);
       note.textContent = 'Demo: these patterns describe the dated records of each case only. They are not a diagnosis or clinical advice, and "no record found" is not "not done". Settings used: window ' + (j.settings && j.settings.windowDays) + ' days, repeats ' + (j.settings && j.settings.minRepeats) + '.';

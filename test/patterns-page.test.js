@@ -81,3 +81,28 @@ test('a stale call never replaces a newer answer', async () => {
   release(reply(200, { ...GOOD, cases: [{ key: 'batch:demo1/old', found: false }] })); await p1;
   assert.ok(!/old/.test(textOf(s.els.ptOut)), 'the old answer was dropped'); assert.match(textOf(s.els.ptOut), /Case p1/);
 });
+
+const GOOD2 = { ...GOOD, comparison: { keys: ['batch:demo1/p1', 'batch:demo1/p2'], rows: [{ kind: 'repeats', counts: [1, 2], casesWith: 2, shared: true }, { kind: 'lab-trend', counts: [1, 0], casesWith: 1, shared: false }], sharedKinds: ['repeats'], note: 'Counts of kinds only.' },
+  cases: [GOOD.cases[0], { key: 'batch:demo1/p2', found: true, counts: { dated: 2 }, notes: [], patterns: [] }] };
+
+test('CP8d1: comparison table (kinds, counts, shared) comes first, as text only', async () => {
+  const s = setup(() => reply(200, GOOD2));
+  s.els.ptKeys.value = 'batch:demo1/p1\nbatch:demo1/p2'; await s.submit();
+  const first = s.els.ptOut.children[0], t = textOf(first);
+  assert.match(t, /Pattern kinds across these cases/); assert.match(t, /Case p1/); assert.match(t, /Case p2/);
+  assert.match(t, /Repeats/); assert.match(t, /none found/); assert.match(t, /yes \(2 cases\)/);
+  assert.match(t, /Shared by 2 or more cases: Repeats\./); assert.match(t, /Counts of kinds only/);
+});
+
+test('CP8d1: no comparison for one case; a screen-reader line per found case', async () => {
+  let s = setup(() => reply(200, GOOD));
+  s.els.ptKeys.value = 'batch:demo1/p1'; await s.submit();
+  assert.ok(!/Pattern kinds across/.test(textOf(s.els.ptOut)));
+  s = setup(() => reply(200, GOOD2));
+  s.els.ptKeys.value = 'batch:demo1/p1\nbatch:demo1/p2'; await s.submit();
+  const sr = [];
+  (function walk(n) { if (n.className === 'sr-only') sr.push(n.textContent); n.children.forEach(walk); })(s.els.ptOut);
+  assert.strictEqual(sr.length, 2);
+  assert.ok(sr.some(x => /Case p1: 1 pattern kind\(s\) found: Repeats\./.test(x)));
+  assert.ok(sr.some(x => /Case p2: no patterns found\./.test(x)));
+});
