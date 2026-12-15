@@ -101,3 +101,13 @@ test('CP6: timeline rows and dots, sparkline with flagged points; text line per 
   const lines = find(ids.ptOut, n => /^Patterns found: /.test(n.textContent)); assert.strictEqual(lines.length, 1);
   assert.strictEqual(lines[0].textContent, 'Patterns found: HbA1c: falling; Hospital and emergency use.');
 });
+
+test('CP7: a table of pattern kinds across 2 or more cases, counts only, text set with textContent', () => {
+  assert.ok(code.includes('function comparisonCard(cmp)') && code.includes('comparisonCard(j.comparison)'));
+  assert.ok(code.includes('cmp.keys.length < 2'), 'nothing is drawn for fewer than 2 cases');
+  assert.ok(code.includes("'none found'") && code.includes('Shared by 2 or more cases') && code.includes('No pattern kind is shared'));
+  assert.ok(code.includes("th.setAttribute('scope', 'col')"));
+  assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML/.test(code) && !/localStorage|sessionStorage|indexedDB|document\.cookie/.test(code));
+  assert.ok(code.indexOf('comparisonCard(j.comparison)') < code.indexOf('frag.appendChild(caseCard(c))'), 'the table comes before the cards');
+  for (const w of ['p-value', 'significan', 'correlat', 'risk']) assert.ok(!code.includes(w), 'no statistical claim: ' + w);
+});

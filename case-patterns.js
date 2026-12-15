@@ -23,6 +23,8 @@
 //        -> { success, demo: true, settings, cases: [{ key, found: true, ...analyze() } | { key, found: false }] }   (case order kept)
 //        Input is checked before any read (bad input is 400 and nothing is loaded); a missing case is reported with found:false, never thrown; a failure is a
 //        500 that says nothing about the data. Reads through app.locals.explorerLoadCase (the read-only Explorer record). Audit: phi.view, counts only.
+//   compare (CP7): across 2 or more FOUND cases, which pattern kinds each case has (a count per case) and which kinds are shared by 2 or more cases.
+//        Counts of kinds only; nothing statistical is claimed from 2 to 5 cases. The route adds it as `comparison` (null with fewer than 2 found cases).
 // Self-test:  node case-patterns.js --selftest
 
 const T = require('./terminology');
@@ -243,6 +245,21 @@ function analyze(record, opts) {
   return out;
 }
 
+
+// Row CP7: which pattern kinds each case has, and which are shared. Counts of kinds only (no rates, no tests): 2 to 5 cases cannot support a claim.
+const KINDS = ['admissions', 'after-diagnosis', 'linked-care', 'lab-trend', 'repeats', 'busiest-period', 'order'];
+const COMPARE_NOTE = 'Counts of pattern kinds only. A kind that is missing here means no such pattern was found in that record with these settings, not that nothing happened.';
+function compare(cases) {
+  const found = (Array.isArray(cases) ? cases : []).filter(c => c && c.found === true);
+  if (found.length < 2) return null;
+  const rows = [];
+  for (const kind of KINDS) {
+    const counts = found.map(c => (Array.isArray(c.patterns) ? c.patterns : []).filter(p => p && p.kind === kind).length), withKind = counts.filter(n => n > 0).length;
+    if (withKind) rows.push({ kind, counts, casesWith: withKind, shared: withKind >= 2 });
+  }
+  return { keys: found.map(c => c.key), rows, sharedKinds: rows.filter(r => r.shared).map(r => r.kind), note: COMPARE_NOTE };
+}
+
 // Route input (CP4). Returns { error } (a readable string) or { keys, opts }. Never throws, never reads anything.
 function parseInput(body) {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
@@ -273,12 +290,12 @@ function register(app) {
         const rec = await load(key);
         cases.push(rec ? { key, ...analyze(rec, input.opts) } : { key, found: false });
       }
-      res.json({ success: true, demo: true, settings: input.opts, cases });
+      res.json({ success: true, demo: true, settings: input.opts, cases, comparison: compare(cases) });
     } catch (e) { logErr('case patterns failed:', e); res.status(500).json({ success: false, error: 'The patterns could not be worked out.', code: 'INTERNAL' }); }
   });
 }
 
-module.exports = { DEFAULTS, MAX_CASES, parseInput, register, EVIDENCE_MAX, dayOf, normalizeOpts, admissions, labTrends, knownConditions, afterDiagnosis, linkedCare, repeats, busiestPeriod, order, TIMELINE_MAX, analyze };
+module.exports = { DEFAULTS, MAX_CASES, KINDS, compare, parseInput, register, EVIDENCE_MAX, dayOf, normalizeOpts, admissions, labTrends, knownConditions, afterDiagnosis, linkedCare, repeats, busiestPeriod, order, TIMELINE_MAX, analyze };
 
 module.exports.selftest = () => {
   const assert = require('assert');
@@ -346,6 +363,13 @@ module.exports.selftest = () => {
   assert.ok(analyze({ ...rec, undated: { allergy: 2 } }).notes.some(n => /2 records have no date/.test(n)) && analyze({ timeline: [], undated: { allergy: 1 } }).notes.some(n => /1 record has no date/.test(n)));
   const big = { timeline: Array.from({ length: 450 }, (_, i) => ({ date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10), type: 'lab', label: 'x' })) };
   const bigOut = analyze(big); assert.strictEqual(bigOut.timeline.length, TIMELINE_MAX); assert.strictEqual(bigOut.counts.dated, 450); assert.ok(bigOut.notes.some(n => /most recent 400 of 450/.test(n)));
+  // CP7: compare across cases (kinds and counts only)
+  const fc = (key, kinds) => ({ key, found: true, patterns: kinds.map(kind => ({ kind })) });
+  const cmp = compare([fc('a', ['admissions', 'lab-trend', 'lab-trend']), { key: 'gone', found: false }, fc('b', ['lab-trend', 'order']), fc('c', [])]);
+  assert.deepStrictEqual(cmp.keys, ['a', 'b', 'c'], 'a missing case is left out and the order is kept');
+  assert.deepStrictEqual(cmp.rows.map(r => [r.kind, r.counts, r.shared]), [['admissions', [1, 0, 0], false], ['lab-trend', [2, 1, 0], true], ['order', [0, 1, 0], false]]);
+  assert.deepStrictEqual(cmp.sharedKinds, ['lab-trend']); assert.ok(/not that nothing happened/.test(cmp.note));
+  assert.strictEqual(compare([fc('a', ['order'])]), null); assert.strictEqual(compare([fc('a', []), { key: 'x', found: false }]), null); assert.strictEqual(compare(null), null);
   console.log('case-patterns selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();

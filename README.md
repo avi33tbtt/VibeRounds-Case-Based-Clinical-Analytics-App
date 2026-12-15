@@ -52,6 +52,10 @@ In an analytic result (Output tab, Compare, the case-set report) a row, chart po
 - AI findings link only to records that were in the previewed data that was sent.
 - `docs/DRILL-COVERAGE.md` lists which analytics have references and which do not yet.
 
+## Patterns in a case (demo)
+
+The **Patterns in each case** section of the Case workspace (and `POST /api/case-patterns`, 1 to 5 cases) describes what stands out in one case's own dated record: hospital and emergency use, lab trends, what was recorded after a diagnosis, repeats, the busiest period and what follows what, each with the records behind it. With 2 or more found cases it also shows a small table of which pattern kinds each case has and which kinds are shared. These are counts of kinds only; nothing statistical is claimed from 2 to 5 cases, nothing is a diagnosis or advice, and "no record found" is not "not done". Engine: `case-patterns.js` (`node case-patterns.js --selftest`).
+
 ## Saved outputs
 
 **Save output** on the Output tab stores exactly what **Download JSON** writes, including AI notes, per user on the server (up to 100 outputs of 5 MB each). Open, rename and delete are in the same card; delete asks twice. **Load .json** opens a file with the same checker.

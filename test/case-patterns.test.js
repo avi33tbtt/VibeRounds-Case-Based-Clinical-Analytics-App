@@ -167,3 +167,14 @@ test('route: the audit rule is phi.view with drill capture (number of cases only
   assert.ok(/case-patterns\$\/, 'phi\.view', 'phi', \{ capture: 'drill' \}/.test(sec));
   assert.ok(/'POST \/api\/case-patterns': 'app'/.test(require('fs').readFileSync(__filename.replace('case-patterns.test.js', 'permissions.test.js'), 'utf8')));
 });
+
+test('route: comparison across 2 or more found cases (counts of kinds only), null with fewer', async () => {
+  const { call } = routeSetup(async k => (k === 'batch:demo/p9' ? null : explorerRecord()));
+  const r = await call({ cases: ['batch:demo/p1', 'batch:demo/p9', 'batch:demo/p2'] }), c = r.body.comparison;
+  assert.deepStrictEqual(c.keys, ['batch:demo/p1', 'batch:demo/p2']);
+  assert.ok(c.rows.length > 0 && c.rows.every(x => x.counts.length === 2 && x.shared === true && x.casesWith === 2), 'the same record twice shares every kind');
+  assert.deepStrictEqual(c.sharedKinds, c.rows.map(x => x.kind));
+  assert.ok(!/p-value|significan|rate|risk/i.test(JSON.stringify(c)));
+  assert.strictEqual((await call({ cases: ['batch:demo/p1'] })).body.comparison, null);
+  assert.strictEqual((await call({ cases: ['batch:demo/p1', 'batch:demo/p9'] })).body.comparison, null, 'one found case is not a comparison');
+});

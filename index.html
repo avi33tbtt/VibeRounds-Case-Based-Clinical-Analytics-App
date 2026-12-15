@@ -1369,6 +1369,25 @@ document.addEventListener('batches-deleted', function (ev) {
     for (const r of Array.isArray(rows) ? rows : []) { const tr = el('tr'); tr.appendChild(el('td', r.date || 'no date')); tr.appendChild(el('td', TYPES[r.type] || r.type || '')); tr.appendChild(el('td', r.label || '')); b.appendChild(tr); }
     t.appendChild(b); wrap.appendChild(t); d.appendChild(wrap); return d;
   }
+  // Row CP7: which pattern kinds each case has and which are shared (counts only; nothing statistical is claimed from 2 to 5 cases)
+  const KIND_TITLE = { admissions: 'Hospital and emergency use', 'after-diagnosis': 'After a diagnosis', 'linked-care': 'Linked care found', 'lab-trend': 'Lab trend', repeats: 'Repeats', 'busiest-period': 'Busiest period', order: 'What follows what' };
+  function comparisonCard(cmp) {
+    if (!cmp || !Array.isArray(cmp.keys) || cmp.keys.length < 2) return null;
+    const card = el('div'); card.className = 'outsec'; card.appendChild(el('strong', 'Pattern kinds across these cases'));
+    if (!(cmp.rows || []).length) { card.appendChild(el('p', 'No pattern kinds were found in these cases with these settings.')); return card; }
+    const wrap = el('div'); wrap.className = 'extable'; const t = el('table'), h = el('tr');
+    for (const c of ['Pattern kind'].concat(cmp.keys.map(k => 'Case ' + String(k).slice(String(k).lastIndexOf('/') + 1)), ['Shared'])) { const th = el('th', c); th.setAttribute('scope', 'col'); h.appendChild(th); }
+    const hd = el('thead'); hd.appendChild(h); t.appendChild(hd); const b = el('tbody');
+    for (const r of cmp.rows) {
+      const tr = el('tr'); tr.appendChild(el('td', KIND_TITLE[r.kind] || r.kind));
+      for (const n of r.counts || []) tr.appendChild(el('td', n ? n : 'none found'));
+      tr.appendChild(el('td', r.shared ? `yes (${r.casesWith} cases)` : 'no')); b.appendChild(tr);
+    }
+    t.appendChild(b); wrap.appendChild(t); card.appendChild(wrap);
+    const line = el('p', (cmp.sharedKinds || []).length ? 'Shared by 2 or more cases: ' + cmp.sharedKinds.map(k => KIND_TITLE[k] || k).join('; ') + '.' : 'No pattern kind is shared by 2 or more cases.'); line.className = 'muted'; card.appendChild(line);
+    if (cmp.note) { const n = el('p', cmp.note); n.className = 'muted'; card.appendChild(n); }
+    return card;
+  }
   function caseCard(c) {
     const card = el('div'); card.className = 'outsec';
     card.appendChild(el('strong', 'Case ' + String(c.key).slice(String(c.key).lastIndexOf('/') + 1)));
@@ -1404,7 +1423,7 @@ document.addEventListener('batches-deleted', function (ev) {
       const t = ++token; run.disabled = true; say('Working out the patterns...');
       try {
         const j = await api('/api/case-patterns', { method: 'POST', body: { cases: keys, windowDays: w, minRepeats: r } }); if (t !== token) return;
-        const frag = document.createDocumentFragment(); for (const c of j.cases || []) frag.appendChild(caseCard(c));
+        const frag = document.createDocumentFragment(); const cmpCard = comparisonCard(j.comparison); if (cmpCard) frag.appendChild(cmpCard); for (const c of j.cases || []) frag.appendChild(caseCard(c));
         wipe(out); out.appendChild(frag);
         note.textContent = 'Demo: these patterns describe the dated records of each case only. They are not a diagnosis or clinical advice, and \"no record found\" is not \"not done\". Settings used: window ' + j.settings.windowDays + ' days, repeats ' + j.settings.minRepeats + '.';
         note.hidden = false; say(S.basket.length > MAX ? `Showing the first ${MAX} of ${S.basket.length} cases.` : '');

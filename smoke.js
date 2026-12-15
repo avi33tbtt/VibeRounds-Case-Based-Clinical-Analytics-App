@@ -152,6 +152,25 @@ function crossProblems(res, onlyMode = null) {   // res[analytic][mode] = result
   return p;
 }
 
+// CP7: case patterns over the demo pack. The comparison table must agree with the cases it summarises (counts of kinds only), and no patient name leaks.
+function patternsProblems(status, j, keys) {
+  const p = []; if (status !== 200 || !j || j.success !== true) return [`HTTP ${status}: ${JSON.stringify(j).slice(0, 120)}`];
+  if (!Array.isArray(j.cases) || j.cases.length !== keys.length) return [`expected ${keys.length} cases, got ${(j.cases || []).length}`];
+  j.cases.forEach((c, i) => { if (c.key !== keys[i]) p.push(`case ${i} is ${c.key}, expected ${keys[i]} (order lost)`); if (!c.found) p.push(`${c.key} was not found`); });
+  const cmp = j.comparison; if (!cmp) return [...p, 'no comparison for 2 or more found cases'];
+  const found = j.cases.filter(c => c.found); if (JSON.stringify(cmp.keys) !== JSON.stringify(found.map(c => c.key))) p.push('comparison keys differ from the found cases');
+  const seen = new Set();
+  for (const r of cmp.rows || []) {
+    seen.add(r.kind);
+    found.forEach((c, i) => { const n = (c.patterns || []).filter(x => x.kind === r.kind).length; if (r.counts[i] !== n) p.push(`${r.kind}: table says ${r.counts[i]} for ${c.key} but the case has ${n}`); });
+    const w = r.counts.filter(n => n > 0).length; if (r.casesWith !== w || r.shared !== (w >= 2) || w === 0) p.push(`${r.kind}: casesWith ${r.casesWith} / shared ${r.shared} does not match the counts`);
+  }
+  for (const c of found) for (const x of c.patterns || []) if (!seen.has(x.kind)) p.push(`${c.key}: kind ${x.kind} is missing from the table`);
+  if (JSON.stringify(cmp.sharedKinds) !== JSON.stringify((cmp.rows || []).filter(r => r.shared).map(r => r.kind))) p.push('sharedKinds does not match the rows');
+  const text = JSON.stringify(j); for (const n of NAMES) if (text.includes(n)) p.push(`the result contains "${n}" (a patient name part)`);
+  return p;
+}
+
 // ---- G4: V3 and V5 on the text-only demo case ----
 // Codes come only from the demo dictionary, for a string that IS one of its terms (or starts with one). Nothing clinical is made up here.
 const ENR_DICTS = { dx: ['CONDITIONS', 'snomed'], rx: ['MEDICATIONS', 'rxnorm'] };
@@ -238,6 +257,7 @@ async function main(env = process.env, out = console.log) {
       }
       report(`analytics agree with each other as of ${asOf}`, crossProblems(res, asOf === ASOFS[0] ? null : 'v4'));
     }
+    { const keys = ids.slice(0, 5), r = await call('/api/case-patterns', { cases: keys }); report(`case patterns compare ${keys.length} demo cases`, patternsProblems(r.status, await r.json().catch(() => null), keys)); }
     await enrichmentChecks({ pool, base, batch, pid: pack.cases.find(c => c.profile === 'text-only').patientId, have, report, added });
   } finally {
     if (added.length) { try { await pool.query('DELETE FROM code_enrichment WHERE id = ANY($1::int[])', [added]); out(`ok   ${added.length} temporary enrichment decision(s) deleted`); } catch { failed++; out(`FAIL temporary enrichment decisions were not deleted (ids ${added.join(', ')})`); } }
@@ -248,5 +268,5 @@ async function main(env = process.env, out = console.log) {
   return failed ? 1 : 0;
 }
 
-module.exports = { main, dictDecision, decidedCodes, enrichProblems, enrichedCodeProblems, genericProblems, countProblems, sumProblems, dqProblems, orderProblems, crossProblems, PART1, PART2, MODES, ASOFS, COUNTS, SUMS, ORDERED, CROSS, V4_ONLY, SINCE, modesOf, paramsOf };
+module.exports = { main, dictDecision, decidedCodes, enrichProblems, enrichedCodeProblems, genericProblems, countProblems, sumProblems, dqProblems, orderProblems, crossProblems, patternsProblems, PART1, PART2, MODES, ASOFS, COUNTS, SUMS, ORDERED, CROSS, V4_ONLY, SINCE, modesOf, paramsOf };
 if (require.main === module) main().then(c => process.exit(c), e => { console.error('smoke: ' + (e && e.message || e)); process.exit(1); });
