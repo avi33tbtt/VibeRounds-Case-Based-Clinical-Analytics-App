@@ -397,6 +397,15 @@ var uiBusy = (function () {
   });
 })();
 </script>
+<script>
+// After batches are deleted (Import tab): drop their cases from the basket so nothing points at a population that no longer exists.
+document.addEventListener('batches-deleted', function (ev) {
+  var gone = (ev.detail && ev.detail.deleted) || [];
+  if (!gone.length || typeof S === 'undefined' || !Array.isArray(S.basket) || typeof setBasket !== 'function') return;
+  var keep = S.basket.filter(function (k) { return !gone.some(function (b) { return String(k).indexOf('batch:' + b + '/') === 0; }); });
+  if (keep.length !== S.basket.length) setBasket(keep);
+});
+</script>
 <script id="key-insights" src="/output-key-insights.js"></script>
 <script id="llm-browser" src="/llm-browser.js"></script>
 <script>

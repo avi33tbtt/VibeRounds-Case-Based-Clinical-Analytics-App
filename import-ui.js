@@ -213,7 +213,35 @@ function warnName() {
   const name = suffixOf(el('impBatch').value);
   w.textContent = name && known.includes(name) ? `Batch ${name} already exists: importing will update matching records.` : '';
 }
-let asked = 0;
+// Delete a batch or a group of batches (server: DELETE /api/batches/:id, /api/batch-groups/:base). The server drops the batch tables (patients and all their records)
+// and the saved case sets bound to the population in one transaction. The person confirms here first, after seeing which saved case sets will go too.
+async function askDelete(t) {
+  const host = delHost; if (!host) return;
+  clear(host);
+  const value = t.kind === 'group' ? 'group:' + t.name : 'batch:' + t.name, what = t.kind === 'group' ? `group ${t.name} (${t.batches} batches)` : `batch ${t.name}`;
+  const box = node('div'); box.className = 'note'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-label', 'Confirm delete');
+  const msg = node('p', 'Checking what will be deleted...'); box.appendChild(msg); host.appendChild(box);
+  let sets = [];
+  try { const j = await api('/api/populations/' + encodeURIComponent(value) + '/case-sets'); sets = j.caseSets || []; }
+  catch (e) { msg.textContent = 'Could not check this ' + t.kind + ': ' + e.message; return; }
+  msg.textContent = `Delete ${what}? This permanently deletes its ${t.patients} patient(s) and all their records (diagnoses, observations, medications and the rest). This cannot be undone.`;
+  if (sets.length) { const p = node('p', `Saved case sets that will also be deleted (${sets.length}): ` + sets.map(x => x.name).join(', ')); box.appendChild(p); }
+  const pwRow = node('p'), pwLab = node('label', 'Import password (the same one the import uses) '), pw = node('input'); pw.type = 'password'; pw.autocomplete = 'off'; pwLab.appendChild(pw); pwRow.appendChild(pwLab); box.appendChild(pwRow);
+  const row = node('p'), yes = node('button', 'Yes, delete'), no = node('button', 'Cancel'); yes.type = 'button'; no.type = 'button'; yes.className = 'btn-primary';
+  no.addEventListener('click', () => clear(host));
+  yes.addEventListener('click', async () => {
+    if (!pw.value) { msg.textContent = 'Type the import password to confirm the delete.'; return; }
+    const given = pw.value; pw.value = '';   // the password is never kept
+    yes.disabled = true; no.disabled = true; msg.textContent = 'Deleting...';
+    try {
+      const r = await api(t.kind === 'group' ? '/api/batch-groups/' + encodeURIComponent(t.name) : '/api/batches/' + encodeURIComponent(t.name), { method: 'DELETE', headers: { 'x-import-password': given } });
+      document.dispatchEvent(new CustomEvent('batches-deleted', { detail: { deleted: r.deleted || [] } }));
+      await loadBatches(); if (el('impBatchesMsg')) el('impBatchesMsg').textContent = r.message || 'Deleted.';
+    } catch (e) { msg.textContent = 'Delete failed: ' + e.message; yes.disabled = false; no.disabled = false; }
+  });
+  row.appendChild(yes); row.appendChild(document.createTextNode(' ')); row.appendChild(no); box.appendChild(row); yes.focus && no.focus();
+}
+let asked = 0, delHost = null;
 async function loadBatches() {
   const box = el('impBatches');
   if (!box) return;
@@ -226,11 +254,36 @@ async function loadBatches() {
     known = batches.map(b => b.batchId);
     clear(box);
     if (batches.length) {
-      const table = node('table'), line = (cells, tag) => { const tr = node('tr'); for (const c of cells) { const td = node(tag || 'td', c); td.align = 'left'; tr.appendChild(td); } table.appendChild(tr); };
+      const reserved = n => /^emr(_\d+)?$/.test(String(n));   // the EMR feed batch cannot be deleted here (the server refuses it too)
+      const table = node('table'), head = node('tr');
       table.className = 'tbl';
-      line(['Batch', 'Patients', 'Resources'], 'th');
-      for (const b of batches) { const v = b.overview || {}; line([b.batchId, String(v.Patients || 0), String(Object.values(v).reduce((a, n) => a + (Number(n) || 0), 0))]); }
+      for (const c of ['Batch', 'Patients', 'Resources', 'Delete']) { const th = node('th', c); th.align = 'left'; head.appendChild(th); }
+      table.appendChild(head);
+      for (const b of batches) {
+        const v = b.overview || {}, tr = node('tr');
+        for (const c of [b.batchId, String(v.Patients || 0), String(Object.values(v).reduce((a, n) => a + (Number(n) || 0), 0))]) { const td = node('td', c); td.align = 'left'; tr.appendChild(td); }
+        const act = node('td'); act.align = 'left';
+        if (reserved(b.batchId)) act.textContent = 'EMR feed: kept';
+        else { const d = node('button', 'Delete batch'); d.type = 'button'; d.setAttribute('aria-label', 'Delete batch ' + b.batchId); d.addEventListener('click', () => askDelete({ kind: 'batch', name: b.batchId, patients: Number(v.Patients || 0) })); act.appendChild(d); }
+        tr.appendChild(act); table.appendChild(tr);
+      }
       box.appendChild(table);
+      const groups = (o.batchGroups || []).filter(g => g.batchCount > 1 && !reserved(g.baseName));
+      if (groups.length) {   // a group is the set of batches that share a base name (name, name_2, name_3 ...)
+        box.appendChild(node('h4', 'Groups (batches that share a name)'));
+        const gt = node('table'), gh = node('tr'); gt.className = 'tbl';
+        for (const c of ['Group', 'Batches', 'Patients', 'Delete']) { const th = node('th', c); th.align = 'left'; gh.appendChild(th); }
+        gt.appendChild(gh);
+        for (const g of groups) {
+          const tr = node('tr');
+          for (const c of [g.baseName, String(g.batchCount), String((g.overview || {}).Patients || 0)]) { const td = node('td', c); td.align = 'left'; tr.appendChild(td); }
+          const act = node('td'), d = node('button', 'Delete group'); act.align = 'left'; d.type = 'button'; d.setAttribute('aria-label', 'Delete group ' + g.baseName);
+          d.addEventListener('click', () => askDelete({ kind: 'group', name: g.baseName, patients: Number((g.overview || {}).Patients || 0), batches: g.batchCount }));
+          act.appendChild(d); tr.appendChild(act); gt.appendChild(tr);
+        }
+        box.appendChild(gt);
+      }
+      delHost = box.appendChild(node('div'));   // the confirmation appears here
     }
     note(batches.length ? `${batches.length} batch(es).` : 'No batches imported yet.');
     warnName();
