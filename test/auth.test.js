@@ -32,7 +32,7 @@ async function serve(env) {
     let json = null; try { json = await res.json(); } catch (e) { /* not JSON */ }
     return { status: res.status, json, res };
   };
-  return { call, close: () => new Promise(r => srv.close(r)) };
+  return { base, call, close: () => new Promise(r => srv.close(r)) };
 }
 
 test('anonymous requests are refused before any route or database work', async () => {
@@ -68,4 +68,20 @@ test('AUTH_DISABLED is ignored in production and works only as a dev escape hatc
   try { assert.strictEqual((await prod.call('GET', '/api/db-info')).status, 401); } finally { await prod.close(); }
   const dev = await serve({ ...ADMIN, AUTH_DISABLED: 'true' });
   try { assert.strictEqual((await dev.call('GET', '/api/db-info')).status, 200); } finally { await dev.close(); }
+});
+
+test('CP8a: /patterns redirects to sign-in when anonymous, is served after sign-in with no-store; /login stays public', async () => {
+  const s = await serve({ ...ADMIN, IMPORT_PASSWORD: 'imp' });
+  try {
+    const anon = await fetch(s.base + '/patterns', { redirect: 'manual' });
+    assert.strictEqual(anon.status, 302);
+    assert.strictEqual(anon.headers.get('location'), '/login?next=/patterns');
+    assert.strictEqual((await fetch(s.base + '/login', { redirect: 'manual' })).status, 200);
+    const l = await s.call('POST', '/api/auth/login', { body: { email: 'admin@example.org', password: ADMIN.ADMIN_PASSWORD } });
+    const cookie = String(l.res.headers.get('set-cookie')).split(';')[0];
+    const ok = await fetch(s.base + '/patterns', { headers: { cookie }, redirect: 'manual' });
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(ok.headers.get('cache-control'), 'no-store');
+    assert.ok((await ok.text()).includes('Case patterns'));
+  } finally { await s.close(); }
 });

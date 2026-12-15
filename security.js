@@ -362,7 +362,7 @@ function setup(app, getPool, { importToken, store: injected, env = process.env, 
   app.use(async (req, res, next) => {
     try {
       if (disabled || req.method === 'OPTIONS') return next();
-      const wantsPage = req.method === 'GET' && (req.path === '/' || req.path === '/index.html');
+      const wantsPage = req.method === 'GET' && (req.path === '/' || req.path === '/index.html' || req.path === '/patterns');
       if (!isApi(req) && !wantsPage) return next();                    // /login and anything else static is public
       if (PUBLIC_API.has(req.path)) return next();                     // these three do their own checks
       // The FHIR connector imports through this server over loopback with a per-process random token (see server.js).
@@ -373,7 +373,7 @@ function setup(app, getPool, { importToken, store: injected, env = process.env, 
       const tok = tokenOf(req);
       const user = tok ? await store.findSession(sha256hex(tok)) : null;
       if (!user) {
-        if (wantsPage) return res.redirect(302, '/login');
+        if (wantsPage) return res.redirect(302, req.path === '/patterns' ? '/login?next=/patterns' : '/login');
         res.set('Cache-Control', 'no-store');
         return res.status(401).json({ success: false, code: 'AUTH_REQUIRED', error: 'Sign in required.' });
       }
@@ -387,6 +387,9 @@ function setup(app, getPool, { importToken, store: injected, env = process.env, 
       res.status(500).json({ success: false, error: 'Authentication check failed.' });
     }
   });
+
+  // CP8a: the stand-alone Patterns page. The gate above already refused anyone not signed in (redirect to /login?next=/patterns).
+  app.get('/patterns', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, 'patterns.html')); });
 
   app.get('/login', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, 'login.html')); });
 
