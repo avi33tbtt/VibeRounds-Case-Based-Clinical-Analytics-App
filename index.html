@@ -1302,6 +1302,82 @@ document.addEventListener('batches-deleted', function (ev) {
   <p id="crMsg" class="muted" role="status">Add a case to the basket, then add a condition.</p>
   <div class="extable" id="crOut" hidden><table id="crTable"><thead><tr><th scope="col">Case</th><th scope="col">Result</th><th scope="col">Condition not met</th></tr></thead><tbody id="crBody"></tbody></table></div>
 </details>
+<!-- BEGIN:patterns -->
+<details id="wsPatterns" class="wsfold card needcase">
+  <summary><h3 class="bkh">Patterns in each case (demo)</h3></summary>
+  <p class="muted">What stands out in one case's own dated record: hospital and emergency use, lab trends, what was recorded after a diagnosis, repeats, the busiest period and what follows what. It describes the record; it does not judge it. Runs for the cases in the basket (1 to 5).</p>
+  <div class="exrow">
+    <label>Window in days <input id="ptWindow" type="number" min="1" max="365" step="1" value="30"></label>
+    <label>Repeats needed <input id="ptRepeats" type="number" min="2" max="10" step="1" value="3"></label>
+    <button id="ptRun" type="button" disabled>Show patterns</button>
+  </div>
+  <p id="ptMsg" class="muted" role="status">Add a case to the basket, then press Show patterns.</p>
+  <div id="ptOut" aria-live="polite"></div>
+  <p id="ptNote" class="muted" hidden></p>
+</details>
+<script id="ui-patterns">
+(function () {
+  // Row CP5: Patterns section of the Case workspace (POST /api/case-patterns, row CP4). DEMO, descriptive only: "no record found" is not "not done" and nothing
+  // here is a diagnosis or advice. The first 5 basket cases are sent. All page text is set with textContent; nothing is stored in the browser.
+  // A call that is no longer the latest, or that fails, never leaves a half answer: the cards are built off-page and swapped in only when whole.
+  const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const MAX = 5, TYPES = { encounter: 'Encounter', condition: 'Condition', lab: 'Lab', medication: 'Medication', procedure: 'Procedure' };
+  let token = 0;
+  function evidenceTable(rows) {
+    const d = el('details'); d.appendChild(el('summary', 'Records behind this'));
+    const wrap = el('div'); wrap.className = 'extable';
+    const t = el('table'), h = el('tr'); for (const c of ['Date', 'Kind', 'Record']) { const th = el('th', c); th.setAttribute('scope', 'col'); h.appendChild(th); }
+    const hd = el('thead'); hd.appendChild(h); t.appendChild(hd);
+    const b = el('tbody');
+    for (const r of Array.isArray(rows) ? rows : []) { const tr = el('tr'); tr.appendChild(el('td', r.date || 'no date')); tr.appendChild(el('td', TYPES[r.type] || r.type || '')); tr.appendChild(el('td', r.label || '')); b.appendChild(tr); }
+    t.appendChild(b); wrap.appendChild(t); d.appendChild(wrap); return d;
+  }
+  function caseCard(c) {
+    const card = el('div'); card.className = 'outsec';
+    card.appendChild(el('strong', 'Case ' + String(c.key).slice(String(c.key).lastIndexOf('/') + 1)));
+    if (!c.found) { card.appendChild(el('p', 'This case was not found.')); return card; }
+    const n = c.counts || {};
+    card.appendChild(el('p', `${n.dated || 0} dated record(s)${c.span ? ` from ${c.span.first} to ${c.span.last}` : ''}${n.undated ? `; ${n.undated} without a date` : ''}.`));
+    for (const note of c.notes || []) { const p = el('p', note); p.className = 'muted'; card.appendChild(p); }
+    if (!(c.patterns || []).length) card.appendChild(el('p', 'No patterns were found in this record with these settings.'));
+    for (const p of c.patterns || []) {
+      const box = el('div'); box.appendChild(el('strong', p.title)); box.appendChild(el('p', p.summary));
+      if (Array.isArray(p.evidence) && p.evidence.length) box.appendChild(evidenceTable(p.evidence));
+      card.appendChild(box);
+    }
+    return card;
+  }
+  function init() {
+    const $ = id => document.getElementById(id), run = $('ptRun'), msg = $('ptMsg'), out = $('ptOut'), note = $('ptNote');
+    if (!run || typeof S === 'undefined') return;
+    const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'chip bad' : 'muted'; };
+    const clear = () => { token++; wipe(out); note.hidden = true; };
+    function sync() {
+      const n = S.basket.length; run.disabled = !n; clear();
+      say(n ? `Press Show patterns for ${n > MAX ? `the first ${MAX} of ${n} cases` : n === 1 ? 'the case' : `${n} cases`} in the basket.` : 'Add a case to the basket, then press Show patterns.');
+    }
+    run.addEventListener('click', async () => {
+      const w = Number($('ptWindow').value), r = Number($('ptRepeats').value);
+      if (!Number.isInteger(w) || w < 1 || w > 365) return say('Window must be a whole number of days from 1 to 365.', true);
+      if (!Number.isInteger(r) || r < 2 || r > 10) return say('Repeats needed must be a whole number from 2 to 10.', true);
+      const keys = S.basket.slice(0, MAX); if (!keys.length) return sync();
+      const t = ++token; run.disabled = true; say('Working out the patterns...');
+      try {
+        const j = await api('/api/case-patterns', { method: 'POST', body: { cases: keys, windowDays: w, minRepeats: r } }); if (t !== token) return;
+        const frag = document.createDocumentFragment(); for (const c of j.cases || []) frag.appendChild(caseCard(c));
+        wipe(out); out.appendChild(frag);
+        note.textContent = 'Demo: these patterns describe the dated records of each case only. They are not a diagnosis or clinical advice, and \"no record found\" is not \"not done\". Settings used: window ' + j.settings.windowDays + ' days, repeats ' + j.settings.minRepeats + '.';
+        note.hidden = false; say(S.basket.length > MAX ? `Showing the first ${MAX} of ${S.basket.length} cases.` : '');
+      } catch (e) { if (t !== token) return; wipe(out); note.hidden = true; say('Patterns are not available: ' + e.message, true); }
+      finally { if (t === token) run.disabled = !S.basket.length; }
+    });
+    document.addEventListener('basket-changed', sync); sync();
+  }
+  document.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+<!-- END:patterns -->
   <h3 class="bkh">Readiness</h3>
   <div class="exrow"><button id="rdRefresh" type="button" disabled>Refresh readiness</button></div>
   <p id="rdMsg" class="muted" role="status">Load or save a case set to see which analyses can run.</p>
