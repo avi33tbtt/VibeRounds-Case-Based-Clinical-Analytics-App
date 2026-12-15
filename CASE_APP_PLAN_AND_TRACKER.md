@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP8b. Phase J resumes at J1d2 after it.
+Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP8c. Phase J resumes at J1d2 after it.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-15 | CP8b | none (pushed direct) | `login.html` `afterSignIn()`: only exact `?next=/patterns` goes to `/patterns`, all else to `/`; handoff rule kept; test added. |
 | 2026-12-15 | CP8a | none (pushed direct) | `/patterns` gated like `/` (302 to `/login?next=/patterns`), `GET /patterns` serves `patterns.html` shell, no-store; pin updated; auth test added. |
 | 2026-12-15 | CP8 | none (tracker only) | CP8 was too big for one chunk (gate, login, new page file, page script): split into CP8a to CP8d. Nothing built. |
-| 2026-12-15 | CP7 | none (pushed direct) | Pattern kinds across 2 to 5 cases: `compare()`, `comparison` in the route, table in the Patterns section; README and ARCHITECTURE; `smoke.js` check (not run, no DB). 8 UI tests, 29 pattern tests pass. |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -66,7 +66,6 @@ What stands out in ONE case's own dated record: care use, lab trends, what follo
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | CP8 | CP7 | SPLIT into CP8a to CP8d. Stand-alone page `GET /patterns` behind sign-in, mode-free, no browser storage. Owner OK given 2026-12-15; the Case workspace section (CP5) comes first and also sits behind login. | SPLIT | 2026-12-15 |  | `security.js` gate | Too big for one chunk: gate, login redirect, a new page file and the page's own form and drawings. Earlier draft not kept |
-| CP8b | CP8a | `login.html`: after sign-in go to `/patterns` only when `?next=` is exactly `/patterns`; anything else (other paths, full URLs, `//host`, encoded forms) goes to `/` as now; the `#handoff=` rule is unchanged; no browser storage; test. | TODO |  |  | One allowed target only |
 | CP8c | CP8b | `patterns.html` script: a box for 1 to 5 case keys (one per line, checked as `batch:<id>/<id>` shape before sending), the two settings, `POST /api/case-patterns`, one card per case with a collapsed "Records behind this" table; textContent only, stale call never leaves a half answer; test. | TODO |  | CP5 code in `index.html` BEGIN:patterns | Read that block with `sed -n`; copy the card code, do not edit `index.html` |
 | CP8d | CP8c | Same page: the comparison table across cases (CP7) and the SVG timeline and lab sparkline (CP6); screen-reader line per case; test. | TODO |  | CP5 to CP7 code in `index.html` | Copy, do not edit `index.html`; add a line to `README.md` |
 

@@ -37,6 +37,11 @@ button[disabled] { opacity:.6; cursor:wait; }
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
+// Where to go after sign-in. The only allowed ?next= target is exactly /patterns (raw text, so encoded forms, other paths, full URLs and //host all fall back to /).
+function afterSignIn(search, hash) {
+  if (search === '?next=/patterns') return '/patterns';
+  return '/' + (String(hash || '').startsWith('#handoff=') ? hash : '');
+}
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
   const btn = $('submitBtn'), err = $('err');
@@ -44,7 +49,7 @@ $('loginForm').addEventListener('submit', async e => {
   try {
     const res = await fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: $('email').value, password: $('password').value }) });
     let data = null; try { data = await res.json(); } catch (x) { /* not JSON */ }
-    if (res.ok && data && data.success) { $('password').value = ''; location.assign('/' + (String(location.hash || '').startsWith('#handoff=') ? location.hash : '')); return; }
+    if (res.ok && data && data.success) { $('password').value = ''; location.assign(afterSignIn(location.search, location.hash)); return; }
     err.textContent = (data && data.error) || `Sign-in failed (HTTP ${res.status}).`;
   } catch (x) { err.textContent = 'Could not reach the server.'; }
   $('password').value = ''; btn.disabled = false;

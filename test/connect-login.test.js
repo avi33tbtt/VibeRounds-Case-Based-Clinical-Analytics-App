@@ -89,10 +89,10 @@ test('Initialize schema failure shows the server message, and a wrong password d
   assert.ok(!calls.some(c => c[0] === 'assign'), 'no redirect on import-password 401');
 });
 
-async function runLogin(responder) {
+async function runLogin(responder, loc = {}) {
   const d = makeDom(['loginForm', 'email', 'password', 'submitBtn', 'err']);
   const calls = [];
-  const sb = { document: d.doc, location: { assign: u => calls.push(['assign', u]) }, fetch: async (p, init) => { calls.push([p, init]); return responder(); } };
+  const sb = { document: d.doc, location: { ...loc, assign: u => calls.push(['assign', u]) }, fetch: async (p, init) => { calls.push([p, init]); return responder(); } };
   vm.createContext(sb); vm.runInContext(scripts(login)[0], sb);
   d.els.email.value = 'a@b.org'; d.els.password.value = 'pw';
   await d.els.loginForm.fire('submit');
@@ -130,4 +130,15 @@ test('GET /login serves the sign-in page', async () => {
     assert.strictEqual(res.status, 200);
     assert.match(await res.text(), /id="loginForm"/);
   } finally { await new Promise(r => srv.close(r)); }
+});
+
+test('CP8b: after sign-in only ?next=/patterns goes to /patterns; everything else goes to /; handoff kept', async () => {
+  const dest = async loc => (await runLogin(() => reply(200, { success: true }), loc)).calls.find(c => c[0] === 'assign')[1];
+  assert.strictEqual(await dest({ search: '?next=/patterns' }), '/patterns');
+  for (const search of ['?next=/', '?next=/patterns/x', '?next=/patterns?a=1', '?next=%2Fpatterns', '?next=//evil.example', '?next=https://evil.example/patterns', '?next=/Patterns', '?next=/patterns&x=1', '?x=1&next=/patterns', '?next=/patterns%00', '?next=', '']) {
+    assert.strictEqual(await dest({ search }), '/', search);
+  }
+  assert.strictEqual(await dest({ search: '', hash: '#handoff=abc' }), '/#handoff=abc');
+  assert.strictEqual(await dest({ search: '?next=/patterns', hash: '#handoff=abc' }), '/patterns', 'handoff only travels to /');
+  assert.ok(!/localStorage|sessionStorage/.test(login));
 });
