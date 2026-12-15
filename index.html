@@ -1315,6 +1315,10 @@ document.addEventListener('batches-deleted', function (ev) {
   <div id="ptOut" aria-live="polite"></div>
   <p id="ptNote" class="muted" hidden></p>
 </details>
+<style>
+.pt-draw { max-width:100%; height:auto; display:block; margin:var(--space-2) 0; } .pt-line { fill:none; stroke:var(--accent); stroke-width:1.5; }
+.pt-pt { fill:var(--text); } .pt-flag { fill:var(--bad); stroke:var(--bad); }
+</style>
 <script id="ui-patterns">
 (function () {
   // Row CP5: Patterns section of the Case workspace (POST /api/case-patterns, row CP4). DEMO, descriptive only: "no record found" is not "not done" and nothing
@@ -1324,6 +1328,38 @@ document.addEventListener('batches-deleted', function (ev) {
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
   const MAX = 5, TYPES = { encounter: 'Encounter', condition: 'Condition', lab: 'Lab', medication: 'Medication', procedure: 'Procedure' };
   let token = 0;
+  // Row CP6: drawings, plain SVG built with the DOM (text only). Colours come from the page's variables and the Explorer's .tl-* classes (light and dark).
+  const NS = 'http://www.w3.org/2000/svg', LANES = ['condition', 'medication', 'lab', 'procedure', 'encounter', 'immunization'], FLAGGED = ['high', 'low', 'abnormal'];
+  const svgEl = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs || {}) e.setAttribute(k, String(attrs[k])); if (text !== undefined) e.textContent = String(text); return e; };
+  const dayNum = d => { const t = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d) ? Date.parse(d.slice(0, 10) + 'T00:00:00Z') : NaN; return Number.isFinite(t) ? t / 86400000 : null; };
+  // one row per record kind, one dot per dated record, the date and record as the tooltip
+  function timelineSvg(rows) {
+    const pts = (Array.isArray(rows) ? rows : []).map(r => ({ r, x: dayNum(r && r.date) })).filter(o => o.x !== null); if (pts.length < 2) return null;
+    const kinds = LANES.filter(k => pts.some(o => o.r.type === k)).concat([...new Set(pts.map(o => o.r.type))].filter(k => !LANES.includes(k)));
+    const W = 600, L = 84, R = 10, H = 20 * kinds.length + 22, lo = Math.min(...pts.map(o => o.x)), hi = Math.max(...pts.map(o => o.x)), sx = v => L + (hi === lo ? 0 : (v - lo) / (hi - lo)) * (W - L - R);
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'pt-draw', role: 'img', width: W, 'aria-label': `Timeline of ${pts.length} dated records in ${kinds.length} kinds, from ${pts[0].r.date.slice(0, 10)} to ${pts[pts.length - 1].r.date.slice(0, 10)}. The patterns are listed as text below.` });
+    kinds.forEach((k, i) => {
+      const y = 14 + i * 20; svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: y, y2: y, class: 'tl-lane' })); svg.appendChild(svgEl('text', { x: 2, y: y + 3, class: 'tl-text' }, TYPES[k] || k));
+    });
+    for (const o of pts) { const y = 14 + kinds.indexOf(o.r.type) * 20, c = svgEl('circle', { cx: sx(o.x).toFixed(1), cy: y, r: 3, class: `tl-dot tl-${o.r.type}` }); c.appendChild(svgEl('title', {}, `${o.r.date.slice(0, 10)}: ${o.r.label || o.r.type}`)); svg.appendChild(c); }
+    const first = pts.reduce((a, o) => (o.x < a.x ? o : a)), last = pts.reduce((a, o) => (o.x > a.x ? o : a));
+    svg.appendChild(svgEl('text', { x: L, y: H - 4, class: 'tl-text' }, first.r.date.slice(0, 10))); svg.appendChild(svgEl('text', { x: W - R, y: H - 4, class: 'tl-text', 'text-anchor': 'end' }, last.r.date.slice(0, 10)));
+    return svg;
+  }
+  // a lab's results in date order as a line; a result flagged high, low or abnormal is a larger point in the "bad" colour, and its tooltip says so
+  function sparkSvg(series, name) {
+    const pts = (Array.isArray(series) ? series : []).map(r => ({ r, x: dayNum(r && r.date), v: Number(r && r.value) })).filter(o => o.x !== null && Number.isFinite(o.v)); if (pts.length < 2) return null;
+    const W = 240, H = 56, P = 6, xl = Math.min(...pts.map(o => o.x)), xh = Math.max(...pts.map(o => o.x)), vl = Math.min(...pts.map(o => o.v)), vh = Math.max(...pts.map(o => o.v));
+    const sx = v => P + (xh === xl ? 0 : (v - xl) / (xh - xl)) * (W - 2 * P), sy = v => (vh === vl ? H / 2 : H - P - (v - vl) / (vh - vl) * (H - 2 * P));
+    const flagged = pts.filter(o => FLAGGED.includes(o.r.flag)).length;
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'pt-draw', role: 'img', width: W, 'aria-label': `${name}: ${pts.length} results from ${pts[0].v} to ${pts[pts.length - 1].v}${flagged ? `, ${flagged} flagged outside range` : ''}.` });
+    svg.appendChild(svgEl('polyline', { points: pts.map(o => `${sx(o.x).toFixed(1)},${sy(o.v).toFixed(1)}`).join(' '), class: 'pt-line' }));
+    for (const o of pts) {
+      const f = FLAGGED.includes(o.r.flag), c = svgEl('circle', { cx: sx(o.x).toFixed(1), cy: sy(o.v).toFixed(1), r: f ? 3.5 : 2, class: f ? 'pt-flag' : 'pt-pt' });
+      c.appendChild(svgEl('title', {}, `${String(o.r.date).slice(0, 10)}: ${o.v}${f ? ` (${o.r.flag})` : ''}`)); svg.appendChild(c);
+    }
+    return svg;
+  }
   function evidenceTable(rows) {
     const d = el('details'); d.appendChild(el('summary', 'Records behind this'));
     const wrap = el('div'); wrap.className = 'extable';
@@ -1341,8 +1377,11 @@ document.addEventListener('batches-deleted', function (ev) {
     card.appendChild(el('p', `${n.dated || 0} dated record(s)${c.span ? ` from ${c.span.first} to ${c.span.last}` : ''}${n.undated ? `; ${n.undated} without a date` : ''}.`));
     for (const note of c.notes || []) { const p = el('p', note); p.className = 'muted'; card.appendChild(p); }
     if (!(c.patterns || []).length) card.appendChild(el('p', 'No patterns were found in this record with these settings.'));
+    const tl = timelineSvg(c.timeline); if (tl) card.appendChild(tl);
+    if ((c.patterns || []).length) { const line = el('p', 'Patterns found: ' + c.patterns.map(p => p.title).join('; ') + '.'); line.className = 'muted'; card.appendChild(line); }   // the drawings in words, for screen readers
     for (const p of c.patterns || []) {
       const box = el('div'); box.appendChild(el('strong', p.title)); box.appendChild(el('p', p.summary));
+      if (p.kind === 'lab-trend' && p.detail) { const sp = sparkSvg(p.detail.series, p.title); if (sp) box.appendChild(sp); }
       if (Array.isArray(p.evidence) && p.evidence.length) box.appendChild(evidenceTable(p.evidence));
       card.appendChild(box);
     }

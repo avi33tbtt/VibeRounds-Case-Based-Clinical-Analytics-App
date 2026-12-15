@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP6. Phase J resumes at J1d2 after it.
+Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP7. Phase J resumes at J1d2 after it.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-15 | CP6 | none (pushed direct) | Patterns section: SVG timeline (row per record kind, dots, tooltips) and lab sparkline with flagged points; text line per case for screen readers. 8 UI tests pass. |
 | 2026-12-15 | CP5 | none (pushed direct) | Patterns section in the Case workspace (`index.html` BEGIN:patterns): basket cases, 2 settings, a card per case, collapsed records tables, textContent only. 6 UI tests pass. |
 | 2026-12-15 | CP4 | none (pushed direct) | `POST /api/case-patterns` in `case-patterns.js` (1 to 5 keys, checks before reads, missing case reported); phi.view audit; POLICY; security.js pin updated. 19 tests pass. |
-| 2026-12-15 | CP3 | none (pushed direct) | `case-patterns.js`: added repeats, busiest period, what follows what, undated-records note, drawing timeline (400 max). Real Explorer record tested. |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -65,7 +65,6 @@ What stands out in ONE case's own dated record: care use, lab trends, what follo
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| CP6 | CP5 | Drawings in the same section, plain SVG: a **timeline** (one row per record kind, dots by date, title tooltip) and a **lab sparkline** with flagged points marked; one pattern line per case reads as text for screen readers. UI test. | TODO |  |  | Colours from the page's existing variables, light and dark |
 | CP7 | CP6 | Across 2 or more basket cases: a small table of which pattern kinds each case has and which are shared; add Patterns to `README.md` and `ARCHITECTURE.md`; add a check to `smoke.js` on the demo pack. | TODO |  |  | Counts of kinds only; nothing statistical is claimed from 2 to 5 cases |
 | CP8 | CP7 | Stand-alone page `GET /patterns` behind sign-in (redirect to `/login`, login `?next=/patterns` allowed for that one target only, no browser storage, mode-free). Owner OK given 2026-12-15; the Case workspace section (CP5) comes first and also sits behind login. | TODO |  | `security.js` gate | Needs `wantsPage` edit in `security.js` and a pin update. Earlier draft not kept |
 
