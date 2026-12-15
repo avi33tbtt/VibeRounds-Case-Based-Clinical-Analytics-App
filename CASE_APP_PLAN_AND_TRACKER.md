@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Next rows: J1d2. Phase CP (case patterns, one mode, no Lite / Advanced) is added at the end: start it with `start phase CP`, or `skip J1d2` and say "do next".
+Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP2. Phase J resumes at J1d2 after it.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-15 | CP1 | none (pushed direct) | `case-patterns.js`: pure `analyze()` with admissions and lab trend; tested on the real Explorer record. No route. CP8 unlocked (owner yes). |
 | 2026-12-15 | CP | none (pushed direct) | Added phase CP: case patterns, one mode (no Lite / Advanced), rows CP1 to CP7 (CP8 locked). Tracker only; no code. |
 | 2026-12-14 | J1d1 | none (pushed direct) | `library-load.js` and opt-in `facts` on the scoped ob view (`case-scope.js`): source facts as stored, class imported, origin from import_sources. Test written, not run |
-| 2026-12-14 | J1d | none (pushed direct) | Split into J1d1 loader, J1d2 run, J1d3 Result, J1d4 route. Tracker only. J1d1 needs owner OK on sourceClass for imported batches |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -59,6 +59,20 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 
+## PHASE CP: Case patterns (added 2026-12-15, one mode only)
+
+What stands out in ONE case's own dated record: care use, lab trends, what follows a diagnosis, repeats and gaps, busy periods, order of events. **One mode** (no Lite / Advanced): every pattern is shown with its evidence. Descriptive only, never a finding or advice (CD-8): "no record found" is not "not done". Source: the Explorer record (`explorerLoadCase` and `shapeDetail` in `explorer.js`: `timeline`, `labs` with flags, `conditions`, `medications`, `undated`). Dictionary links come from `case-expected.js` (`expectedFor`). Cohort-style counting (lift, Sankey, minimum cell sizes) does not apply to one patient. Sign-in already exists (`login.html`, `security.js`); the Patterns section lives in the Case workspace behind it.
+
+| ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
+|----|-------|------------------|--------|------|-----|-------|
+| CP2 | CP1 | Add **after a diagnosis** (first dictionary-linked drug and lab after each known condition, in days) and **linked care found** (the case-expected links, read from the same record, no dates); selftest. | TODO |  | `case-expected.js` | Wording: "first recorded N days after", never "late" or "missed" |
+| CP3 | CP2 | Add **repeats** (same coded lab, procedure or drug: median interval, longest gap, days since last vs own rhythm), **busiest period** (most records, at least 4 and 3 kinds, in one window) and **what follows what** (ordered record-kind pairs within the window, count and median days), plus a **records without dates** note; selftest. | TODO |  |  | Unchanged output for CP1 and CP2 kinds. Timeline capped at 400 dated records for drawing |
+| CP4 | CP3 | Route `POST /api/case-patterns` `{ cases: [1 to 5 case keys], windowDays?, minRepeats? }` using `app.locals.explorerLoadCase`; input checks before any read (keys via `case-scope.parseCaseKey`, no repeats, window 1 to 365, repeats 2 to 10); a missing case is reported, not thrown; 500 says nothing about the data. Audit rule `phi.view` with `capture: 'drill'` in `security.js`; add the route to `test/permissions.test.js` POLICY; test with a fake app and loader. | TODO |  | `case-expected.js` register | `security.js` is pinned: update `vendor-pin.json` (local hash and localEdit) in the same row. One endpoint family |
+| CP5 | CP4 | UI: **Patterns** section in the Case workspace (`index.html`, own BEGIN / END markers): runs for the basket cases (1 to 5), one card per case, each pattern as title, summary and a collapsed "Records behind this" table. All text set with `textContent`, no `innerHTML`, no browser storage; a stale or failed call never leaves a half answer. UI test like `case-expected-ui.test.js`. | TODO |  | `case-expected-ui.test.js` | Settings (window, repeats) as two number fields. Demo note shown under the cards |
+| CP6 | CP5 | Drawings in the same section, plain SVG: a **timeline** (one row per record kind, dots by date, title tooltip) and a **lab sparkline** with flagged points marked; one pattern line per case reads as text for screen readers. UI test. | TODO |  |  | Colours from the page's existing variables, light and dark |
+| CP7 | CP6 | Across 2 or more basket cases: a small table of which pattern kinds each case has and which are shared; add Patterns to `README.md` and `ARCHITECTURE.md`; add a check to `smoke.js` on the demo pack. | TODO |  |  | Counts of kinds only; nothing statistical is claimed from 2 to 5 cases |
+| CP8 | CP7 | Stand-alone page `GET /patterns` behind sign-in (redirect to `/login`, login `?next=/patterns` allowed for that one target only, no browser storage, mode-free). Owner OK given 2026-12-15; the Case workspace section (CP5) comes first and also sits behind login. | TODO |  | `security.js` gate | Needs `wantsPage` edit in `security.js` and a pin update. Earlier draft not kept |
+
 ## PHASE J: Marketplace / CCIS library
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
@@ -77,19 +91,3 @@ Other commands: `status` (snapshot and next row only, builds nothing), `redo <id
 |----|-------|------------------|--------|------|-----|-------|
 | L3 | L2 | SPLIT into L3a to L3c (Cohort repo, delivered as Cohort zips). Open in Case app from patient lists, at most 20 ids. | SPLIT | 2026-12-13 |  | Found: Cohort explorer list is a sample with no batch name; Pattern Builder shows no patient list yet. |
 | L6 |  | SPLIT into L6a to L6c. Criteria check, core: run a cohort block tree for basket cases only; met / not met per block. | SPLIT | 2026-12-13 |  | Found: the cohort compiler `compile()` reads views this app does not build: `j` (json_content) on dx, ob, rx, pr, al, im, en; `cls` on en; an as-of `ref` CTE (`ref(d date)`), which clashes with this app's `ref` (organization); `lf` lab flags; `cv`, `cl`. `knowledge.snomedQuery._test` already exists here. |
-
-## PHASE CP: Case patterns (added 2026-12-15, one mode only)
-
-What stands out in ONE case's own dated record: care use, lab trends, what follows a diagnosis, repeats and gaps, busy periods, order of events. **One mode** (no Lite / Advanced): every pattern is shown with its evidence. Descriptive only, never a finding or advice (CD-8): "no record found" is not "not done". Source: the Explorer record (`explorerLoadCase` and `shapeDetail` in `explorer.js`: `timeline`, `labs` with flags, `conditions`, `medications`, `undated`). Dictionary links come from `case-expected.js` (`expectedFor`). Cohort-style counting (lift, Sankey, minimum cell sizes) does not apply to one patient. Sign-in already exists (`login.html`, `security.js`); the Patterns section lives in the Case workspace behind it.
-
-| ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
-|----|-------|------------------|--------|------|-----|-------|
-| CP1 |  | `case-patterns.js` core, pure, no route: `analyze(record)` reads the Explorer record into dated events and returns two pattern kinds: **admissions** (stays, readmission within 30 days of the previous stay ending, ED visits) and **lab trend** (a lab with at least `minRepeats` numeric dated results in its most common unit: first, last, slope per year, direction, count flagged). Each pattern: `{ id, kind, title, summary, detail, evidence[] }` (evidence at most 12 rows). `--selftest`. | TODO |  | `explorer.js` shapeDetail |  | Defaults window 30 days, minRepeats 3, both optional arguments. Under 2 dated records returns a note, not an error |
-| CP2 | CP1 | Add **after a diagnosis** (first dictionary-linked drug and lab after each known condition, in days) and **linked care found** (the case-expected links, read from the same record, no dates); selftest. | TODO |  | `case-expected.js` | Wording: "first recorded N days after", never "late" or "missed" |
-| CP3 | CP2 | Add **repeats** (same coded lab, procedure or drug: median interval, longest gap, days since last vs own rhythm), **busiest period** (most records, at least 4 and 3 kinds, in one window) and **what follows what** (ordered record-kind pairs within the window, count and median days), plus a **records without dates** note; selftest. | TODO |  |  | Unchanged output for CP1 and CP2 kinds. Timeline capped at 400 dated records for drawing |
-| CP4 | CP3 | Route `POST /api/case-patterns` `{ cases: [1 to 5 case keys], windowDays?, minRepeats? }` using `app.locals.explorerLoadCase`; input checks before any read (keys via `case-scope.parseCaseKey`, no repeats, window 1 to 365, repeats 2 to 10); a missing case is reported, not thrown; 500 says nothing about the data. Audit rule `phi.view` with `capture: 'drill'` in `security.js`; add the route to `test/permissions.test.js` POLICY; test with a fake app and loader. | TODO |  | `case-expected.js` register | `security.js` is pinned: update `vendor-pin.json` (local hash and localEdit) in the same row. One endpoint family |
-| CP5 | CP4 | UI: **Patterns** section in the Case workspace (`index.html`, own BEGIN / END markers): runs for the basket cases (1 to 5), one card per case, each pattern as title, summary and a collapsed "Records behind this" table. All text set with `textContent`, no `innerHTML`, no browser storage; a stale or failed call never leaves a half answer. UI test like `case-expected-ui.test.js`. | TODO |  | `case-expected-ui.test.js` | Settings (window, repeats) as two number fields. Demo note shown under the cards |
-| CP6 | CP5 | Drawings in the same section, plain SVG: a **timeline** (one row per record kind, dots by date, title tooltip) and a **lab sparkline** with flagged points marked; one pattern line per case reads as text for screen readers. UI test. | TODO |  |  | Colours from the page's existing variables, light and dark |
-| CP7 | CP6 | Across 2 or more basket cases: a small table of which pattern kinds each case has and which are shared; add Patterns to `README.md` and `ARCHITECTURE.md`; add a check to `smoke.js` on the demo pack. | TODO |  |  | Counts of kinds only; nothing statistical is claimed from 2 to 5 cases |
-| CP8 | CP7 | OPTIONAL: stand-alone page `GET /patterns` behind sign-in (redirect to `/login`, login `?next=/patterns` allowed for that one target only, no browser storage, mode-free). Locked: wait for owner OK, since the Case workspace section already sits behind login. | LOCKED |  | `security.js` gate | Needs `wantsPage` edit in `security.js` and a pin update. Earlier draft not kept |
-
