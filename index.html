@@ -4,7 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VibeRounds Case Based Clinical Analytics App</title>
+<script>
+// AI master switch: OFF by default, kept in this browser only. While off, every AI control is hidden (class ai-ui) and the browser LLM client refuses to call out.
+(function () {
+  var KEY = 'vr_ai_enabled';
+  function enabled() { try { return window.localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
+  function apply() { document.documentElement.classList.toggle('ai-off', !enabled()); }
+  function set(on) { try { if (on) window.localStorage.setItem(KEY, '1'); else window.localStorage.removeItem(KEY); } catch (e) { /* storage refused: stays off */ } apply(); document.dispatchEvent(new CustomEvent('ai-gate-changed', { detail: { enabled: enabled() } })); }
+  window.AIGate = { enabled: enabled, set: set };
+  apply();
+})();
+</script>
 <style>
+html.ai-off .ai-ui { display:none !important; }
 :root { --bg:#f5f7f8; --panel:#fff; --text:#18232b; --muted:#5a6872; --line:#e1e6e9; --accent:#0d6b50; --accent-hover:#0a553f; --accent-tint:#e7f3ee; --on-accent:#fff; --radius-sm:6px; --radius-md:8px; --radius-pill:999px; --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --shadow-sm:0 1px 2px rgba(16,32,26,.06); --shadow-md:0 4px 14px rgba(16,32,26,.10); --warn:#9a6700; --warn-bg:#fff4d1; --ok:#1a7f37; --bad:#b42318; }
 @media (prefers-color-scheme: dark) { :root { --bg:#101614; --panel:#18211e; --text:#e5ece9; --muted:#99aaa3; --line:#2b3934; --accent:#4cc29a; --accent-hover:#6fd3b0; --accent-tint:#16332a; --on-accent:#06231a; --warn:#e3b341; --warn-bg:#3a2f0b; --ok:#3fb950; --bad:#f85149; } }
 * { box-sizing: border-box; }
@@ -127,7 +139,7 @@ main:has(#tab-connect[hidden]) > #guideBox, main:has(#tab-connect[hidden]) #guid
   </label>
   <span id="basketChip" class="chip" role="button" tabindex="0" title="Case basket (1 to 20 cases). Open it in the Case workspace.">0 cases</span>
   <button id="hdrSignout" class="hidden" type="button">Sign out</button>
-  <span id="llmBadge" class="chip llm hidden" title="Case data may be sent to an LLM this session">LLM case data ON</span>
+  <span id="llmBadge" class="chip llm hidden ai-ui" title="Case data may be sent to an LLM this session">LLM case data ON</span>
 </header>
 <nav class="tabs" role="tablist" aria-label="Sections" id="tabBar">
   <button role="tab" data-tab="connect">Connect</button>
@@ -300,7 +312,7 @@ var uiBusy = (function () {
 <section class="tab page" id="tab-connect" role="tabpanel" hidden>
   <div class="page-head">
     <h2>Connect</h2>
-    <p>Check the database, set it up, and manage AI settings.</p>
+    <p>Check the database, set it up, and choose whether AI features are on.</p>
   </div>
   <div class="card">
   <h3>Database <span id="connStatus" class="chip" role="status">Checking</span></h3>
@@ -321,7 +333,12 @@ var uiBusy = (function () {
   <div id="connEmpty" class="note hidden"><p>No data is stored yet.</p><button id="connImport" type="button">Import data</button></div>
   <table id="connTable" class="tbl"><thead><tr><th align="left">Resource</th><th align="right">Records</th></tr></thead><tbody></tbody></table>
   </div>
-  <details class="card fold">
+  <div class="card" id="aiMasterCard">
+  <h3>AI features <span id="aiMasterState" class="chip" role="status">Off</span></h3>
+  <p class="muted">AI features are off by default. Turn them on to show the AI panel, AI template suggestions and AI insights, and to set up your AI model below. This choice is kept in this browser only. Nothing is sent to an AI service while this is off.</p>
+  <label><input id="aiMasterToggle" type="checkbox"> Turn on AI features</label>
+  </div>
+  <details class="card fold ai-ui" id="aiSettingsCard">
   <summary class="bkh">AI settings (this browser)</summary>
   <p class="muted">Saved in this browser only (local storage); the server never receives your key. AI calls go from this browser straight to the provider you choose: ChatGPT, Claude, Gemini, OpenRouter or a local Ollama. Do not save a key on a shared computer. Whether case data may be prepared at all is set on the server (LLM_CASE_DATA_ENABLED), not here.</p>
   <p id="aiSetNow" class="muted">Loading...</p>
@@ -381,6 +398,17 @@ var uiBusy = (function () {
 })();
 </script>
 <script id="llm-browser" src="/llm-browser.js"></script>
+<script>
+// AI master switch control (Connect tab). Default off; the checkbox mirrors AIGate.
+(function () {
+  function sync() { var on = window.AIGate.enabled(), c = document.getElementById('aiMasterToggle'), t = document.getElementById('aiMasterState'); if (c) c.checked = on; if (t) { t.textContent = on ? 'On' : 'Off'; t.className = on ? 'chip llm' : 'chip'; } }
+  document.addEventListener('DOMContentLoaded', function () {
+    var c = document.getElementById('aiMasterToggle'); sync();
+    if (c) c.addEventListener('change', function () { window.AIGate.set(c.checked); });
+    document.addEventListener('ai-gate-changed', sync);
+  });
+})();
+</script>
 <script>
   // AI settings (TASKS.md A3): the browser's own LLM settings (llm-browser.js). Nothing here calls the app server. The key field is cleared on save and
   // only the last 4 characters of the saved key are ever shown. Text only.
@@ -1167,7 +1195,7 @@ var uiBusy = (function () {
     <button class="needcase" type="button" data-ws="wsBasket">Basket</button>
     <button class="needcase" type="button" data-ws="wsContext">Context</button>
     <button type="button" data-ws="wsRun">Run</button>
-    <button type="button" data-ws="llmPanel">AI</button>
+    <button type="button" class="ai-ui" data-ws="llmPanel">AI</button>
   </nav>
 <div id="wsEmpty" class="card wsempty hidden">
     <h3 class="bkh">No cases in the basket</h3>
@@ -1257,7 +1285,7 @@ var uiBusy = (function () {
   <h3 id="wsRun" class="bkh" tabindex="-1">Intelligence panels</h3>
   <div class="exrow" role="group" aria-label="Intelligence panels">
     <span class="chip">Templates: always shown</span>
-    <button id="llmToggle" type="button" aria-pressed="false" aria-controls="llmPanel">AI (LLM)</button>
+    <button id="llmToggle" class="ai-ui" type="button" aria-pressed="false" aria-controls="llmPanel">AI (LLM)</button>
     <button type="button" disabled title="The Marketplace is locked until phase J.">Marketplace (later)</button>
   </div>
 <div class="needcase card">
@@ -1273,7 +1301,7 @@ var uiBusy = (function () {
   <button id="nextOutput" class="hidden" type="button" data-go="output">Next: view Output</button>
   <div id="tpList" aria-live="polite"></div>
   </div>
-  <div id="tpAi" hidden>
+  <div id="tpAi" class="ai-ui" hidden>
     <details id="tpAiFold" class="wsfold">
     <summary><h4 class="bkh">AI template suggestions</h4></summary>
     <p class="muted">Only the words you type below, and the titles, conditions and analytic names of the templates, go to the AI model; no case data is sent. Do not type names, ids or other identifying details. A suggestion is a lead, not reviewed, and selects nothing until you click Use.</p>
@@ -1291,7 +1319,7 @@ var uiBusy = (function () {
   <p class="muted">Marketplace templates are not available yet. A template you save here is private to you, is marked "not reviewed" when it runs, and cannot contain code: only the JSON settings of its steps can be changed.</p>
   <div id="tpEditor" role="group" aria-label="Template step settings"></div>
   </div>
-<div id="llmPanel" class="llmpanel" tabindex="-1" hidden>
+<div id="llmPanel" class="llmpanel ai-ui" tabindex="-1" hidden>
   <h3 class="bkh">AI (LLM) panel</h3>
   <p id="llmState" class="muted" role="status" tabindex="-1">Checking the AI settings...</p>
   <div id="llmDisc" class="llmdisc" hidden>
@@ -2108,6 +2136,7 @@ var uiBusy = (function () {
     say('Read the disclaimer and tick the box to use the AI features in this session.');
   }
   async function load() {
+    if (typeof AIGate !== 'undefined' && !AIGate.enabled()) return;   // AI features are off: no AI request at all
     const t = ++lm.token;
     try { const j = await api('/api/llm/status'); if (t !== lm.token) return; lm.st = j; }
     catch (e) { if (t !== lm.token) return; lm.st = null; setLlmBadge(false); $('llmDisc').hidden = true; say(e.message, true); return; }
@@ -2127,6 +2156,7 @@ var uiBusy = (function () {
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('llmToggle').addEventListener('click', toggle); $('llmAccept').addEventListener('click', accept);
+    document.addEventListener('ai-gate-changed', ev => { if (ev.detail.enabled) load(); else { const p = $('llmPanel'); p.hidden = true; $('llmToggle').setAttribute('aria-pressed', 'false'); setLlmBadge(false); } });
     $('llmAttest').addEventListener('change', () => { $('llmAccept').disabled = !($('llmAttest').checked && lm.st && lm.st.caseDataEnabled && !lm.st.consented); });
     load();
   });
@@ -3223,7 +3253,7 @@ var uiBusy = (function () {
     <button id="outToggleAll" type="button">Expand all</button>
     <span id="outCols" class="muted" role="group" aria-label="Columns to show in tables">Columns: <label><input type="checkbox" id="outColCase"> Case id</label> <label><input type="checkbox" id="outColCode" checked> Code</label> <label><input type="checkbox" id="outColSys"> Code system</label></span>
     <span id="outColNote" class="muted"></span>
-    <button id="outInsAll" type="button" disabled>Overall insights</button>
+    <button id="outInsAll" class="ai-ui" type="button" disabled>Overall insights</button>
     <button id="outDownload" class="btn-primary" type="button" disabled>Download JSON</button>
   </div>
   <details id="outNotesFold" class="note fold hidden"><summary id="outNotesSum">Notes (0)</summary>
@@ -3677,7 +3707,7 @@ var uiBusy = (function () {
     const target = { id: null }; if (ins.overall) render(top, target);
     for (const s of window.outputSections ? window.outputSections() : []) {
       if (!KINDS.includes(s.kind)) continue;
-      const bar = el('div', undefined, 'exrow noprint'), host = el('div', undefined, 'insout'), t = { id: s.id };
+      const bar = el('div', undefined, 'exrow noprint ai-ui'), host = el('div', undefined, 'insout'), t = { id: s.id };
       bar.appendChild(btn('AI insights', () => ask(t, host), 'AI insights for section: ' + s.title));
       s.box.appendChild(bar); s.box.appendChild(host);
       if (ins.sections[s.id]) render(host, t);

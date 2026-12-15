@@ -54,6 +54,7 @@
     }
     function clear() { memory = null; try { box().removeItem(STORE); } catch { /* nothing stored */ } return settings(); }
     async function chat(messages, { maxTokens, timeoutMs: tm = timeoutMs } = {}) {
+      if (root.AIGate && typeof root.AIGate.enabled === 'function' && !root.AIGate.enabled()) throw fail('AI features are switched off: turn them on in the Connect tab', 'LLM_OFF');   // master switch, off by default
       const s = read(), endpoint = cleanEndpoint(s.endpoint);
       if (!s.model) throw fail('No model is set: add one on the Connect tab', 'LLM_NO_MODEL');
       if (!s.apiKey && PRESETS[s.preset].needsKey) throw fail('No API key is set: add one on the Connect tab', 'LLM_NO_KEY');

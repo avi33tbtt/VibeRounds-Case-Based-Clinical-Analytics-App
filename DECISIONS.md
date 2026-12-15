@@ -55,3 +55,7 @@ Rule for changes: never edit a row after it is accepted. Add a new row that supe
 - The server still builds and de-identifies the payload, shows the preview, releases the messages once (audit `llm.case_data_sent`, written on release), and checks the reply the browser posts back (evidence check, SQL guard).
 - Consequence: "the model receives exactly the previewed JSON" is now advisory. The server cannot see the browser's call.
 - The disclaimer wording was updated to say the call goes from the browser to the service you chose, but the version is still DISC-1. Open: bump to DISC-2 so everyone re-accepts (tests use DISC-1 in many places).
+
+## AI features master switch (client side)
+
+- AI features are **off by default** in the browser. The Connect tab has a "Turn on AI features" checkbox (saved in this browser as `vr_ai_enabled`). While off, the AI panel, AI template suggestions, AI insights and AI settings are hidden, no `/api/llm/status` call is made, and `llm-browser.js` refuses to call any model (`LLM_OFF`). The server switch `LLM_CASE_DATA_ENABLED` is unchanged and still applies when the user turns AI on.
