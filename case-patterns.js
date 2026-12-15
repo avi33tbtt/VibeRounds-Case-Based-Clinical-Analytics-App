@@ -19,13 +19,19 @@
 //                      'order' (CP3: record kinds that follow each other within windowDays, at least minRepeats times: count and median days)
 //   also: out.timeline (CP3: dated records for drawing, at most 400, the most recent) and a note that counts the records without a date.
 // The links are the demo links of case-expected.js (expectedFor), not a clinical reference (CD-8).
+//   route (CP4): POST /api/case-patterns { cases: [1 to 5 case keys], windowDays?: 1..365, minRepeats?: 2..10 }
+//        -> { success, demo: true, settings, cases: [{ key, found: true, ...analyze() } | { key, found: false }] }   (case order kept)
+//        Input is checked before any read (bad input is 400 and nothing is loaded); a missing case is reported with found:false, never thrown; a failure is a
+//        500 that says nothing about the data. Reads through app.locals.explorerLoadCase (the read-only Explorer record). Audit: phi.view, counts only.
 // Self-test:  node case-patterns.js --selftest
 
 const T = require('./terminology');
 const { expectedFor, NOTE: LINKS_NOTE } = require('./case-expected');
+const CS = require('./case-scope');
 
 const DAY_MS = 86400000, EVIDENCE_MAX = 12;
 const DEFAULTS = { windowDays: 30, minRepeats: 3 };
+const MAX_CASES = 5;
 const FLAGGED = ['high', 'low', 'abnormal'];
 
 const dayOf = s => { const t = typeof s === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s) ? Date.parse(s.slice(0, 10) + 'T00:00:00Z') : NaN; return Number.isFinite(t) ? Math.floor(t / DAY_MS) : null; };
@@ -237,7 +243,42 @@ function analyze(record, opts) {
   return out;
 }
 
-module.exports = { DEFAULTS, EVIDENCE_MAX, dayOf, normalizeOpts, admissions, labTrends, knownConditions, afterDiagnosis, linkedCare, repeats, busiestPeriod, order, TIMELINE_MAX, analyze };
+// Route input (CP4). Returns { error } (a readable string) or { keys, opts }. Never throws, never reads anything.
+function parseInput(body) {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  if (!b) return { error: 'Send a JSON object with a list of cases.' };
+  if (!Array.isArray(b.cases) || b.cases.length < 1 || b.cases.length > MAX_CASES) return { error: `cases must be a list of 1 to ${MAX_CASES} case keys.` };
+  const seen = new Set();
+  for (const k of b.cases) {
+    if (!CS.parseCaseKey(k)) return { error: 'Every case must be a valid case key.' };
+    if (seen.has(k)) return { error: 'A case key can be listed only once.' };
+    seen.add(k);
+  }
+  const num = (v, lo, hi, name) => (v === undefined || v === null ? undefined : (Number.isInteger(v) && v >= lo && v <= hi ? v : `${name} must be a whole number from ${lo} to ${hi}.`));
+  const w = num(b.windowDays, 1, 365, 'windowDays'), r = num(b.minRepeats, 2, 10, 'minRepeats');
+  if (typeof w === 'string') return { error: w };
+  if (typeof r === 'string') return { error: r };
+  return { keys: b.cases.slice(), opts: normalizeOpts({ windowDays: w, minRepeats: r }) };
+}
+
+function register(app) {
+  const logErr = (m, e) => { const l = app.locals && app.locals.logger; if (l && l.error) l.error(m, e && e.message); };
+  app.post('/api/case-patterns', async (req, res) => {
+    const input = parseInput(req.body); if (input.error) return res.status(400).json({ success: false, error: input.error, code: 'BAD_REQUEST' });
+    try {
+      const load = app.locals && app.locals.explorerLoadCase;
+      if (typeof load !== 'function') throw new Error('case loader is not available');
+      const cases = [];
+      for (const key of input.keys) {
+        const rec = await load(key);
+        cases.push(rec ? { key, ...analyze(rec, input.opts) } : { key, found: false });
+      }
+      res.json({ success: true, demo: true, settings: input.opts, cases });
+    } catch (e) { logErr('case patterns failed:', e); res.status(500).json({ success: false, error: 'The patterns could not be worked out.', code: 'INTERNAL' }); }
+  });
+}
+
+module.exports = { DEFAULTS, MAX_CASES, parseInput, register, EVIDENCE_MAX, dayOf, normalizeOpts, admissions, labTrends, knownConditions, afterDiagnosis, linkedCare, repeats, busiestPeriod, order, TIMELINE_MAX, analyze };
 
 module.exports.selftest = () => {
   const assert = require('assert');

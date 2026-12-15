@@ -125,3 +125,45 @@ test('CP3 wording stays descriptive, output stays plain data, same input gives t
   assert.ok(!/p1|batch:demo/.test(JSON.stringify(a)));
   for (const p of a.patterns) { assert.ok(!/\b(missed|late|overdue|failed|non-?complian|should|recommend|poor|good|not done|never)\b/i.test(p.title + ' ' + p.summary), p.summary); assert.ok(p.evidence.length <= V.EVIDENCE_MAX); }
 });
+
+// Row CP4: the route, with a fake app and a fake loader
+function routeSetup(load) {
+  const routes = {}, errs = [];
+  V.register({ locals: { explorerLoadCase: load, logger: { error: (...a) => errs.push(a.join(' ')) } }, post: (p, f) => { routes[p] = f; } });
+  const call = async body => { const out = { status: 200 }; const res = { status(s) { out.status = s; return res; }, json(j) { out.body = j; return res; } }; await routes['/api/case-patterns']({ body }, res); return out; };
+  return { call, errs };
+}
+
+test('route: bad input is refused with 400 before any case is read', async () => {
+  let reads = 0; const { call } = routeSetup(async () => { reads++; return null; });
+  const bad = [undefined, [], {}, { cases: [] }, { cases: 'batch:demo/p1' }, { cases: ['batch:demo/p1', 'batch:demo/p1'] }, { cases: ['nope'] }, { cases: ["batch:demo/p1'; DROP TABLE x;--"] },
+    { cases: [1, 2, 3, 4, 5, 6].map(i => `batch:demo/p${i}`) }, { cases: ['batch:demo/p1'], windowDays: 0 }, { cases: ['batch:demo/p1'], windowDays: 366 }, { cases: ['batch:demo/p1'], windowDays: '30' },
+    { cases: ['batch:demo/p1'], windowDays: 1.5 }, { cases: ['batch:demo/p1'], minRepeats: 1 }, { cases: ['batch:demo/p1'], minRepeats: 11 }];
+  for (const b of bad) { const r = await call(b); assert.strictEqual(r.status, 400, JSON.stringify(b)); assert.strictEqual(r.body.code, 'BAD_REQUEST'); }
+  assert.strictEqual(reads, 0);
+});
+
+test('route: keeps the case order, reports a missing case, passes settings, marks demo', async () => {
+  const seen = []; const { call } = routeSetup(async k => { seen.push(k); return k === 'batch:demo/p1' ? explorerRecord() : null; });
+  const r = await call({ cases: ['batch:demo/p2', 'batch:demo/p1'], windowDays: 60, minRepeats: 2 });
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.body.success, true); assert.strictEqual(r.body.demo, true);
+  assert.deepStrictEqual(seen, ['batch:demo/p2', 'batch:demo/p1']);
+  assert.deepStrictEqual(r.body.settings, { windowDays: 60, minRepeats: 2 });
+  assert.deepStrictEqual(r.body.cases[0], { key: 'batch:demo/p2', found: false });
+  assert.strictEqual(r.body.cases[1].key, 'batch:demo/p1'); assert.strictEqual(r.body.cases[1].found, true); assert.ok(r.body.cases[1].patterns.length > 0);
+  const d = await call({ cases: ['batch:demo/p1'] }); assert.deepStrictEqual(d.body.settings, { windowDays: 30, minRepeats: 3 });
+});
+
+test('route: a failure is a 500 that says nothing about the data, and no loader is also a 500', async () => {
+  const { call, errs } = routeSetup(async () => { throw new Error('secret table fhir_patient_demo broke'); });
+  const r = await call({ cases: ['batch:demo/p1'] });
+  assert.strictEqual(r.status, 500); assert.strictEqual(r.body.code, 'INTERNAL'); assert.ok(!/secret|fhir_patient|demo|p1/.test(JSON.stringify(r.body)));
+  assert.strictEqual(errs.length, 1);
+  const n = routeSetup(undefined); assert.strictEqual((await n.call({ cases: ['batch:demo/p1'] })).status, 500);
+});
+
+test('route: the audit rule is phi.view with drill capture (number of cases only) and the route is in the permissions policy', () => {
+  const sec = require('fs').readFileSync(require('path').join(__dirname, '..', 'security.js'), 'utf8');
+  assert.ok(/case-patterns\$\/, 'phi\.view', 'phi', \{ capture: 'drill' \}/.test(sec));
+  assert.ok(/'POST \/api\/case-patterns': 'app'/.test(require('fs').readFileSync(__filename.replace('case-patterns.test.js', 'permissions.test.js'), 'utf8')));
+});

@@ -724,6 +724,7 @@ const RULES = [
   ['POST',   /^\/api\/case-vs-cohort$/, 'phi.view', 'phi', { capture: 'drill' }],   // L4: where a case's labs sit in its batch; audit keeps counts only (cases, no ids)
   ['POST',   /^\/api\/case-similar$/, 'phi.view', 'phi', { capture: 'drill' }],   // L10: similar patients and their outcomes for a basket; audit keeps counts only (cases, no ids)
   ['POST',   /^\/api\/case-expected$/, 'phi.view', 'phi', { capture: 'drill' }],   // L12: demo expected-versus-done per diagnosis for a basket; audit keeps counts only (cases, no ids)
+  ['POST',   /^\/api\/case-patterns$/, 'phi.view', 'phi', { capture: 'drill' }],   // CP4: patterns in one case's own record; audit keeps the number of cases only, never keys or settings
   ['POST',   /^\/api\/case-flags$/, 'phi.view', 'phi', { capture: 'drill' }],   // L16: readmission and risk flags for a basket; audit keeps counts only (cases, no ids)
   ['POST',   /^\/api\/case-evidence$/, 'phi.view', 'phi', { capture: 'drill' }],   // L17: PICO and literature query for one case; audit keeps counts only, never the question
   ['POST',   /^\/api\/case-suggestions$/, 'phi.view', 'phi', { capture: 'drill' }],   // L18: suggested problems and drug links; counts only

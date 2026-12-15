@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP4. Phase J resumes at J1d2 after it.
+Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP5. Phase J resumes at J1d2 after it.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-15 | CP4 | none (pushed direct) | `POST /api/case-patterns` in `case-patterns.js` (1 to 5 keys, checks before reads, missing case reported); phi.view audit; POLICY; security.js pin updated. 19 tests pass. |
 | 2026-12-15 | CP3 | none (pushed direct) | `case-patterns.js`: added repeats, busiest period, what follows what, undated-records note, drawing timeline (400 max). Real Explorer record tested. |
 | 2026-12-15 | CP2 | none (pushed direct) | `case-patterns.js`: added after-diagnosis (first linked drug and lab, days) and linked-care (dictionary links with an exact-code record, no dates). Real Explorer record tested. |
-| 2026-12-15 | CP1 | none (pushed direct) | `case-patterns.js`: pure `analyze()` with admissions and lab trend; tested on the real Explorer record. No route. CP8 unlocked (owner yes). |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -65,7 +65,6 @@ What stands out in ONE case's own dated record: care use, lab trends, what follo
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| CP4 | CP3 | Route `POST /api/case-patterns` `{ cases: [1 to 5 case keys], windowDays?, minRepeats? }` using `app.locals.explorerLoadCase`; input checks before any read (keys via `case-scope.parseCaseKey`, no repeats, window 1 to 365, repeats 2 to 10); a missing case is reported, not thrown; 500 says nothing about the data. Audit rule `phi.view` with `capture: 'drill'` in `security.js`; add the route to `test/permissions.test.js` POLICY; test with a fake app and loader. | TODO |  | `case-expected.js` register | `security.js` is pinned: update `vendor-pin.json` (local hash and localEdit) in the same row. One endpoint family |
 | CP5 | CP4 | UI: **Patterns** section in the Case workspace (`index.html`, own BEGIN / END markers): runs for the basket cases (1 to 5), one card per case, each pattern as title, summary and a collapsed "Records behind this" table. All text set with `textContent`, no `innerHTML`, no browser storage; a stale or failed call never leaves a half answer. UI test like `case-expected-ui.test.js`. | TODO |  | `case-expected-ui.test.js` | Settings (window, repeats) as two number fields. Demo note shown under the cards |
 | CP6 | CP5 | Drawings in the same section, plain SVG: a **timeline** (one row per record kind, dots by date, title tooltip) and a **lab sparkline** with flagged points marked; one pattern line per case reads as text for screen readers. UI test. | TODO |  |  | Colours from the page's existing variables, light and dark |
 | CP7 | CP6 | Across 2 or more basket cases: a small table of which pattern kinds each case has and which are shared; add Patterns to `README.md` and `ARCHITECTURE.md`; add a check to `smoke.js` on the demo pack. | TODO |  |  | Counts of kinds only; nothing statistical is claimed from 2 to 5 cases |

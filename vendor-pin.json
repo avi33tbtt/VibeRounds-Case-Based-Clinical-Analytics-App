@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "7b045975a273bf6dcdd91941268c2b2ef02bc7fa3dbe100381305161c97c75a7",
-      "localEdit": "L18: audit rules and capture for /api/case-suggestions"
+      "local": "c60f9e8c5ce4669ebb3761db77cc0f790ba1fb9c94ebec4b5d802deba42dd661",
+      "localEdit": "L18: audit rules and capture for /api/case-suggestions; CP4: audit rule for /api/case-patterns (phi.view, drill capture)"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",
