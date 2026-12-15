@@ -9,15 +9,15 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP8. Phase J resumes at J1d2 after it.
+Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP8a. Phase J resumes at J1d2 after it.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-15 | CP8 | none (tracker only) | CP8 was too big for one chunk (gate, login, new page file, page script): split into CP8a to CP8d. Nothing built. |
 | 2026-12-15 | CP7 | none (pushed direct) | Pattern kinds across 2 to 5 cases: `compare()`, `comparison` in the route, table in the Patterns section; README and ARCHITECTURE; `smoke.js` check (not run, no DB). 8 UI tests, 29 pattern tests pass. |
 | 2026-12-15 | CP6 | none (pushed direct) | Patterns section: SVG timeline (row per record kind, dots, tooltips) and lab sparkline with flagged points; text line per case for screen readers. 8 UI tests pass. |
-| 2026-12-15 | CP5 | none (pushed direct) | Patterns section in the Case workspace (`index.html` BEGIN:patterns): basket cases, 2 settings, a card per case, collapsed records tables, textContent only. 6 UI tests pass. |
 
 ## PROTOCOL (instructions for Claude; built for small free-plan sessions)
 
@@ -65,7 +65,11 @@ What stands out in ONE case's own dated record: care use, lab trends, what follo
 
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
-| CP8 | CP7 | Stand-alone page `GET /patterns` behind sign-in (redirect to `/login`, login `?next=/patterns` allowed for that one target only, no browser storage, mode-free). Owner OK given 2026-12-15; the Case workspace section (CP5) comes first and also sits behind login. | TODO |  | `security.js` gate | Needs `wantsPage` edit in `security.js` and a pin update. Earlier draft not kept |
+| CP8 | CP7 | SPLIT into CP8a to CP8d. Stand-alone page `GET /patterns` behind sign-in, mode-free, no browser storage. Owner OK given 2026-12-15; the Case workspace section (CP5) comes first and also sits behind login. | SPLIT | 2026-12-15 |  | `security.js` gate | Too big for one chunk: gate, login redirect, a new page file and the page's own form and drawings. Earlier draft not kept |
+| CP8a | CP7 | `security.js`: `/patterns` added to `wantsPage` (GET only) so it redirects to `/login?next=/patterns` when not signed in; `GET /patterns` serves a new `patterns.html` shell (heading, demo wording, no script yet; `Cache-Control: no-store`); pin update in `vendor-pin.json`; test with the existing gate test pattern (302 without session, 200 with, `/login` still public). | TODO |  | `security.js` gate | Needs `wantsPage` edit and a pin update. 2 source files (`security.js`, `patterns.html`) |
+| CP8b | CP8a | `login.html`: after sign-in go to `/patterns` only when `?next=` is exactly `/patterns`; anything else (other paths, full URLs, `//host`, encoded forms) goes to `/` as now; the `#handoff=` rule is unchanged; no browser storage; test. | TODO |  |  | One allowed target only |
+| CP8c | CP8b | `patterns.html` script: a box for 1 to 5 case keys (one per line, checked as `batch:<id>/<id>` shape before sending), the two settings, `POST /api/case-patterns`, one card per case with a collapsed "Records behind this" table; textContent only, stale call never leaves a half answer; test. | TODO |  | CP5 code in `index.html` BEGIN:patterns | Read that block with `sed -n`; copy the card code, do not edit `index.html` |
+| CP8d | CP8c | Same page: the comparison table across cases (CP7) and the SVG timeline and lab sparkline (CP6); screen-reader line per case; test. | TODO |  | CP5 to CP7 code in `index.html` | Copy, do not edit `index.html`; add a line to `README.md` |
 
 ## PHASE J: Marketplace / CCIS library
 
