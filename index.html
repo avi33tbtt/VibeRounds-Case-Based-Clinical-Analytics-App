@@ -397,7 +397,24 @@ var uiBusy = (function () {
   });
 })();
 </script>
+<script id="key-insights" src="/output-key-insights.js"></script>
 <script id="llm-browser" src="/llm-browser.js"></script>
+<script>
+// Key insights card on the Output tab (plain words, rule-based, textContent only).
+(function () {
+  function draw() {
+    var card = document.getElementById('outKey'); if (!card || typeof KeyInsights === 'undefined') return;
+    var r = (typeof S !== 'undefined' && S) ? S.result : null, k = KeyInsights.summarize(r), ul = document.getElementById('outKeyList');
+    while (ul.firstChild) ul.removeChild(ul.firstChild);
+    card.classList.toggle('hidden', !k.points.length);
+    if (!k.points.length) return;
+    document.getElementById('outKeyHead').textContent = k.headline;
+    k.points.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+    document.getElementById('outKeyMore').textContent = k.more ? '+ ' + k.more + ' more section' + (k.more === 1 ? '' : 's') + ' below.' : '';
+  }
+  document.addEventListener('output-drawn', draw);
+})();
+</script>
 <script>
 // AI master switch control (Connect tab). Default off; the checkbox mirrors AIGate.
 (function () {
@@ -3259,6 +3276,13 @@ var uiBusy = (function () {
   <details id="outNotesFold" class="note fold hidden"><summary id="outNotesSum">Notes (0)</summary>
   <div id="outNotes" class="hidden"></div>
   </details>
+  <div id="outKey" class="card hidden" role="region" aria-labelledby="outKeyTitle">
+    <h3 id="outKeyTitle">Key insights</h3>
+    <p id="outKeyHead" class="muted"></p>
+    <ul id="outKeyList"></ul>
+    <p id="outKeyMore" class="muted"></p>
+    <p class="muted">Worked out by simple rules from the tables below, not by AI. Open a section below for the exact numbers.</p>
+  </div>
   <div id="outInsTop" aria-live="polite"></div>
   <div id="outSections"></div>
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}
