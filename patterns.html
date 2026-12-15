@@ -14,6 +14,20 @@ main { max-width:960px; margin:0 auto; padding:16px; }
 h1 { font-size:20px; margin:8px 0; }
 p { color:var(--muted); margin:6px 0; }
 a { color:var(--accent); }
+label { display:block; margin:8px 0 4px; font-size:12px; color:var(--muted); }
+textarea, input { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px; }
+textarea { width:100%; min-height:96px; font-family:ui-monospace, Menlo, Consolas, monospace; }
+input[type=number] { width:90px; }
+.row { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end; margin-top:8px; }
+button { font:inherit; color:#fff; background:var(--accent); border:0; border-radius:6px; padding:9px 16px; cursor:pointer; }
+button[disabled] { opacity:.6; cursor:wait; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; margin:12px 0; }
+.bad { color:#b42318; }
+@media (prefers-color-scheme: dark) { .bad { color:#f85149; } }
+table { border-collapse:collapse; width:100%; margin-top:6px; } th, td { text-align:left; border-bottom:1px solid var(--line); padding:4px 8px; font-size:13px; }
+details { margin:6px 0; } summary { cursor:pointer; }
+
 </style>
 </head>
 <body>
@@ -21,7 +35,82 @@ a { color:var(--accent); }
 <main>
 <h1>Case patterns</h1>
 <p>What stands out in one case's own dated record. Descriptive only: not a finding and not advice. "No record found" does not mean "not done".</p>
-<p>This page is being built. For now, use the Patterns section in the Case workspace. <a href="/">Back to the app</a></p>
+<form id="ptForm" class="card" autocomplete="off">
+  <label for="ptKeys">Case keys, one per line (1 to 5), like <code>batch:demo1/p1</code></label>
+  <textarea id="ptKeys" spellcheck="false" aria-describedby="ptMsg"></textarea>
+  <div class="row">
+    <label>Window in days <input id="ptWindow" type="number" min="1" max="365" step="1" value="30"></label>
+    <label>Repeats needed <input id="ptRepeats" type="number" min="2" max="10" step="1" value="3"></label>
+    <button id="ptRun" type="submit">Show patterns</button>
+  </div>
+  <p id="ptMsg" role="status">Type 1 to 5 case keys, then press Show patterns.</p>
+</form>
+<div id="ptOut" aria-live="polite"></div>
+<p id="ptNote" hidden></p>
+<p><a href="/">Back to the app</a></p>
 </main>
+<script>
+'use strict';
+// Row CP8c: stand-alone Patterns page. POST /api/case-patterns (row CP4). DEMO, descriptive only: "no record found" is not "not done".
+// All page text is set with textContent; nothing is stored in the browser. A stale or failed call never leaves a half answer.
+// (Drawings and the comparison table arrive in CP8d.)
+(function () {
+  const $ = id => document.getElementById(id);
+  const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const MAX = 5, KEY_RE = /^(batch|group):[a-z0-9_]{1,30}\/[A-Za-z0-9.-]{1,64}$/;
+  const TYPES = { encounter: 'Encounter', condition: 'Condition', lab: 'Lab', medication: 'Medication', procedure: 'Procedure' };
+  const run = $('ptRun'), msg = $('ptMsg'), out = $('ptOut'), note = $('ptNote');
+  let token = 0;
+  const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'bad' : ''; };
+  function evidenceTable(rows) {
+    const d = el('details'); d.appendChild(el('summary', 'Records behind this'));
+    const t = el('table'), h = el('tr'); for (const c of ['Date', 'Kind', 'Record']) { const th = el('th', c); th.setAttribute('scope', 'col'); h.appendChild(th); }
+    const hd = el('thead'); hd.appendChild(h); t.appendChild(hd);
+    const b = el('tbody');
+    for (const r of Array.isArray(rows) ? rows : []) { const tr = el('tr'); tr.appendChild(el('td', r.date || 'no date')); tr.appendChild(el('td', TYPES[r.type] || r.type || '')); tr.appendChild(el('td', r.label || '')); b.appendChild(tr); }
+    t.appendChild(b); d.appendChild(t); return d;
+  }
+  function caseCard(c) {
+    const card = el('div'); card.className = 'card';
+    card.appendChild(el('strong', 'Case ' + String(c.key).slice(String(c.key).lastIndexOf('/') + 1)));
+    if (!c.found) { card.appendChild(el('p', 'This case was not found.')); return card; }
+    const n = c.counts || {};
+    card.appendChild(el('p', `${n.dated || 0} dated record(s)${c.span ? ` from ${c.span.first} to ${c.span.last}` : ''}${n.undated ? `; ${n.undated} without a date` : ''}.`));
+    for (const t of c.notes || []) { const p = el('p', t); p.style.color = 'var(--muted)'; card.appendChild(p); }
+    if (!(c.patterns || []).length) card.appendChild(el('p', 'No patterns were found in this record with these settings.'));
+    for (const p of c.patterns || []) {
+      const box = el('div'); box.appendChild(el('strong', p.title)); box.appendChild(el('p', p.summary));
+      if (Array.isArray(p.evidence) && p.evidence.length) box.appendChild(evidenceTable(p.evidence));
+      card.appendChild(box);
+    }
+    return card;
+  }
+  $('ptForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const keys = $('ptKeys').value.split('\n').map(x => x.trim()).filter(Boolean);
+    if (!keys.length || keys.length > MAX) return say(`Enter 1 to ${MAX} case keys, one per line.`, true);
+    const badKey = keys.find(k => !KEY_RE.test(k));
+    if (badKey) return say('Not a valid case key: ' + badKey.slice(0, 60) + '. Expected batch:<name>/<patient id>.', true);
+    const w = Number($('ptWindow').value), r = Number($('ptRepeats').value);
+    if (!Number.isInteger(w) || w < 1 || w > 365) return say('Window must be a whole number of days from 1 to 365.', true);
+    if (!Number.isInteger(r) || r < 2 || r > 10) return say('Repeats needed must be a whole number from 2 to 10.', true);
+    const t = ++token; run.disabled = true; say('Working out the patterns...');
+    try {
+      const res = await fetch('/api/case-patterns', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cases: keys, windowDays: w, minRepeats: r }) });
+      let j = null; try { j = await res.json(); } catch (x) { /* not JSON */ }
+      if (t !== token) return;
+      if (res.status === 401 && j && j.code === 'AUTH_REQUIRED') { location.assign('/login?next=/patterns'); return; }
+      if (!res.ok || !j || !j.success) throw new Error((j && (j.error || j.message)) || `HTTP ${res.status}`);
+      const frag = document.createDocumentFragment();
+      for (const c of j.cases || []) frag.appendChild(caseCard(c));
+      wipe(out); out.appendChild(frag);
+      note.textContent = 'Demo: these patterns describe the dated records of each case only. They are not a diagnosis or clinical advice, and "no record found" is not "not done". Settings used: window ' + (j.settings && j.settings.windowDays) + ' days, repeats ' + (j.settings && j.settings.minRepeats) + '.';
+      note.hidden = false; say('');
+    } catch (err) { if (t !== token) return; wipe(out); note.hidden = true; say('Patterns are not available: ' + err.message, true); }
+    finally { if (t === token) run.disabled = false; }
+  });
+})();
+</script>
 </body>
 </html>
