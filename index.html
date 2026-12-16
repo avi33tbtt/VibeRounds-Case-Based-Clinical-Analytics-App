@@ -2647,13 +2647,14 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     wipe($('llmXOut')); say('Sending this round...');
     const g = await call(() => app.continue({ exploreId: x.id, previewId: id, model: LLMBrowser.settings().model }), e => { if (e.status !== 400 && e.status !== 409) { x.previewId = null; wipe($('llmXPrev')); } }); if (!g) return;
     x.sent = x.pending || null; x.previewId = null; wipe($('llmXPrev')); mark(g); say('Waiting for your AI model...'); x.busy = true; gates();   // busy until the reply is checked
+    const tk = x.token;   // Stop or a new result while the model is answering moves the token on: the late answer then only closes the round and is not shown
     let text = null, failure = null;
     try { text = (await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens })).text; }   // browser -> your endpoint; the app server never calls it
     catch (e) { failure = e && e.message || 'The AI model did not answer.'; }
-    x.busy = false;
+    x.busy = false; const stale = x.token !== tk;
     const j = await call(async () => app.check(failure ? { exploreId: x.id, ticket: g.ticket, failed: true } : { exploreId: x.id, ticket: g.ticket, reply: text }), e => { if (e.data && e.data.session) mark(e.data); if (e.data && e.data.sent) x.previewId = null; });
     if (!j) { gates(); return; }
-    mark(j);
+    mark(j); if (stale) { gates(); return; }
     if (failure) { wipe($('llmXOut')); $('llmXOut').appendChild(badge(j.egress)); say(failure + ' This round was used: preview the next round to try again.', true); gates(); return; }
     showAnswer(j); showStep(j.next);
     say(j.session.state === 'awaiting-review' ? 'A query is waiting for your review below: approve (it runs read-only on the basket) or reject it.' : j.session.state === 'done' ? 'All rounds are used.' : `${j.counts.total} finding(s), ${j.counts.unverified} unverified. Preview the next round when ready.`);
