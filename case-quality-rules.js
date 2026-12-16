@@ -9,7 +9,7 @@
 // Self-test:  node case-quality-rules.js --selftest
 
 const T = require('./terminology');
-const { CONDITION, HTN, hasCondition } = require('./case-dm-htn');
+const { CONDITION, HTN, hasCondition, thresholdsOn } = require('./case-dm-htn');
 const { MEASURES, condOf } = require('./case-catalog');
 const dated = mode => mode === 'v4' || mode === 'v5';
 const needs = (mode, base) => (dated(mode) ? base.concat('date') : base.slice());
@@ -77,7 +77,24 @@ const chronic = ({ mode, asOf }) => {
   };
 };
 
+// S34.31d3a: rule C4, treatment. Eligible = a coded condition of the disease; usable = a coded drug record (with a date in V4 and V5). A drug of any class counts:
+//   no drug of the listed classes is a finding, not a data gap. Lab results feed only the demo-threshold judgements, so they are reported (with thresholds on) and never exclude.
+const treatment = (condition, labs) => ({ mode, asOf, params }) => {
+  if (mode === 'v1') return { notComputed: TEXT };
+  const cut = dated(mode) ? asOf : null;
+  const extra = dated(mode) && thresholdsOn(params || {}) ? labs : [];
+  return {
+    unit: 'case',
+    eligible: m => (conditionRows(m.records, cut).some(r => hasCondition(r, condition)) ? 'yes' : 'no'),
+    elements: [{ key: 'drug', label: 'Coded drugs', resource: ['MedicationRequest', 'MedicationStatement'], needs: needs(mode, ['code']), required: true }]
+      .concat(extra.map(([key, label]) => ({ key, label, resource: 'Observation', codes: [T.LABS[key].code], unit: T.LABS[key].unit, needs: ['value', 'date', 'code'], required: false }))),
+  };
+};
+
 const RULES = {
+  // C4 treatment
+  'dm2-treatment': treatment(CONDITION.dm2, [['hba1c', 'HbA1c']]),
+  'htn-treatment': treatment(HTN, [['sbp', 'Systolic blood pressure'], ['dbp', 'Diastolic blood pressure']]),
   'chronic-control': chronic,
   // C3 disease measures
   'dm2-hba1c-control': measure(CONDITION.dm2, [['hba1c', 'HbA1c']]),
@@ -128,7 +145,7 @@ module.exports.selftest = () => {
     }
   }
   const calls = [];
-  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 13);
+  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 15);
   assert.deepStrictEqual(calls, Object.keys(RULES).map(id => [id, 'function']));
   assert.throws(() => registerQualityRules({}), /setQualityRule/);
   // a drug stored as MedicationStatement counts as a drug; the allergy element does not limit the denominator
