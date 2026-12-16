@@ -668,6 +668,7 @@ const RULES = [
   ['POST',   /^\/api\/enrichment\/(bulk-approve)$/, 'enrichment.bulk_approve', 'data'],
   ['POST',   /^\/api\/enrichment\/propose\/(check|store)$/, 'enrichment.propose_store', 'data'],
   ['POST',   /^\/api\/enrichment\/propose\/(prepare)$/, 'enrichment.propose_prepare', 'data'],   // strings in, candidate codes out; strings with no candidate are stored without a code  // stores the proposals read from the browser's model reply
+  ['POST',   /^\/api\/ai\/audit$/, null, null],   // S34.25a1: the route writes its own row with recordStrict and answers 503 when it cannot (ai.consent, ai.data_release); never the data
   ['POST',   /^\/api\/enrichment\/(propose)$/, 'ai.request', 'external'],                          // strings (never patient data) go to an external model
   ['DELETE', /^\/api\/pico-templates\/([^/]+)$/, 'template.delete', 'data'],
   ['POST',   /^\/api\/synthetic\/generate$/, 'synthetic.generate', 'data'],
@@ -912,6 +913,19 @@ function setup(app, getPool, { store: injected, env = process.env, logger = cons
       tail = tail.then(() => store.append(rec)).catch(err => logger.error('Audit write failed:', err.message)).then(() => { pending--; });
     } catch (err) { logger.error('Audit record failed:', err.message); }
   }
+  // recordStrict(e) -> Promise: like record, but resolves only once the row is written and rejects when it could not be (S34.25a1: a failed audit blocks the AI send)
+  function recordStrict(e) {
+    const req = e.req, user = e.actor || (req && req.user) || null;
+    const rec = normalize({
+      ts: (e.ts || new Date()).toISOString(), actor_id: user && user.id, actor_email: user && user.email, actor_role: user && user.role,
+      ip: req ? (req.ip || (req.socket && req.socket.remoteAddress)) : null, user_agent: req ? req.get('user-agent') : null,
+      action: e.action, category: e.category || null, method: e.method || (req && req.method) || null,
+      path: e.path || (req && req.originalUrl ? req.originalUrl.split('?')[0] : null), status: e.status, outcome: e.outcome || 'success', details: e.details
+    });
+    if (pending >= MAX_QUEUE) return Promise.reject(new Error('Audit queue full'));
+    pending++;
+    return new Promise((ok, bad) => { tail = tail.then(() => store.append(rec)).then(ok, err => { logger.error('Audit write failed:', err.message); bad(err); }).then(() => { pending--; }); });
+  }
   const flush = () => tail;
 
   function observe(req, res, ms) {
@@ -1017,7 +1031,7 @@ function setup(app, getPool, { store: injected, env = process.env, logger = cons
     record({ action: 'server.start', category: 'system', outcome: 'success', actor: { email: 'system' }, details: { level } });
   }
 
-  return { record, flush, routes, ready: init, store, level, isReady: () => ready };
+  return { record, recordStrict, flush, routes, ready: init, store, level, isReady: () => ready };
 }
 
 module.exports = setup;
