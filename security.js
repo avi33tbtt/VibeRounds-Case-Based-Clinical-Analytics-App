@@ -666,7 +666,8 @@ const RULES = [
   ['POST',   /^\/api\/lab-ranges\/import$/, 'range.import', 'data'],                // D2: CSV upload (preview or save)
   ['PUT',    /^\/api\/enrichment\/([a-z]{2})\/[^/]+$/, 'enrichment.review', 'data'],              // approve / edit / reject one string (target = domain)
   ['POST',   /^\/api\/enrichment\/(bulk-approve)$/, 'enrichment.bulk_approve', 'data'],
-  ['POST',   /^\/api\/enrichment\/propose\/(check)$/, 'enrichment.propose_store', 'data'],  // stores the proposals read from the browser's model reply
+  ['POST',   /^\/api\/enrichment\/propose\/(check|store)$/, 'enrichment.propose_store', 'data'],
+  ['POST',   /^\/api\/enrichment\/propose\/(prepare)$/, 'enrichment.propose_prepare', 'data'],   // strings in, candidate codes out; strings with no candidate are stored without a code  // stores the proposals read from the browser's model reply
   ['POST',   /^\/api\/enrichment\/(propose)$/, 'ai.request', 'external'],                          // strings (never patient data) go to an external model
   ['DELETE', /^\/api\/pico-templates\/([^/]+)$/, 'template.delete', 'data'],
   ['POST',   /^\/api\/synthetic\/generate$/, 'synthetic.generate', 'data'],

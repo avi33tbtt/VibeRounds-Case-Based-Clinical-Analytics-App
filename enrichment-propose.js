@@ -93,7 +93,7 @@ async function store(pool, domain, key, r, model) {
 //        An unreadable reply throws LLM_BAD_REPLY and stores nothing, so the batch can be tried again.
 const guarded = async fn => { try { return await fn(); } catch (e) { if (e instanceof EngineError || e instanceof LlmError) throw e; throw new EngineError(500, 'INTERNAL', 'The enrichment store failed.'); } };
 
-async function prepareProposals({ pool, domain, strings, lookup, batch = BATCH } = {}) {
+async function candidateBatches({ pool, domain, strings, lookup, batch = BATCH } = {}) {
   if (!pool || typeof pool.query !== 'function') throw new EngineError(500, 'INTERNAL', 'prepareProposals needs a pool.');
   checkDomain(domain);
   if (!Number.isInteger(batch) || batch < 1 || batch > BATCH) throw bad(`batch must be 1 to ${BATCH}.`);
@@ -120,8 +120,51 @@ async function prepareProposals({ pool, domain, strings, lookup, batch = BATCH }
   counts.toSend = withC.length;
   if (counts.noCandidate) notes.push(`${counts.noCandidate} string(s) have no candidate code: stored without a code, not sent to the model.`);
   if (counts.decidedSkipped) notes.push(`${counts.decidedSkipped} string(s) already have a decision and were left alone.`);
-  return { state: { domain, parts, done: new Set() }, domain, prompt_version: PROMPT_VERSION, counts, results, notes,
-    batches: parts.map((p, index) => ({ index, messages: buildMessages(domain, p), maxTokens: MAX_TOKENS })) };
+  const lean = c => ({ system: c.system === undefined ? null : c.system, code: c.code, display: c.display });   // score and source stay on the server
+  return { domain, counts, results, notes, parts: parts.map(p => p.map(it => ({ ...it, candidates: it.candidates.map(lean) }))) };
+}
+
+async function prepareProposals(opts = {}) {
+  const r = await candidateBatches(opts);
+  return { state: { domain: r.domain, parts: r.parts, done: new Set() }, domain: r.domain, prompt_version: PROMPT_VERSION, counts: r.counts, results: r.results, notes: r.notes,
+    batches: r.parts.map((p, index) => ({ index, messages: buildMessages(r.domain, p), maxTokens: MAX_TOKENS })) };
+}
+
+// Page-side model (S34.24a2): the page builds the prompt and reads the reply itself (enrichment-propose-browser.js); the server only touches the database.
+//   candidateBatches({ pool, domain, strings, lookup, batch }) -> { domain, counts, results, notes, parts }   as prepareProposals, without messages or state.
+//        Each part is a batch of items { i, text, candidates: [{ system, code, display }] } (nothing else about a candidate leaves).
+//   storePicks({ pool, domain, picks, model, lookup }) -> { domain, model, prompt_version, counts, results }
+//        picks: 1 to 50 of { text, code?, assertion?, confidence? } read from the model's reply in the page. The server does NOT trust them: it looks the candidates up
+//        again for each text, and a code that is not one of them is `invalid_pick` (stored without a code). System and display always come from the candidate, assertion and
+//        confidence are cleaned as in cleanReply, a string a person already decided is never changed (store() only updates rows still `proposed`).
+async function storePicks({ pool, domain, picks, model, lookup } = {}) {
+  if (!pool || typeof pool.query !== 'function') throw new EngineError(500, 'INTERNAL', 'storePicks needs a pool.');
+  checkDomain(domain);
+  if (!Array.isArray(picks) || !picks.length || picks.length > BATCH) throw bad(`picks must be a list of 1 to ${BATCH}.`);
+  const seen = new Set(), keys = [];
+  for (const x of picks) {
+    if (!isObj(x) || typeof x.text !== 'string' || x.text.length > MAX_TEXT) throw bad(`Every pick needs text of at most ${MAX_TEXT} characters.`);
+    const k = normText(x.text); if (!k) throw bad('Every pick needs usable text.'); if (seen.has(k)) throw bad('A text appears twice.'); seen.add(k); keys.push(k);
+  }
+  const label = typeof model === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(model) ? model : 'chosen in the browser';
+  const lk = await lookupCandidates({ pool, domain, strings: keys, lookup }), byKey = new Map(lk.results.map(x => [x.text, x]));
+  const decided = new Map((await guarded(() => pool.query('SELECT text_key, status FROM code_enrichment WHERE domain = $1 AND text_key = ANY($2::text[])', [domain, keys]))).rows.map(x => [x.text_key, x.status]));
+  const items = [], results = [], reply = [], counts = { picked: 0, noPick: 0, invalidPick: 0, decidedSkipped: 0, stored: 0, notStored: 0 };
+  keys.forEach((k, n) => {
+    const c = byKey.get(k), cands = c ? c.candidates.slice(0, MAX_CANDIDATES) : [];
+    if (DECIDED.includes(decided.get(k))) { counts.decidedSkipped++; results.push({ text: k, outcome: 'decided', status: decided.get(k) }); return; }
+    if (!cands.length) { results.push({ text: k, outcome: 'no_candidate' }); reply.push(null); items.push({ i: n, text: k, candidates: [] }); return; }   // no candidate: nothing the model could choose
+    items.push({ i: n, text: k, candidates: cands.map(x => ({ system: x.system, code: x.code, display: x.display })) });
+    const p = picks[n]; reply.push({ i: n, code: p.code === undefined ? null : p.code, assertion: p.assertion, confidence: p.confidence });
+  });
+  const withC = items.filter(it => it.candidates.length);
+  const rows = withC.length ? cleanReply(JSON.stringify({ results: reply.filter(Boolean) }), withC) : [];
+  for (const row of rows) {
+    counts[row.outcome === 'picked' ? 'picked' : row.outcome === 'no_pick' ? 'noPick' : 'invalidPick']++;
+    const ok = await guarded(() => store(pool, domain, row.text, row, label)); counts[ok ? 'stored' : 'notStored']++;
+    results.push({ ...row, status: ok ? 'proposed' : 'not_stored' });
+  }
+  return { domain, model: label, prompt_version: PROMPT_VERSION, counts, results };
 }
 
 async function storeReply({ pool, state, index, reply, model } = {}) {
@@ -139,7 +182,7 @@ async function storeReply({ pool, state, index, reply, model } = {}) {
   return { index, domain: state.domain, model, prompt_version: PROMPT_VERSION, counts, results, remaining: state.parts.length - state.done.size };
 }
 
-module.exports = { prepareProposals, storeReply, buildMessages, cleanReply, PROMPT_VERSION, BATCH, DOMAIN_NAMES };
+module.exports = { prepareProposals, storeReply, candidateBatches, storePicks, buildMessages, cleanReply, PROMPT_VERSION, BATCH, DOMAIN_NAMES };
 
 module.exports.selftest = async () => {
   const assert = require('assert');

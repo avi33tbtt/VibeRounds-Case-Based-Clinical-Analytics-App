@@ -13,6 +13,8 @@
 //        -> { success, domain, coverage: { cases, totals, strings, stringsTotal, truncated, notes }, candidates: { counts, sources, strings: [{ text, records, cases, enrichment, status, candidates }] } }
 //        Basket rules as `POST /api/query/run` (1 to 20 case keys of one batch scope); `coverage()` then `withCandidates()` on the READ-ONLY pool; no model, strings and counts only;
 //        audited by the existing `data.view` rule. Errors: 400 BAD_REQUEST, 404 SCOPE_NOT_FOUND / CASES_NOT_FOUND, 504 TIMEOUT, 500 INTERNAL.
+//   POST /api/enrichment/propose/prepare  body { domain, strings } -> { counts, results, notes, batches: [{ index, items: [{ i, text, candidates: [{ system, code, display }] }] }] }  (S34.24a2)
+//   POST /api/enrichment/propose/store    body { domain, picks: [{ text, code?, assertion?, confidence? }] (1 to 50), model? } -> { counts, results }: every pick is re-checked against the candidates
 // The two review routes need a signed-in user (the e-mail is stored as `reviewed_by` with the time; without one: 401, fail closed). Permission app:access (as the other case routes);
 // audited by the rules `enrichment.review` and `enrichment.bulk_approve` in security.js, which keep the route and the domain, never the string or the code.
 // Errors: 400 BAD_REQUEST, 401 AUTH_REQUIRED, 404 NOT_FOUND, 409 NO_CODE, 500 INTERNAL (database text never leaves).
@@ -23,6 +25,7 @@ const { EngineError } = require('./case-analytics');
 const { reviewOne, bulkApprove, DOMAINS } = require('./enrichment-review');
 const { coverage, withCandidates } = require('./enrichment');
 const { parseBasketInput } = require('./cases');
+const { candidateBatches, storePicks } = require('./enrichment-propose');
 
 const STATUSES = ['proposed', 'approved', 'edited', 'rejected'];
 const COLS = 'domain, text_key, status, assertion, system, code, display, confidence::float8 AS confidence, model, prompt_version, reviewed_by, reviewed_at, bulk_approved';
@@ -36,7 +39,7 @@ function register(app, { pool } = {}) {
   const json = express.json({ limit: '100kb' });
   const parse = (req, res, next) => json(req, res, err => err ? res.status(400).json({ success: false, code: 'BAD_REQUEST', error: 'The request body is not valid JSON.' }) : next());
   const fail = (res, err) => {
-    if (err instanceof EngineError) return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+    if (err instanceof EngineError || (err && err.name === 'LlmError' && Number.isInteger(err.status))) return res.status(err.status === 502 ? 422 : err.status).json({ success: false, code: err.code, error: err.message });
     const l = app.locals && app.locals.logger || console; if (l.error) l.error('Enrichment review failed:', err && err.message);
     res.status(500).json({ success: false, code: 'INTERNAL', error: 'The review failed.' });
   };
@@ -75,6 +78,15 @@ function register(app, { pool } = {}) {
       const cand = await withCandidates({ pool: rp, coverage: cov });
       res.json({ success: true, domain: cov.domain, coverage: { cases: cov.cases, totals: cov.totals, strings: cov.strings, stringsTotal: cov.stringsTotal, truncated: cov.truncated, notes: cov.notes }, candidates: { counts: cand.counts, sources: cand.sources, strings: cand.strings } });
     } catch (err) { fail(res, err); }
+  });
+  // Proposals with the model in the page (S34.24a2). Neither route calls a model or sends anything out; both only touch code_enrichment and the reference tables.
+  app.post('/api/enrichment/propose/prepare', parse, async (req, res) => {
+    res.set('Cache-Control', 'no-store'); if (!isObj(req.body)) return res.status(400).json({ success: false, code: 'BAD_REQUEST', error: 'Request body must be a JSON object.' });
+    try { const r = await candidateBatches({ pool, domain: req.body.domain, strings: req.body.strings }); res.json({ success: true, domain: r.domain, counts: r.counts, results: r.results, notes: r.notes, batches: r.parts.map((items, index) => ({ index, items })) }); } catch (err) { fail(res, err); }
+  });
+  app.post('/api/enrichment/propose/store', parse, async (req, res) => {
+    res.set('Cache-Control', 'no-store'); if (!isObj(req.body)) return res.status(400).json({ success: false, code: 'BAD_REQUEST', error: 'Request body must be a JSON object.' });
+    try { res.json({ success: true, ai_generated: true, ...(await storePicks({ pool, domain: req.body.domain, picks: req.body.picks, model: req.body.model })) }); } catch (err) { fail(res, err); }
   });
   app.put('/api/enrichment/:domain/decision', parse, async (req, res) => {
     const who = gate(req, res); if (!who) return;
