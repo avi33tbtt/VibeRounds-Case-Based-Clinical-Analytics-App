@@ -41,7 +41,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### Root
 - `.env.example` (39 lines)
 - `.gitignore` (9 lines)
-- `index.html` (4971 lines): VibeRounds Case Based Clinical Analytics App
+- `index.html` (4970 lines): VibeRounds Case Based Clinical Analytics App
 - `login.html` (59 lines): Sign in - VibeRounds Case Based Clinical Analytics App
 - `patterns.html` (185 lines): Case patterns - VibeRounds Case Based Clinical Analytics App
 - `ai-audit-browser.js` (24 lines): Browser release audit (S34.25a3 / BL7a3, owner answer B). Before anything goes to the person's AI model, one audit row is written through /api/ai/audit. If that fails, no
@@ -124,7 +124,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `report.js` (358 lines): Case report (tracker row E5a). Pure: no database, no network, no clock. Turns one validated Result (usually from a template run)
 - `result-check-browser.js` (80 lines): Browser Result check (S34.20c2 / BL2c2). The same pure code as validateResult in case-analytics.js (which is server-only: it needs the database layer).
 - `saved-outputs.js` (132 lines): Saved outputs API (TASKS.md F1): a saved output is one Result from the Output tab, with its AI notes, kept on the server for the signed-in user.
-- `security.js` (1207 lines): security.js: sign-in, audit log and the read-only SQL guard, in one file (replaces sql-guard.js, auth.js, audit.js).
+- `security.js` (1199 lines): security.js: sign-in, audit log and the read-only SQL guard, in one file (replaces sql-guard.js, auth.js, audit.js).
 - `server.js` (833 lines): VibeRounds Case Based Clinical Analytics App: server (row B1).
 - `slice-check.js` (56 lines): Check a case file (S3.08a, program/CONNECTOME_SLICES.md in the EMR repo). Pure: no database, no network, no clock, nothing stored or logged from the file.
 - `smoke.js` (272 lines): npm run smoke (tracker D9a: analytics 1, 2, 3, 7, 8, 9; D9b: analytics 4, 5, 6, 10, 11, 12, 13). Runs the case analytics over the six-case demo pack
@@ -140,7 +140,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `ARCHITECTURE.md` (375 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (90 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
-- `DECISIONS.md` (61 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
+- `DECISIONS.md` (64 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
 - `FHIR_EMR_INTEGRATION.md` (17 lines): FHIR EMR integration: what it means for this repo
 - `IMPROVE_PLAN.md` (201 lines): Improvement plan 2: Sign out in header, stronger FHIR import, drill-down
 - `PLAN_DM2_HTN_SYNTHETIC_AND_ANALYTICS.md` (257 lines): Plan: coding-level options, DM2+HTN synthetic cohort, and DM2 / HTN analytics templates
@@ -206,8 +206,9 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `dm2-htn-module.slice.json` (218 lines)
 
 ### `docs/`
-- `A1-LLM-AUDIT.md` (108 lines): A1: LLM audit (server-side LLM removal)
-- `BROWSER_LLM_AUDIT.md` (87 lines): Browser-only LLM audit (S34.19 / BL1)
+- `A1-LLM-AUDIT.md` (110 lines): A1: LLM audit (server-side LLM removal)
+- `BROWSER_LLM_AUDIT.md` (89 lines): Browser-only LLM audit (S34.19 / BL1)
+- `DATA_QUALITY.md` (106 lines): Data Quality Engine: design (S34.26 / DQ1)
 - `DEPLOY.md` (81 lines): Deploy notes (Render)
 - `DRILL-COVERAGE.md` (253 lines): Drill-down coverage
 - `IR13-STUDIO-MAPPING.md` (42 lines): IR13: mapping the disease profile to Studio / CCIS artefacts
