@@ -21,6 +21,7 @@ function packMembers() {
 const quality = (id, mode, members) => DQ.withQuality({}, { ...R.RULES[id]({ mode }), members, asOf: '2026-01-02T00:00:00Z' }).quality;
 const COUNTS = ['comorbidity-burden', 'medication-safety'];
 const LISTS = ['case-snapshot', 'problem-list', 'medication-history', 'allergy-profile', 'encounter-history', 'lab-trends', 'what-changed', 'case-pathway'];
+const MEASURES = ['dm2-hba1c-control', 'htn-bp-control'];
 const resultWith = q => ({ provider: 'p', runId: 'r', mode: 'v2', scope: { cases: ['a'], asOf: null }, sections: [], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, quality: q });
 
 test('the module self-test passes', () => R.selftest());
@@ -87,7 +88,7 @@ test('engine: a V4 run is computed from the real rule; an analytic with no rule 
 
 test('list rules: every C1 analytic gives a valid record-unit quality on the demo pack, in each of its modes', () => {
   const A = require('../case-analytics'), members = packMembers();
-  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS).sort());
+  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS, MEASURES).sort());
   for (const id of LISTS) {
     for (const mode of A.modesOf(ANALYTICS.find(a => a.id === id)).filter(m => m !== 'v1')) {
       const q = quality(id, mode, members), v = E.validateResult(resultWith(q));
@@ -96,4 +97,29 @@ test('list rules: every C1 analytic gives a valid record-unit quality on the dem
       assert.ok(q.output.denominator > 0 && q.output.denominator <= q.population.eligible, `${id} ${mode}`);
     }
   }
+});
+
+test('disease measures on the demo pack: only cases with the disease are eligible', () => {
+  const members = packMembers();
+  for (const id of MEASURES) {
+    for (const mode of ['v2', 'v4']) {
+      const q = quality(id, mode, members), v = E.validateResult(resultWith(q));
+      assert.ok(v.ok, v.errors.join('; '));
+      assert.strictEqual(q.population.unit, 'case');
+      assert.ok(q.population.eligible > 0 && q.population.excluded > 0 && q.output.denominator > 0, `${id} ${mode} ${JSON.stringify(q.population)}`);
+      console.log(id, mode, q.population.eligible, q.output.denominator);
+    }
+  }
+});
+
+test('a result in another unit or none is not usable, and V4 needs a date', () => {
+  const sub = { subject: { reference: 'Patient/p1' } };
+  const dm = { resourceType: 'Condition', id: 'c1', ...sub, code: { coding: [{ system: 'http://snomed.info/sct', code: require('../terminology').CONDITIONS.diabetes.code }] } };
+  const a1c = (unit, extra) => ({ resourceType: 'Observation', id: 'o1', status: 'final', ...sub, code: { coding: [{ system: 'http://loinc.org', code: '4548-4' }] }, valueQuantity: { value: 7, unit }, ...extra });
+  const run = (mode, o) => quality('dm2-hba1c-control', mode, [{ id: 'p1', records: [dm, o] }]).output.denominator;
+  assert.strictEqual(run('v2', a1c('%')), 1);
+  assert.strictEqual(run('v2', a1c('mmol/mol')), 0);
+  assert.strictEqual(run('v2', a1c(undefined)), 0);
+  assert.strictEqual(run('v4', a1c('%')), 0);
+  assert.strictEqual(run('v4', a1c('%', { effectiveDateTime: '2025-06-01' })), 1);
 });

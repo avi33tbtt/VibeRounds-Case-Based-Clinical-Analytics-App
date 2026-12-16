@@ -8,6 +8,8 @@
 // S34.31c3: rule C1 (the eight list analytics): see below.
 // Self-test:  node case-quality-rules.js --selftest
 
+const T = require('./terminology');
+const { CONDITION, HTN, hasCondition } = require('./case-dm-htn');
 const dated = mode => mode === 'v4' || mode === 'v5';
 const needs = (mode, base) => (dated(mode) ? base.concat('date') : base.slice());
 const TEXT = 'This mode reads narrative text, not codes; there is no data quality check for it.';
@@ -47,7 +49,25 @@ const list = uses => ({ mode, asOf }) => {
 };
 const coded = d => (d ? ['code', 'date'] : ['code']);
 
+// S34.31d1: rule C3 (disease measure): the unit is the case. Eligible = a coded condition of the disease (the analytic's own test, cut at the as-of date in V4 and V5);
+//   usable = the measured result has a value in the dictionary unit (and a date in V4 and V5). BP needs systolic and diastolic.
+const conditionRows = (records, cut) => records.filter(r => r.resourceType === 'Condition' && !((r.verificationStatus || {}).coding || []).some(c => c.code === 'entered-in-error'))
+  .filter(r => !(cut && dayOf(r) && dayOf(r) > cut))
+  .flatMap(r => ((r.code || {}).coding || []).slice(0, 1).map(c => ({ code: c.code, code_system: c.system })));
+const measure = (condition, labs) => ({ mode, asOf }) => {
+  if (mode === 'v1') return { notComputed: TEXT };
+  const cut = dated(mode) ? asOf : null;
+  return {
+    unit: 'case',
+    eligible: m => (conditionRows(m.records, cut).some(r => hasCondition(r, condition)) ? 'yes' : 'no'),
+    elements: labs.map(([key, label]) => ({ key, label, resource: 'Observation', codes: [T.LABS[key].code], unit: T.LABS[key].unit, needs: needs(mode, ['value', 'code']), required: true })),
+  };
+};
+
 const RULES = {
+  // C3 disease measures
+  'dm2-hba1c-control': measure(CONDITION.dm2, [['hba1c', 'HbA1c']]),
+  'htn-bp-control': measure(HTN, [['sbp', 'Systolic blood pressure'], ['dbp', 'Diastolic blood pressure']]),
   // C1 lists. Snapshot V4 lists allergy records without looking at a date, so they are neither cut nor need one there.
   'case-snapshot': list(d => [['condition', coded(d), d], ['drug', coded(d), d], ['allergy', ['code'], false]]),
   'problem-list': list(d => [['condition', coded(d), d]]),
@@ -94,7 +114,7 @@ module.exports.selftest = () => {
     }
   }
   const calls = [];
-  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 10);
+  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 12);
   assert.deepStrictEqual(calls, Object.keys(RULES).map(id => [id, 'function']));
   assert.throws(() => registerQualityRules({}), /setQualityRule/);
   // a drug stored as MedicationStatement counts as a drug; the allergy element does not limit the denominator
