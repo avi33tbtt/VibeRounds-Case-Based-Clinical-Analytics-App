@@ -70,11 +70,11 @@ Most of the 59 only mention the consent table in a shared database setup helper,
 - **Keep**: `llm-browser*`, `llm-query-run-route` (renamed, guard tests unchanged), `query-runner`, `readonly`.
 - **One-line fix** (shared setup mentions `llm_consent`): the many `case-*` and DB tests.
 
-## 6. Owner question (recorded, not decided)
+## 6. Owner question (ANSWERED 2026-12-16: B, with a failed audit call blocking the send)
 With nothing sent through the server, where do consent and the "case data left the app" audit entry live?
 - **A. Browser only.** Consent is shown and kept in this browser (not in `localStorage` with the key unless you want it to persist); no server audit of data release. Simplest, fewest failures. Cost: the server can no longer prove that data was sent, and `llm.case_data_sent` disappears from the audit log.
 - **B. Browser plus one small non-LLM audit route** (for example `POST /api/audit/data-release`, body: feature, mode, number of cases, byte count, hash; never the data). The browser calls it when it sends, and consent is recorded the same way. Keeps the audit trail; the server still cannot see what the browser finally sends (the About tab already says this). Cost: one route and one rule; a failed audit call must either block the send or be shown as a warning (needs your choice).
-Recommendation: **B**, with a failed audit call blocking the send, because this app handles clinical data and the audit entry is the only record. Until you answer, S34.20 to S34.24 build the message steps and do not touch consent; S34.25 waits for the answer.
+Recommendation: **B**, with a failed audit call blocking the send, because this app handles clinical data and the audit entry is the only record. **Decision: B.** S34.20 to S34.24 build the message steps and do not touch consent. The audit route and the browser consent step are added in S34.25 (the row now includes them); S34.25 deletes the server consent use and `llm.*` audit rules except the new data-release rule and the renamed query-run rule.
 
 ## 7. Rows S34.20 to S34.25
 | Row | Result of the audit |
