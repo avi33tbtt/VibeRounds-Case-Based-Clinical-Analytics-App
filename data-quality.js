@@ -362,7 +362,7 @@ function withQuality(result, spec) {
 }
 
 module.exports = {
-  CODES, CATS, EXCLUDE_ORDER, withQuality, findDuplicates, classify, classifyMember, completeness, validateResource, validateBatch, makesInvalid, bounds,
+  CODES, CATS, EXCLUDE_ORDER, withQuality, notComputed, findDuplicates, classify, classifyMember, completeness, validateResource, validateBatch, makesInvalid, bounds,
 
 
 

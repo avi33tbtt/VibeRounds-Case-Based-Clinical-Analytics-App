@@ -77,6 +77,26 @@ function validateAnalytic(a) {
 const okExplain = x => isObj(x) && isText(x.rule, 600) && (x.used === undefined || (Number.isInteger(x.used) && x.used >= 0))
   && (x.excluded === undefined || (Array.isArray(x.excluded) && x.excluded.length <= 20 && x.excluded.every(e => isObj(e) && Number.isInteger(e.count) && e.count >= 0 && isText(e.reason, 200))))
   && (x.searched === undefined || (isObj(x.searched) && ['types', 'codes'].every(k => x.searched[k] === undefined || (Array.isArray(x.searched[k]) && x.searched[k].length <= 50 && x.searched[k].every(v => isText(v, 100)))) && ['from', 'to'].every(k => x.searched[k] === undefined || x.searched[k] === null || isText(x.searched[k], 20))));
+const QUALITY_COUNTS = ['present', 'missing', 'unknown', 'notAssessed', 'invalid', 'conflicting', 'notApplicable', 'noRecord', 'duplicated'];
+function validateQuality(q) {
+  const e = [], bad = m => e.push('quality ' + m);
+  if (!isObj(q)) return ['quality must be an object'];
+  if (q.version !== 1) bad('version must be 1');
+  if (q.status === 'not-computed') {
+    if (!isText(q.reason, 200)) bad('needs a reason when not computed');
+    if (Object.keys(q).some(k => !['version', 'status', 'reason'].includes(k))) bad('has numbers although it was not computed');
+    return e;
+  }
+  if (q.status !== 'computed') return e.concat('quality status must be computed or not-computed');
+  const pop = q.population, num = v => Number.isInteger(v) && v >= 0;
+  if (!isObj(pop) || !['total', 'eligible', 'excluded', 'unresolved'].every(k => num(pop[k])) || pop.total !== pop.eligible + pop.excluded + pop.unresolved) bad('population must add up (total = eligible + excluded + unresolved)');
+  if (!Array.isArray(q.elements) || q.elements.some(x => !isObj(x) || !isText(x.key, 64) || !QUALITY_COUNTS.every(k => num(x[k])))) bad('elements must be named lists of counts');
+  else if (isObj(pop) && q.elements.some(x => QUALITY_COUNTS.filter(k => k !== 'duplicated').reduce((n, k) => n + x[k], 0) !== pop.eligible)) bad('element counts must add up to the eligible members');
+  if (!isObj(q.output) || !num(q.output.denominator) || (isObj(pop) && q.output.denominator > pop.eligible) || !Array.isArray(q.output.excluded) || q.output.excluded.some(x => !isObj(x) || !isText(x.reason, 40) || !num(x.count))) bad('output must be { denominator, excluded: [{ reason, count }], coverage }');
+  if (!isObj(q.refs) || Object.values(q.refs).some(l => !Array.isArray(l) || l.length > 50 || l.some(x => !isObj(x) || !isText(x.resource, 64) || !isText(String(x.id ?? ''), 64)))) bad('refs must be lists of at most 50 { resource, id }');
+  return e;
+}
+
 function validateResult(r) {
   const errors = [], bad = m => errors.push(m);
   if (!isObj(r)) return { ok: false, errors: ['result must be an object.'] };
@@ -126,6 +146,7 @@ function validateResult(r) {
   }
   if (!Array.isArray(r.notes) || r.notes.some(n => typeof n !== 'string')) bad('notes must be a list of text');
   if (!Array.isArray(r.evidence) || r.evidence.some(e => !isObj(e) || !isText(e.resource, 64) || !isText(String(e.id ?? ''), 64))) bad('evidence must be a list of { resource, id }');
+  if (r.quality !== undefined) validateQuality(r.quality).forEach(bad);   // S34.31b: the data quality object (docs/DATA_QUALITY.md section 1)
   const g = r.egress;
   if (!isObj(g) || typeof g.sent !== 'boolean' || !Array.isArray(g.categories) || g.categories.some(c => typeof c !== 'string') || !isCount(g.bytes)) bad('egress must be { sent, categories, bytes, payloadHash }');
   else {
@@ -149,6 +170,8 @@ function validateResult(r) {
 // Failures throw EngineError { status, code }: 400 BAD_REQUEST / BAD_MODE / MODE_NOT_OFFERED, 404 UNKNOWN_ANALYTIC / SCOPE_NOT_FOUND, 504 TIMEOUT, 500 INTERNAL.
 const crypto = require('crypto');
 const CS = require('./case-scope');
+const DQ = require('./data-quality');
+const QR = require('./case-quality-read');
 const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
 const SUFFIX_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1";
 
@@ -207,6 +230,9 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
   if (typeof getPool !== 'function') throw new Error('createEngine needs getPool');
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600000) throw new Error('timeoutMs must be 1 to 600000');
   const catalog = new Map();
+  const qualityRules = new Map();
+  // S34.31b: setQualityRule(analyticId, rule). rule({ mode, asOf, params, cases }) -> { unit, eligible(member), elements } (see data-quality.js withQuality). An analytic with no rule gets quality not-computed.
+  const setQualityRule = (id, fn) => { if (typeof id !== 'string' || typeof fn !== 'function') throw new Error('setQualityRule needs an analytic id and a function'); qualityRules.set(id, fn); };
   const register = a => {
     const v = validateAnalytic(a); if (!v.ok) throw new Error('Invalid analytic: ' + v.errors.join('; '));
     if (catalog.has(a.id)) throw new Error(`Analytic "${a.id}" is already registered`);
@@ -216,6 +242,22 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
   let gate = () => () => false;
   const setGate = fn => { gate = fn; };
   const list = () => { const hidden = gate(); return [...catalog.values()].filter(a => !hidden(a.id)).map(a => ({ id: a.id, title: a.title, modes: modesOf(a) })) };
+
+  async function qualityFor(a, client, views, ctx, deadline) {
+    const rule = qualityRules.get(a.id);
+    if (!rule) return DQ.notComputed('no data quality rule for this output');
+    try {
+      const left = deadline - now();
+      if (left <= 0) return DQ.notComputed('ran out of time before the data quality check');
+      await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(left))}`);
+      const read = await QR.readCaseRecords(client, { suffixes: views.suffixes, patientIds: views.params[0] });
+      if (read.tooMany) return DQ.notComputed(`more than ${QR.MAX_RECORDS} records; not checked, not sampled`);
+      const parts = rule({ mode: ctx.mode, asOf: ctx.asOf, params: ctx.params, cases: views.params[0].slice() });
+      return DQ.withQuality({}, { ...parts, members: read.members, asOf: ctx.asOf ? `${ctx.asOf}T23:59:59Z` : new Date(now()).toISOString() }).quality;
+    } catch (e) {
+      return DQ.notComputed('the data quality check could not be completed');
+    }
+  }
 
   async function run(req) {
     const r = req && typeof req === 'object' ? req : {};
@@ -266,9 +308,11 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query, enrich: m.enriched === true ? a.enrich.slice() : [], labRanges });
       const o = isObj(out) ? out : {};
       // D11a1: V3 / V5 keep `drill` (source rows) and `enriched` (rows that used an approved decision); the drill route decides what it shows (D11b).
+      // S34.31b: the quality object, built here on the server in the same read-only transaction; the page only shows it. It never makes the analytic fail.
+      const quality = await qualityFor(a, client, views, { mode: m.mode, asOf, params }, deadline);
       const result = { provider: 'case-analytics', runId: newRunId(), mode: m.mode, scope: { cases: views.params[0].slice(), asOf },
         sections: o.sections === undefined ? [] : o.sections, notes: o.notes === undefined ? [] : o.notes, evidence: o.evidence === undefined ? [] : o.evidence,
-        egress: { sent: false, categories: [], bytes: 0, payloadHash: null } };
+        egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, quality };
       const v = validateResult(result);
       if (!v.ok) throw new EngineError(500, 'INTERNAL', `Analytic "${a.id}" returned a bad result: ${v.errors.slice(0, 3).join('; ')}`);
       if (cache) cache.set(key, result);
@@ -283,7 +327,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       client.release(caught && !(caught instanceof EngineError && caught.status < 500) ? caught : undefined);
     }
   }
-  return { register, list, run, setGate };
+  return { register, list, run, setGate, setQualityRule };
 }
 
 // ---- Compare (tracker row G3b9) ----
