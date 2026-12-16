@@ -751,12 +751,8 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Case report (rows E5b1a, E5b1b): stateless POST /api/report builds a report from a Result the page sends; app:access; audited as case.report_build (no body kept)
   require('./report').register(app);
 
-  // LLM consent API (rows F2a1, F2a2): status and consent; `requireCaseData` (llm-routes.js) is the gate for every case-data LLM route added later.
-  // The master switch LLM_CASE_DATA_ENABLED is read from the same env as the rest of the app; audited by the llm.consent rule and the data.view rule in security.js
-  // Row F2c3 adds POST /api/llm/case/preview: the case record comes from the Explorer loader (read-only pool); the route builds and keeps a preview and sends nothing.
-  // (Query planning moved to the page in S34.22a; the guarded run route is POST /api/query/run.)
   require('./ai-audit-route').register(app, { getAudit: () => app.locals.audit });   // S34.25a1: consent and data-release audit rows written by the page (owner answer B); a failed write answers 503 and the page sends nothing
-  require('./llm-routes').register(app, { pool, env, loadCase: (req, key) => app.locals.explorerLoadCase(key) });
+  require('./query-run-route').register(app, { pool, logger });   // S34.22b: runs a checked, read-only query; no model call
 
   // Page script for imports (IMPROVE_PLAN T02): plain parsing code, no data
   for (const f of ['import-core.js', 'import-ui.js', 'case-file-ui.js', 'market-ui.js', 'llm-browser.js', 'llm-payload-browser.js', 'llm-prepare-browser.js', 'llm-evidence-browser.js', 'result-check-browser.js', 'llm-case-load-browser.js', 'llm-case-browser.js', 'llm-query-browser.js', 'llm-explore-browser.js', 'enrichment-propose-browser.js', 'llm-recommend-browser.js', 'llm-nextsteps-browser.js', 'ai-consent-browser.js', 'ai-audit-browser.js', 'output-key-insights.js', 'patient-graph.js', 'patient-graph-view.js', 'insight-prompt.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));

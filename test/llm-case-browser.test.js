@@ -58,9 +58,9 @@ test('a model failure or an unreadable reply comes after the release; the ticket
 });
 
 test('page wiring: scripts load, the page calls no case ask/summary/check route, the server has no such routes', () => {
-  const root = path.join(__dirname, '..'), idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), srv = fs.readFileSync(path.join(root, 'server.js'), 'utf8'), routes = fs.readFileSync(path.join(root, 'llm-routes.js'), 'utf8');
+  const root = path.join(__dirname, '..'), idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), srv = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   assert.match(idx, /<script id="llm-case-browser" src="\/llm-case-browser\.js"><\/script>/); assert.ok(idx.indexOf('id="llm-case-browser"') > idx.indexOf('id="llm-case-load-browser"'));
   assert.ok(srv.includes("'llm-case-browser.js'"));
-  assert.doesNotMatch(idx, /\/api\/llm\/case\/(ask|summary)/); assert.doesNotMatch(routes, /app\.post\('\/api\/llm\/case\/(ask|summary)'|path: '\/api\/llm\/case\/(ask|summary)'/);
+  assert.doesNotMatch(idx, /\/api\/llm\/case\/(ask|summary)/); assert.ok(!fs.existsSync(path.join(root, 'llm-routes.js')));
   const prev = idx.slice(idx.indexOf('LLM panel part 2'), idx.indexOf('Custom analytics, examples and ideas')); assert.doesNotMatch(prev, /\/api\/llm\/case\/preview/);
 });

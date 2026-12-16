@@ -9,7 +9,7 @@ const { release, createTicketStore } = require('../llm-prepare');
 const { createPreviewStore } = require('../llm-preview');
 const { buildPayload } = require('../llm');
 const { verifyFindings } = require('../llm-evidence');
-const { sessionHash } = require('../llm-routes');
+const sessionHash = () => 'a'.repeat(64);
 const explorer = require('../explorer');
 
 const REQ = { headers: { cookie: 'vr_session=tok' }, user: { id: 3 } };

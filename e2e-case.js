@@ -36,11 +36,10 @@ async function main(env = process.env, out = console.log) {
   const url = env.SMOKE_DATABASE_URL;
   if (!url) { out('e2e: SMOKE_DATABASE_URL is not set, so nothing was run. Point it at a PostgreSQL database you can write to.'); return 2; }
   const { Pool } = require('pg'), S = require('./server'), { buildDemoPack } = require('./demo-pack'), { validateResult } = require('./case-analytics');
-  const { sessionHash, DISCLAIMER_VERSION } = require('./llm-routes');
   const pool = new Pool({ connectionString: url }), quiet = { log() {}, info() {}, warn() {}, error() {} };
   const pw = 'e2e-' + crypto.randomBytes(8).toString('hex'), cookie = 'vr_session=e2e-' + crypto.randomBytes(16).toString('hex');
   const batch = 'e2e_' + Date.now().toString(36);
-  let srv = null, base = '', imported = false, consented = false, passed = 0, failed = 0, step = 'start the server';
+  let srv = null, base = '', imported = false, passed = 0, failed = 0, step = 'start the server';
   const call = async (path, body, method = body === undefined ? 'GET' : 'POST') => {
     const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-import-password': pw, cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -50,7 +49,7 @@ async function main(env = process.env, out = console.log) {
   const ok = text => { passed++; out(`ok   ${text}`); };
   try {
     const app = S.createApp({ pool, logger: quiet, auditStore: { async init() {}, async append() {} },
-      env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: pw, LLM_CASE_DATA_ENABLED: 'true' } });
+      env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: pw } });
     srv = await new Promise((res, rej) => { const x = app.listen(0, '127.0.0.1', () => res(x)); x.on('error', rej); });
     base = `http://127.0.0.1:${srv.address().port}`;
 
@@ -85,7 +84,6 @@ async function main(env = process.env, out = console.log) {
     failed++; out(`FAIL ${step}`); out(`     ${e && e.message || e}`);
   } finally {
     const warn = what => { failed++; out(`FAIL cleanup: ${what}`); };
-    if (consented) await pool.query('DELETE FROM llm_consent WHERE session_hash = $1', [sessionHash({ headers: { cookie } })]).catch(() => warn('the consent row was not deleted'));
     if (imported) await call(`/api/batches/${batch}`, undefined, 'DELETE').then(() => out(`ok   temporary batch ${batch} deleted`), () => warn(`batch ${batch} was not deleted`));
     if (srv) await new Promise(r => srv.close(r));
     await pool.end();

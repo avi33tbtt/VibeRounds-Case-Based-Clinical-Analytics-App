@@ -5,6 +5,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const AIAudit = require('../ai-audit-browser');
+const { sha256 } = require('../llm-payload-browser');
 const LLMRecommend = require('../llm-recommend-browser');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -26,6 +28,7 @@ async function boot(responder, { mode = 'v2', known = ['diabetes', 'user:mine'],
   const sent = [], LLMBrowser = { isConfigured: () => !unset, settings: () => ({ model: 'stub/model' }), chat: async m => { sent.push(m); if (failChat) throw new Error(failChat); return { text, model: 'stub/model' }; } };
   const calls = [], sb = { LLMBrowser, LLMRecommend, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
     fetch: async (p, init = {}) => { calls.push({ path: p, body: init.body ? JSON.parse(init.body) : undefined }); return responder(p); } };
+  sb.aiAudit = AIAudit.create({ sha256, post: async () => {} });
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb); vm.runInContext(`S.mode = ${JSON.stringify(mode)};`, sb);
   doc.l = []; vm.runInContext(mine(), sb);

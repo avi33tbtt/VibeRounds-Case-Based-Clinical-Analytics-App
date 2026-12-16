@@ -52,8 +52,8 @@ test('plan: a good first reply needs one call; a refused one gets exactly one re
 });
 
 test('page wiring: the script loads before use, the server serves it, plan and check routes are gone', () => {
-  const root = path.join(__dirname, '..'), idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), srv = fs.readFileSync(path.join(root, 'server.js'), 'utf8'), routes = fs.readFileSync(path.join(root, 'llm-routes.js'), 'utf8');
+  const root = path.join(__dirname, '..'), idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), srv = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   assert.ok(idx.includes('<script id="llm-query-browser" src="/llm-query-browser.js"></script>')); assert.ok(idx.indexOf('id="llm-query-browser"') > idx.indexOf('id="llm-payload-browser"'));
-  assert.ok(srv.includes("'llm-query-browser.js'")); assert.doesNotMatch(idx, /\/api\/llm\/query\/(plan|check)/); assert.doesNotMatch(routes, /'\/api\/llm\/query\/(plan|check)'/);
+  assert.ok(srv.includes("'llm-query-browser.js'")); assert.doesNotMatch(idx, /\/api\/llm\/query\/(plan|check)/); assert.ok(!fs.existsSync(path.join(root, 'llm-routes.js')));
   assert.ok(guard.checkCriteria('1=1').ok);
 });
