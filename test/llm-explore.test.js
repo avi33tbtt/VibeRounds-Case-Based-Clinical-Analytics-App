@@ -2,7 +2,7 @@
 // Checks for row F6a1: explorer session state. Pure: no server, database or model.
 const test = require('node:test');
 const assert = require('node:assert');
-const { createExploreStore, buildRoundInstructions, parseRound } = require('../llm-explore');
+const { createExploreStore, buildRoundInstructions, parseRound } = require('../llm-explore-browser');
 
 const O = { userId: 1, sessionHash: 'a'.repeat(64) };
 const make = (opts, rounds = 3) => { const st = createExploreStore(opts); return { st, id: st.start({ ...O, mode: 'v2', maxRounds: rounds }).id }; };

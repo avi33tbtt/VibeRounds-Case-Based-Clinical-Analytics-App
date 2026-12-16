@@ -1,8 +1,7 @@
 'use strict';
-// Browser template recommender (S34.24b / BL6b). The same pure code as llm-recommend.js, made to run in the page and in node: no network, no database, no case data.
+// Browser template recommender (S34.24b / BL6b). Pure code that runs in the page and in node: no network, no database, no case data.
 //   LLMRecommend (page) / require('./llm-recommend-browser') (tests): { cleanConcepts, buildMessages, parseReply, MODES, MAX_RECOMMENDATIONS, MAX_TOKENS }
 //   The catalog (starters from GET /api/templates, saved ones from GET /api/templates/user) is read by the page; only typed concepts and template key, title, conditions and analytic ids go to your model.
-//   A recommendation is an AI suggestion to look at, never a selection. llm-recommend.js stays until S34.25; test/llm-recommend-browser.test.js fails if the two answer differently.
 (function (root) {
   const { LlmError } = typeof module === 'object' && module.exports ? require('./llm-payload-browser') : root.LLMPayload;
 const MODES = ['v1', 'v2', 'v4'];   // the modes case data may be sent in (llm.js PAYLOAD_MODES)

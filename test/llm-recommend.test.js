@@ -1,8 +1,8 @@
 'use strict';
-// Checks for row F7a1: llm-recommend.js (concept cleaning, prompt, reply check, no model call). No case data, no database.
+// Checks for row F7a1: llm-recommend-browser.js (concept cleaning, prompt, reply check, no model call). No case data, no database.
 const test = require('node:test');
 const assert = require('node:assert');
-const R = require('../llm-recommend');
+const R = require('../llm-recommend-browser');
 
 const CATALOG = [
   { key: 'diabetes', title: 'Diabetes review', appliesWhen: { conditions: ['diabetes', 't2dm'], minData: ['problems'] }, steps: [{ analytic: 'case-snapshot' }, { analytic: 'lab-trends' }, { analytic: 'lab-trends' }], narrative: 'SECRET-NARRATIVE' },

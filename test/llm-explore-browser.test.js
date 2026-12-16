@@ -1,10 +1,9 @@
 'use strict';
 // Checks for S34.23a: the explorer session, start, stop, continue and check in the page (llm-explore-browser.js). No server, no database, no model: `chat` is a stub.
-// The pure parts are also run against llm-explore.js (the server file) so the two cannot drift.
+// The pure parts are covered by test/llm-explore.test.js.
 const test = require('node:test');
 const assert = require('node:assert');
 const B = require('../llm-explore-browser');
-const S = require('../llm-explore');
 const P = require('../llm-payload-browser');
 const { validateResult } = require('../result-check-browser');
 P.configure({ validateResult });
@@ -21,24 +20,6 @@ function make({ rounds = 3, chat, audit } = {}) {
   const x = B.create({ payload: P, getCatalog: () => CATALOG, disclaimerVersion: 'DISC-1', audit: audit || (async d => { audits.push(d); }), chat: chat || (async () => ({ text: reply(null) })) });
   return { x, audits, id: x.start({ mode: 'v2', rounds }).session.id };
 }
-
-test('the pure parts answer like the server file', () => {
-  const o = { userId: 1, sessionHash: 'a'.repeat(64) };
-  for (const M of [B, S]) {
-    const st = M.createExploreStore(), { id } = st.start({ ...o, mode: 'v2', maxRounds: 2 });
-    assert.strictEqual(st.begin(id, o).round, 1); assert.throws(() => st.begin(id, o), code('EXPLORE_BUSY'));
-    assert.strictEqual(st.finish(id, o, 1, { ok: true, step: 'sql' }).state, 'awaiting-review'); assert.throws(() => st.begin(id, o), code('EXPLORE_REVIEW'));
-    st.review(id, o, 'rejected'); st.begin(id, o); assert.strictEqual(st.finish(id, o, 2, { ok: false }).state, 'done');
-    assert.throws(() => st.get(id, { ...o, userId: 2 }), e => e.status === 404);
-  }
-  const a = { catalog: CATALOG, mode: 'v2', round: 2, maxRounds: 3, tried: { analytics: ['dm2-control'] } };
-  assert.strictEqual(B.buildRoundInstructions(a), S.buildRoundInstructions(a));
-  const payload = { section1: { rows: [{ id: 1 }] } };
-  for (const next of [null, { kind: 'analytic', id: 'text-only', reason: 'r' }, { kind: 'analytic', id: 'nope' }, { kind: 'sql', title: 't', sql: SQL, reason: 'r' }, { kind: 'sql', sql: 'DELETE FROM dx' }]) {
-    const run = M => { try { return M.parseRound(reply(next), payload, { catalog: CATALOG, mode: 'v2', tried: {} }); } catch (e) { return e.code; } };
-    assert.deepStrictEqual(run(B), run(S));
-  }
-});
 
 test('start refuses bad rounds and mode; stop ends it; nothing needs a server', () => {
   const { x } = make();

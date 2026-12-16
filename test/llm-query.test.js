@@ -1,9 +1,9 @@
 'use strict';
-// Checks for row F3a: llm-query.js (question to one read-only SELECT: prompt and validator). Pure: no model, no network (the browser makes the call).
+// Checks for row F3a: llm-query-browser.js (question to one read-only SELECT: prompt and validator). Pure: no model, no network (the browser makes the call).
 const test = require('node:test');
 const assert = require('node:assert');
-const Q = require('../llm-query');
-const { LlmError } = require('../llm');
+const Q = require('../llm-query-browser');
+const { LlmError } = require('../llm-payload-browser');
 
 const pass = (sql, mode) => assert.deepStrictEqual(Q.checkQuery(sql, mode).ok, true, `${mode}: ${sql} -> ${JSON.stringify(Q.checkQuery(sql, mode))}`);
 const refuse = (sql, mode, re) => { const r = Q.checkQuery(sql, mode); assert.strictEqual(r.ok, false, `${mode}: should be refused: ${sql}`); if (re) assert.match(r.error, re); };
@@ -74,7 +74,7 @@ test('parseReply: plain, fenced and cleaned replies; bad replies are 502', () =>
 });
 
 test('the views the validator allows match what case-scope can build (aliases and offered columns)', () => {
-  const S = require('../case-scope'), views = S.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: Q.VIEW_OPTIONS.text, aliases: Q.QUERY_ALIASES });
+  const S = require('../case-scope'), views = S.buildScopedViews('batch:demo', ['demo'], ['p1'], { text: require('../query-guard').VIEW_OPTIONS.text, aliases: Q.QUERY_ALIASES });
   assert.deepStrictEqual(views.aliases, Q.QUERY_ALIASES); assert.ok(!/\bref AS\b/.test(views.with));
   for (const a of Q.QUERY_ALIASES) { const part = views.with.split(`${a} AS (`)[1].split(' FROM ')[0]; for (const col of Q.COLUMNS[a]) assert.ok(part.includes(col), `${a}.${col} missing from the scoped view`); }
 });

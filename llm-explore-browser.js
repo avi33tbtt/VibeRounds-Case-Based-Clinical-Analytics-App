@@ -1,6 +1,6 @@
 'use strict';
 // Browser AI case explorer, part 1 (S34.23a / BL5a): the exploration session, start, stop, continue and check, all in the page. Nothing here talks to the app server.
-// Same rules as llm-explore.js and the /api/llm/explore/{start,stop,continue,check} routes (both stay until S34.25). Review and the guarded run are here too (S34.23b1); the page switches over in S34.23b2.
+// Review and the guarded run are here too (S34.23b1); the page switches over in S34.23b2.
 //   LLMExplore (page) / require('./llm-explore-browser') (tests): { createExploreStore, ExploreError, MAX_ROUNDS, buildRoundInstructions, parseRound, create }
 //   create({ payload, prepare, evidence, query, chat, audit, disclaimerVersion, getCatalog, owner? }) ->
 //     { start({ mode, rounds }), stop(id), get(id), preview({ exploreId, result, mode }), continue({ exploreId, previewId, model? }), check({ exploreId, ticket, reply | failed }), round({ exploreId, previewId, model?, maxTokens?, onRelease? }) }

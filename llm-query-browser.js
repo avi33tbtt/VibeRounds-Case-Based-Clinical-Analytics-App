@@ -1,6 +1,6 @@
 'use strict';
 // Browser query planning (S34.22a / BL4a): a plain-English question becomes the messages for the person's own model, and the model's reply is checked, all in the page.
-// Same rules as llm-query.js (which stays on the server for the guarded run route until S34.22b); no patient data is ever in these messages.
+// The SQL check is a copy of query-guard.js (advisory here, the run route checks again); no patient data is ever in these messages.
 //   LLMQuery (page) / require('./llm-query-browser') (tests): { MODES, MAX_Q, MAX_SQL, QUERY_ALIASES, COLUMNS, QUERY_TOKENS, buildMessages, checkQuery, parseReply, plan }
 //   plan({ question, mode, asOf?, chat, maxRepairs? }) -> { ok: true, title, explanation, sql, mode, repaired, model }; a refused first query gets ONE repair round, then it throws LlmError LLM_QUERY_REFUSED (422).
 // The SQL guard (checkCriteria) and the dictionary lines below are copies of security.js and terminology.js; test/llm-query-browser.test.js fails if they drift.
@@ -204,7 +204,7 @@ function parseReply(text) {
   return { title: clip(j.title, 80) || 'Custom query', explanation: clip(j.explanation, 500), sql: j.sql.trim() };
 }
 
-function dictLines() { return DICT; }   // the same four lines llm-query.js builds from terminology.js; test/llm-query-browser.test.js keeps them equal
+function dictLines() { return DICT; }   // a copy of the first entries in terminology.js; test/llm-query-browser.test.js keeps them equal
 
 const QUERY_TOKENS = 800;
 async function plan({ question, mode, asOf, chat } = {}) {

@@ -102,17 +102,13 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `llm-evidence-browser.js` (71 lines): Browser evidence verifier (S34.20c1 / BL2c1). The same pure code as llm-evidence.js: checks that what a model cites really is in what was sent. No network, no model.
 - `llm-evidence.js` (87 lines): Evidence verifier (tracker row F4a, plan 7.2): checks that what a model cites really is in what was sent. Pure: no network, no database, no model.
 - `llm-explore-browser.js` (232 lines): Browser AI case explorer, part 1 (S34.23a / BL5a): the exploration session, start, stop, continue and check, all in the page. Nothing here talks to the app server.
-- `llm-explore.js` (145 lines): AI case explorer, part 1 (tracker row F6a1, plan 7.2): explorer sessions held in memory. Pure: no network, no database, no model; sessions hold no case data.
-- `llm-nextsteps-browser.js` (67 lines): Browser next-step suggestions, part 1 (S34.24c1 / BL6c1). The same pure code as llm-nextsteps.js, made to run in the page and in node: no network, no database, no model.
-- `llm-nextsteps.js` (78 lines): Next-step suggestions (tracker row F5b, plan 7.2). Pure: no network, no database, no model.
+- `llm-nextsteps-browser.js` (66 lines): Browser next-step suggestions, part 1 (S34.24c1 / BL6c1). Pure code that runs in the page and in node: no network, no database, no model.
 - `llm-payload-browser.js` (173 lines): Browser payload builder (S34.20a / BL2a). The same pure code as the payload part of llm.js (F1b to F1d), made to run in the page and in node:
 - `llm-prepare-browser.js` (90 lines): Browser preview and ticket stores, and release (S34.20b / BL2b). Same rules as llm-preview.js and llm-prepare.js, running in the page (and in node for tests).
 - `llm-prepare.js` (40 lines): Prepare and check for browser-side AI calls (TASKS.md A4a). Pure of any model: the server releases the messages to send and later checks the reply the browser posts back.
 - `llm-preview.js` (72 lines): Preview store (tracker row F2c1): holds what a person was SHOWN in "Preview what will be sent" until it is sent, so Send can only ever send exactly that.
 - `llm-query-browser.js` (222 lines): Browser query planning (S34.22a / BL4a): a plain-English question becomes the messages for the person's own model, and the model's reply is checked, all in the page.
-- `llm-query.js` (106 lines): Query tier, part 1 (tracker row F3a): a plain-English question becomes ONE read-only SELECT over the case-scoped views.
-- `llm-recommend-browser.js` (64 lines): Browser template recommender (S34.24b / BL6b). The same pure code as llm-recommend.js, made to run in the page and in node: no network, no database, no case data.
-- `llm-recommend.js` (81 lines): Template recommender (tracker row F7a1, plan 7.1 and 7.2). Pure: no network, no database, no case data (the browser makes the model call).
+- `llm-recommend-browser.js` (63 lines): Browser template recommender (S34.24b / BL6b). Pure code that runs in the page and in node: no network, no database, no case data.
 - `llm.js` (168 lines): LLM, server side (TASKS.md A6): the server never calls a model and holds no key. The model call runs in the browser (llm-browser.js).
 - `market-active.js` (45 lines): What the app uses from the Marketplace installs (S3.10c2a): only items that are ON, read from the pinned copies. PROTOTYPE. Synthetic data only.
 - `market-copy-sync.js` (85 lines): S7.09b2: byte-identical copy of what the analytics-spec reader needs, from a Marketplace clone, into market-copy/ with market-copy/PROVENANCE.json.
@@ -145,7 +141,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
 - `vendor-pin.json` (43 lines)
-- `ARCHITECTURE.md` (383 lines): Case analytics app architecture
+- `ARCHITECTURE.md` (379 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (90 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (61 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
@@ -357,7 +353,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - 10 `.json` files: `ckd.json`, `data-quality.json`, `diabetes.json`, `dm2-comprehensive.json`, `dm2-htn-cardiometabolic.json`, `generic.json`, `htn-comprehensive.json`, `hypertension.json`, `medication-safety.json`, `post-admission.json`
 
 ### `test/`
-- 250 `.js` files (tests, one per module or route): `about-ui.test.js`, `ai-audit-browser.test.js`, `ai-audit-route.test.js`, `ai-consent-browser.test.js`, `architecture-ui.test.js`, `audit.test.js`, `auth.test.js`, `batch-reserved.test.js`, `bp-charts.test.js`, `bundle-charts.test.js`, `case-allergy-enrich.test.js`, `case-allergy.test.js`, `case-analytics-cache.test.js`, `case-analytics-enrich.test.js`, `case-analytics-routes.test.js`, `case-analytics-run.test.js`, `case-analytics.test.js`, `case-caregaps-enrich.test.js`, `case-caregaps.test.js`, `case-catalog.test.js`, `case-changed.test.js`, `case-checks.test.js`, `case-ckd.test.js`, `case-comorbidity-enrich.test.js`, `case-comorbidity.test.js`, `case-compare-draw.test.js`, `case-compare-ui.test.js`, `case-compare.test.js`, `case-context-ui.test.js`, `case-control-enrich.test.js`, `case-control.test.js`, `case-criteria-routes.test.js`, `case-criteria-ui.test.js`, `case-criteria-views.test.js`, `case-criteria.test.js`, `case-diff.test.js`, `case-dm-htn.test.js`, `case-drill-route.test.js`, `case-drill.test.js`, `case-encounters.test.js` ...
+- 249 `.js` files (tests, one per module or route): `about-ui.test.js`, `ai-audit-browser.test.js`, `ai-audit-route.test.js`, `ai-consent-browser.test.js`, `architecture-ui.test.js`, `audit.test.js`, `auth.test.js`, `batch-reserved.test.js`, `bp-charts.test.js`, `bundle-charts.test.js`, `case-allergy-enrich.test.js`, `case-allergy.test.js`, `case-analytics-cache.test.js`, `case-analytics-enrich.test.js`, `case-analytics-routes.test.js`, `case-analytics-run.test.js`, `case-analytics.test.js`, `case-caregaps-enrich.test.js`, `case-caregaps.test.js`, `case-catalog.test.js`, `case-changed.test.js`, `case-checks.test.js`, `case-ckd.test.js`, `case-comorbidity-enrich.test.js`, `case-comorbidity.test.js`, `case-compare-draw.test.js`, `case-compare-ui.test.js`, `case-compare.test.js`, `case-context-ui.test.js`, `case-control-enrich.test.js`, `case-control.test.js`, `case-criteria-routes.test.js`, `case-criteria-ui.test.js`, `case-criteria-views.test.js`, `case-criteria.test.js`, `case-diff.test.js`, `case-dm-htn.test.js`, `case-drill-route.test.js`, `case-drill.test.js`, `case-encounters.test.js` ...
 - `case-summary-profile.golden.json` (400 lines)
 - `drill-coverage.allow.json` (103 lines)
 - `emr-feed.fixture.json` (78 lines)

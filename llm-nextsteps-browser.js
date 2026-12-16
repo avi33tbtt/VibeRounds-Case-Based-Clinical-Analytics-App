@@ -1,9 +1,8 @@
 'use strict';
-// Browser next-step suggestions, part 1 (S34.24c1 / BL6c1). The same pure code as llm-nextsteps.js, made to run in the page and in node: no network, no database, no model.
+// Browser next-step suggestions, part 1 (S34.24c1 / BL6c1). Pure code that runs in the page and in node: no network, no database, no model.
 //   LLMNextSteps (page) / require('./llm-nextsteps-browser') (tests): { cleanTried, buildInstructions, parseSuggestions, MAX_SUGGESTIONS }
 //   cleanTried(tried) -> { analytics, questions }; buildInstructions(catalog, tried) -> the system prompt (catalog = [{ id, title, modes }]; tried questions are never sent);
 //   parseSuggestions(text, { catalog, mode, tried }) -> { suggestions, notes }. A suggestion is an idea to check; nothing is run from here.
-// llm-nextsteps.js stays until S34.25; test/llm-nextsteps-browser.test.js fails if the two answer differently.
 (function (root) {
   const { LlmError } = typeof module === 'object' && module.exports ? require('./llm-payload-browser') : root.LLMPayload;
 const MAX_SUGGESTIONS = 4, MAX_TRIED = 30, MAX_QUESTION = 200, MAX_REASON = 300;

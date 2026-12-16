@@ -1,6 +1,6 @@
 'use strict';
 // Query guard (S34.22b / BL4b): the checks every SQL text must pass before the guarded run route runs it. Not an LLM file: it does no prompting and calls no model.
-// Moved out of llm-query.js; the page has its own copy in llm-query-browser.js (advisory), and test/llm-query-browser.test.js keeps the two answering alike.
+// The page has its own copy in llm-query-browser.js (advisory); test/llm-query-browser.test.js keeps the two answering alike.
 //   checkQuery(sql, mode) -> { ok: true, sql } | { ok: false, error }     the validator that enforces the mode rules (see the rule list below)
 //   MODES, MAX_SQL, QUERY_ALIASES, VIEW_OPTIONS, COLUMNS, REF_COLS         what query-runner.js and the explorer need
 // Rules (all on the query text with string literals blanked out):
