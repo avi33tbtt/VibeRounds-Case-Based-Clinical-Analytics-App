@@ -420,6 +420,11 @@ document.addEventListener('batches-deleted', function (ev) {
 // One browser-side case LLM for the summary and ask boxes (S34.21): preview, release, send to your own model, check. Nothing goes through the app server except the read-only case record.
 // TEMP until S34.25: `audit` accepts the release; S34.25 replaces it with the small audit route (a failed audit will block the send).
 window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, loadCase: LLMCaseLoad.loadCase, chat: (m, o) => LLMBrowser.chat(m, o), audit: async () => {}, disclaimerVersion: 'DISC-1' });
+// The AI case explorer (S34.23b2): session, rounds and review in this page. `runQuery` is the guarded run route (it checks the SQL again); the catalog is read once when an exploration starts.
+LLMPayload.configure({ validateResult: LLMResultCheck.validateResult });
+let exploreCatalog = [];
+window.llmExploreApp = LLMExplore.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, chat: (m, o) => LLMBrowser.chat(m, o), audit: async () => {}, disclaimerVersion: 'DISC-1', getCatalog: () => exploreCatalog, runQuery: a => api('/api/query/run', { method: 'POST', body: a }) });
+window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d = await api('/api/case-analytics/catalog'); exploreCatalog = Array.isArray(d.analytics) ? d.analytics : []; } };
 </script>
 <script>
 // Key insights card on the Output tab (plain words, rule-based, textContent only).
@@ -2556,9 +2561,9 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
 })();
 </script>
 <script>
-  // LLM panel part 3b (row F6b1): AI case explorer. Start and Stop (POST /api/llm/explore/start, stop); each round is previewed from the latest Output result
-  // (POST /api/llm/case/preview, feature explorer) and sent by id only (POST /api/llm/explore/continue). The proposed next step is shown as text and never run
-  // here (row F6b2 adds the step actions below: Approve or Reject a proposed query via POST /api/llm/explore/review, Run an analytic via POST
+  // LLM panel part 3b (row F6b1): AI case explorer. All in this page (llm-explore-browser.js, S34.23b2): Start and Stop; each round is previewed from the latest Output result
+  // (feature explorer) and sent by id only (continue, your model, check). The proposed next step is shown as text and never run
+  // here (row F6b2 adds the step actions below: Approve or Reject a proposed query (review, then the guarded POST /api/query/run), Run an analytic via POST
   // /api/case-analytics/run; each runs only on its own click, on the basket). Model text is set with textContent only. Nothing is stored in the browser.
 (function () {
   const x = { token: 0, id: null, state: null, busy: false, previewId: null, mode: null, next: null };
@@ -2610,27 +2615,28 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
     x.next = n || null; $('llmXStep').hidden = !n; $('llmXRunA').hidden = !(n && n.kind === 'analytic'); $('llmXRev').hidden = !(n && n.kind === 'sql');
     $('llmXSql').value = n && n.kind === 'sql' ? n.sql : '';
   }
-  async function call(path, body, fail) {
+  const app = window.llmExploreApp;
+  async function call(fn, fail) {   // fn runs in this page (llm-explore-browser.js, or the guarded routes); e.data keeps the old shape for the handlers below
     const t = ++x.token; x.busy = true; gates();
-    try { const j = await api(path, { method: 'POST', body }); if (t !== x.token) return null; return j; }
-    catch (e) { if (t === x.token) { if (e.data && e.data.sent && e.data.egress) { wipe($('llmXOut')); $('llmXOut').appendChild(badge(e.data.egress)); } say(e.message, true); if (fail) fail(e); } return null; }
+    try { const j = await fn(); if (t !== x.token) return null; return j; }
+    catch (e) { if (t === x.token) { const d = e.released ? { sent: true, egress: e.released, session: e.session } : e.session ? { session: e.session } : null; if (d && d.sent) { wipe($('llmXOut')); $('llmXOut').appendChild(badge(d.egress)); } say(e.message, true); if (fail) fail({ status: e.status, data: d }); } return null; }
     finally { if (t === x.token) { x.busy = false; gates(); refocus(); } }
   }
   async function start() {
     const rounds = Math.floor(Number($('llmXRounds').value)); if (x.busy || active()) return;
     if (!(rounds >= 1 && rounds <= 20)) { say('Rounds must be 1 to 20.', true); return; }
     drop(); wipe($('llmXOut')); say('Starting...');
-    const j = await call('/api/llm/explore/start', { mode: $('llmXMode').value, rounds }); if (!j) return;
+    const j = await call(async () => { await window.llmExploreCatalog(); return app.start({ mode: $('llmXMode').value, rounds }); }); if (!j) return;
     x.id = j.session.id; x.mode = j.session.mode; mark(j); say(j.reminder); gates();
   }
   async function stop() {
     if (!active()) return; const id = x.id; drop();
-    const j = await call('/api/llm/explore/stop', { exploreId: id }); if (!j) return;
+    const j = await call(async () => app.stop(id)); if (!j) return;
     mark(j); say('The exploration is stopped. Nothing more will be sent.'); gates();
   }
   async function preview() {
     if (x.busy || x.state !== 'ready' || !S.result) return; drop(); wipe($('llmXOut')); say('Preparing the preview...');
-    const j = await call('/api/llm/case/preview', { feature: 'explorer', exploreId: x.id, mode: x.mode, result: S.result }); if (!j) return;
+    const j = await call(() => app.preview({ exploreId: x.id, mode: x.mode, result: S.result })); if (!j) return;
     x.previewId = j.previewId; x.pending = { mode: x.mode, cases: (S.result.scope && S.result.scope.cases) || [], asOf: (S.result.scope && S.result.scope.asOf) || null }; showPreview(j); say('This is exactly what Send round would use. It can be used once.'); gates();
   }
   // One round (TASKS.md A5c): the server claims the round and releases the messages (explore/continue), this browser sends them to your LLM, and the reply
@@ -2639,13 +2645,13 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
     const id = x.previewId; if (x.busy || !active() || !id) return;
     if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }   // before the preview is used up
     wipe($('llmXOut')); say('Sending this round...');
-    const g = await call('/api/llm/explore/continue', { exploreId: x.id, previewId: id, model: LLMBrowser.settings().model }, e => { if (e.status !== 400 && e.status !== 409) { x.previewId = null; wipe($('llmXPrev')); } }); if (!g) return;
+    const g = await call(() => app.continue({ exploreId: x.id, previewId: id, model: LLMBrowser.settings().model }), e => { if (e.status !== 400 && e.status !== 409) { x.previewId = null; wipe($('llmXPrev')); } }); if (!g) return;
     x.sent = x.pending || null; x.previewId = null; wipe($('llmXPrev')); mark(g); say('Waiting for your AI model...'); x.busy = true; gates();   // busy until the reply is checked
     let text = null, failure = null;
     try { text = (await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens })).text; }   // browser -> your endpoint; the app server never calls it
     catch (e) { failure = e && e.message || 'The AI model did not answer.'; }
     x.busy = false;
-    const j = await call('/api/llm/explore/check', failure ? { exploreId: x.id, ticket: g.ticket, failed: true } : { exploreId: x.id, ticket: g.ticket, reply: text }, e => { if (e.data && e.data.session) mark(e.data); if (e.data && e.data.sent) x.previewId = null; });
+    const j = await call(async () => app.check(failure ? { exploreId: x.id, ticket: g.ticket, failed: true } : { exploreId: x.id, ticket: g.ticket, reply: text }), e => { if (e.data && e.data.session) mark(e.data); if (e.data && e.data.sent) x.previewId = null; });
     if (!j) { gates(); return; }
     mark(j);
     if (failure) { wipe($('llmXOut')); $('llmXOut').appendChild(badge(j.egress)); say(failure + ' This round was used: preview the next round to try again.', true); gates(); return; }
@@ -2659,7 +2665,7 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
   };
   async function runAnalytic() {
     const n = x.next, cases = basket().slice(); if (x.busy || x.state !== 'ready' || !n || n.kind !== 'analytic' || !cases.length) return; say('Running the analytic...');
-    const j = await call('/api/case-analytics/run', { id: n.id, cases, mode: x.mode }); if (!j) return;
+    const j = await call(() => api('/api/case-analytics/run', { method: 'POST', body: { id: n.id, cases, mode: x.mode } })); if (!j) return;
     finish(j, `${n.title} ran on ${cases.length} case(s).`); gates();
   }
   async function review(decision) {
@@ -2667,7 +2673,7 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
     if (x.busy || x.state !== 'awaiting-review' || !n || n.kind !== 'sql') return;
     if (decision === 'approve' && (!sql || !cases.length)) return;
     say(decision === 'approve' ? 'Running the query...' : 'Rejecting...');
-    const j = await call('/api/llm/explore/review', decision === 'approve' ? { exploreId: x.id, decision, cases, sql } : { exploreId: x.id, decision }); if (!j) return;
+    const j = await call(() => app.review(decision === 'approve' ? { exploreId: x.id, decision, cases, sql } : { exploreId: x.id, decision })); if (!j) return;
     mark(j);
     if (decision === 'approve') finish(j, `${j.rowCount} row(s)${j.truncated ? ' (cut off: there are more)' : ''} from ${cases.length} case(s)${j.edited ? ', your edited SQL' : ''}.`);
     else { showStep(null); say('Query rejected. Nothing was run.'); }

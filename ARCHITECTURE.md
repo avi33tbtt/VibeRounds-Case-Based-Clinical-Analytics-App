@@ -41,7 +41,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### Root
 - `.env.example` (40 lines)
 - `.gitignore` (9 lines)
-- `index.html` (4883 lines): VibeRounds Case Based Clinical Analytics App
+- `index.html` (4889 lines): VibeRounds Case Based Clinical Analytics App
 - `login.html` (59 lines): Sign in - VibeRounds Case Based Clinical Analytics App
 - `patterns.html` (185 lines): Case patterns - VibeRounds Case Based Clinical Analytics App
 - `case-analytics.js` (424 lines): Case analytics engine. Part 1 (tracker row D1a): the contracts and mode rules, pure. Part 2 (row D1b): the runner at the bottom (read-only database).
@@ -139,7 +139,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
 - `vendor-pin.json` (43 lines)
-- `ARCHITECTURE.md` (376 lines): Case analytics app architecture
+- `ARCHITECTURE.md` (377 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (90 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (61 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
