@@ -41,7 +41,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### Root
 - `.env.example` (40 lines)
 - `.gitignore` (9 lines)
-- `index.html` (4885 lines): VibeRounds Case Based Clinical Analytics App
+- `index.html` (4890 lines): VibeRounds Case Based Clinical Analytics App
 - `login.html` (59 lines): Sign in - VibeRounds Case Based Clinical Analytics App
 - `patterns.html` (185 lines): Case patterns - VibeRounds Case Based Clinical Analytics App
 - `case-analytics.js` (424 lines): Case analytics engine. Part 1 (tracker row D1a): the contracts and mode rules, pure. Part 2 (row D1b): the runner at the bottom (read-only database).
@@ -93,6 +93,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `library-load.js` (63 lines): Loader for the analytics library (tracker row J1d1, docs/J0-CCIS-MAPPING.md decisions 3 and 5). PROTOTYPE. Synthetic data only.
 - `library-reader.js` (66 lines): Marketplace reader for CCIS analytics packages (tracker row J1b, docs/J0-CCIS-MAPPING.md decision 2). PROTOTYPE. Synthetic data only.
 - `llm-browser.js` (112 lines): Browser LLM client (TASKS.md A2). The endpoint, key and model are kept in THIS browser (localStorage) and calls go browser -> your LLM. Nothing here talks to the app serv
+- `llm-case-load-browser.js` (24 lines): Browser case-record loader (S34.20c3 / BL2d). Reads ONE case record from the read-only Explorer route (GET /api/explorer/patient), which is not an LLM route and stays.
 - `llm-evidence-browser.js` (71 lines): Browser evidence verifier (S34.20c1 / BL2c1). The same pure code as llm-evidence.js: checks that what a model cites really is in what was sent. No network, no model.
 - `llm-evidence.js` (87 lines): Evidence verifier (tracker row F4a, plan 7.2): checks that what a model cites really is in what was sent. Pure: no network, no database, no model.
 - `llm-explore.js` (145 lines): AI case explorer, part 1 (tracker row F6a1, plan 7.2): explorer sessions held in memory. Pure: no network, no database, no model; sessions hold no case data.
@@ -134,7 +135,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
 - `vendor-pin.json` (43 lines)
-- `ARCHITECTURE.md` (371 lines): Case analytics app architecture
+- `ARCHITECTURE.md` (372 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (90 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (61 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
@@ -346,7 +347,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - 10 `.json` files: `ckd.json`, `data-quality.json`, `diabetes.json`, `dm2-comprehensive.json`, `dm2-htn-cardiometabolic.json`, `generic.json`, `htn-comprehensive.json`, `hypertension.json`, `medication-safety.json`, `post-admission.json`
 
 ### `test/`
-- 252 `.js` files (tests, one per module or route): `about-ui.test.js`, `architecture-ui.test.js`, `audit.test.js`, `auth.test.js`, `batch-reserved.test.js`, `bp-charts.test.js`, `bundle-charts.test.js`, `case-allergy-enrich.test.js`, `case-allergy.test.js`, `case-analytics-cache.test.js`, `case-analytics-enrich.test.js`, `case-analytics-routes.test.js`, `case-analytics-run.test.js`, `case-analytics.test.js`, `case-caregaps-enrich.test.js`, `case-caregaps.test.js`, `case-catalog.test.js`, `case-changed.test.js`, `case-checks.test.js`, `case-ckd.test.js`, `case-comorbidity-enrich.test.js`, `case-comorbidity.test.js`, `case-compare-draw.test.js`, `case-compare-ui.test.js`, `case-compare.test.js`, `case-context-ui.test.js`, `case-control-enrich.test.js`, `case-control.test.js`, `case-criteria-routes.test.js`, `case-criteria-ui.test.js`, `case-criteria-views.test.js`, `case-criteria.test.js`, `case-diff.test.js`, `case-dm-htn.test.js`, `case-drill-route.test.js`, `case-drill.test.js`, `case-encounters.test.js`, `case-enrich.test.js`, `case-evidence-ui.test.js`, `case-evidence.test.js` ...
+- 253 `.js` files (tests, one per module or route): `about-ui.test.js`, `architecture-ui.test.js`, `audit.test.js`, `auth.test.js`, `batch-reserved.test.js`, `bp-charts.test.js`, `bundle-charts.test.js`, `case-allergy-enrich.test.js`, `case-allergy.test.js`, `case-analytics-cache.test.js`, `case-analytics-enrich.test.js`, `case-analytics-routes.test.js`, `case-analytics-run.test.js`, `case-analytics.test.js`, `case-caregaps-enrich.test.js`, `case-caregaps.test.js`, `case-catalog.test.js`, `case-changed.test.js`, `case-checks.test.js`, `case-ckd.test.js`, `case-comorbidity-enrich.test.js`, `case-comorbidity.test.js`, `case-compare-draw.test.js`, `case-compare-ui.test.js`, `case-compare.test.js`, `case-context-ui.test.js`, `case-control-enrich.test.js`, `case-control.test.js`, `case-criteria-routes.test.js`, `case-criteria-ui.test.js`, `case-criteria-views.test.js`, `case-criteria.test.js`, `case-diff.test.js`, `case-dm-htn.test.js`, `case-drill-route.test.js`, `case-drill.test.js`, `case-encounters.test.js`, `case-enrich.test.js`, `case-evidence-ui.test.js`, `case-evidence.test.js` ...
 - `case-summary-profile.golden.json` (400 lines)
 - `drill-coverage.allow.json` (103 lines)
 - `emr-feed.fixture.json` (78 lines)
