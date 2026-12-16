@@ -82,7 +82,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `e2e-case.js` (115 lines): End-to-end walk (tracker I1): import the demo pack, choose a case, run a template, ask a case question with a browser stand-in, compare two cases.
 - `ehr-source-read.js` (16 lines): ehr-source-read.js: S27.03c1: one canonical patient read from a registry source, through the shared adapter, with the FHIR connector's own sign-in and URL guards (knowled
 - `enrichment-propose-browser.js` (63 lines): Browser enrichment proposals, part 1 (S34.24a1 / BL6a1): the prompt and the reply check for one batch of record strings, in the page. Pure: no network, no database, nothi
-- `enrichment-propose.js` (195 lines): Code enrichment, proposals part 1 (tracker row G2a1): the prompt, the reply check and ONE model call for a batch. No database, no route, nothing stored.
+- `enrichment-propose.js` (141 lines): Code enrichment, proposals (tracker rows G2a1, G2a2, S34.24a2): the database side. The model is called in the page (enrichment-propose-browser.js); nothing here calls one
 - `enrichment-review.js` (87 lines): Code enrichment, review store (tracker row G2b1): a PERSON decides on a stored proposal. No model, no route (rows G2b2 and G2b4), nothing is read from patient data.
 - `enrichment-routes.js` (118 lines): Code enrichment, review routes (tracker row G2b2). A PERSON decides on stored proposals; the model is not involved and no patient data is read.
 - `enrichment.js` (168 lines): Code enrichment, part 1 (tracker row G1a): per-case COVERAGE of uncoded strings. Part 2 (row G1b, below): CANDIDATE codes for those strings. Read only; no model, no route
@@ -137,7 +137,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
 - `vendor-pin.json` (43 lines)
-- `ARCHITECTURE.md` (376 lines): Case analytics app architecture
+- `ARCHITECTURE.md` (375 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (90 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (61 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App

@@ -1,5 +1,5 @@
 'use strict';
-// Checks for enrichment-propose.js prepareProposals and storeReply (TASKS.md A4d/A7b). Stub pool (an in-memory code_enrichment); no model, no database, no network.
+// Checks for enrichment-propose.js candidateBatches and storePicks. Stub pool (an in-memory code_enrichment); no model, no database, no network.
 const test = require('node:test');
 const assert = require('node:assert');
 const { LlmError } = require('../llm-payload-browser');
@@ -8,7 +8,7 @@ const P = require('../enrichment-propose');
 
 const MODEL = 'vendor/model-x';
 const cand = (code, display) => ({ system: 'http://snomed.info/sct', code, display, score: 0.9, source: 'terminology' });
-// table: Map key -> row. Mirrors the SELECT and the guarded upsert of proposeCodes.
+// table: Map key -> row. Mirrors the SELECT and the guarded upsert.
 function pool(rows = [], { failWrite = false } = {}) {
   const table = new Map(rows.map(r => [`${r.domain}|${r.text_key}`, { ...r }])), log = [];
   return { table, log, async query(q, p) {
@@ -27,71 +27,45 @@ function pool(rows = [], { failWrite = false } = {}) {
 // lookup stub: candidates by normalized text
 const lookup = map => async (_pool, { strings }) => ({ results: strings.map(s => ({ text_key: s, status: map[s] ? 'candidates' : 'unverified', candidates: map[s] || [] })), counts: { strings: strings.length, with_candidates: strings.filter(s => map[s]).length, unverified: strings.filter(s => !map[s]).length }, sources: {} });
 const MAP = { 'sugar diabetes': [cand('44054006', 'Diabetes mellitus type 2'), cand('73211009', 'Diabetes mellitus')], htn: [cand('38341003', 'Hypertensive disorder')], 'zzz unknown': null };
-const reply = results => JSON.stringify({ results });
-const prep = (o, extra = {}) => P.prepareProposals({ domain: 'dx', lookup: lookup(MAP), ...o, ...extra });
-const store = (p, state, index, results, model = MODEL) => P.storeReply({ pool: p, state, index, reply: reply(results), model });
+const run = (db, o = {}) => P.candidateBatches({ pool: db, domain: 'dx', lookup: lookup(MAP), ...o });
+const save = (db, picks, o = {}) => P.storePicks({ pool: db, domain: 'dx', lookup: lookup(MAP), model: MODEL, picks, ...o });
+const pick = (text, code) => ({ text, code, assertion: 'confirmed', confidence: 0.8 });
 
-test('prepare stores a string with no candidate without a code and never puts it in the messages; the reply is stored as proposed with model and prompt version', async () => {
-  const db = pool(), p = await prep({ pool: db, strings: ['Sugar  Diabetes', 'HTN', 'zzz unknown'] });
-  assert.strictEqual(p.batches.length, 1); assert.doesNotMatch(JSON.stringify(p.batches[0].messages), /zzz unknown/);
-  assert.deepStrictEqual([p.counts.strings, p.counts.noCandidate, p.counts.toSend, p.counts.stored], [3, 1, 2, 1]);
-  const c = db.table.get('dx|zzz unknown'); assert.deepStrictEqual([c.status, c.code, c.model, c.llm_pick], ['proposed', null, null, null]);
-  assert.ok(p.notes.some(n => /no candidate/.test(n))); assert.strictEqual(p.prompt_version, 'enrich-v1'); assert.ok(!db.table.has('dx|htn'), 'nothing is stored for a candidate string before the reply');
-  const r = await store(db, p.state, 0, [{ i: 0, code: '44054006', assertion: 'confirmed', confidence: 0.9 }, { i: 1, code: '38341003', assertion: 'suspected', confidence: 0.6 }]);
-  assert.deepStrictEqual([r.counts.picked, r.counts.stored, r.counts.notStored, r.remaining], [2, 2, 0, 0]);
-  const a = db.table.get('dx|sugar diabetes');
-  assert.deepStrictEqual([a.status, a.code, a.system, a.display, a.assertion, a.confidence, a.model, a.prompt_version], ['proposed', '44054006', 'http://snomed.info/sct', 'Diabetes mellitus type 2', 'confirmed', 0.9, MODEL, 'enrich-v1']);
-  assert.strictEqual(JSON.parse(a.llm_pick).code, '44054006');
-});
-
-test('decided strings (approved, edited, rejected) are skipped, never put in the messages and never changed; a proposed one is proposed again', async () => {
-  const db = pool([{ domain: 'dx', text_key: 'a', status: 'approved', code: '1', system: 'S' }, { domain: 'dx', text_key: 'b', status: 'edited', code: '2', system: 'S' }, { domain: 'dx', text_key: 'c', status: 'rejected', code: null }, { domain: 'dx', text_key: 'htn', status: 'proposed', code: null }]);
+test('decided strings (approved, edited, rejected) are skipped, never sent and never changed; a proposed one is offered again', async () => {
+  const db = pool([['a', 'approved'], ['b', 'edited'], ['c', 'rejected'], ['htn', 'proposed']].map(([text_key, status]) => ({ domain: 'dx', text_key, status, code: '1' })));
   const map = { a: [cand('9', 'x')], b: [cand('9', 'x')], c: [cand('9', 'x')], htn: MAP.htn };
-  const p = await prep({ pool: db, strings: ['a', 'b', 'c', 'htn'], lookup: lookup(map) });
-  assert.strictEqual(p.counts.decidedSkipped, 3); assert.strictEqual(p.counts.toSend, 1); assert.doesNotMatch(p.batches[0].messages[1].content, /"text":"(a|b|c)"/);
-  assert.deepStrictEqual(p.results.map(x => [x.outcome, x.status]), [['decided', 'approved'], ['decided', 'edited'], ['decided', 'rejected']]);
-  await store(db, p.state, 0, [{ i: 0, code: '38341003', assertion: 'confirmed', confidence: 0.8 }]);
-  assert.deepStrictEqual([db.table.get('dx|a').code, db.table.get('dx|b').code, db.table.get('dx|c').status], ['1', '2', 'rejected']); assert.strictEqual(db.table.get('dx|htn').code, '38341003');
+  const r = await run(db, { strings: ['a', 'b', 'c', 'htn'], lookup: lookup(map) });
+  assert.deepStrictEqual([r.counts.decidedSkipped, r.counts.toSend], [3, 1]); assert.deepStrictEqual(r.parts[0].map(x => x.text), ['htn']);
+  await save(db, ['a', 'b', 'c', 'htn'].map(t => pick(t, t === 'htn' ? '38341003' : '9')), { lookup: lookup(map) });
+  assert.deepStrictEqual(['a', 'b', 'c', 'htn'].map(k => db.table.get('dx|' + k).code), ['1', '1', '1', '38341003']);
 });
 
 test('a decision made while the model was working is not overwritten (upsert guarded by status)', async () => {
-  const db = pool(), p = await prep({ pool: db, strings: ['htn'] });
-  db.table.set('dx|htn', { domain: 'dx', text_key: 'htn', status: 'approved', code: '1', system: 'S' });
-  const r = await store(db, p.state, 0, [{ i: 0, code: '38341003', assertion: 'confirmed', confidence: 0.8 }]);
+  const db = pool(), query = db.query;
+  db.query = async (q, p) => { const r = await query(q, p); if (/^SELECT text_key, status/.test(q)) db.table.set('dx|htn', { domain: 'dx', text_key: 'htn', status: 'approved', code: '1' }); return r; };
+  const r = await save(db, [pick('htn', '38341003')]);
   assert.deepStrictEqual([r.counts.stored, r.counts.notStored, r.results[0].status], [0, 1, 'not_stored']); assert.strictEqual(db.table.get('dx|htn').status, 'approved');
 });
 
-test('batches: each is stored when its reply is checked; the same batch twice is 409 BATCH_DONE; a bad reply stores nothing and leaves the batch open', async () => {
-  const db = pool(), keys = ['k1', 'k2', 'k3'], map = Object.fromEntries(keys.map(k => [k, [cand('c' + k, 'D ' + k)]]));
-  const p = await prep({ pool: db, strings: keys, lookup: lookup(map), batch: 2 });
-  assert.strictEqual(p.batches.length, 2);
-  await assert.rejects(P.storeReply({ pool: db, state: p.state, index: 0, reply: 'not json at all', model: MODEL }), e => e instanceof LlmError && e.status === 502 && !/not json/.test(e.message));
-  assert.strictEqual(db.table.size, 0);
-  const r1 = await store(db, p.state, 0, [{ i: 0, code: 'ck1', assertion: 'confirmed', confidence: 1 }, { i: 1, code: 'ck2', assertion: 'confirmed', confidence: 1 }]);
-  assert.strictEqual(r1.remaining, 1); assert.ok(db.table.has('dx|k1') && db.table.has('dx|k2') && !db.table.has('dx|k3'));
-  await assert.rejects(store(db, p.state, 0, []), e => e instanceof LlmError && e.status === 409 && e.code === 'BATCH_DONE');
-  await assert.rejects(store(db, p.state, 5, []), e => e.status === 400);
-  const r2 = await store(db, p.state, 1, [{ i: 0, code: 'ck3', assertion: 'confirmed', confidence: 1 }]); assert.strictEqual(r2.remaining, 0);
-});
-
-test('no_pick and invalid_pick are stored without a code; the invalid code is never kept', async () => {
-  const db = pool(), p = await prep({ pool: db, strings: ['sugar diabetes', 'htn'] });
-  const r = await store(db, p.state, 0, [{ i: 0, code: null, assertion: 'confirmed', confidence: 0.2 }, { i: 1, code: '999', assertion: 'confirmed', confidence: 0.9 }]);
+test('batches split the strings; no pick and invalid pick are stored without a code', async () => {
+  const keys = ['k1', 'k2', 'k3'], map = Object.fromEntries(keys.map(k => [k, [cand('c' + k, 'D ' + k)]]));
+  assert.deepStrictEqual((await run(pool(), { strings: keys, lookup: lookup(map), batch: 2 })).parts.map(p => p.length), [2, 1]);
+  const db = pool(), r = await save(db, [pick('sugar diabetes', null), pick('htn', '999')]);
   assert.deepStrictEqual([r.counts.noPick, r.counts.invalidPick, r.counts.stored], [1, 1, 2]);
-  for (const k of ['sugar diabetes', 'htn']) { const row = db.table.get('dx|' + k); assert.deepStrictEqual([row.status, row.code, row.llm_pick], ['proposed', null, null]); assert.strictEqual(row.prompt_version, 'enrich-v1'); }
+  for (const k of ['sugar diabetes', 'htn']) { const row = db.table.get('dx|' + k); assert.deepStrictEqual([row.status, row.code, row.llm_pick], ['proposed', null, null]); }
 });
 
 test('input checks: bad domain, batch, empty, too many, long or non-text strings; repeats collapse; blank strings are counted', async () => {
-  const db = pool(), bad = (o, code = 400) => assert.rejects(prep({ pool: db, ...o }), e => (e instanceof LlmError || e instanceof EngineError) && e.status === code);
+  const db = pool(), bad = o => assert.rejects(run(db, o), e => (e instanceof LlmError || e instanceof EngineError) && e.status === 400);
   await bad({ domain: 'xx', strings: ['a'] }); await bad({ strings: [] }); await bad({ strings: 'a' }); await bad({ strings: Array.from({ length: 101 }, (_, n) => 's' + n) }); await bad({ strings: ['x'.repeat(501)] });
   await bad({ strings: [5] }); await bad({ strings: ['   '] }); await bad({ strings: ['a'], batch: 51 }); await bad({ strings: ['a'], batch: 0 });
-  await assert.rejects(P.prepareProposals({ domain: 'dx', strings: ['a'] }), e => e instanceof EngineError && e.status === 500);
-  const r = await prep({ pool: db, strings: ['HTN', ' htn ', '  ', { text: 'Htn' }] });
-  assert.deepStrictEqual([r.counts.strings, r.counts.unusable, r.counts.toSend], [1, 1, 1]); assert.strictEqual(db.log.length > 0, true);
+  await assert.rejects(P.candidateBatches({ domain: 'dx', strings: ['a'] }), e => e instanceof EngineError && e.status === 500);
+  const r = await run(db, { strings: ['HTN', ' htn ', '  ', { text: 'Htn' }] });
+  assert.deepStrictEqual([r.counts.strings, r.counts.unusable, r.counts.toSend], [1, 1, 1]);
 });
 
 test('database failure gives EngineError 500 without the database text; every query binds parameters', async () => {
-  const db = pool([], { failWrite: true }), p = await prep({ pool: db, strings: ['htn'] });
-  await assert.rejects(store(db, p.state, 0, [{ i: 0, code: '38341003', assertion: 'confirmed', confidence: 1 }]), e => e instanceof EngineError && e.status === 500 && !/secret/.test(e.message));
+  const db = pool([], { failWrite: true });
+  await assert.rejects(save(db, [pick('htn', '38341003')]), e => e instanceof EngineError && e.status === 500 && !/secret/.test(e.message));
   for (const l of db.log) assert.ok(Array.isArray(l.p) && !/htn/.test(l.q), 'strings are bound, never pasted into SQL');
 });

@@ -3,7 +3,7 @@
 //   EnrichPropose (page) / require('./enrichment-propose-browser') (tests): { buildMessages, cleanReply, PROMPT_VERSION, BATCH, MAX_TOKENS, DOMAIN_NAMES }
 //   buildMessages(domain, items) -> [system, user]. items = [{ i, text, candidates: [{ code, display }] }], 1 to 50 items, each with 1 to 8 candidates. Only i, text, code and display go out.
 //   cleanReply(text, items) -> [{ text, outcome: 'picked' | 'no_pick' | 'invalid_pick', system?, code?, display?, assertion?, confidence? }]. The model only CHOOSES a listed candidate.
-// Same code and cases as buildMessages and cleanReply in enrichment-propose.js (which stays until S34.25); test/enrichment-propose-browser.test.js fails if the two answer differently.
+// enrichment-propose.js keeps its own cleanReply for the store route; test/enrichment-propose-browser.test.js keeps the two answering alike.
 // The server still re-checks every pick against the candidates before it stores it (S34.24a2); the page is not the barrier.
 (function (root) {
   const { LlmError } = typeof module === 'object' && module.exports ? require('./llm-payload-browser') : root.LLMPayload;

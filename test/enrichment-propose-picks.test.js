@@ -36,15 +36,15 @@ test('candidateBatches: no-candidate strings are stored without a code, decided 
   await assert.rejects(P.candidateBatches({ pool: db, ...base, strings: [] }), code('BAD_REQUEST'));
 });
 
-test('storePicks stores what prepare + the page reply check + storeReply store for the same reply', async () => {
+test('storePicks stores the page\'s picks as proposed with model and prompt version', async () => {
   const reply = JSON.stringify({ results: [{ i: 0, code: '44054006', assertion: 'Confirmed', confidence: 1.4 }, { i: 1, code: '38341003', assertion: 'maybe', confidence: 0.6 }] });
-  const a = pool(), prep = await P.prepareProposals({ pool: a, ...base, strings: ['sugar diabetes', 'htn'] });
-  await P.storeReply({ pool: a, state: prep.state, index: 0, reply, model: 'm/x' });
-  const b = pool(), cb = await P.candidateBatches({ pool: b, ...base, strings: ['sugar diabetes', 'htn'] });
-  const items = cb.parts[0], picks = B.cleanReply(reply, items).map(x => ({ text: x.text, code: x.code, assertion: x.assertion, confidence: x.confidence }));
-  const out = await P.storePicks({ pool: b, ...base, picks, model: 'm/x' });
-  assert.deepStrictEqual(rows(b), rows(a)); assert.deepStrictEqual([out.counts.picked, out.counts.stored], [2, 2]);
-  assert.deepStrictEqual(P.buildMessages('dx', items), B.buildMessages('dx', items));
+  const db = pool(), cb = await P.candidateBatches({ pool: db, ...base, strings: ['sugar diabetes', 'htn'] });
+  const picks = B.cleanReply(reply, cb.parts[0]).map(x => ({ text: x.text, code: x.code, assertion: x.assertion, confidence: x.confidence }));
+  const out = await P.storePicks({ pool: db, ...base, picks, model: 'm/x' });
+  assert.deepStrictEqual([out.counts.picked, out.counts.stored], [2, 2]);
+  const a = db.table.get('dx|sugar diabetes');
+  assert.deepStrictEqual([a.status, a.code, a.display, a.assertion, a.confidence, a.model, a.prompt_version], ['proposed', '44054006', 'Diabetes mellitus type 2', 'confirmed', 1, 'm/x', 'enrich-v1']);
+  assert.strictEqual(db.table.get('dx|htn').assertion, 'suspected');
 });
 
 test('storePicks does not trust the page: a forged code is stored without a code, a decided row is not changed, repeats and bad input are refused', async () => {

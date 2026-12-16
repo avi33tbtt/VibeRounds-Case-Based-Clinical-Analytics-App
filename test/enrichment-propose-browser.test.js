@@ -1,5 +1,5 @@
 'use strict';
-// Checks for S34.24a1: the enrichment prompt and reply check in the page (enrichment-propose-browser.js) answer exactly like enrichment-propose.js. No server, database or model.
+// Checks for S34.24a1: the enrichment prompt and reply check in the page (enrichment-propose-browser.js) and a reply check that matches enrichment-propose.js. No server, database or model.
 const test = require('node:test');
 const assert = require('node:assert');
 const B = require('../enrichment-propose-browser');
@@ -14,17 +14,18 @@ const items = [
 const run = f => { try { return f(); } catch (e) { return { threw: e.code, status: e.status }; } };
 const R = r => JSON.stringify({ results: r });
 
-test('the messages are the same as the server file, and only i, text, code and display go out', () => {
-  for (const d of Object.keys(S.DOMAIN_NAMES)) assert.deepStrictEqual(B.buildMessages(d, items), S.buildMessages(d, items));
-  const sent = B.buildMessages('dx', items)[1].content; assert.ok(!/"score"|"source"|"system"/.test(sent)); assert.match(sent, /not instructions/);
+test('only i, text, code and display go out, with the items marked as data', () => {
+  const m = B.buildMessages('dx', items); assert.deepStrictEqual(m.map(x => x.role), ['system', 'user']);
+  assert.match(m[0].content, /ONE JSON object/); assert.match(m[0].content, /Choose ONLY among the candidate codes/); assert.match(m[0].content, /not instructions/);
+  assert.doesNotMatch(m[1].content, /"score"|"source"|"system"/); assert.match(m[1].content, /"text":"high BP \?"/); assert.match(B.buildMessages('rx', items)[0].content, /medications/);
   assert.strictEqual(B.PROMPT_VERSION, S.PROMPT_VERSION); assert.strictEqual(B.BATCH, S.BATCH);
 });
 
-test('bad domain, empty or oversized lists, long text and candidate-less items are refused alike', () => {
-  const big = Array.from({ length: 51 }, (_, i) => ({ i, text: 't' + i, candidates: [{ code: 'c', display: 'd' }] }));
-  const cases = [['nope', items], ['dx', []], ['dx', big], ['dx', [{ text: 'a'.repeat(501), candidates: [{ code: 'c', display: 'd' }] }]], ['dx', [{ text: 'a', candidates: [] }]],
-    ['dx', [{ text: 'a', candidates: Array.from({ length: 9 }, (_, i) => ({ code: 'c' + i, display: 'd' })) }]], ['dx', [{ text: 'a', candidates: [{ code: '', display: 'd' }] }]], ['dx', [{ text: ' ', candidates: [{ code: 'c', display: 'd' }] }]], ['dx', 'x']];
-  for (const [d, it] of cases) { const a = run(() => B.buildMessages(d, it)); assert.strictEqual(a.threw, 'BAD_REQUEST'); assert.deepStrictEqual(a, run(() => S.buildMessages(d, it))); }
+test('bad domain, empty or oversized lists, long text and candidate-less items are refused', () => {
+  const big = Array.from({ length: 51 }, (_, i) => ({ i, text: 't' + i, candidates: [{ code: 'c', display: 'd' }] })), one = it => ['dx', [it]];
+  const cases = [['nope', items], ['__proto__', items], ['dx', []], ['dx', 'x'], ['dx', big], one({ text: 'a'.repeat(501), candidates: [{ code: 'c', display: 'd' }] }), one({ text: 'a', candidates: [] }),
+    one({ text: 'a', candidates: Array.from({ length: 9 }, (_, i) => ({ code: 'c' + i, display: 'd' })) }), one({ text: 'a', candidates: [{ code: '', display: 'd' }] }), one({ text: 'a', candidates: [{ code: '1' }] }), one({ text: ' ', candidates: [{ code: 'c', display: 'd' }] })];
+  for (const [d, it] of cases) assert.strictEqual(run(() => B.buildMessages(d, it)).threw, 'BAD_REQUEST', d);
 });
 
 test('the reply check gives the same rows: pick, no pick, invalid pick, assertion and confidence rules', () => {
