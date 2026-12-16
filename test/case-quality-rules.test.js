@@ -23,6 +23,7 @@ const COUNTS = ['comorbidity-burden', 'medication-safety'];
 const LISTS = ['case-snapshot', 'problem-list', 'medication-history', 'allergy-profile', 'encounter-history', 'lab-trends', 'what-changed', 'case-pathway'];
 const MEASURES = ['dm2-hba1c-control', 'htn-bp-control', 'chronic-control'];
 const TREATMENT = ['dm2-treatment', 'htn-treatment'];
+const INPUTS = ['dm2-screening', 'dm2-safety', 'htn-safety', 'dm2-complications'];
 const resultWith = q => ({ provider: 'p', runId: 'r', mode: 'v2', scope: { cases: ['a'], asOf: null }, sections: [], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, quality: q });
 
 test('the module self-test passes', () => R.selftest());
@@ -89,7 +90,7 @@ test('engine: a V4 run is computed from the real rule; an analytic with no rule 
 
 test('list rules: every C1 analytic gives a valid record-unit quality on the demo pack, in each of its modes', () => {
   const A = require('../case-analytics'), members = packMembers();
-  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS, MEASURES, TREATMENT).sort());
+  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS, MEASURES, TREATMENT, INPUTS).sort());
   for (const id of LISTS) {
     for (const mode of A.modesOf(ANALYTICS.find(a => a.id === id)).filter(m => m !== 'v1')) {
       const q = quality(id, mode, members), v = E.validateResult(resultWith(q));
@@ -150,5 +151,18 @@ test('treatment rules on the demo pack; lab results are reported only with thres
     assert.ok(on.elements.length > 1 && on.elements.slice(1).every(e => e.required === false), id);
     const q = DQ.withQuality({}, { ...on, members, asOf: '2026-01-02T00:00:00Z' }).quality;
     assert.strictEqual(q.output.denominator, quality(id, 'v4', members).output.denominator, id);
+  }
+});
+
+test('screening, safety and complications on the demo pack: only drugs can exclude, and only for safety', () => {
+  const members = packMembers();
+  for (const id of INPUTS) {
+    for (const mode of ['v2', 'v4']) {
+      const q = quality(id, mode, members), v = E.validateResult(resultWith(q));
+      assert.ok(v.ok, `${id} ${mode}: ${v.errors.join('; ')}`);
+      assert.ok(q.population.eligible > 0 && q.population.excluded > 0 && q.output.denominator > 0, `${id} ${mode}`);
+      if (!id.endsWith('safety')) assert.strictEqual(q.output.denominator, q.population.eligible, `${id} ${mode}`);
+      console.log(id, mode, q.population.eligible, q.output.denominator, q.elements.map(e => `${e.key}=${e.present}`).join(' '));
+    }
   }
 });

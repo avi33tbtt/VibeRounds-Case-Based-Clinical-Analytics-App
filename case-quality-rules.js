@@ -9,7 +9,7 @@
 // Self-test:  node case-quality-rules.js --selftest
 
 const T = require('./terminology');
-const { CONDITION, HTN, hasCondition, thresholdsOn } = require('./case-dm-htn');
+const { CONDITION, HTN, hasCondition, thresholdsOn, SCREENS, EGFR, UACR, K_LAB, NA_LAB, CREAT } = require('./case-dm-htn');
 const { MEASURES, condOf } = require('./case-catalog');
 const dated = mode => mode === 'v4' || mode === 'v5';
 const needs = (mode, base) => (dated(mode) ? base.concat('date') : base.slice());
@@ -91,7 +91,26 @@ const treatment = (condition, labs) => ({ mode, asOf, params }) => {
   };
 };
 
+// S34.31d3b: rule C4 for screening, safety and complications. Eligible = a coded condition of the disease. Coded drugs are required only for the safety analytics
+//   (without them the analytic says "not enough coded data"). Screenings and results are reported and never exclude: a missing one is the finding, not a data gap.
+const inputs = (condition, needsDrug, reported) => ({ mode, asOf }) => {
+  if (mode === 'v1') return { notComputed: TEXT };
+  const cut = dated(mode) ? asOf : null;
+  const drug = { key: 'drug', label: 'Coded drugs', resource: ['MedicationRequest', 'MedicationStatement'], needs: needs(mode, ['code']), required: needsDrug };
+  return {
+    unit: 'case',
+    eligible: m => (conditionRows(m.records, cut).some(r => hasCondition(r, condition)) ? 'yes' : 'no'),
+    elements: (needsDrug === null ? [] : [drug]).concat(reported.map(x => ({ key: x.key, label: x.label, resource: x.resource || 'Observation', codes: x.codes, ...(x.unit ? { unit: x.unit } : {}),
+      needs: needs(mode, x.unit ? ['value', 'code'] : ['code']), required: false }))),
+  };
+};
+const result = (key, label, lab) => ({ key, label, codes: [lab.code], unit: lab.unit });
+
 const RULES = {
+  'dm2-screening': inputs(CONDITION.dm2, null, SCREENS.map(x => ({ key: x.key, label: x.name, resource: x.domain === 'pr' ? 'Procedure' : 'Observation', codes: x.codes }))),
+  'dm2-safety': inputs(CONDITION.dm2, true, [result('egfr', 'eGFR', EGFR)]),
+  'htn-safety': inputs(HTN, true, [result('potassium', 'Potassium', K_LAB), result('sodium', 'Sodium', NA_LAB), result('creatinine', 'Creatinine', CREAT), result('egfr', 'eGFR', EGFR)]),
+  'dm2-complications': inputs(CONDITION.dm2, false, [result('egfr', 'eGFR', EGFR), result('uacr', 'UACR', UACR)]),
   // C4 treatment
   'dm2-treatment': treatment(CONDITION.dm2, [['hba1c', 'HbA1c']]),
   'htn-treatment': treatment(HTN, [['sbp', 'Systolic blood pressure'], ['dbp', 'Diastolic blood pressure']]),
@@ -145,7 +164,7 @@ module.exports.selftest = () => {
     }
   }
   const calls = [];
-  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 15);
+  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 19);
   assert.deepStrictEqual(calls, Object.keys(RULES).map(id => [id, 'function']));
   assert.throws(() => registerQualityRules({}), /setQualityRule/);
   // a drug stored as MedicationStatement counts as a drug; the allergy element does not limit the denominator
