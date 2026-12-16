@@ -22,17 +22,19 @@ function makeDom() {
   const doc = { l: [], getElementById: id => els[id], addEventListener(t, f) { doc.l.push([t, f]); } };
   return { doc, els };
 }
-async function boot(responder) {
+const AIConsent = require('../ai-consent-browser');
+async function boot(responder, { preConsent = false } = {}) {
   const d = makeDom(), calls = [];
-  const sb = { document: d.doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class {},
+  const sb = { AIConsent, document: d.doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class {},
     fetch: async (p, init = {}) => { const body = init.body ? JSON.parse(init.body) : undefined; calls.push({ path: p, method: init.method || 'GET', body }); return responder(p, body); } };
   vm.createContext(sb);
-  vm.runInContext(scripts.find(x => x.includes('async function api')) + '\nthis.$ = $; this.setLlmBadge = setLlmBadge;', sb);
+  vm.runInContext(scripts.find(x => x.includes('async function api')) + '\nthis.$ = $; this.setLlmBadge = setLlmBadge;\nthis.aiConsent = AIConsent.create({ post: (p, b) => api(p, { method: \'POST\', body: b }) });\nthis.api = api;', sb);
+  if (preConsent) { await vm.runInContext('aiConsent.accept()', sb); calls.length = 0; }
   d.doc.l = [];
   for (const code of scripts.filter(x => x.includes('llmToggle') && x.includes('DOMContentLoaded'))) vm.runInContext(code, sb);
   for (const [t, f] of d.doc.l.slice()) if (t === 'DOMContentLoaded') await f();
   const tick = () => new Promise(r => setImmediate(r));
-  return { d, calls, tick };
+  return { d, calls, tick, sb };
 }
 const reply = (status, body) => ({ status, ok: status < 400, json: async () => body });
 
@@ -59,49 +61,48 @@ test('static: the disclaimer on the page carries the DISC-1 text from the plan',
   assert.ok(tick.includes('I confirm the loaded data is de-identified and its use here is ethically approved and legally permitted, I understand that case data will be sent to an external AI service, and I accept this for this session.'));
 });
 
-test('switch off: the panel says so, shows no disclaimer or checkbox gate, badge stays off', async () => {
-  const b = await boot(p => reply(200, ST({ caseDataEnabled: false })));
-  await b.d.els.llmToggle.fire('click'); await b.tick();
-  assert.strictEqual(b.d.els.llmPanel.hidden, false); assert.strictEqual(b.d.els.llmToggle.attrs['aria-pressed'], 'true');
-  assert.strictEqual(b.d.els.llmDisc.hidden, true); assert.match(b.d.els.llmState.textContent, /switched off/);
-  assert.strictEqual(b.d.els.llmBadge.classList.contains('hidden'), true); assert.strictEqual(b.d.els.llmNext.hidden, true);
+test('S34.25a2: turning the AI master switch off forgets the consent, closes the panel and turns the badge off; nothing is requested', async () => {
+  const b = await boot(() => reply(200, { success: true }), { preConsent: true });
+  await b.d.els.llmToggle.fire('click'); await b.tick(); assert.strictEqual(b.d.els.llmBadge.classList.contains('hidden'), false);
+  for (const [t, f] of b.d.doc.l.slice()) if (t === 'ai-gate-changed') await f({ detail: { enabled: false } });
+  assert.strictEqual(b.d.els.llmPanel.hidden, true); assert.strictEqual(b.d.els.llmBadge.classList.contains('hidden'), true);
+  assert.strictEqual(vm.runInContext('aiConsent.status().consented', b.sb), false); assert.strictEqual(b.calls.length, 0);
 });
 
 test('not consented: disclaimer shown, Accept stays off until the box is ticked, badge off, nothing posted', async () => {
-  const b = await boot(() => reply(200, ST()));
+  const b = await boot(() => reply(200, { success: true }));
   await b.d.els.llmToggle.fire('click'); await b.tick();
   assert.strictEqual(b.d.els.llmDisc.hidden, false); assert.strictEqual(b.d.els.llmVer.textContent, 'DISC-1');
   assert.strictEqual(b.d.els.llmAccept.disabled, true);
   b.d.els.llmAttest.checked = true; await b.d.els.llmAttest.fire('change'); assert.strictEqual(b.d.els.llmAccept.disabled, false);
   b.d.els.llmAttest.checked = false; await b.d.els.llmAttest.fire('change'); assert.strictEqual(b.d.els.llmAccept.disabled, true);
   assert.strictEqual(b.d.els.llmBadge.classList.contains('hidden'), true);
-  assert.ok(b.calls.every(c => c.method === 'GET'), 'only status was called');
+  assert.strictEqual(b.calls.length, 0, 'nothing is requested: the consent step is in the page');
 });
 
-test('accept: posts attested true with the server version; then the badge is on, the disclaimer is hidden, the box is cleared', async () => {
-  let consented = false;
-  const b = await boot((p, body) => { if (p === '/api/llm/consent') { consented = true; return reply(200, ST({ consented: true })); } return reply(200, ST({ consented })); });
+test('accept: records one consent audit row; then the badge is on, the disclaimer is hidden, the box is cleared', async () => {
+  const b = await boot(() => reply(200, { success: true }));
   await b.d.els.llmToggle.fire('click'); await b.tick();
   b.d.els.llmAttest.checked = true; await b.d.els.llmAttest.fire('change');
   await b.d.els.llmAccept.fire('click'); await b.tick();
   const post = b.calls.find(c => c.method === 'POST');
-  assert.deepStrictEqual(post.body, { attested: true, version: 'DISC-1' }); assert.strictEqual(post.path, '/api/llm/consent');
+  assert.deepStrictEqual(post.body, { event: 'consent', disclaimerVersion: 'DISC-1' }); assert.strictEqual(post.path, '/api/ai/audit'); assert.strictEqual(b.calls.length, 1);
   assert.strictEqual(b.d.els.llmBadge.classList.contains('hidden'), false); assert.strictEqual(b.d.els.llmDisc.hidden, true);
   assert.strictEqual(b.d.els.llmAttest.checked, false); assert.strictEqual(b.d.els.llmNext.hidden, false);
 });
 
 test('accept without the tick sends nothing', async () => {
-  const b = await boot(() => reply(200, ST()));
+  const b = await boot(() => reply(200, { success: true }));
   await b.d.els.llmToggle.fire('click'); await b.tick();
   await b.d.els.llmAccept.fire('click'); await b.tick();
   assert.ok(!b.calls.some(c => c.method === 'POST'));
   assert.match(b.d.els.llmState.textContent, /Tick the confirmation box/);
 });
 
-test('already consented this session: badge on at load, no disclaimer; a failed consent keeps the badge off and shows the error', async () => {
-  const a = await boot(() => reply(200, ST({ consented: true })));
+test('already consented in this page: badge on at load, no disclaimer; a failed audit keeps the badge off, the panel closed to the AI boxes and shows the error', async () => {
+  const a = await boot(() => reply(200, { success: true }), { preConsent: true });
   await a.tick(); assert.strictEqual(a.d.els.llmBadge.classList.contains('hidden'), false); assert.strictEqual(a.d.els.llmDisc.hidden, true);
-  const b = await boot((p) => p === '/api/llm/consent' ? reply(500, { success: false, error: 'The consent could not be saved.' }) : reply(200, ST()));
+  const b = await boot(() => reply(503, { success: false, code: 'AUDIT_FAILED', error: 'The consent could not be saved.' }));
   await b.d.els.llmToggle.fire('click'); await b.tick();
   b.d.els.llmAttest.checked = true; await b.d.els.llmAttest.fire('change'); await b.d.els.llmAccept.fire('click'); await b.tick();
   assert.strictEqual(b.d.els.llmBadge.classList.contains('hidden'), true); assert.match(b.d.els.llmState.textContent, /could not be saved/);

@@ -419,9 +419,12 @@ document.addEventListener('batches-deleted', function (ev) {
 <script id="enrichment-propose-browser" src="/enrichment-propose-browser.js"></script>
 <script id="llm-recommend-browser" src="/llm-recommend-browser.js"></script>
 <script id="llm-nextsteps-browser" src="/llm-nextsteps-browser.js"></script>
+<script id="ai-consent-browser" src="/ai-consent-browser.js"></script>
 <script>
 // One browser-side case LLM for the summary and ask boxes (S34.21): preview, release, send to your own model, check. Nothing goes through the app server except the read-only case record.
 // TEMP until S34.25: `audit` accepts the release; S34.25 replaces it with the small audit route (a failed audit will block the send).
+// S34.25a2: the AI data disclaimer is accepted in this page (memory only); the server just writes the audit row (POST /api/ai/audit).
+window.aiConsent = AIConsent.create({ post: (p, b) => api(p, { method: 'POST', body: b }) });
 window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, loadCase: LLMCaseLoad.loadCase, chat: (m, o) => LLMBrowser.chat(m, o), audit: async () => {}, disclaimerVersion: 'DISC-1' });
 // The AI case explorer (S34.23b2): session, rounds and review in this page. `runQuery` is the guarded run route (it checks the SQL again); the catalog is read once when an exploration starts.
 LLMPayload.configure({ validateResult: LLMResultCheck.validateResult });
@@ -2290,8 +2293,8 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
 .llmsql textarea{font-family:monospace} #llmQInfo,#llmXPrev,#llmXOut{overflow-wrap:anywhere} #llmXOut li{margin-bottom:8px}
 #llmXPrev pre,#llmXOut pre{max-height:50vh;overflow:auto;white-space:pre-wrap;border:1px solid var(--muted);border-radius:6px;padding:8px}</style>
 <script>
-  // LLM panel (row F2b). Shows the DISC-1 disclaimer and the attestation gate; the server (GET /api/llm/status, POST /api/llm/consent) decides whether
-  // this session has accepted. The header badge is on only while the server says the session consented. No case data is sent here and nothing is stored in the browser.
+  // LLM panel (row F2b). Shows the DISC-1 disclaimer and the attestation gate; this page (S34.25a2: AIConsent, memory only; one audit row through
+  // POST /api/ai/audit) decides whether this page has accepted. The header badge is on only while it has. No case data is sent here and nothing is stored in the browser.
 (function () {
   const lm = { token: 0, st: null };
   const DISC = 'DISC-1';
@@ -2299,7 +2302,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   const say = (t, bad) => { const m = $('llmState'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   function render() {
     const st = lm.st, disc = $('llmDisc'), accept = $('llmAccept'), tick = $('llmAttest');
-    const on = !!(st && st.caseDataEnabled && st.consented);
+    const on = !!(st && st.consented);
     setLlmBadge(on);
     $('llmNext').hidden = !on; const pv = $('llmPrev'); if (pv) pv.hidden = !on;   // part 2 (row F2c5) lives in llmPrev
     const ab = $('llmAsk'); if (ab) ab.hidden = !on;   // the ask box (row F4b2)
@@ -2310,8 +2313,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     const eb = $('llmEnr'); if (eb) eb.hidden = !on;   // the enrichment view (row G3a5)
     const tb = $('tpAi'); if (tb) tb.hidden = !on;   // the AI template suggestions in the Templates panel (row F7a3)
     if (!st) { disc.hidden = true; return; }
-    if (!st.caseDataEnabled) { disc.hidden = true; say('Sending case data to an AI model is switched off on this server. Nothing can be sent.'); return; }
-    if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' for this session.' + (typeof LLMBrowser === 'undefined' || LLMBrowser.isConfigured() ? '' : ' No AI model is set up yet (Connect tab).')); return; }
+    if (st.consented) { disc.hidden = true; say('You accepted the AI data disclaimer ' + st.disclaimerVersion + ' in this page.' + (typeof LLMBrowser === 'undefined' || LLMBrowser.isConfigured() ? '' : ' No AI model is set up yet (Connect tab).')); return; }
     disc.hidden = false; $('llmVer').textContent = st.disclaimerVersion || DISC;
     accept.disabled = !tick.checked;
     say('Read the disclaimer and tick the box to use the AI features in this session.');
@@ -2319,15 +2321,14 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   async function load() {
     if (typeof AIGate !== 'undefined' && !AIGate.enabled()) return;   // AI features are off: no AI request at all
     const t = ++lm.token;
-    try { const j = await api('/api/llm/status'); if (t !== lm.token) return; lm.st = j; }
-    catch (e) { if (t !== lm.token) return; lm.st = null; setLlmBadge(false); $('llmDisc').hidden = true; say(e.message, true); return; }
+    if (t !== lm.token) return; lm.st = aiConsent.status();
     render();
   }
   async function accept() {
     if (!$('llmAttest').checked) { say('Tick the confirmation box first.', true); return; }
     const t = ++lm.token; $('llmAccept').disabled = true;
     // The pressed button is disabled and then hidden, so focus is moved on: to the status line, or back to the button after an error (row I6b2b).
-    try { const j = await api('/api/llm/consent', { method: 'POST', body: { attested: true, version: lm.st && lm.st.disclaimerVersion || DISC } }); if (t !== lm.token) return; lm.st = j; $('llmAttest').checked = false; render(); focus($('llmState')); }
+    try { const j = await aiConsent.accept(); if (t !== lm.token) return; lm.st = j; $('llmAttest').checked = false; render(); focus($('llmState')); }
     catch (e) { if (t !== lm.token) return; render(); say(e.message, true); focus($('llmAccept')); }
   }
   function toggle() {
@@ -2337,8 +2338,8 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('llmToggle').addEventListener('click', toggle); $('llmAccept').addEventListener('click', accept);
-    document.addEventListener('ai-gate-changed', ev => { if (ev.detail.enabled) load(); else { const p = $('llmPanel'); p.hidden = true; $('llmToggle').setAttribute('aria-pressed', 'false'); setLlmBadge(false); } });
-    $('llmAttest').addEventListener('change', () => { $('llmAccept').disabled = !($('llmAttest').checked && lm.st && lm.st.caseDataEnabled && !lm.st.consented); });
+    document.addEventListener('ai-gate-changed', ev => { if (ev.detail.enabled) load(); else { aiConsent.revoke(); lm.st = aiConsent.status(); const p = $('llmPanel'); p.hidden = true; $('llmToggle').setAttribute('aria-pressed', 'false'); setLlmBadge(false); } });
+    $('llmAttest').addEventListener('change', () => { $('llmAccept').disabled = !($('llmAttest').checked && lm.st && !lm.st.consented); });
     load();
   });
 })();
@@ -3818,9 +3819,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
 
   async function gate() {
     if (typeof LLMBrowser === 'undefined' || !LLMBrowser.isConfigured()) return 'Set up your AI model first: Connect tab, AI settings.';
-    let st; try { st = await api('/api/llm/status'); } catch (e) { return e.message; }
-    if (!st.caseDataEnabled) return 'Sending case data to an AI model is switched off on this server. Nothing can be sent.';
-    if (!st.consented) return 'Accept the AI data disclaimer first: Case workspace tab, AI (LLM) panel.';
+    if (!aiConsent.status().consented) return 'Accept the AI data disclaimer first: Case workspace tab, AI (LLM) panel.';
     return '';
   }
   const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
@@ -3908,9 +3907,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   const btn = (text, fn, label) => { const b = el('button', text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
   async function gate() {
     if (typeof LLMBrowser === 'undefined' || !LLMBrowser.isConfigured()) return 'Set up your AI model first: Connect tab, AI settings.';
-    let st; try { st = await api('/api/llm/status'); } catch (e) { return e.message; }
-    if (!st.caseDataEnabled) return 'Sending case data to an AI model is switched off on this server. Nothing can be sent.';
-    if (!st.consented) return 'Accept the AI data disclaimer first: Case workspace tab, AI (LLM) panel.';
+    if (!aiConsent.status().consented) return 'Accept the AI data disclaimer first: Case workspace tab, AI (LLM) panel.';
     return '';
   }
   function show(host, entry, again) {
