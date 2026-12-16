@@ -231,7 +231,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 600000) throw new Error('timeoutMs must be 1 to 600000');
   const catalog = new Map();
   const qualityRules = new Map();
-  // S34.31b: setQualityRule(analyticId, rule). rule({ mode, asOf, params, cases }) -> { unit, eligible(member), elements } (see data-quality.js withQuality). An analytic with no rule gets quality not-computed.
+  // S34.31b: setQualityRule(analyticId, rule). rule({ mode, asOf, params, cases }) -> { unit, eligible(member), elements } (see data-quality.js withQuality), or { notComputed: 'reason' } for a mode with no check. An analytic with no rule gets quality not-computed.
   const setQualityRule = (id, fn) => { if (typeof id !== 'string' || typeof fn !== 'function') throw new Error('setQualityRule needs an analytic id and a function'); qualityRules.set(id, fn); };
   const register = a => {
     const v = validateAnalytic(a); if (!v.ok) throw new Error('Invalid analytic: ' + v.errors.join('; '));
@@ -250,9 +250,10 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       const left = deadline - now();
       if (left <= 0) return DQ.notComputed('ran out of time before the data quality check');
       await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.floor(left))}`);
+      const parts = rule({ mode: ctx.mode, asOf: ctx.asOf, params: ctx.params, cases: views.params[0].slice() });
+      if (parts && typeof parts.notComputed === 'string' && parts.notComputed) return DQ.notComputed(parts.notComputed.slice(0, 200));   // the rule says this mode has no check (no records are read)
       const read = await QR.readCaseRecords(client, { suffixes: views.suffixes, patientIds: views.params[0] });
       if (read.tooMany) return DQ.notComputed(`more than ${QR.MAX_RECORDS} records; not checked, not sampled`);
-      const parts = rule({ mode: ctx.mode, asOf: ctx.asOf, params: ctx.params, cases: views.params[0].slice() });
       return DQ.withQuality({}, { ...parts, members: read.members, asOf: ctx.asOf ? `${ctx.asOf}T23:59:59Z` : new Date(now()).toISOString() }).quality;
     } catch (e) {
       return DQ.notComputed('the data quality check could not be completed');

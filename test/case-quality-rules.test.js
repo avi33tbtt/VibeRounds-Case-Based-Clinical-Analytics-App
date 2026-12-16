@@ -1,0 +1,84 @@
+'use strict';
+// S34.31c1: rule C2 (comorbidity-burden, medication-safety) on the synthetic demo pack, and the registration. No database.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const E = require('../case-analytics');
+const DQ = require('../data-quality');
+const R = require('../case-quality-rules');
+const { ANALYTICS } = require('../case-catalog');
+const { buildDemoPack } = require('../demo-pack');
+
+function packMembers() {
+  const p = buildDemoPack({ includeDm2Htn: true }), by = new Map();
+  for (const e of p.bundle.entry) {
+    const r = e.resource, id = r.resourceType === 'Patient' ? r.id : ((r.subject || r.patient || {}).reference || '').split('/')[1];
+    if (!by.has(id)) by.set(id, []);
+    by.get(id).push(r);
+  }
+  return p.cases.map(c => ({ id: c.patientId, alias: c.alias, records: by.get(c.patientId) || [] }));
+}
+const quality = (id, mode, members) => DQ.withQuality({}, { ...R.RULES[id]({ mode }), members, asOf: '2026-01-02T00:00:00Z' }).quality;
+const resultWith = q => ({ provider: 'p', runId: 'r', mode: 'v2', scope: { cases: ['a'], asOf: null }, sections: [], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, quality: q });
+
+test('the module self-test passes', () => R.selftest());
+
+test('every rule belongs to an analytic that exists in the catalog, and server.js registers the rules', () => {
+  const ids = new Set(ANALYTICS.map(a => a.id));
+  for (const id of Object.keys(R.RULES)) assert.ok(ids.has(id), `${id} is not a catalog analytic`);
+  assert.match(fs.readFileSync(require.resolve('../server.js'), 'utf8'), /require\('\.\/case-quality-rules'\)\.registerQualityRules\(app\.locals\.caseAnalytics\)/);
+});
+
+test('demo pack, coded mode: the text-only case has conditions and drugs with no code, the rest are usable', () => {
+  const members = packMembers();
+  for (const id of Object.keys(R.RULES)) {
+    const q = quality(id, 'v2', members);
+    assert.ok(E.validateResult(resultWith(q)).ok, E.validateResult(resultWith(q)).errors.join('; '));
+    assert.deepStrictEqual([q.population.total, q.population.eligible, q.output.denominator, q.output.coverage], [7, 7, 6, 0.857], id);
+    assert.deepStrictEqual(q.output.excluded, [{ reason: 'missing', count: 1 }], id);
+    const missing = Object.entries(q.refs).filter(([k]) => /\.missing$/.test(k)).flatMap(([, l]) => l);
+    assert.ok(missing.length >= 1 && missing.every(x => /^syndemotextonly1-/.test(x.id)), `${id}: only the text-only case's records are missing a code: ${JSON.stringify(missing)}`);
+  }
+});
+
+test('demo pack, dated mode: the case with no dates joins the text-only case as not usable', () => {
+  const members = packMembers();
+  for (const id of Object.keys(R.RULES)) {
+    const q = quality(id, 'v4', members);
+    assert.ok(E.validateResult(resultWith(q)).ok);
+    assert.deepStrictEqual([q.output.denominator, q.output.excluded], [5, [{ reason: 'missing', count: 2 }]], id);
+    assert.strictEqual(quality(id, 'v5', members).output.denominator, 5, 'V5 uses the V4 rule');
+    assert.strictEqual(quality(id, 'v3', members).output.denominator, 6, 'V3 uses the V2 rule');
+  }
+});
+
+test('allergies are reported but do not limit the medication-safety denominator', () => {
+  const q = quality('medication-safety', 'v2', packMembers());
+  const al = q.elements.find(e => e.key === 'allergy');
+  assert.ok(al.present >= 1 && al.noRecord >= 1 && al.present + al.noRecord === 7);
+  assert.strictEqual(q.output.denominator, 6);
+});
+
+test('engine: a V4 run is computed from the real rule; an analytic with no rule says not-computed and reads nothing', async () => {
+  const members = packMembers(), rows = [];
+  for (const m of members) for (const r of m.records) rows.push({ resource_type: r.resourceType, patient_id: m.id, json_content: r });
+  const log = [], client = {
+    async query(sql, params) {
+      log.push(sql);
+      if (/information_schema/.test(sql)) return { rows: [{ suffix: 'demo' }] };
+      if (/resource_type, patient_id, json_content/.test(sql)) return { rows: rows.slice(0, 20000) };
+      return { rows: [] };
+    }, release() {},
+  };
+  const eng = E.createEngine({ getPool: () => ({ connect: async () => client }), newRunId: () => 'r', now: () => Date.parse('2026-12-16T00:00:00Z') });
+  eng.register({ id: 'comorbidity-burden', title: 'C', v3: async () => ({ sections: [] }), v4: async () => ({ sections: [] }) });
+  eng.register({ id: 'other', title: 'O', v3: async () => ({ sections: [] }) });
+  R.registerQualityRules(eng);
+  const base = { scope: 'batch:demo', patientIds: members.slice(0, 2).map(m => m.id) };
+  const v4 = await eng.run({ ...base, analyticId: 'comorbidity-burden', mode: 'v4', asOf: '2026-01-02' });
+  assert.deepStrictEqual([v4.quality.status, v4.quality.population.total], ['computed', 2]);
+  const reads = log.filter(s => /json_content/.test(s)).length;
+  const other = await eng.run({ ...base, analyticId: 'other' });
+  assert.strictEqual(other.quality.status, 'not-computed');
+  assert.strictEqual(log.filter(s => /json_content/.test(s)).length, reads, 'no rule, no read');
+});

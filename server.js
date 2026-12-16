@@ -692,6 +692,8 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Case analytic catalog (row D1c3): puts the analytics (today Case snapshot, V2) into the engine created just above
   require('./case-catalog').registerAll(app.locals.caseAnalytics);
+  // S34.31c1: the data quality rule of each analytic that has one; every result carries `quality`, `not-computed` where there is no rule yet (docs/DATA_QUALITY.md)
+  require('./case-quality-rules').registerQualityRules(app.locals.caseAnalytics);
 
   // Multi-case run (rows H1b, H1c): the same engine, one run over the basket, split per case; audited as case.run_multi
   require('./case-multi').register(app, { pool });

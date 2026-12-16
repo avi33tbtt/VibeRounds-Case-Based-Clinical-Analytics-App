@@ -108,3 +108,12 @@ test('setQualityRule needs an id and a function', () => {
   assert.throws(() => eng.setQualityRule('x'), /setQualityRule/);
   assert.throws(() => eng.setQualityRule(1, () => ({})), /setQualityRule/);
 });
+
+test('a rule that says { notComputed } gives not-computed with its reason and no record is read', async () => {
+  const m = mk({ rows });
+  m.eng.setQualityRule('dummy', () => ({ notComputed: 'this mode has no check' }));
+  const r = await m.eng.run(req());
+  assert.deepStrictEqual(r.quality, { version: 1, status: 'not-computed', reason: 'this mode has no check' });
+  assert.ok(!m.log.some(l => /json_content/.test(l.sql)));
+  assert.ok(E.validateResult(r).ok);
+});
