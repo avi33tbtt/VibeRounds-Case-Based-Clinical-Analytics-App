@@ -23,7 +23,7 @@ function setup(responder) {
   for (const id of ids) els[id] = node(id);
   els.ptWindow.value = '30'; els.ptRepeats.value = '3';
   const calls = [], nav = [];
-  const document = { getElementById: id => els[id], createElement: node, createDocumentFragment: () => node('frag') };
+  const document = { getElementById: id => els[id], createElement: node, createElementNS: (ns, tag) => node(tag), createDocumentFragment: () => node('frag') };
   const sb = { document, location: { assign: u => nav.push(u) }, fetch: async (p, init) => { calls.push([p, init]); return responder(p, init); } };
   vm.createContext(sb); vm.runInContext(code, sb);
   const submit = async () => { await els.ptForm.listeners.submit({ preventDefault() {} }); };
@@ -105,4 +105,37 @@ test('CP8d1: no comparison for one case; a screen-reader line per found case', a
   assert.strictEqual(sr.length, 2);
   assert.ok(sr.some(x => /Case p1: 1 pattern kind\(s\) found: Repeats\./.test(x)));
   assert.ok(sr.some(x => /Case p2: no patterns found\./.test(x)));
+});
+
+const GOOD3 = { ...GOOD, cases: [{ key: 'batch:demo1/p1', found: true, counts: { dated: 4 }, notes: [],
+  timeline: [{ date: '2020-01-01', type: 'lab', label: 'HbA1c' }, { date: '2020-06-01', type: 'condition', label: 'DM2' }, { date: '2021-01-01', type: 'lab', label: '<i>x</i>' }, { date: 'bad', type: 'lab' }],
+  patterns: [{ kind: 'lab-trend', title: 'HbA1c', summary: 'Rising.', detail: { series: [{ date: '2020-01-01', value: 6 }, { date: '2020-06-01', value: 8, flag: 'high' }, { date: '2021-01-01', value: 7 }] } }] }] };
+const walkAll = (n, f) => { f(n); n.children.forEach(c => walkAll(c, f)); };
+
+test('CP8d2: timeline (one lane per kind, a dot per dated record) and lab sparkline with a flagged point', async () => {
+  const s = setup(() => reply(200, GOOD3));
+  s.els.ptKeys.value = 'batch:demo1/p1'; await s.submit();
+  const svgs = []; walkAll(s.els.ptOut, n => { if (n.tag === 'svg') svgs.push(n); });
+  assert.strictEqual(svgs.length, 2);
+  const [tl, sp] = svgs, all = (svg, tag) => { const r = []; walkAll(svg, n => { if (n.tag === tag) r.push(n); }); return r; };
+  assert.strictEqual(all(tl, 'line').length, 2, 'lab and condition lanes');
+  assert.strictEqual(all(tl, 'circle').length, 3, 'the undated-looking record is left out');
+  assert.match(tl.attrs['aria-label'], /Timeline of 3 dated records in 2 kinds/); assert.strictEqual(tl.attrs.role, 'img');
+  assert.match(textOf(tl), /<i>x<\/i>/, 'markup is shown as text');
+  assert.strictEqual(all(sp, 'polyline').length, 1);
+  assert.deepStrictEqual(all(sp, 'circle').map(c => c.attrs.class), ['pt-pt', 'pt-flag', 'pt-pt']);
+  assert.match(sp.attrs['aria-label'], /1 flagged outside range/); assert.match(textOf(sp), /\(high\)/);
+});
+
+test('CP8d2: fewer than 2 usable points draws nothing; no case without drawings breaks', async () => {
+  const one = { ...GOOD3, cases: [{ ...GOOD3.cases[0], timeline: [{ date: '2020-01-01', type: 'lab' }], patterns: [{ kind: 'lab-trend', title: 'HbA1c', summary: 's', detail: { series: [{ date: '2020-01-01', value: 6 }] } }] }] };
+  const s = setup(() => reply(200, one));
+  s.els.ptKeys.value = 'batch:demo1/p1'; await s.submit();
+  let n = 0; walkAll(s.els.ptOut, x => { if (x.tag === 'svg') n++; });
+  assert.strictEqual(n, 0); assert.match(textOf(s.els.ptOut), /HbA1c/);
+});
+
+test('CP8d2: page has the drawing styles and still no storage or innerHTML', () => {
+  assert.match(html, /\.pt-line/); assert.match(html, /--bad:#b42318/); assert.match(html, /createElementNS/);
+  assert.ok(!/innerHTML|localStorage|sessionStorage/.test(html));
 });

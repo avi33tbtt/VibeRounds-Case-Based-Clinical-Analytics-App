@@ -9,12 +9,13 @@ Finished rows, the old log and past zip names are in `docs/TRACKER_ARCHIVE.md` (
 
 ## PROGRESS SNAPSHOT
 
-Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row CP8d2. Phase J resumes at J1d2 after it.
+Phases A to I and IR are done. Phase CP (case patterns, one mode) is in progress and comes first in the table: next row J1d2 (CP is done). Phase J resumes at J1d2 after it.
 
 ## PROGRESS LOG (last 3)
 
 | Date | Row | Zip | Result |
 |------|-----|-----|--------|
+| 2026-12-16 | CP8d2 | none (pushed direct) | `patterns.html`: SVG timeline (one lane per record kind) and lab sparkline with flagged points (CP6 code copied, `index.html` untouched); textContent only; 3 tests added, 19 of 19 page tests pass. Phase CP done. |
 | 2026-12-15 | CP8d1 | none (pushed direct) | `patterns.html`: comparison table across cases (CP7 code copied, `index.html` untouched) and one screen-reader line per case; textContent only; 2 tests added, 7 of 7 page tests pass. CP8d2 (SVG drawings) left. |
 | 2026-12-15 | CP8c | none (pushed direct) | `patterns.html`: case-key box (1 to 5, shape checked), two settings, POST /api/case-patterns, case cards with collapsed records table; textContent only; 5 tests pass. |
 | 2026-12-15 | CP8b | none (pushed direct) | `login.html` `afterSignIn()`: only exact `?next=/patterns` goes to `/patterns`, all else to `/`; handoff rule kept; test added. |
@@ -67,7 +68,7 @@ What stands out in ONE case's own dated record: care use, lab trends, what follo
 | ID | Needs | Task (one chunk) | Status | Date | Ref | Notes |
 |----|-------|------------------|--------|------|-----|-------|
 | CP8 | CP7 | SPLIT into CP8a to CP8d. Stand-alone page `GET /patterns` behind sign-in, mode-free, no browser storage. Owner OK given 2026-12-15; the Case workspace section (CP5) comes first and also sits behind login. | SPLIT | 2026-12-15 |  | `security.js` gate | Too big for one chunk: gate, login redirect, a new page file and the page's own form and drawings. Earlier draft not kept |
-| CP8d | CP8c | SPLIT into CP8d1 (comparison table, screen-reader line; done) and CP8d2 (SVG timeline and lab sparkline (CP6); test). | SPLIT |  | CP5 to CP7 code in `index.html` | Copy, do not edit `index.html`; add a line to `README.md` |
+| CP8d | CP8c | SPLIT into CP8d1 (comparison table, screen-reader line; done) and CP8d2 (SVG timeline and lab sparkline (CP6); test; done 2026-12-16). | DONE |  | CP5 to CP7 code in `index.html` | Copy, do not edit `index.html`; add a line to `README.md` |
 
 ## PHASE J: Marketplace / CCIS library
 

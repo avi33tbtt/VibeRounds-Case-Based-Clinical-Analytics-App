@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Case patterns - VibeRounds Case Based Clinical Analytics App</title>
 <style>
-:root { --bg:#f5f7f8; --panel:#fff; --text:#18232b; --muted:#5a6872; --line:#e1e6e9; --accent:#0d6b50; --warn:#9a6700; --warn-bg:#fff4d1; }
-@media (prefers-color-scheme: dark) { :root { --bg:#101614; --panel:#18211e; --text:#e5ece9; --muted:#99aaa3; --line:#2b3934; --accent:#4cc29a; --warn:#e3b341; --warn-bg:#3a2f0b; } }
+:root { --bg:#f5f7f8; --panel:#fff; --text:#18232b; --muted:#5a6872; --line:#e1e6e9; --accent:#0d6b50; --warn:#9a6700; --warn-bg:#fff4d1; --bad:#b42318; }
+@media (prefers-color-scheme: dark) { :root { --bg:#101614; --panel:#18211e; --text:#e5ece9; --muted:#99aaa3; --line:#2b3934; --accent:#4cc29a; --warn:#e3b341; --warn-bg:#3a2f0b; --bad:#f85149; } }
 * { box-sizing: border-box; }
 body { margin:0; min-height:100vh; font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
 .banner { background:var(--warn-bg); color:var(--warn); padding:4px 12px; font-size:12px; text-align:center; }
@@ -30,6 +30,11 @@ details { margin:6px 0; } summary { cursor:pointer; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .muted { color:var(--muted); }
 .tablewrap { overflow-x:auto; }
+.pt-draw { max-width:100%; height:auto; display:block; margin:8px 0; } .pt-line { fill:none; stroke:var(--accent); stroke-width:1.5; }
+.pt-pt { fill:var(--text); } .pt-flag { fill:var(--bad); stroke:var(--bad); }
+.tl-lane { stroke:var(--line); } .tl-text { fill:var(--muted); font-size:10px; } .tl-dot { stroke:var(--panel); stroke-width:1; }
+.tl-condition { fill:#b42318; } .tl-medication { fill:#1f6feb; } .tl-lab { fill:#1a7f37; } .tl-procedure { fill:#9a6700; } .tl-encounter { fill:#8250df; } .tl-immunization { fill:#0a7d8c; }
+@media (prefers-color-scheme: dark) { .tl-condition { fill:#f85149; } .tl-medication { fill:#58a6ff; } .tl-lab { fill:#3fb950; } .tl-procedure { fill:#e3b341; } .tl-encounter { fill:#bc8cff; } .tl-immunization { fill:#39c5cf; } }
 
 </style>
 </head>
@@ -56,7 +61,7 @@ details { margin:6px 0; } summary { cursor:pointer; }
 'use strict';
 // Row CP8c: stand-alone Patterns page. POST /api/case-patterns (row CP4). DEMO, descriptive only: "no record found" is not "not done".
 // All page text is set with textContent; nothing is stored in the browser. A stale or failed call never leaves a half answer.
-// CP8d1: comparison table across cases (CP7) and one screen-reader line per case. (Drawings arrive in CP8d2.)
+// CP8d1: comparison table across cases (CP7) and one screen-reader line per case. CP8d2: SVG timeline (one row per record kind) and lab sparkline with flagged points, code copied from index.html CP6.
 (function () {
   const $ = id => document.getElementById(id);
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); return e; };
@@ -66,6 +71,38 @@ details { margin:6px 0; } summary { cursor:pointer; }
   const run = $('ptRun'), msg = $('ptMsg'), out = $('ptOut'), note = $('ptNote');
   let token = 0;
   const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'bad' : ''; };
+  // Row CP6: drawings, plain SVG built with the DOM (text only). Colours come from the page's variables and the Explorer's .tl-* classes (light and dark).
+  const NS = 'http://www.w3.org/2000/svg', LANES = ['condition', 'medication', 'lab', 'procedure', 'encounter', 'immunization'], FLAGGED = ['high', 'low', 'abnormal'];
+  const svgEl = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs || {}) e.setAttribute(k, String(attrs[k])); if (text !== undefined) e.textContent = String(text); return e; };
+  const dayNum = d => { const t = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d) ? Date.parse(d.slice(0, 10) + 'T00:00:00Z') : NaN; return Number.isFinite(t) ? t / 86400000 : null; };
+  // one row per record kind, one dot per dated record, the date and record as the tooltip
+  function timelineSvg(rows) {
+    const pts = (Array.isArray(rows) ? rows : []).map(r => ({ r, x: dayNum(r && r.date) })).filter(o => o.x !== null); if (pts.length < 2) return null;
+    const kinds = LANES.filter(k => pts.some(o => o.r.type === k)).concat([...new Set(pts.map(o => o.r.type))].filter(k => !LANES.includes(k)));
+    const W = 600, L = 84, R = 10, H = 20 * kinds.length + 22, lo = Math.min(...pts.map(o => o.x)), hi = Math.max(...pts.map(o => o.x)), sx = v => L + (hi === lo ? 0 : (v - lo) / (hi - lo)) * (W - L - R);
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'pt-draw', role: 'img', width: W, 'aria-label': `Timeline of ${pts.length} dated records in ${kinds.length} kinds, from ${pts[0].r.date.slice(0, 10)} to ${pts[pts.length - 1].r.date.slice(0, 10)}. The patterns are listed as text below.` });
+    kinds.forEach((k, i) => {
+      const y = 14 + i * 20; svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: y, y2: y, class: 'tl-lane' })); svg.appendChild(svgEl('text', { x: 2, y: y + 3, class: 'tl-text' }, TYPES[k] || k));
+    });
+    for (const o of pts) { const y = 14 + kinds.indexOf(o.r.type) * 20, c = svgEl('circle', { cx: sx(o.x).toFixed(1), cy: y, r: 3, class: `tl-dot tl-${o.r.type}` }); c.appendChild(svgEl('title', {}, `${o.r.date.slice(0, 10)}: ${o.r.label || o.r.type}`)); svg.appendChild(c); }
+    const first = pts.reduce((a, o) => (o.x < a.x ? o : a)), last = pts.reduce((a, o) => (o.x > a.x ? o : a));
+    svg.appendChild(svgEl('text', { x: L, y: H - 4, class: 'tl-text' }, first.r.date.slice(0, 10))); svg.appendChild(svgEl('text', { x: W - R, y: H - 4, class: 'tl-text', 'text-anchor': 'end' }, last.r.date.slice(0, 10)));
+    return svg;
+  }
+  // a lab's results in date order as a line; a result flagged high, low or abnormal is a larger point in the "bad" colour, and its tooltip says so
+  function sparkSvg(series, name) {
+    const pts = (Array.isArray(series) ? series : []).map(r => ({ r, x: dayNum(r && r.date), v: Number(r && r.value) })).filter(o => o.x !== null && Number.isFinite(o.v)); if (pts.length < 2) return null;
+    const W = 240, H = 56, P = 6, xl = Math.min(...pts.map(o => o.x)), xh = Math.max(...pts.map(o => o.x)), vl = Math.min(...pts.map(o => o.v)), vh = Math.max(...pts.map(o => o.v));
+    const sx = v => P + (xh === xl ? 0 : (v - xl) / (xh - xl)) * (W - 2 * P), sy = v => (vh === vl ? H / 2 : H - P - (v - vl) / (vh - vl) * (H - 2 * P));
+    const flagged = pts.filter(o => FLAGGED.includes(o.r.flag)).length;
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'pt-draw', role: 'img', width: W, 'aria-label': `${name}: ${pts.length} results from ${pts[0].v} to ${pts[pts.length - 1].v}${flagged ? `, ${flagged} flagged outside range` : ''}.` });
+    svg.appendChild(svgEl('polyline', { points: pts.map(o => `${sx(o.x).toFixed(1)},${sy(o.v).toFixed(1)}`).join(' '), class: 'pt-line' }));
+    for (const o of pts) {
+      const f = FLAGGED.includes(o.r.flag), c = svgEl('circle', { cx: sx(o.x).toFixed(1), cy: sy(o.v).toFixed(1), r: f ? 3.5 : 2, class: f ? 'pt-flag' : 'pt-pt' });
+      c.appendChild(svgEl('title', {}, `${String(o.r.date).slice(0, 10)}: ${o.v}${f ? ` (${o.r.flag})` : ''}`)); svg.appendChild(c);
+    }
+    return svg;
+  }
   function evidenceTable(rows) {
     const d = el('details'); d.appendChild(el('summary', 'Records behind this'));
     const t = el('table'), h = el('tr'); for (const c of ['Date', 'Kind', 'Record']) { const th = el('th', c); th.setAttribute('scope', 'col'); h.appendChild(th); }
@@ -107,9 +144,11 @@ details { margin:6px 0; } summary { cursor:pointer; }
     const n = c.counts || {};
     card.appendChild(el('p', `${n.dated || 0} dated record(s)${c.span ? ` from ${c.span.first} to ${c.span.last}` : ''}${n.undated ? `; ${n.undated} without a date` : ''}.`));
     for (const t of c.notes || []) { const p = el('p', t); p.style.color = 'var(--muted)'; card.appendChild(p); }
+    const tl = timelineSvg(c.timeline); if (tl) card.appendChild(tl);
     if (!(c.patterns || []).length) card.appendChild(el('p', 'No patterns were found in this record with these settings.'));
     for (const p of c.patterns || []) {
       const box = el('div'); box.appendChild(el('strong', p.title)); box.appendChild(el('p', p.summary));
+      if (p.kind === 'lab-trend' && p.detail) { const sp = sparkSvg(p.detail.series, p.title); if (sp) box.appendChild(sp); }
       if (Array.isArray(p.evidence) && p.evidence.length) box.appendChild(evidenceTable(p.evidence));
       card.appendChild(box);
     }
