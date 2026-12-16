@@ -117,3 +117,22 @@ test('a rule that says { notComputed } gives not-computed with its reason and no
   assert.ok(!m.log.some(l => /json_content/.test(l.sql)));
   assert.ok(E.validateResult(r).ok);
 });
+
+test('record unit: validateResult wants a total on every element and counts that add up to it', () => {
+  const base = { provider: 'p', runId: 'r', mode: 'v2', scope: { cases: ['p1'], asOf: null }, sections: [], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null } };
+  const row = (o = {}) => ({ key: 'k', label: 'K', present: 2, missing: 1, unknown: 0, notAssessed: 0, invalid: 0, conflicting: 0, notApplicable: 0, noRecord: 0, duplicated: 1, total: 3, ...o });
+  const good = { version: 1, status: 'computed', reason: null, population: { unit: 'record', total: 5, eligible: 5, excluded: 0, unresolved: 0, coverage: 1 }, elements: [row(), row({ key: 'j', present: 2, missing: 0, total: 2 })], output: { denominator: 4, excluded: [{ reason: 'missing', count: 1 }], coverage: 0.8 }, refs: {} };
+  assert.ok(E.validateResult({ ...base, quality: good }).ok, E.validateResult({ ...base, quality: good }).errors.join('; '));
+  for (const q of [{ ...good, elements: [row({ present: 1 })] }, { ...good, elements: [row({ total: 9, present: 8 })] }, { ...good, elements: [row({ total: undefined })] }])
+    assert.ok(!E.validateResult({ ...base, quality: q }).ok, JSON.stringify(q.elements[0]));
+  // a case-unit element with a total that does not equal eligible is still allowed only if it adds up and is not above eligible
+  assert.ok(!E.validateResult({ ...base, quality: { ...good, population: { ...good.population, unit: 'case' }, elements: [row({ total: 6, present: 5 })] } }).ok);
+});
+
+test('record unit through the engine: a list analytic counts its records', async () => {
+  const m = mk({ rows });
+  m.eng.setQualityRule('dummy', () => ({ unit: 'record', eligible: () => 'yes', elements: [{ key: 'obs', label: 'Results', resource: 'Observation', needs: ['value', 'date', 'code'], required: true }] }));
+  const r = await m.eng.run(req());
+  assert.ok(E.validateResult(r).ok, E.validateResult(r).errors.join('; '));
+  assert.deepStrictEqual([r.quality.population.unit, r.quality.population.total, r.quality.elements[0].total, r.quality.output.denominator], ['record', 2, 2, 1]);
+});

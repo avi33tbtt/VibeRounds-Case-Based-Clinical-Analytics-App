@@ -91,7 +91,8 @@ function validateQuality(q) {
   const pop = q.population, num = v => Number.isInteger(v) && v >= 0;
   if (!isObj(pop) || !['total', 'eligible', 'excluded', 'unresolved'].every(k => num(pop[k])) || pop.total !== pop.eligible + pop.excluded + pop.unresolved) bad('population must add up (total = eligible + excluded + unresolved)');
   if (!Array.isArray(q.elements) || q.elements.some(x => !isObj(x) || !isText(x.key, 64) || !QUALITY_COUNTS.every(k => num(x[k])))) bad('elements must be named lists of counts');
-  else if (isObj(pop) && q.elements.some(x => QUALITY_COUNTS.filter(k => k !== 'duplicated').reduce((n, k) => n + x[k], 0) !== pop.eligible)) bad('element counts must add up to the eligible members');
+  else if (isObj(pop) && q.elements.some(x => (x.total !== undefined && !(num(x.total) && x.total <= pop.eligible)) || (pop.unit === 'record' && x.total === undefined))) bad('in the record unit every element needs a total that is at most the eligible records');
+  else if (isObj(pop) && q.elements.some(x => QUALITY_COUNTS.filter(k => k !== 'duplicated').reduce((n, k) => n + x[k], 0) !== (x.total === undefined ? pop.eligible : x.total))) bad('element counts must add up to the eligible members (or to the element total in the record unit)');
   if (!isObj(q.output) || !num(q.output.denominator) || (isObj(pop) && q.output.denominator > pop.eligible) || !Array.isArray(q.output.excluded) || q.output.excluded.some(x => !isObj(x) || !isText(x.reason, 40) || !num(x.count))) bad('output must be { denominator, excluded: [{ reason, count }], coverage }');
   if (!isObj(q.refs) || Object.values(q.refs).some(l => !Array.isArray(l) || l.length > 50 || l.some(x => !isObj(x) || !isText(x.resource, 64) || !isText(String(x.id ?? ''), 64)))) bad('refs must be lists of at most 50 { resource, id }');
   return e;
