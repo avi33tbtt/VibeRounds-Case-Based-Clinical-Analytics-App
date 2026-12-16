@@ -75,13 +75,7 @@ async function main(env = process.env, out = console.log) {
     checkTemplate(run.result, 'v2');
     ok('run template (generic, V2): nothing sent, skipped steps listed');
 
-    step = 'ask a case question with a browser stand-in';
-    await call('/api/llm/consent', { attested: true, version: DISCLAIMER_VERSION }); consented = true;
-    const preview = await call('/api/llm/case/preview', { case: first.caseKey, feature: 'case-ask', mode: 'v2' });
-    const released = await call('/api/llm/case/ask', { previewId: preview.previewId, question: QUESTION, model: 'stub/model' });
-    const reply = await call('/api/llm/case/check', { ticket: released.ticket, reply: ANSWER });   // the browser would send released.messages to its own LLM; the canned ANSWER stands in for the model's reply
-    checkAnswer(reply, released, first.patientId);
-    ok('case question: preview, messages released, canned reply checked, finding verified');
+    // The case question (summary and ask) runs in the browser since S34.21: test/llm-case-browser.test.js covers it. No server route is left to call here.
 
     step = 'compare two cases';
     const diff = await call('/api/case-analytics/compare-cases', { id: 'case-snapshot', cases: [first.caseKey, second.caseKey], mode: 'v2' });

@@ -27,8 +27,13 @@ async function boot(responder, opts = {}) {
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, async fire(t) { for (const f of this.listeners[t] || []) await f({}); } });
   const els = {}; for (const id of IDS) els[id] = mk();
   const doc = { l: [], getElementById: id => els[id], createElement: () => mk(), addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
-  const calls = [], sb = { LLMBrowser, window: {}, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
-    fetch: async (p, init = {}) => { calls.push({ path: p, body: init.body ? JSON.parse(init.body) : undefined }); return responder(p, calls.length); } };
+  const calls = [], app = { send: async o => {   // stands in for llm-case-browser.js: release, your model, check (S34.21)
+      calls.push({ path: '/send', body: { previewId: o.previewId, question: o.question, model: o.model } });
+      const g = await responder('/release', calls.length); if (g.status >= 400) throw Object.assign(new Error((await g.json()).error), { status: g.status });
+      o.onRelease(EGRESS); await LLMBrowser.chat(GIVEN.messages);
+      const c = await responder('/check', calls.length); const j = await c.json(); if (c.status >= 400) throw Object.assign(new Error(j.error), { status: c.status }); return j; } },
+    sb = { LLMBrowser, window: { llmCaseApp: app }, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
+    fetch: async () => { throw new Error('the page must not call the app server'); } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);
   doc.l = []; vm.runInContext(mine(), sb);
@@ -44,7 +49,7 @@ test('static: the box is inside the LLM panel, shown by consent, text only, one 
   const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
   for (const id of IDS) assert.ok(block.includes(`id="${id}"`), id);
   assert.ok(block.indexOf('id="llmPanel"') < block.indexOf('id="llmAsk"') && block.indexOf('id="llmAsk"') < block.indexOf('</section>'));
-  assert.doesNotMatch(mine(), /innerHTML|localStorage|sessionStorage|eval\(/); assert.doesNotMatch(mine(), /\/api\/llm\/(?!case\/(?:ask|check))/);
+  assert.doesNotMatch(mine(), /innerHTML|localStorage|sessionStorage|eval\(/); assert.doesNotMatch(mine(), /\/api\//);
   assert.match(scripts.find(x => x.includes('llmToggle')), /\$\('llmAsk'\)/);
   assert.match(scripts.find(x => x.includes('llmPreviewBtn') && x.includes('DOMContentLoaded')), /llm-preview-cleared/);
 });
@@ -58,7 +63,7 @@ test('Send is off without a case-ask preview and a question', async () => {
 
 test('Send posts the preview id and question once, shows the badge and marks findings; the preview is used up', async () => {
   const b = await boot(flow); b.hold(HELD); await b.ask();
-  assert.deepStrictEqual(b.calls, [{ path: '/api/llm/case/ask', body: { previewId: HELD.previewId, question: 'What stands out?', model: 'stub/model' } }, { path: '/api/llm/case/check', body: { ticket: 't1', reply: 'REPLY' } }]);
+  assert.deepStrictEqual(b.calls, [{ path: '/send', body: { previewId: HELD.previewId, question: 'What stands out?', model: 'stub/model' } }]);
   assert.deepStrictEqual(b.sent, [GIVEN.messages]);
   const o = b.out(); assert.match(o, /Case data was sent to stub\/model/); assert.ok(o.includes('<b>one</b>') && o.includes('References found') && o.includes('Unverified') && o.includes('conditions 9 (not in what was sent)') && o.includes('A note.'));
   assert.strictEqual(b.state(), null); assert.strictEqual(b.els.llmAskBtn.disabled, true);

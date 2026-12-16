@@ -413,6 +413,12 @@ document.addEventListener('batches-deleted', function (ev) {
 <script id="llm-prepare-browser" src="/llm-prepare-browser.js"></script>
 <script id="llm-evidence-browser" src="/llm-evidence-browser.js"></script>
 <script id="llm-case-load-browser" src="/llm-case-load-browser.js"></script>
+<script id="llm-case-browser" src="/llm-case-browser.js"></script>
+<script>
+// One browser-side case LLM for the summary and ask boxes (S34.21): preview, release, send to your own model, check. Nothing goes through the app server except the read-only case record.
+// TEMP until S34.25: `audit` accepts the release; S34.25 replaces it with the small audit route (a failed audit will block the send).
+window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, loadCase: LLMCaseLoad.loadCase, chat: (m, o) => LLMBrowser.chat(m, o), audit: async () => {}, disclaimerVersion: 'DISC-1' });
+</script>
 <script>
 // Key insights card on the Output tab (plain words, rule-based, textContent only).
 (function () {
@@ -2328,7 +2334,7 @@ document.addEventListener('batches-deleted', function (ev) {
 })();
 </script>
 <script>
-  // LLM panel part 2 (row F2c5): Preview only. The server builds the de-identified payload (POST /api/llm/case/preview) and keeps it; this page shows it
+  // LLM panel part 2 (row F2c5): Preview only. This page builds the de-identified payload (llm-case-browser.js) and keeps it; this page shows it
   // (text set with textContent, never inner markup). Nothing is sent to a model from here: Send arrives with the feature rows. Nothing is stored in the browser.
 (function () {
   const pv = { token: 0 };
@@ -2357,14 +2363,14 @@ document.addEventListener('batches-deleted', function (ev) {
     const pre = el('pre', JSON.stringify(j.payload, null, 2));
     if (pre.setAttribute) { pre.setAttribute('tabindex', '0'); pre.setAttribute('role', 'region'); pre.setAttribute('aria-label', 'Exact payload that a send would use'); }   // reachable and scrollable by keyboard
     out.appendChild(pre);
-    out.appendChild(el('p', (j.feature === 'case-ask' ? 'Send it with your question below.' : 'Send it with the Case summary button below.') + ' The preview is kept on the server for a short time and can be used once.', 'muted'));
+    out.appendChild(el('p', (j.feature === 'case-ask' ? 'Send it with your question below.' : 'Send it with the Case summary button below.') + ' The preview is kept in this page for a short time and can be used once.', 'muted'));
   }
   async function preview() {
     const key = $('llmCase').value; if (!key) { say('Add a case to the basket to preview.', true); return; }
     const t = ++pv.token, body = { case: key, feature: $('llmFeat').value, mode: $('llmMode').value, narratives: $('llmNarr').checked, dateShift: $('llmShift').checked };
     wipe($('llmPrevOut')); S.llmPreview = null; cleared(); say('Preparing the preview...');
     try {
-      const j = await api('/api/llm/case/preview', { method: 'POST', body });
+      const j = await window.llmCaseApp.preview({ caseKey: key, feature: body.feature, mode: body.mode, narratives: body.narratives, dateShift: body.dateShift });
       if (t !== pv.token) return;
       S.llmPreview = { previewId: j.previewId, case: key, feature: j.feature, mode: j.mode, payloadHash: j.payloadHash };
       show(j); say('This is exactly what a send would use.');
@@ -3031,8 +3037,8 @@ document.addEventListener('batches-deleted', function (ev) {
   })();
 </script>
 <script>
-  // LLM panel part 4 (row F4b2, TASKS.md A5a): ask about this case. The server releases the messages for the held `case-ask` preview (POST /api/llm/case/ask),
-  // this browser sends them to your LLM and posts the reply back to be checked (POST /api/llm/case/check). Findings are shown with textContent only; a finding whose cited rows were not all sent is marked Unverified.
+  // LLM panel part 4 (row F4b2, TASKS.md A5a): ask about this case. This page releases the messages for the held `case-ask` preview,
+  // sends them to your LLM and checks the reply itself (llm-case-browser.js). Findings are shown with textContent only; a finding whose cited rows were not all sent is marked Unverified.
 (function () {
   const a = { token: 0, sending: false };
   const say = (t, bad) => { const m = $('llmAskMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
@@ -3058,13 +3064,10 @@ document.addEventListener('batches-deleted', function (ev) {
     if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }   // before the preview is used up
     const t = ++a.token; a.sending = true; gates(); wipe($('llmAskOut')); say('Sending...');
     const used = () => { if (S.llmPreview === p) S.llmPreview = null; };
-    let released = null;   // set once the server has released the case data to this page
+    let released = null;   // set once the page has released the case data for sending
     try {
-      const model = LLMBrowser.settings().model, g = await api('/api/llm/case/ask', { method: 'POST', body: { previewId: p.previewId, question, model } });
-      used(); released = g.egress;
-      if (t === a.token) say('Waiting for your AI model...');
-      const r = await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens });   // browser -> your endpoint; the app server never calls it
-      const j = await api('/api/llm/case/check', { method: 'POST', body: { ticket: g.ticket, reply: r.text } });
+      const model = LLMBrowser.settings().model;
+      const j = await window.llmCaseApp.send({ previewId: p.previewId, feature: 'case-ask', question, model, onRelease: g => { used(); released = g; if (t === a.token) say('Waiting for your AI model...'); } });   // browser -> your endpoint; the app server never calls it
       if (t !== a.token) return;
       show(j, p); say(`${j.counts.total} finding(s), ${j.counts.unverified} unverified. The preview is used up: preview again to ask more.`);
     } catch (e) {
@@ -3093,8 +3096,8 @@ document.addEventListener('batches-deleted', function (ev) {
 })();
 </script>
 <script>
-  // LLM panel part 5 (row F4c2, TASKS.md A5a): case summary. The server releases the messages for the held `case-summary` preview (POST /api/llm/case/summary),
-  // this browser sends them to your LLM and posts the reply back (POST /api/llm/case/check). Findings are shown as in the ask box, with textContent only. Nothing is stored in the browser.
+  // LLM panel part 5 (row F4c2, TASKS.md A5a): case summary. This page releases the messages for the held `case-summary` preview,
+  // sends them to your LLM and checks the reply itself (llm-case-browser.js). Findings are shown as in the ask box, with textContent only. Nothing is stored in the browser.
 (function () {
   const s = { token: 0, sending: false };
   const say = (t, bad) => { const m = $('llmSumMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
@@ -3120,13 +3123,10 @@ document.addEventListener('batches-deleted', function (ev) {
     if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }   // before the preview is used up
     const t = ++s.token; s.sending = true; gates(); wipe($('llmSumOut')); say('Sending...');
     const used = () => { if (S.llmPreview === p) S.llmPreview = null; };
-    let released = null;   // set once the server has released the case data to this page
+    let released = null;   // set once the page has released the case data for sending
     try {
-      const model = LLMBrowser.settings().model, g = await api('/api/llm/case/summary', { method: 'POST', body: { previewId: p.previewId, model } });
-      used(); released = g.egress;
-      if (t === s.token) say('Waiting for your AI model...');
-      const r = await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens });   // browser -> your endpoint; the app server never calls it
-      const j = await api('/api/llm/case/check', { method: 'POST', body: { ticket: g.ticket, reply: r.text } });
+      const model = LLMBrowser.settings().model;
+      const j = await window.llmCaseApp.send({ previewId: p.previewId, feature: 'case-summary', model, onRelease: g => { used(); released = g; if (t === s.token) say('Waiting for your AI model...'); } });   // browser -> your endpoint; the app server never calls it
       if (t !== s.token) return;
       show(j, p); say(`${j.counts.total} finding(s), ${j.counts.unverified} unverified. The preview is used up: preview again to send again.`);
     } catch (e) {

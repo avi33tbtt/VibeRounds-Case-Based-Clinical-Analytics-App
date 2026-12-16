@@ -15,11 +15,11 @@ const DETAIL = { conditions: [{ code: '44054006', system: 'http://snomed.info/sc
 // Every route behind `requireCaseData` (llm-routes.js). The inventory test below fails when the source has a gated route that is not listed here.
 const GATED = [
   '/api/llm/query/plan', '/api/llm/query/check', '/api/llm/query/run', '/api/llm/templates/recommend', '/api/llm/templates/check', '/api/enrichment/propose', '/api/enrichment/propose/check',
-  '/api/llm/case/preview', '/api/llm/case/ask', '/api/llm/case/summary', '/api/llm/case/check', '/api/llm/insights', '/api/llm/next-steps',
+  '/api/llm/case/preview', '/api/llm/case/check', '/api/llm/insights', '/api/llm/next-steps',
   '/api/llm/explore/start', '/api/llm/explore/stop', '/api/llm/explore/continue', '/api/llm/explore/check', '/api/llm/explore/review',
 ];
 // The routes that release a held preview: without a preview they answer 409 and send nothing.
-const SENDERS = ['/api/llm/case/ask', '/api/llm/case/summary', '/api/llm/insights', '/api/llm/next-steps'];
+const SENDERS = ['/api/llm/insights', '/api/llm/next-steps'];   // case-ask and case-summary left in S34.21
 
 function stubPool(log) {
   const consent = [];
@@ -137,7 +137,7 @@ test('no preview: every route that sends answers 409 and the model is not called
 test('a preview made in one session cannot be sent from another, even one that has consented', async t => {
   const s = await start(t); await s.consent(A); await s.consent(B);
   const p = await s.preview('case-ask', A); assert.ok(/^[0-9a-f]{32}$/.test(p.previewId), JSON.stringify(p));
-  const r = await s.call('/api/llm/case/ask', { previewId: p.previewId, question: 'Is there anything about zebrafish?' }, B);
+  const r = await s.call('/api/llm/next-steps', { previewId: p.previewId }, B);
   assert.strictEqual(r.status, 409); assert.strictEqual(r.json.code, 'PREVIEW_NOT_FOUND');
   await s.nothingSent();
 });
