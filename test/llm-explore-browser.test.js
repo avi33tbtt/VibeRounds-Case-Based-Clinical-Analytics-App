@@ -104,3 +104,24 @@ test('preview and continue refuse the wrong exploration, mode, round or an empty
   x.stop(id); const c = x.check({ exploreId: id, ticket: go.ticket, reply: reply(null) });
   assert.strictEqual(c.session.state, 'stopped'); assert.strictEqual(c.session.rounds, 1);
 });
+
+test('review: reject runs nothing; approve runs the SQL (edited or not) through runQuery; a failed run keeps the review open; the next round uses the Result', async () => {
+  const runs = []; let fail = true;
+  const x = B.create({ payload: P, getCatalog: () => CATALOG, disclaimerVersion: 'DISC-1', audit: async () => {}, chat: async () => ({ text: reply({ kind: 'sql', title: 'Codes', sql: SQL + (runs.length > 1 ? ' LIMIT 9' : ''), reason: 'r' }) }),
+    runQuery: async a => { runs.push(a); if (fail) throw Object.assign(new Error('refused'), { code: 'QUERY_REFUSED' }); return { result: RESULT([table([['pat-77', '1']])]), rowCount: 1, truncated: false }; } });
+  const id = x.start({ mode: 'v2', rounds: 3 }).session.id;
+  const go = async () => x.round({ exploreId: id, previewId: (await x.preview({ exploreId: id, result: RESULT(), mode: 'v2' })).previewId });
+  await assert.rejects(x.review({ exploreId: id, decision: 'approve', cases: ['batch:a/p1'] }), code('EXPLORE_NO_REVIEW'));
+  await go();
+  await assert.rejects(x.review({ exploreId: id, decision: 'maybe' }), code('BAD_REQUEST'));
+  await assert.rejects(x.review({ exploreId: id, decision: 'approve' }), code('BAD_REQUEST'));
+  await assert.rejects(x.review({ exploreId: id, decision: 'approve', cases: ['batch:a/p1'] }), code('QUERY_REFUSED'));
+  assert.strictEqual(x.get(id).session.state, 'awaiting-review'); assert.strictEqual(x.pending(id).sql, SQL);
+  fail = false;
+  const ok = await x.review({ exploreId: id, decision: 'approve', cases: ['batch:a/p1'], sql: SQL + ' LIMIT 5' });
+  assert.deepStrictEqual([ok.edited, ok.rowCount, ok.session.state], [true, 1, 'ready']);
+  assert.deepStrictEqual(runs.at(-1), { cases: ['batch:a/p1'], mode: 'v2', sql: SQL + ' LIMIT 5' });
+  await assert.rejects(x.review({ exploreId: id, decision: 'approve', cases: ['batch:a/p1'] }), code('EXPLORE_NO_REVIEW'));
+  await x.round({ exploreId: id, previewId: (await x.preview({ exploreId: id, result: ok.result, mode: 'v2' })).previewId });   // round 2 proposes new SQL; reject runs nothing
+  const n = runs.length; assert.strictEqual((await x.review({ exploreId: id, decision: 'reject' })).session.state, 'ready'); assert.strictEqual(runs.length, n);
+});

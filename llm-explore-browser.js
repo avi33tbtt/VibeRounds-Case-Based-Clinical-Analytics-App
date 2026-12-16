@@ -1,9 +1,11 @@
 'use strict';
 // Browser AI case explorer, part 1 (S34.23a / BL5a): the exploration session, start, stop, continue and check, all in the page. Nothing here talks to the app server.
-// Same rules as llm-explore.js and the /api/llm/explore/{start,stop,continue,check} routes (both stay until S34.25). Review and the guarded run are S34.23b.
+// Same rules as llm-explore.js and the /api/llm/explore/{start,stop,continue,check} routes (both stay until S34.25). Review and the guarded run are here too (S34.23b1); the page switches over in S34.23b2.
 //   LLMExplore (page) / require('./llm-explore-browser') (tests): { createExploreStore, ExploreError, MAX_ROUNDS, buildRoundInstructions, parseRound, create }
 //   create({ payload, prepare, evidence, query, chat, audit, disclaimerVersion, getCatalog, owner? }) ->
 //     { start({ mode, rounds }), stop(id), get(id), preview({ exploreId, result, mode }), continue({ exploreId, previewId, model? }), check({ exploreId, ticket, reply | failed }), round({ exploreId, previewId, model?, maxTokens?, onRelease? }) }
+//   review({ exploreId, decision: 'approve'|'reject', cases?, sql? }) -> { session } | { result, rowCount, truncated, edited, session }: approve runs the proposed (or edited) SQL through `runQuery({ cases, mode, sql })`
+//     (the page's POST /api/query/run, which checks it again); a refused or failed run keeps the review open. The Result goes to preview() for the next round.
 //   preview builds the Result payload for the next round and keeps it (single use). continue claims the round, runs `audit(details)` first (a failed audit sends nothing) and returns the messages.
 //   check reads the reply (or records that the call failed); a released round counts. round = continue + chat + check. The state is held in the page: a reload ends it.
 (function (root) {
@@ -126,7 +128,7 @@
   const reminder = (round, max) => `Round ${round} of ${max}: nothing has been sent. Sending this round sends the data shown in its preview to an external AI service, under the disclaimer you accepted. Preview and check every round.`;
   const plainCells = r => !Array.isArray(r.sections) || r.sections.every(s => !s || s.kind !== 'table' || !Array.isArray(s.rows) || s.rows.every(row => !Array.isArray(row) || row.every(c => c === null || ['string', 'number', 'boolean'].includes(typeof c))));
 
-  function create({ payload, prepare, evidence, query, chat, audit, disclaimerVersion, getCatalog, owner } = {}) {
+  function create({ payload, prepare, evidence, query, chat, audit, disclaimerVersion, getCatalog, runQuery, owner } = {}) {
     const Pl = payload || P, Pr = prepare || Prep, Ev = evidence || E0;
     const who = owner || { userId: null, sessionHash: randomHex(32) };
     const explores = createExploreStore(), previews = Pr.createPreviewStore(), tickets = Pr.createTicketStore();
@@ -192,6 +194,25 @@
       return { round, ...r, session, egress: t.egress, preview: t.preview };
     }
 
+    // Review of the SQL a round proposed. approve runs it (as proposed or edited) through the guarded run; a refused or failed run leaves the review open. reject runs nothing.
+    async function review({ exploreId, decision, cases, sql } = {}) {
+      if (decision !== 'approve' && decision !== 'reject') throw refuse('decision must be approve or reject.', 'BAD_REQUEST');
+      if (sql !== undefined && (typeof sql !== 'string' || sql.length > 20000)) throw refuse('sql must be text of at most 20000 characters.', 'BAD_REQUEST');
+      const s = explores.get(exploreId, who), id = s.id, mem = memory.get(id) || { analytics: [], queries: [] };
+      if (s.state !== 'awaiting-review' || !mem.pending || mem.pending.sql === undefined) throw conflict('There is nothing to review.', 'EXPLORE_NO_REVIEW');
+      if (decision === 'reject') { memory.set(id, { ...mem, pending: null }); return { session: explores.review(id, who, 'rejected') }; }
+      if (!Array.isArray(cases) || !cases.length || !cases.every(c => typeof c === 'string')) throw refuse('cases must be a list of case keys.', 'BAD_REQUEST');
+      if (typeof runQuery !== 'function') throw refuse('The query run is not available.', 'EXPLORE_FAILED', 500);
+      const text = sql === undefined ? mem.pending.sql : sql, edited = text !== mem.pending.sql;
+      memory.set(id, { ...mem, pending: null });   // taken before the run: a second approve finds nothing to review
+      let out;
+      try { out = await runQuery({ cases, mode: s.mode, sql: text }); }
+      catch (err) { memory.set(id, mem); throw err; }   // the review stays open
+      const session = explores.review(id, who, 'approved');
+      memory.set(id, { ...mem, pending: null, queries: edited ? [...mem.queries, text] : mem.queries });
+      return { result: out.result, rowCount: out.rowCount, truncated: out.truncated, edited, session };
+    }
+
     // continue + the model call + check. A failed call still uses the round (it was released).
     async function runRound({ exploreId, previewId, model, maxTokens, onRelease } = {}) {
       const out = await cont({ exploreId, previewId, model });
@@ -203,7 +224,7 @@
     }
 
     const pending = id => { const m = memory.get(id); return m ? m.pending : null; };
-    return { start, stop, get, preview, continue: cont, check, round: runRound, pending, _store: explores, _owner: who };
+    return { start, stop, get, preview, continue: cont, check, review, round: runRound, pending, _store: explores, _owner: who };
   }
 
   const api = { createExploreStore, ExploreError, MAX_ROUNDS, buildRoundInstructions, parseRound, create };
