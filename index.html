@@ -3424,6 +3424,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     <span id="outCols" class="muted" role="group" aria-label="Columns to show in tables">Columns: <label><input type="checkbox" id="outColCase"> Case id</label> <label><input type="checkbox" id="outColCode" checked> Code</label> <label><input type="checkbox" id="outColSys"> Code system</label></span>
     <span id="outColNote" class="muted"></span>
     <button id="outInsAll" class="ai-ui" type="button" disabled>Overall insights</button>
+    <button id="outNextAll" class="ai-ui" type="button" disabled>Next steps</button>
     <button id="outDownload" class="btn-primary" type="button" disabled>Download JSON</button>
   </div>
   <details id="outNotesFold" class="note fold hidden"><summary id="outNotesSum">Notes (0)</summary>
@@ -3437,6 +3438,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     <p class="muted">Worked out by simple rules from the tables below, not by AI. Open a section below for the exact numbers.</p>
   </div>
   <div id="outInsTop" aria-live="polite"></div>
+  <div id="outNextTop" aria-live="polite"></div>
   <div id="outSections"></div>
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}
 /* row I6b4: mobile and accessibility, Output */
@@ -3892,6 +3894,71 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   }
   document.addEventListener('output-drawn', draw);
   document.addEventListener('DOMContentLoaded', () => { const all = $('outInsAll'); if (all) all.addEventListener('click', () => ask({ id: null }, $('outInsTop'))); });
+})();
+</script>
+<script>
+// NEXTSTEPS-UI (S34.24c2 / BL6c2): AI next steps on the Output tab, all in this page. The prompt is built from the Result (insight-prompt.js) with the analytic list from
+// GET /api/case-analytics/catalog (llm-nextsteps-browser.js); the person sees exactly what will be sent and presses Send; the browser sends it to their own AI model
+// (llm-browser.js) and checks the reply here. Suggestions are ideas to check, shown with textContent only; nothing is run. Nothing is stored in the browser.
+(function () {
+  const ns = { busy: false, runId: null };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = String(text); if (cls) e.className = cls; return e; };
+  const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
+  const KINDS = ['table', 'series', 'timeline', 'text'], LABEL = 'AI suggestions: ideas to check, not findings or advice. Nothing has been run.';
+  const btn = (text, fn, label) => { const b = el('button', text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; };
+  async function gate() {
+    if (typeof LLMBrowser === 'undefined' || !LLMBrowser.isConfigured()) return 'Set up your AI model first: Connect tab, AI settings.';
+    let st; try { st = await api('/api/llm/status'); } catch (e) { return e.message; }
+    if (!st.caseDataEnabled) return 'Sending case data to an AI model is switched off on this server. Nothing can be sent.';
+    if (!st.consented) return 'Accept the AI data disclaimer first: Case workspace tab, AI (LLM) panel.';
+    return '';
+  }
+  function show(host, entry, again) {
+    wipe(host); const box = el('div', undefined, 'insres');
+    box.appendChild(el('p', LABEL, 'chip llm')); box.appendChild(el('p', `Next steps · model ${entry.model || '?'}`, 'muted'));
+    const ul = el('ul');
+    for (const s of entry.suggestions) ul.appendChild(el('li', s.kind === 'analytic' ? `Analytic ${s.title} (${s.id}): ${s.reason}` : `Question: ${s.question} ${s.reason}`));
+    if (!ul.children.length) ul.appendChild(el('li', 'The AI model did not suggest a next step.'));
+    box.appendChild(ul); for (const n of entry.notes) box.appendChild(el('p', n, 'muted'));
+    const bar = el('div', undefined, 'exrow'); bar.appendChild(btn('Retry', again, 'Retry: next steps')); bar.appendChild(btn('Remove', () => wipe(host), 'Remove: next steps')); box.appendChild(bar); host.appendChild(box);
+  }
+  async function ask() {
+    const host = $('outNextTop'), r = S.result; if (ns.busy || !host) return; wipe(host);
+    const msg = (t, bad) => { wipe(host); host.appendChild(el('p', t, bad ? 'chip bad' : 'muted')); };
+    if (!r) { msg('There is no result to work from.', true); return; }
+    const mode = String(r.mode || '').toLowerCase(); if (!['v1', 'v2', 'v4'].includes(mode)) { msg('Next steps are offered for results in mode V1, V2 or V4.', true); return; }
+    msg('Checking...'); const why = await gate(); if (why) { msg(why, true); return; }
+    let catalog, tried, p;
+    try {
+      const c = await api('/api/case-analytics/catalog');
+      catalog = (Array.isArray(c.analytics) ? c.analytics : []).filter(a => a && typeof a.id === 'string' && typeof a.title === 'string' && Array.isArray(a.modes));
+      tried = LLMNextSteps.cleanTried({ analytics: typeof r.provider === 'string' && r.provider && r.provider.length <= 64 ? [r.provider] : [] });
+      p = InsightPrompt.forOverall(r, { sections: {}, overall: null });
+    } catch (e) { msg(e.message, true); return; }
+    const messages = [{ role: 'system', content: LLMNextSteps.buildInstructions(catalog, tried) }, p.messages[1]], model = LLMBrowser.settings().model; wipe(host);
+    const box = el('div', undefined, 'card'); box.appendChild(el('strong', 'Next steps: preview'));
+    box.appendChild(el('p', `This exact text goes from this browser to your AI model (${model}) when you press Send, with the names of the analytics you can run. It leaves this server's control and the server does not record it. About ${p.preview.bytes} bytes.`, 'muted'));
+    for (const n of p.preview.notes) box.appendChild(el('p', n, 'muted'));
+    const pre = el('pre', p.preview.text); pre.setAttribute('tabindex', '0'); pre.style.cssText = 'max-height:260px;overflow:auto;white-space:pre-wrap'; box.appendChild(pre);
+    const bar = el('div', undefined, 'exrow'), status = el('span', '', 'muted'); status.setAttribute('role', 'status');
+    const send = btn('Send to my AI model', async () => {
+      if (ns.busy) return; ns.busy = true; send.disabled = true; status.textContent = 'Waiting for your AI model...'; const runId = r.runId;
+      try {
+        const out = await LLMBrowser.chat(messages, { maxTokens: p.maxTokens });
+        if (!S.result || S.result.runId !== runId) return;   // the result changed while waiting: drop the answer
+        const j = LLMNextSteps.parseSuggestions(out.text, { catalog, mode, tried });
+        ns.runId = runId; show(host, { suggestions: j.suggestions, notes: j.notes, model: out.model || model }, ask);
+      } catch (e) { status.textContent = e && e.message ? e.message : 'The AI model did not answer.'; status.className = 'chip bad'; send.disabled = false; }
+      finally { ns.busy = false; }
+    });
+    bar.appendChild(send); bar.appendChild(btn('Cancel', () => wipe(host))); bar.appendChild(status); box.appendChild(bar); host.appendChild(box);
+  }
+  document.addEventListener('output-drawn', () => {
+    const b = $('outNextAll'), host = $('outNextTop'); if (!b) return;
+    if (ns.runId !== null && (!S.result || S.result.runId !== ns.runId)) { ns.runId = null; if (host) wipe(host); }
+    b.disabled = !S.result || !Array.isArray(S.result.sections) || !S.result.sections.some(s => KINDS.includes(s.kind));
+  });
+  document.addEventListener('DOMContentLoaded', () => { const b = $('outNextAll'); if (b) b.addEventListener('click', ask); });
 })();
 </script>
 <script>
