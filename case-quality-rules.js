@@ -5,6 +5,7 @@
 // S34.31c1: rule C2 (count over conditions or drugs): the unit is the case, all selected cases are eligible, the denominator is the cases with at least one usable record.
 //   Coded modes only: V1 reads narrative text, not codes, so it has no check. V3 and V5 add approved codes from outside the source; the check describes the SOURCE records, so they use the V2 and V4 rule.
 //   V4 and V5 use record dates, so a usable record also needs a date.
+// S34.31c3: rule C1 (the eight list analytics): see below.
 // Self-test:  node case-quality-rules.js --selftest
 
 const dated = mode => mode === 'v4' || mode === 'v5';
@@ -12,7 +13,50 @@ const needs = (mode, base) => (dated(mode) ? base.concat('date') : base.slice())
 const TEXT = 'This mode reads narrative text, not codes; there is no data quality check for it.';
 const allCases = () => 'yes';
 
+// S34.31c3: rule C1 (list analytics): the unit is the record. Each element needs what that analytic's own query needs; all elements are required (each applies to its own type only).
+//   V4 and V5 cut at the as-of date, so a record dated after it is not eligible (counted as excluded). An undated record stays eligible and is `missing` where a date is needed.
+const DAY_FIELDS = {
+  Condition: ['onsetDateTime', 'onsetPeriod', 'recordedDate'], MedicationRequest: ['authoredOn'], MedicationStatement: ['effectiveDateTime', 'effectivePeriod', 'dateAsserted'],
+  AllergyIntolerance: ['onsetDateTime', 'recordedDate'], Observation: ['effectiveDateTime', 'effectivePeriod', 'issued'], Encounter: ['period'],
+};
+const dayOf = r => {
+  for (const f of DAY_FIELDS[r.resourceType] || []) {
+    const v = r[f], s = v && typeof v === 'object' ? v.start : v;
+    if (typeof s === 'string' && /^\d{4}(-\d{2}){0,2}/.test(s)) return s.slice(0, 10);
+  }
+  return null;
+};
+const upTo = asOf => m => { const d = dayOf(m.records[0]); return asOf && d && d > asOf ? 'no' : 'yes'; };
+
+// element by kind: [label, resource types]
+const KINDS = {
+  condition: ['Conditions', 'Condition'], drug: ['Drugs', ['MedicationRequest', 'MedicationStatement']], allergy: ['Allergies', 'AllergyIntolerance'],
+  observation: ['Labs and vitals', 'Observation'], encounter: ['Encounters', 'Encounter'],
+};
+// uses(mode) -> [[kind, needs, cut at as-of]]
+const list = uses => ({ mode, asOf }) => {
+  if (mode === 'v1') return { notComputed: TEXT };
+  const u = uses(dated(mode));
+  const cut = new Set(u.filter(x => x[2]).flatMap(x => [].concat(KINDS[x[0]][1])));
+  const inWindow = upTo(asOf);
+  return {
+    unit: 'record',
+    eligible: m => (cut.has(m.records[0].resourceType) ? inWindow(m) : 'yes'),
+    elements: u.map(([key, needs]) => ({ key, label: KINDS[key][0], resource: KINDS[key][1], needs, required: true })),
+  };
+};
+const coded = d => (d ? ['code', 'date'] : ['code']);
+
 const RULES = {
+  // C1 lists. Snapshot V4 lists allergy records without looking at a date, so they are neither cut nor need one there.
+  'case-snapshot': list(d => [['condition', coded(d), d], ['drug', coded(d), d], ['allergy', ['code'], false]]),
+  'problem-list': list(d => [['condition', coded(d), d]]),
+  'medication-history': list(d => [['drug', coded(d), d]]),
+  'allergy-profile': list(d => [['allergy', coded(d), d]]),
+  'encounter-history': list(d => [['encounter', d ? ['date'] : [], d]]),   // V2 counts every encounter, with or without a class
+  'lab-trends': list(d => [['observation', d ? ['code', 'date', 'value'] : ['code'], d]]),
+  'what-changed': list(() => [['condition', ['code', 'date'], true], ['drug', ['code', 'date'], true], ['observation', ['code', 'date', 'value'], true]]),
+  'case-pathway': list(() => [['condition', ['code', 'date'], true], ['drug', ['code', 'date'], true], ['observation', ['date'], true], ['encounter', ['date'], true]]),
   // C2 count over conditions
   'comorbidity-burden': ({ mode }) => mode === 'v1' ? { notComputed: TEXT } : {
     unit: 'case', eligible: allCases,
@@ -40,7 +84,8 @@ module.exports = { RULES, registerQualityRules };
 module.exports.selftest = () => {
   const assert = require('assert');
   const DQ = require('./data-quality');
-  for (const id of Object.keys(RULES)) {
+  const counts = ['comorbidity-burden', 'medication-safety'];
+  for (const id of counts) {
     assert.deepStrictEqual(RULES[id]({ mode: 'v1' }), { notComputed: TEXT }, `${id} V1`);
     for (const mode of ['v2', 'v3', 'v4', 'v5']) {
       const s = RULES[id]({ mode });
@@ -49,14 +94,25 @@ module.exports.selftest = () => {
     }
   }
   const calls = [];
-  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 2);
-  assert.deepStrictEqual(calls, [['comorbidity-burden', 'function'], ['medication-safety', 'function']]);
+  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 10);
+  assert.deepStrictEqual(calls, Object.keys(RULES).map(id => [id, 'function']));
   assert.throws(() => registerQualityRules({}), /setQualityRule/);
   // a drug stored as MedicationStatement counts as a drug; the allergy element does not limit the denominator
   const rx = { resourceType: 'MedicationStatement', id: 'm1', status: 'active', subject: { reference: 'Patient/p1' }, medicationCodeableConcept: { coding: [{ system: 'http://www.nlm.nih.gov/research/umls/rxnorm', code: '6809' }] }, effectiveDateTime: '2025-01-01' };
   const q = DQ.withQuality({}, { ...RULES['medication-safety']({ mode: 'v4' }), members: [{ id: 'p1', records: [rx] }, { id: 'p2', records: [] }], asOf: '2026-01-01T00:00:00Z' }).quality;
   assert.deepStrictEqual([q.population.total, q.output.denominator, q.output.excluded], [2, 1, [{ reason: 'noRecord', count: 1 }]]);
   assert.deepStrictEqual(q.elements.map(e => [e.key, e.present, e.noRecord]), [['drug', 1, 1], ['allergy', 0, 2]]);
+  // list rules: record unit; V4 leaves out records after the as-of date, V2 does not
+  const cond = (id, extra) => ({ resourceType: 'Condition', id, subject: { reference: 'Patient/p1' }, code: { coding: [{ system: 'http://snomed.info/sct', code: id }] }, ...extra });
+  const members = [{ id: 'p1', records: [cond('1', { onsetDateTime: '2025-01-01' }), cond('2', { recordedDate: '2027-01-01' }), cond('3')] }];
+  const run = (id, mode) => DQ.withQuality({}, { ...RULES[id]({ mode, asOf: '2026-01-01' }), members, asOf: '2026-01-01T23:59:59Z' }).quality;
+  const v4 = run('problem-list', 'v4'), v2 = run('problem-list', 'v2');
+  assert.deepStrictEqual([v4.population.unit, v4.population.total, v4.population.excluded, v4.output.denominator, v4.output.excluded], ['record', 3, 1, 1, [{ reason: 'missing', count: 1 }]]);
+  assert.deepStrictEqual([v2.population.excluded, v2.output.denominator, v2.output.excluded], [0, 2, [{ reason: 'invalid', count: 1 }]]);   // V2 does not cut; a future date is invalid
+  assert.deepStrictEqual(RULES['problem-list']({ mode: 'v1' }), { notComputed: TEXT });
+  const enc = { resourceType: 'Encounter', id: 'e1', status: 'finished', subject: { reference: 'Patient/p1' } };
+  const e = DQ.withQuality({}, { ...RULES['encounter-history']({ mode: 'v2' }), members: [{ id: 'p1', records: [enc] }], asOf: '2026-01-01T00:00:00Z' }).quality;
+  assert.strictEqual(e.output.denominator, 1);
   console.log('case-quality-rules self-test: ok');
 };
 

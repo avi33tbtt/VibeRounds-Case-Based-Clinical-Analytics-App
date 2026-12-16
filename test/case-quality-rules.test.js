@@ -19,6 +19,8 @@ function packMembers() {
   return p.cases.map(c => ({ id: c.patientId, alias: c.alias, records: by.get(c.patientId) || [] }));
 }
 const quality = (id, mode, members) => DQ.withQuality({}, { ...R.RULES[id]({ mode }), members, asOf: '2026-01-02T00:00:00Z' }).quality;
+const COUNTS = ['comorbidity-burden', 'medication-safety'];
+const LISTS = ['case-snapshot', 'problem-list', 'medication-history', 'allergy-profile', 'encounter-history', 'lab-trends', 'what-changed', 'case-pathway'];
 const resultWith = q => ({ provider: 'p', runId: 'r', mode: 'v2', scope: { cases: ['a'], asOf: null }, sections: [], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, quality: q });
 
 test('the module self-test passes', () => R.selftest());
@@ -31,7 +33,7 @@ test('every rule belongs to an analytic that exists in the catalog, and server.j
 
 test('demo pack, coded mode: the text-only case has conditions and drugs with no code, the rest are usable', () => {
   const members = packMembers();
-  for (const id of Object.keys(R.RULES)) {
+  for (const id of COUNTS) {
     const q = quality(id, 'v2', members);
     assert.ok(E.validateResult(resultWith(q)).ok, E.validateResult(resultWith(q)).errors.join('; '));
     assert.deepStrictEqual([q.population.total, q.population.eligible, q.output.denominator, q.output.coverage], [7, 7, 6, 0.857], id);
@@ -43,7 +45,7 @@ test('demo pack, coded mode: the text-only case has conditions and drugs with no
 
 test('demo pack, dated mode: the case with no dates joins the text-only case as not usable', () => {
   const members = packMembers();
-  for (const id of Object.keys(R.RULES)) {
+  for (const id of COUNTS) {
     const q = quality(id, 'v4', members);
     assert.ok(E.validateResult(resultWith(q)).ok);
     assert.deepStrictEqual([q.output.denominator, q.output.excluded], [5, [{ reason: 'missing', count: 2 }]], id);
@@ -81,4 +83,17 @@ test('engine: a V4 run is computed from the real rule; an analytic with no rule 
   const other = await eng.run({ ...base, analyticId: 'other' });
   assert.strictEqual(other.quality.status, 'not-computed');
   assert.strictEqual(log.filter(s => /json_content/.test(s)).length, reads, 'no rule, no read');
+});
+
+test('list rules: every C1 analytic gives a valid record-unit quality on the demo pack, in each of its modes', () => {
+  const A = require('../case-analytics'), members = packMembers();
+  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS).sort());
+  for (const id of LISTS) {
+    for (const mode of A.modesOf(ANALYTICS.find(a => a.id === id)).filter(m => m !== 'v1')) {
+      const q = quality(id, mode, members), v = E.validateResult(resultWith(q));
+      assert.ok(v.ok, `${id} ${mode}: ${v.errors.join('; ')}`);
+      assert.ok(q.status === 'computed' && q.population.unit === 'record' && q.population.total > 0, `${id} ${mode}`);
+      assert.ok(q.output.denominator > 0 && q.output.denominator <= q.population.eligible, `${id} ${mode}`);
+    }
+  }
 });
