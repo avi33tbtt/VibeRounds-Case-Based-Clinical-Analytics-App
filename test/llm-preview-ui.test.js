@@ -24,7 +24,9 @@ function makeDom() {
 async function boot(responder, basket = []) {
   const d = makeDom(), calls = [];
   const sb = { document: d.doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
-    fetch: async (p, init = {}) => { const body = init.body ? JSON.parse(init.body) : undefined; calls.push({ path: p, method: init.method || 'GET', body }); return responder(body, calls.length); } };
+    fetch: async () => { throw new Error('the page must not call fetch for a preview'); },
+    // S34.25b1: the preview is built in the page by window.llmCaseApp.preview (no server route); the stub records the call and turns a stub reply into a result or a thrown error.
+    window: { llmCaseApp: { preview: async a => { const body = { case: a.caseKey, feature: a.feature, mode: a.mode, narratives: a.narratives, dateShift: a.dateShift }; calls.push({ via: 'llmCaseApp.preview', body }); const r = await responder(body, calls.length); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; } } } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')) + '\nthis.$ = $;', sb);
   vm.runInContext(`S.basket = ${JSON.stringify(basket)};`, sb);
@@ -45,7 +47,7 @@ test('static: the preview block sits inside the LLM panel in the workspace; text
   for (const id of IDS) assert.ok(block.includes(`id="${id}"`), id);
   assert.ok(block.indexOf('id="llmPanel"') < block.indexOf('id="llmPrev"') && block.indexOf('id="llmPrev"') < block.indexOf('</section>'));
   const js = scripts.find(x => x.includes('llmPreviewBtn') && x.includes('DOMContentLoaded'));
-  assert.doesNotMatch(js, /innerHTML|localStorage|sessionStorage|eval\(/); assert.doesNotMatch(js, /\/api\/llm\/(?!case\/preview)/);
+  assert.doesNotMatch(js, /innerHTML|localStorage|sessionStorage|eval\(/); assert.doesNotMatch(js, /\/api\/llm\//);
   assert.doesNotMatch(block, /id="llmSend"/);
   assert.match(scripts.find(x => x.includes("'llmToggle'") || x.includes('llmToggle')), /\$\('llmPrev'\)/, 'consent shows the block');
 });
@@ -60,7 +62,7 @@ test('Preview posts the chosen case, feature, mode and the two ticks (false by d
   const b = await boot(() => reply(200, PREVIEW), [KEY, 'batch:demo/p2']);
   assert.strictEqual(b.d.els.llmCase.children.length, 2); assert.strictEqual(b.d.els.llmCase.value, KEY); assert.strictEqual(b.d.els.llmPreviewBtn.disabled, false);
   await b.d.els.llmPreviewBtn.fire('click'); await b.tick();
-  assert.deepStrictEqual(b.calls, [{ path: '/api/llm/case/preview', method: 'POST', body: { case: KEY, feature: 'case-summary', mode: 'v2', narratives: false, dateShift: false } }]);
+  assert.deepStrictEqual(b.calls, [{ via: 'llmCaseApp.preview', body: { case: KEY, feature: 'case-summary', mode: 'v2', narratives: false, dateShift: false } }]);
   const all = b.texts(b.d.els.llmPrevOut).join('\n');
   assert.ok(all.includes(JSON.stringify(PAYLOAD, null, 2)), 'exact payload'); assert.match(all, /Preview only, nothing has been sent/); assert.ok(all.includes('90 bytes') && all.includes('h'.repeat(64)));
   assert.ok(all.includes('age, conditions') && all.includes('One note.') && /Send it with the Case summary button below/.test(all));
@@ -99,8 +101,8 @@ test('a late reply for an earlier request is dropped', async () => {
   assert.strictEqual(b.state(), null); assert.strictEqual(b.d.els.llmPrevOut.children.length, 0);
 });
 
-test('errors: no consent or switch off shows the server message, no preview is shown or held', async () => {
-  for (const [status, code, error] of [[403, 'LLM_NO_CONSENT', 'Accept the AI data disclaimer in this session first.'], [403, 'LLM_DISABLED', 'Sending case data to an AI model is switched off on this server.'], [404, 'CASE_NOT_FOUND', 'That case was not found.'], [500, 'PREVIEW_FAILED', 'The preview could not be built, so nothing was prepared.']]) {
+test('errors: no consent, AI switch off, a missing case or a failed build shows the message, no preview is shown or held', async () => {
+  for (const [status, code, error] of [[403, 'LLM_NO_CONSENT', 'Accept the AI data disclaimer in this session first.'], [403, 'AI_OFF', 'The AI switch is off in this browser.'], [404, 'CASE_NOT_FOUND', 'That case was not found.'], [500, 'PREVIEW_FAILED', 'The preview could not be built, so nothing was prepared.']]) {
     const b = await boot(() => reply(status, { success: false, code, error }), [KEY]);
     await b.d.els.llmPreviewBtn.fire('click'); await b.tick();
     assert.strictEqual(b.d.els.llmPrevMsg.textContent, error); assert.match(b.d.els.llmPrevMsg.className, /bad/); assert.strictEqual(b.d.els.llmPrevOut.children.length, 0); assert.strictEqual(b.state(), null);
