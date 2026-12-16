@@ -2694,7 +2694,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
 <script>
   // LLM panel part 5 (row G2b4a): code review list, READ ONLY. Loads the uncoded record names of the basket with candidate codes (GET /api/enrichment/coverage on the
   // basket; no model, nothing sent). Strings and counts are set with textContent only. A reply that arrives after the basket or domain changed is dropped. Nothing is
-  // stored in the browser. Row G2b4b adds Propose (POST /api/enrichment/propose: strings and candidates only go out) and per string Approve, Edit, Reject
+  // stored in the browser. Row G2b4b adds Propose (S34.24a3: POST /api/enrichment/propose/prepare and /store, database only; strings and candidates only go to your model) and per string Approve, Edit, Reject
   // (PUT /api/enrichment/:domain/decision, the string in the body); each runs only on its own click, then the list is loaded again.
   // Row G2b4c adds Bulk approve (POST /api/enrichment/bulk-approve for the loaded AI proposals only, behind a tick) and a paged view of stored decisions
   // (GET /api/enrichment/proposals).
@@ -2767,15 +2767,16 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     const body = { decision: 'edit', system, code }; if (display) body.display = display;
     return decide(text, body, 'Saved as edited.');
   }
-  // TASKS.md A5d: the server prepares the batches (record text and candidate codes only), this browser sends each to your LLM and posts the reply back to be stored as `proposed`.
+  // S34.24a3: the server only looks up candidate codes and stores the picks (database, no model); the prompt, the model call and the reply check run in this page (EnrichPropose, LLMBrowser).
   async function proposeAll(strings) {
     const domain = $('llmRvDom').value, model = LLMBrowser.settings().model;
-    const g = await api('/api/enrichment/propose', { method: 'POST', body: { domain, strings } });
+    const g = await api('/api/enrichment/propose/prepare', { method: 'POST', body: { domain, strings } });
     let done = 0, failed = 0, last = '';
     for (const b of g.batches || []) {
       try {
-        const rep = await LLMBrowser.chat(b.messages, { maxTokens: b.maxTokens });
-        await api('/api/enrichment/propose/check', { method: 'POST', body: { ticket: g.ticket, index: b.index, reply: rep.text, model } }); done++;
+        const rep = await LLMBrowser.chat(EnrichPropose.buildMessages(domain, b.items), { maxTokens: EnrichPropose.MAX_TOKENS });
+        const picks = EnrichPropose.cleanReply(rep.text, b.items).map(x => x.outcome === 'picked' ? { text: x.text, code: x.code, assertion: x.assertion, confidence: x.confidence } : { text: x.text });
+        await api('/api/enrichment/propose/store', { method: 'POST', body: { domain, picks, model } }); done++;
       } catch (err) { failed++; last = err && err.message || ''; }
     }
     if (!done && failed) throw new Error(last || 'The AI model did not answer.');
