@@ -10,7 +10,7 @@
 const express = require('express');
 
 const FEATURES = ['case-summary', 'case-ask', 'insights', 'next-steps', 'explorer', 'query', 'recommend', 'enrichment'];
-const MODES = ['v1', 'v2', 'v4'];
+const MODES = ['v1', 'v2', 'v3', 'v4', 'v5'];   // v3 and v5: insights and next steps on an enriched result
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const text = (v, n) => typeof v === 'string' && v.length >= 1 && v.length <= n && !/[\u0000-\u001f\u007f]/.test(v);
 const count = v => Number.isInteger(v) && v >= 0 && v <= 1e9;
@@ -21,7 +21,7 @@ function check(b) {
   if (b.event === 'consent') return { action: 'ai.consent', details: { disclaimerVersion: b.disclaimerVersion } };
   if (b.event !== 'data_release') return { error: 'event must be consent or data_release.' };
   if (!FEATURES.includes(b.feature)) return { error: 'feature must be one of ' + FEATURES.join(', ') + '.' };
-  if (!MODES.includes(b.mode)) return { error: 'mode must be v1, v2 or v4.' };
+  if (!MODES.includes(b.mode)) return { error: 'mode must be v1 to v5.' };
   if (!count(b.cases) || !count(b.bytes)) return { error: 'cases and bytes must be whole numbers.' };
   if (!text(b.model, 100) || !/^[A-Za-z0-9._:/-]+$/.test(b.model)) return { error: 'model must be a model name.' };
   if (typeof b.payloadHash !== 'string' || !/^[0-9a-f]{64}$/.test(b.payloadHash)) return { error: 'payloadHash must be a SHA-256 in lower-case hex.' };
@@ -49,7 +49,7 @@ module.exports.selftest = () => {
   const ok = { event: 'data_release', feature: 'insights', mode: 'v2', cases: 3, model: 'gpt-4o-mini', categories: ['labs'], bytes: 900, payloadHash: hash, disclaimerVersion: 'DISC-1', extra: 'dropped', payload: 'never' };
   const r = check(ok); assert.strictEqual(r.action, 'ai.data_release'); assert.ok(!('extra' in r.details) && !('payload' in r.details));
   assert.strictEqual(check({ event: 'consent', disclaimerVersion: 'DISC-1', x: 1 }).action, 'ai.consent');
-  for (const bad of [null, [], {}, { event: 'x', disclaimerVersion: 'D' }, { ...ok, feature: 'nope' }, { ...ok, mode: 'v3' }, { ...ok, cases: -1 }, { ...ok, bytes: 1.5 }, { ...ok, model: 'a b' }, { ...ok, payloadHash: 'zz' }, { ...ok, categories: 'x' }, { ...ok, disclaimerVersion: '' }]) assert.ok(check(bad).error);
+  for (const bad of [null, [], {}, { event: 'x', disclaimerVersion: 'D' }, { ...ok, feature: 'nope' }, { ...ok, mode: 'v6' }, { ...ok, cases: -1 }, { ...ok, bytes: 1.5 }, { ...ok, model: 'a b' }, { ...ok, payloadHash: 'zz' }, { ...ok, categories: 'x' }, { ...ok, disclaimerVersion: '' }]) assert.ok(check(bad).error);
   console.log('ai-audit-route selftest ok');
 };
 if (require.main === module && process.argv.includes('--selftest')) module.exports.selftest();

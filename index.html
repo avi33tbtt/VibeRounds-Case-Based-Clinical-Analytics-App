@@ -420,16 +420,18 @@ document.addEventListener('batches-deleted', function (ev) {
 <script id="llm-recommend-browser" src="/llm-recommend-browser.js"></script>
 <script id="llm-nextsteps-browser" src="/llm-nextsteps-browser.js"></script>
 <script id="ai-consent-browser" src="/ai-consent-browser.js"></script>
+<script id="ai-audit-browser" src="/ai-audit-browser.js"></script>
 <script>
 // One browser-side case LLM for the summary and ask boxes (S34.21): preview, release, send to your own model, check. Nothing goes through the app server except the read-only case record.
-// TEMP until S34.25: `audit` accepts the release; S34.25 replaces it with the small audit route (a failed audit will block the send).
+// S34.25a3: every send to your model writes one audit row first (AIAudit, POST /api/ai/audit); if it cannot be written, nothing is sent.
 // S34.25a2: the AI data disclaimer is accepted in this page (memory only); the server just writes the audit row (POST /api/ai/audit).
 window.aiConsent = AIConsent.create({ post: (p, b) => api(p, { method: 'POST', body: b }) });
-window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, loadCase: LLMCaseLoad.loadCase, chat: (m, o) => LLMBrowser.chat(m, o), audit: async () => {}, disclaimerVersion: 'DISC-1' });
+window.aiAudit = AIAudit.create({ post: (p, b) => api(p, { method: 'POST', body: b }), sha256: LLMPayload.sha256 });
+window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, loadCase: LLMCaseLoad.loadCase, chat: (m, o) => LLMBrowser.chat(m, o), audit: d => aiAudit.release(d), disclaimerVersion: 'DISC-1' });
 // The AI case explorer (S34.23b2): session, rounds and review in this page. `runQuery` is the guarded run route (it checks the SQL again); the catalog is read once when an exploration starts.
 LLMPayload.configure({ validateResult: LLMResultCheck.validateResult });
 let exploreCatalog = [];
-window.llmExploreApp = LLMExplore.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, chat: (m, o) => LLMBrowser.chat(m, o), audit: async () => {}, disclaimerVersion: 'DISC-1', getCatalog: () => exploreCatalog, runQuery: a => api('/api/query/run', { method: 'POST', body: a }) });
+window.llmExploreApp = LLMExplore.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, chat: (m, o) => LLMBrowser.chat(m, o), audit: d => aiAudit.release(d), disclaimerVersion: 'DISC-1', getCatalog: () => exploreCatalog, runQuery: a => api('/api/query/run', { method: 'POST', body: a }) });
 window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d = await api('/api/case-analytics/catalog'); exploreCatalog = Array.isArray(d.analytics) ? d.analytics : []; } };
 </script>
 <script>
@@ -2477,7 +2479,8 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     drop(); const t = q.plan, mode = $('llmQMode').value; q.planning = true; gates(); say('Asking your AI model for a query...');
     try {
       // question -> your LLM -> checked in this page (llm-query-browser.js); a refused query gets ONE repair round. A changed question or mode stops the result being shown.
-      const j = await LLMQuery.plan({ question, mode, chat: (m, o) => LLMBrowser.chat(m, o) }), model = j.model;
+      const chat = async (m, o) => { await aiAudit.releaseMessages({ feature: 'query', mode, cases: 0, model: LLMBrowser.settings().model, categories: ['question'], messages: m }); return LLMBrowser.chat(m, o); };
+      const j = await LLMQuery.plan({ question, mode, chat }), model = j.model;
       if (t !== q.plan) return;
       q.mode = j.mode; $('llmQSql').value = j.sql;
       $('llmQInfo').textContent = `${j.title}. ${j.explanation} (AI-written by ${model}, mode ${String(j.mode).toUpperCase()}${j.repaired ? ', corrected once' : ''}; not reviewed.)`;
@@ -2550,7 +2553,10 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       let mine = []; try { const u = await api('/api/templates/user'); mine = (u.templates || []).map(x => ({ ...(x.template || {}), key: 'user:' + x.key, title: x.title })); } catch (e) { /* saved templates never stop the starters */ }
       if (t !== a.token) return;
       const catalog = [...(cat.templates || []), ...mine], model = LLMBrowser.settings().model;
-      const r = await LLMBrowser.chat(LLMRecommend.buildMessages({ concepts: list, mode, catalog }), { maxTokens: LLMRecommend.MAX_TOKENS });
+      const messages = LLMRecommend.buildMessages({ concepts: list, mode, catalog });
+      await aiAudit.releaseMessages({ feature: 'recommend', mode, cases: 0, model, categories: ['concepts', 'template names'], messages });
+      if (t !== a.token) return;
+      const r = await LLMBrowser.chat(messages, { maxTokens: LLMRecommend.MAX_TOKENS });
       if (t !== a.token) return;
       const j = { ...LLMRecommend.parseReply(r.text, { catalog }), mode, model, source: 'ai' };
       if (t !== a.token) return;
@@ -2778,7 +2784,9 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     let done = 0, failed = 0, last = '';
     for (const b of g.batches || []) {
       try {
-        const rep = await LLMBrowser.chat(EnrichPropose.buildMessages(domain, b.items), { maxTokens: EnrichPropose.MAX_TOKENS });
+        const messages = EnrichPropose.buildMessages(domain, b.items);
+        await aiAudit.releaseMessages({ feature: 'enrichment', mode: 'v1', cases: 0, model, categories: ['record strings'], messages });
+        const rep = await LLMBrowser.chat(messages, { maxTokens: EnrichPropose.MAX_TOKENS });
         const picks = EnrichPropose.cleanReply(rep.text, b.items).map(x => x.outcome === 'picked' ? { text: x.text, code: x.code, assertion: x.assertion, confidence: x.confidence } : { text: x.text });
         await api('/api/enrichment/propose/store', { method: 'POST', body: { domain, picks, model } }); done++;
       } catch (err) { failed++; last = err && err.message || ''; }
@@ -3851,7 +3859,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     let p; try { p = target.id ? InsightPrompt.forSection(r, target.id) : InsightPrompt.forOverall(r, ins); } catch (e) { msg(e.message, true); return; }
     const model = LLMBrowser.settings().model; wipe(host);
     const box = el('div', undefined, 'card'); box.appendChild(el('strong', title + ': preview'));
-    box.appendChild(el('p', `This exact text goes from this browser to your AI model (${model}) when you press Send. It leaves this server's control and the server does not record it. About ${p.preview.bytes} bytes.`, 'muted'));
+    box.appendChild(el('p', `This exact text goes from this browser to your AI model (${model}) when you press Send. It leaves this server's control and the server does not record the text, only that it was sent. About ${p.preview.bytes} bytes.`, 'muted'));
     for (const n of p.preview.notes) box.appendChild(el('p', n, 'muted'));
     const pre = el('pre', p.preview.text); pre.setAttribute('tabindex', '0'); pre.style.cssText = 'max-height:260px;overflow:auto;white-space:pre-wrap'; box.appendChild(pre);
     const bar = el('div', undefined, 'exrow'), status = el('span', '', 'muted'); status.setAttribute('role', 'status');
@@ -3859,6 +3867,8 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       if (ins.busy) return; ins.busy = true; send.disabled = true; status.textContent = 'Waiting for your AI model...';
       const runId = r.runId;
       try {
+        await aiAudit.releaseMessages({ feature: 'insights', mode: r.mode, cases: (r.scope && r.scope.cases || []).length, model, categories: ['result'], messages: p.messages });
+        if (!S.result || S.result.runId !== runId) return;
         const out = await LLMBrowser.chat(p.messages, { maxTokens: p.maxTokens });
         if (!S.result || S.result.runId !== runId) return;   // the result changed while waiting: drop the answer
         const entry = { text: String(out.text).slice(0, MAXTEXT), model: out.model || model, at: stamp() };
@@ -3934,13 +3944,15 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     } catch (e) { msg(e.message, true); return; }
     const messages = [{ role: 'system', content: LLMNextSteps.buildInstructions(catalog, tried) }, p.messages[1]], model = LLMBrowser.settings().model; wipe(host);
     const box = el('div', undefined, 'card'); box.appendChild(el('strong', 'Next steps: preview'));
-    box.appendChild(el('p', `This exact text goes from this browser to your AI model (${model}) when you press Send, with the names of the analytics you can run. It leaves this server's control and the server does not record it. About ${p.preview.bytes} bytes.`, 'muted'));
+    box.appendChild(el('p', `This exact text goes from this browser to your AI model (${model}) when you press Send, with the names of the analytics you can run. It leaves this server's control and the server does not record the text, only that it was sent. About ${p.preview.bytes} bytes.`, 'muted'));
     for (const n of p.preview.notes) box.appendChild(el('p', n, 'muted'));
     const pre = el('pre', p.preview.text); pre.setAttribute('tabindex', '0'); pre.style.cssText = 'max-height:260px;overflow:auto;white-space:pre-wrap'; box.appendChild(pre);
     const bar = el('div', undefined, 'exrow'), status = el('span', '', 'muted'); status.setAttribute('role', 'status');
     const send = btn('Send to my AI model', async () => {
       if (ns.busy) return; ns.busy = true; send.disabled = true; status.textContent = 'Waiting for your AI model...'; const runId = r.runId;
       try {
+        await aiAudit.releaseMessages({ feature: 'next-steps', mode, cases: (r.scope && r.scope.cases || []).length, model, categories: ['result', 'analytic names'], messages });
+        if (!S.result || S.result.runId !== runId) return;
         const out = await LLMBrowser.chat(messages, { maxTokens: p.maxTokens });
         if (!S.result || S.result.runId !== runId) return;   // the result changed while waiting: drop the answer
         const j = LLMNextSteps.parseSuggestions(out.text, { catalog, mode, tried });

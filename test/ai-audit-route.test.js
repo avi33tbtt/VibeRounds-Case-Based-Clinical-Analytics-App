@@ -38,7 +38,7 @@ test('consent is recorded the same way', async () => {
 test('a bad body is a 400 and nothing is written', async () => {
   const s = await serve();
   try {
-    for (const b of [{}, { event: 'data_release' }, { ...RELEASE, mode: 'v3' }, { ...RELEASE, payloadHash: 'x' }, { ...RELEASE, feature: 'drop table' }]) { const r = await s.call(b); assert.deepStrictEqual([r.status, r.json.code], [400, 'BAD_REQUEST']); }
+    for (const b of [{}, { event: 'data_release' }, { ...RELEASE, mode: 'v6' }, { ...RELEASE, payloadHash: 'x' }, { ...RELEASE, feature: 'drop table' }]) { const r = await s.call(b); assert.deepStrictEqual([r.status, r.json.code], [400, 'BAD_REQUEST']); }
     assert.strictEqual(s.rows.filter(x => /^ai\./.test(x.action)).length, 0);
   } finally { await s.close(); }
 });

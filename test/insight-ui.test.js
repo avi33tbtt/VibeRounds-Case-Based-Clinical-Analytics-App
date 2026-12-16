@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const P = require('../insight-prompt');
+const AIAudit = require('../ai-audit-browser');
+const { sha256 } = require('../llm-payload-browser');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const script = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(x => x.includes('INSIGHTS-UI'));
@@ -23,6 +25,8 @@ function boot({ status = { consented: true }, configured = true, answer = '- Fin
     api: async p => { sb.calls.push(p); return {}; }, calls: [], aiConsent: { status: () => ({ disclaimerVersion: 'DISC-1', ...status }) },
     LLMBrowser: { isConfigured: () => configured, settings: () => ({ model: 'm/x' }), chat: async (messages, o) => { sent.push({ messages, o }); if (fail) throw new Error(fail); return { text: answer, model: 'm/x' }; } },
     InsightPrompt: P, CustomEvent: class {} };
+  sb.posted = []; sb.auditDown = false;
+  sb.aiAudit = AIAudit.create({ sha256, post: async (p, b) => { if (sb.auditDown) throw new Error('503'); sb.posted.push(b); } });
   vm.createContext(sb); vm.runInContext(script, sb); docL.DOMContentLoaded();
   const all = e => [e, ...e.children.flatMap(all)], text = e => all(e).map(x => x.textContent).join('\n'), buttons = (e, t) => all(e).filter(x => x.textContent === t);
   const tick = () => new Promise(r => setImmediate(r));
@@ -42,7 +46,7 @@ test('section flow: preview shows exact text without the id column, nothing is s
   const t = boot(); await t.draw();
   await t.buttons(t.boxes[0].box, 'AI insights')[0].click(); await t.tick();
   assert.deepStrictEqual(t.sent, []); assert.deepStrictEqual(t.sb.calls, []);   // S34.25a2: the consent is read in the page, no server call
-  const prev = t.text(host(t, 0)); assert.match(prev, /Diabetes/); assert.doesNotMatch(prev, /p1|patient_id,/); assert.match(prev, /not record it/);
+  const prev = t.text(host(t, 0)); assert.match(prev, /Diabetes/); assert.doesNotMatch(prev, /p1|patient_id,/); assert.match(prev, /not record the text/);
   await t.buttons(host(t, 0), 'Send to my AI model')[0].click(); await t.tick();
   assert.strictEqual(t.sent.length, 1); assert.strictEqual(t.sent[0].o.maxTokens, P.MAX_TOKENS);
   const shown = t.text(host(t, 0)); assert.match(shown, /Not medical advice/); assert.match(shown, /Finding one/); assert.match(shown, /model m\/x/);
@@ -51,6 +55,14 @@ test('section flow: preview shows exact text without the id column, nothing is s
   await t.buttons(host(t, 0), 'Retry')[0].click(); await t.tick(); assert.strictEqual(t.sent.length, 1); assert.ok(t.buttons(host(t, 0), 'Send to my AI model').length);
   await t.buttons(host(t, 0), 'Send to my AI model')[0].click(); await t.tick(); await t.buttons(host(t, 0), 'Remove')[0].click();
   assert.strictEqual(t.sb.window.outputInsights(), null); assert.strictEqual(host(t, 0).children.length, 0);
+});
+
+test('S34.25a3: one audit row is written before the send; a failed audit sends nothing', async () => {
+  const t = boot(); await t.draw(); await t.buttons(t.boxes[0].box, 'AI insights')[0].click(); await t.tick();
+  t.sb.auditDown = true; const send = t.buttons(host(t, 0), 'Send to my AI model')[0]; await send.click(); await t.tick();
+  assert.deepStrictEqual(t.sent, []); assert.match(t.text(host(t, 0)), /nothing was sent/); assert.strictEqual(send.disabled, false);
+  t.sb.auditDown = false; await send.click(); await t.tick();
+  assert.strictEqual(t.sent.length, 1); assert.deepStrictEqual(t.sb.posted.map(b => [b.feature, b.mode, b.cases]), [['insights', 'v4', 1]]);
 });
 
 test('overall flow uses earlier section notes and shows at the top; Remove clears it', async () => {

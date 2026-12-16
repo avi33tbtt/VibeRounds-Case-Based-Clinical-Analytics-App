@@ -15,6 +15,8 @@ const RESULT = { provider: 'a', runId: 'r1', mode: 'v4', scope: { cases: ['batch
   sections: [{ id: 't1', title: 'Problems', kind: 'table', cols: ['patient_id', 'Condition', 'n'], rows: [['batch:b/p1', 'Diabetes', 3]] }] };
 const CATALOG = { success: true, analytics: [{ id: 'a', title: 'A analytic', modes: ['v4'] }, { id: 'b', title: 'B analytic', modes: ['v4'] }, { id: 'c', title: 'C analytic', modes: ['v2'] }] };
 const TEXT = JSON.stringify({ suggestions: [{ kind: 'analytic', id: 'a', reason: 'tried' }, { kind: 'analytic', id: 'b', reason: '<b>Try.</b>' }, { kind: 'analytic', id: 'c', reason: 'wrong mode' }, { kind: 'question', question: 'Which age group?', reason: 'Why not.' }] });
+const AIAudit = require('../ai-audit-browser');
+const { sha256 } = require('../llm-payload-browser');
 const flow = (over = {}) => p => (over[p] ? over[p]() : reply(200, CATALOG));
 
 async function boot(responder, { result = RESULT, unset = false, failChat = '', text = TEXT, consented = true } = {}) {
@@ -26,6 +28,8 @@ async function boot(responder, { result = RESULT, unset = false, failChat = '', 
   const sent = [], LLMBrowser = { isConfigured: () => !unset, settings: () => ({ model: 'stub/model' }), chat: async m => { sent.push(m); if (failChat) throw new Error(failChat); return { text, model: 'stub/model' }; } };
   const calls = [], sb = { aiConsent: { status: () => ({ disclaimerVersion: 'DISC-1', consented }) }, LLMBrowser, InsightPrompt, LLMNextSteps, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
     fetch: async (p, init = {}) => { calls.push({ path: p, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : undefined }); return responder(p); } };
+  const posted = [], audit = { down: false };
+  sb.aiAudit = AIAudit.create({ sha256, post: async (p, b) => { if (audit.down) throw new Error('503'); posted.push(b); } });
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb); vm.runInContext(`S.result = ${JSON.stringify(result)};`, sb);
   doc.l = []; vm.runInContext(mine(), sb);
@@ -34,7 +38,7 @@ async function boot(responder, { result = RESULT, unset = false, failChat = '', 
   const tick = () => new Promise(r => setImmediate(r)), texts = n => n.children.flatMap(c => [c.textContent, ...texts(c)]).filter(Boolean);
   const go = async () => { await els.outNextAll.fire('click'); await tick(); };
   const find = (n, label) => { for (const c of n.children) { if (c.textContent === label && c.listeners.click) return c; const f = find(c, label); if (f) return f; } return null; };
-  return { els, calls, sent, tick, go, doc, sb, out: () => texts(els.outNextTop).join('\n'), send: async () => { await find(els.outNextTop, 'Send to my AI model').fire('click'); await tick(); } };
+  return { els, calls, posted, audit, sent, tick, go, doc, sb, out: () => texts(els.outNextTop).join('\n'), send: async () => { await find(els.outNextTop, 'Send to my AI model').fire('click'); await tick(); } };
 }
 
 test('static: the button and the result area are on the Output tab, text only, no model route', () => {
@@ -53,7 +57,9 @@ test('the button needs a result with a section; clicking previews the exact text
 test('Send posts only the instructions (untried catalog ids) and the preview text to your model; suggestions are checked here and shown as text', async () => {
   const b = await boot(flow()); await b.go(); await b.send();
   assert.strictEqual(b.sent.length, 1); assert.strictEqual(b.sent[0][0].role, 'system'); assert.match(b.sent[0][0].content, /b: B analytic/); assert.doesNotMatch(b.sent[0][0].content, /a: A analytic/); assert.match(b.sent[0][0].content, /Already tried, do not suggest: a\./);
-  assert.deepStrictEqual(b.calls.map(c => c.path), ['/api/case-analytics/catalog']);   // nothing is posted back
+  assert.deepStrictEqual(b.calls.map(c => c.path), ['/api/case-analytics/catalog']);   // the reply is not posted back
+  assert.deepStrictEqual(b.posted.map(p => [p.feature, p.mode]), [['next-steps', String(RESULT.mode).toLowerCase()]]);
+  const d = await boot(flow()); await d.go(); d.audit.down = true; await d.send(); assert.strictEqual(d.sent.length, 0); assert.match(d.out(), /nothing was sent/);
   const o = b.out(); assert.match(o, /AI suggestions: ideas to check/); assert.match(o, /Analytic B analytic \(b\): <b>Try\.<\/b>/); assert.match(o, /Question: Which age group\?/);
   assert.ok(!o.includes('wrong mode') && !o.includes('A analytic') && !o.includes('C analytic')); assert.match(o, /2 suggestion\(s\) were left out/);
 });

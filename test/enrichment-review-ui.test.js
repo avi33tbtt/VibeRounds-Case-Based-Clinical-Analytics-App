@@ -5,6 +5,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const AIAudit = require('../ai-audit-browser');
+const { sha256 } = require('../llm-payload-browser');
 const EnrichPropose = require('../enrichment-propose-browser');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -27,6 +29,7 @@ async function boot(responder, basket = ['batch:demo/p1', 'batch:demo/p2'], { un
   const sent = [], LLMBrowser = { isConfigured: () => !unset, settings: () => ({ model: 'stub/model' }), chat: async m => { sent.push(m); if (failChat) throw new Error(failChat); return { text: REPLY_JSON, model: 'stub/model' }; } };
   const calls = [], sb = { LLMBrowser, EnrichPropose, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t) { this.type = t; } },
     fetch: async (p, init = {}) => { calls.push({ path: p, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : undefined }); return responder(p, init.method || 'GET'); } };
+  sb.posted = []; sb.aiAudit = AIAudit.create({ sha256, post: async (p, b) => { if (sb.auditDown) throw new Error('503'); sb.posted.push(b); } });
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);
   vm.runInContext(`S.basket = ${JSON.stringify(basket)};`, sb);

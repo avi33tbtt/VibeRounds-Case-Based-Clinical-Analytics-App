@@ -5,6 +5,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const AIAudit = require('../ai-audit-browser');
+const { sha256 } = require('../llm-payload-browser');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
@@ -22,7 +24,7 @@ async function boot(responder, basket = [KEY]) {
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, async fire(t) { for (const f of this.listeners[t] || []) await f({}); } });
   const els = {}; for (const id of IDS) els[id] = mk(); els.llmQMode.value = 'v2';
   const events = [], doc = { l: [], getElementById: id => els[id], addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { events.push(ev); for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
-  const sent = [], LLMBrowser = { isConfigured: () => true, chat: async m => { sent.push(m); return { text: 'REPLY', model: 'stub/model' }; } };
+  const sent = [], LLMBrowser = { isConfigured: () => true, settings: () => ({ model: 'stub/model' }), chat: async m => { sent.push(m); return { text: 'REPLY', model: 'stub/model' }; } };
   const calls = [], jr = async (p, n) => { const x = await responder(p, n); const j = await x.json(); if (x.status >= 400) throw new Error(j.error); return j; };
   const LLMQuery = { plan: async ({ question, mode, chat }) => {   // stands in for llm-query-browser.js: plan, your model, check, one repair (S34.22a)
     calls.push({ path: '/plan', body: { question, mode } }); let g = await jr('/plan', 0), j;
@@ -30,6 +32,7 @@ async function boot(responder, basket = [KEY]) {
     return { ...j, model: 'stub/model' }; } };
   const sb = { LLMBrowser, LLMQuery, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
     fetch: async (p, init = {}) => { calls.push({ path: p, body: init.body ? JSON.parse(init.body) : undefined }); return responder(p, calls.length); } };
+  sb.posted = []; sb.aiAudit = AIAudit.create({ sha256, post: async (p, b) => { if (sb.auditDown) throw new Error('503'); sb.posted.push(b); } });
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);
   vm.runInContext(`S.basket = ${JSON.stringify(basket)};`, sb);
