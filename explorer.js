@@ -189,7 +189,7 @@ function shapeDetail(row, ctx) {
   const counts = { conditions: g.conditions.length, medications: g.medications.length, labs: g.labs.length, procedures: g.procedures.length, encounters: g.encounters.length, allergies: g.allergies.length, immunizations: g.immunizations.length };
   const out = { patient: { id: ctx.id, caseKey: C.caseKey(ctx.scope, ctx.id), gender: ctx.gender || null, ageYears: ctx.age === null || ctx.age === undefined ? null : Number(ctx.age) },
     scope: ctx.scope, batch: ctx.batch, counts, ...g, timeline: ev.slice(0, MAX_TIMELINE), undated, truncated };
-  Object.defineProperty(out, 'refs', { value: refs, enumerable: false });   // not in the Explorer answer, JSON or the page: only the LLM preview reads it (llm.js, D10b)
+  Object.defineProperty(out, 'refs', { value: refs, enumerable: false });   // not in the Explorer answer, JSON or the page: only the LLM preview reads it (llm-payload-browser.js, D10b)
   return out;
 }
 

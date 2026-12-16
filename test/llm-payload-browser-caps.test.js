@@ -1,6 +1,6 @@
 'use strict';
-// S34.20a: copy of test/llm-caps.test.js run against the browser module llm-payload-browser.js (same cases).
-// Checks for row F1d: llm.js caps (records, bytes) with truncation notes, and the SHA-256 payload hash. Pure: no network, no model, no database.
+// S34.20a: the browser payload builder, llm-payload-browser.js (caps).
+// Checks for row F1d: payload caps (records, bytes) with truncation notes, and the SHA-256 payload hash. Pure: no network, no model, no database.
 const test = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');

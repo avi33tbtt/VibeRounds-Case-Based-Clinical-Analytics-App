@@ -18,7 +18,7 @@
 //   pick are used: no case ids, dates or values. `pool` is the MAIN pool (writes) and also serves the reference-table reads. Database text never leaves: EngineError 500.
 // Self-test:  node enrichment-propose.js --selftest
 
-const { LlmError } = require('./llm');
+const { LlmError } = require('./llm-payload-browser');
 const { candidates: lookupCandidates, normText } = require('./enrichment');
 const { EngineError } = require('./case-analytics');
 

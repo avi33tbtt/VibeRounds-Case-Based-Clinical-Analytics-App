@@ -4,7 +4,7 @@
 //   The catalog (starters from GET /api/templates, saved ones from GET /api/templates/user) is read by the page; only typed concepts and template key, title, conditions and analytic ids go to your model.
 (function (root) {
   const { LlmError } = typeof module === 'object' && module.exports ? require('./llm-payload-browser') : root.LLMPayload;
-const MODES = ['v1', 'v2', 'v4'];   // the modes case data may be sent in (llm.js PAYLOAD_MODES)
+const MODES = ['v1', 'v2', 'v4'];   // the modes case data may be sent in (PAYLOAD_MODES in llm-payload-browser.js)
 const MAX_CONCEPTS = 10, MAX_CONCEPT_CHARS = 40, MAX_CONCEPT_WORDS = 5, MAX_RECOMMENDATIONS = 3, MAX_REASON = 300, MAX_TOKENS = 600;
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);

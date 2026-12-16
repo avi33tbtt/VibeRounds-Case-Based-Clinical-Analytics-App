@@ -2,7 +2,7 @@
 // Checks for row G2a1: enrichment-propose.js prompt and reply check. Pure: no model, no database, no network.
 const test = require('node:test');
 const assert = require('node:assert');
-const { LlmError } = require('../llm');
+const { LlmError } = require('../llm-payload-browser');
 const P = require('../enrichment-propose');
 
 const cand = (code, display, extra = {}) => ({ system: 'http://snomed.info/sct', code, display, score: 0.9, source: 'terminology', in_data: true, ...extra });

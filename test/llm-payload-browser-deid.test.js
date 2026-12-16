@@ -1,6 +1,6 @@
 'use strict';
-// S34.20a: copy of test/llm-deid.test.js run against the browser module llm-payload-browser.js (same cases).
-// Checks for row F1c: llm.js de-identification in buildPayload (scrubbed text, date shift, identifiers). Pure: no network, no model, no database.
+// S34.20a: the browser payload builder, llm-payload-browser.js (deid).
+// Checks for row F1c: de-identification in buildPayload (scrubbed text, date shift, identifiers). Pure: no network, no model, no database.
 const test = require('node:test');
 const assert = require('node:assert');
 const L = require('../llm-payload-browser'); L.configure({ validateResult: require('../case-analytics').validateResult });  // the page gets its own validator in S34.20c

@@ -1,6 +1,6 @@
 'use strict';
-// S34.20a: copy of test/llm-payload.test.js run against the browser module llm-payload-browser.js (same cases).
-// Checks for row F1b: llm.js buildPayload (what would be sent, reduced by mode). Pure: no network, no model, no database.
+// S34.20a: the browser payload builder, llm-payload-browser.js (payload).
+// Checks for row F1b: buildPayload (what would be sent, reduced by mode). Pure: no network, no model, no database.
 const test = require('node:test');
 const assert = require('node:assert');
 const L = require('../llm-payload-browser'); L.configure({ validateResult: require('../case-analytics').validateResult });  // the page gets its own validator in S34.20c

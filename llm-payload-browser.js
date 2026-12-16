@@ -1,11 +1,10 @@
 'use strict';
-// Browser payload builder (S34.20a / BL2a). The same pure code as the payload part of llm.js (F1b to F1d), made to run in the page and in node:
+// Browser payload builder (S34.20a / BL2a): what would be sent to the model, reduced by mode (F1b to F1d). Runs in the page and in node:
 // whitelist per mode, de-identification, caps and the SHA-256 of exactly `serialize(payload)`. Nothing here talks to a server or to a model.
 //   LLMPayload (page) / require('./llm-payload-browser') (tests): { buildPayload, serialize, sha256, configure, FEATURES, PAYLOAD_MODES, LlmError }
-//   buildPayload({ feature, mode, caseRecord | result, alias?, narratives?, identifiers?, dateShift?, offsetDays?, caps? })  as in llm.js
+//   buildPayload({ feature, mode, caseRecord | result, alias?, narratives?, identifiers?, dateShift?, offsetDays?, caps? })
 //   configure({ validateResult })  features insights, next-steps and explorer check the Result with this function (the page gets it in S34.20c)
 //   sha256(text) is synchronous (plain code), so Preview can show, hash and send the same text. The date shift offset uses crypto.getRandomValues.
-// llm.js stays until S34.25; the tests in test/llm-payload-browser-*.test.js are copies of the server tests run against this file.
 (function (root) {
   const CFG = { validateResult: null };
   const webcrypto = () => (root.crypto && root.crypto.getRandomValues ? root.crypto : (typeof require === 'function' ? require('crypto').webcrypto : null));

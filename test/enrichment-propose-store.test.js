@@ -2,7 +2,7 @@
 // Checks for enrichment-propose.js prepareProposals and storeReply (TASKS.md A4d/A7b). Stub pool (an in-memory code_enrichment); no model, no database, no network.
 const test = require('node:test');
 const assert = require('node:assert');
-const { LlmError } = require('../llm');
+const { LlmError } = require('../llm-payload-browser');
 const { EngineError } = require('../case-analytics');
 const P = require('../enrichment-propose');
 
