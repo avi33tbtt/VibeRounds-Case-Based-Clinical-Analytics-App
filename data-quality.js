@@ -7,6 +7,12 @@
 // validateBatch(resources, { asOf }) -> { issues, byRef, invalid }
 //   byRef: Map 'Type/id' -> issues of that record. invalid: Set of 'Type/id' whose value is unusable (see makesInvalid).
 // Codes: REQUIRED, BAD_DATE, CODE_NO_SYSTEM, BAD_VALUE, BROKEN_REF. Terminology is never judged: a code with no system, or text only, is listed, not wrong.
+// Part 2 (S34.28): classify(record, element, ctx) -> 'dropped' | 'invalid' | 'notApplicable' | 'notAssessed' | 'unknown' | 'missing' | 'present'   (first match wins, docs section 2)
+//   classifyMember(records, element, ctx) -> present | notAssessed | unknown | invalid | missing | notApplicable | conflicting | noRecord
+//   completeness(members, elements, ctx) -> { elements: [{ key, label, present, missing, unknown, notAssessed, invalid, conflicting, notApplicable, noRecord, duplicated }], refs, dropped }
+//   members: [{ id, records: [FHIR resources] }], pass the ELIGIBLE members only: the nine counts of an element add up to members.length. duplicated stays 0 until S34.29.
+//   element: { key, label, resource, codes: ['system|code' or 'code'] (none = every record of the type), needs: ['value','date','code'], field: 'gender' (Patient attribute instead of a code) }
+//   refs: { 'hba1c.invalid': [{ resource, id }] } at most 50 per key, ids only; an element gets truncated: true when cut. entered-in-error records count nowhere and are counted in `dropped`.
 // Self-test:  node data-quality.js --selftest
 
 const CODES = ['REQUIRED', 'BAD_DATE', 'CODE_NO_SYSTEM', 'BAD_VALUE', 'BROKEN_REF'];
@@ -142,8 +148,177 @@ function validateBatch(resources, opts = {}) {
   return { issues, byRef, invalid };
 }
 
+// ---- part 2: classification and completeness ----
+const CATS = ['present', 'missing', 'unknown', 'notAssessed', 'invalid', 'conflicting', 'notApplicable', 'noRecord'];
+const BEST = ['present', 'notAssessed', 'unknown', 'invalid', 'missing', 'notApplicable'];   // best record wins
+const MAX_REFS = 50;
+const codesOf = cc => (cc && Array.isArray(cc.coding) ? cc.coding : []).filter(c => c && present(c.code));
+const reasonCodes = r => codesOf(r.dataAbsentReason).map(c => c.code);
+const VALUE_KEYS = ['valueQuantity', 'valueCodeableConcept', 'valueString', 'valueBoolean', 'valueInteger', 'valueRange', 'valueRatio', 'valueDateTime', 'valueTime', 'valuePeriod'];
+
+function valueOf(r) {
+  for (const k of VALUE_KEYS) {
+    const v = r[k];
+    if (v === undefined || v === null || v === '') continue;
+    if (k === 'valueQuantity') { if (typeof v.value === 'number' && Number.isFinite(v.value)) return `q:${v.value}|${v.unit || v.code || ''}`; continue; }
+    if (k === 'valueCodeableConcept') { const c = codesOf(v); if (c.length) return 'c:' + c.map(x => `${x.system || ''}|${x.code}`).sort().join(','); if (present(v.text)) return 't:' + v.text; continue; }
+    return `${k}:${JSON.stringify(v)}`;
+  }
+  return null;
+}
+function dateOf(r) {
+  const t = TYPES[r.resourceType];
+  for (const f of (t && t.dates) || []) {
+    const v = r[f];
+    const s = v && typeof v === 'object' ? v.start : v;
+    if (present(s) && bounds(s)) return s;
+  }
+  return null;
+}
+const firstCode = (r, element) => {
+  const t = TYPES[r.resourceType];
+  for (const f of (t && t.code) || []) for (const c of codesOf(r[f])) return `${c.system || ''}|${c.code}`;
+  return null;
+};
+function matches(r, element) {
+  if (!r || r.resourceType !== element.resource) return false;
+  if (element.field || !(element.codes && element.codes.length)) return true;
+  const t = TYPES[r.resourceType];
+  const have = [];
+  for (const f of (t && t.code) || []) for (const c of codesOf(r[f])) have.push(c.code, `${c.system || ''}|${c.code}`);
+  return element.codes.some(c => have.includes(c));
+}
+
+function classify(r, element, ctx = {}) {
+  const st = r.status, vs = r.verificationStatus;
+  const vcode = codesOf(vs).map(c => c.code);
+  if (st === 'entered-in-error' || vcode.includes('entered-in-error')) return 'dropped';
+  if (validateResource(r, ctx).some(makesInvalid)) return 'invalid';
+  const reasons = reasonCodes(r);
+  if (reasons.includes('not-applicable')) return 'notApplicable';
+  if (st === 'not-done' || reasons.includes('not-performed') || (r.resourceType === 'Observation' && st === 'cancelled') || (st === 'not-done' && present(r.statusReason))) return 'notAssessed';
+  const snomedUnknown = cc => codesOf(cc).some(c => c.code === '261665006' && (!c.system || /snomed/i.test(c.system)));
+  if (reasons.some(c => /^unknown/.test(c) || ['asked-unknown', 'asked-declined', 'masked'].includes(c))) return 'unknown';
+  if (element.field ? r[element.field] === 'unknown' : (st === 'unknown' || snomedUnknown(r.valueCodeableConcept) || snomedUnknown(r.code) || (r.valueCodeableConcept && codesOf(r.valueCodeableConcept).some(c => c.code === 'unknown')))) return 'unknown';
+  const needs = element.needs || (element.field ? [] : ['code']);
+  if (element.field && !present(r[element.field])) return 'missing';
+  if (needs.includes('value') && valueOf(r) === null && !(Array.isArray(r.component) && r.component.some(c => valueOf(c) !== null))) return 'missing';
+  if (needs.includes('date') && !dateOf(r)) return 'missing';
+  if (needs.includes('code') && !element.field && firstCode(r, element) === null) return 'missing';
+  return 'present';
+}
+
+// one member (patient or case), all records for one element
+function classifyMember(records, element, ctx = {}) {
+  const res = classifyMemberDetail(records, element, ctx);
+  return res.category;
+}
+function classifyMemberDetail(records, element, ctx = {}) {
+  const counted = [];
+  let dropped = 0;
+  for (const r of records || []) {
+    if (!r || !matches(r, element)) continue;
+    const c = classify(r, element, ctx);
+    if (c === 'dropped') dropped++; else counted.push({ r, c });
+  }
+  if (!counted.length) return { category: 'noRecord', refs: [], dropped };
+  const pres = counted.filter(x => x.c === 'present');
+  const seen = new Map();
+  for (const x of pres) {
+    const key = element.field ? element.field : `${firstCode(x.r, element)}@${(dateOf(x.r) || '').slice(0, x.r.resourceType === 'Condition' ? 10 : 99)}`;
+    const val = element.field ? String(x.r[element.field]) : valueOf(x.r);
+    if (!seen.has(key)) seen.set(key, []);
+    seen.get(key).push({ x, val });
+  }
+  for (const group of seen.values()) {
+    if (new Set(group.map(g => g.val)).size > 1 && (element.field || group[0].x.r.resourceType === 'Condition' || dateOf(group[0].x.r))) {
+      return { category: 'conflicting', refs: group.map(g => g.x.r), dropped };
+    }
+  }
+  const best = BEST.find(c => counted.some(x => x.c === c));
+  const refs = counted.filter(x => x.c === best).map(x => x.r);
+  return { category: best, refs, dropped };
+}
+
+function completeness(members, elements, ctx = {}) {
+  const refs = {};
+  let dropped = 0;
+  const out = elements.map(el => {
+    const row = { key: el.key, label: el.label, present: 0, missing: 0, unknown: 0, notAssessed: 0, invalid: 0, conflicting: 0, notApplicable: 0, noRecord: 0, duplicated: 0 };
+    for (const m of members) {
+      const d = classifyMemberDetail(m.records, el, ctx);
+      row[d.category]++;
+      dropped += d.dropped;
+      if (d.category === 'present' || d.category === 'noRecord') continue;
+      const k = `${el.key}.${d.category}`, list = refs[k] || (refs[k] = []);
+      for (const r of d.refs) {
+        if (list.length >= MAX_REFS) { row.truncated = true; break; }
+        list.push({ resource: r.resourceType, id: r.id });
+      }
+    }
+    return row;
+  });
+  return { elements: out, refs, dropped };
+}
+
 module.exports = {
-  CODES, validateResource, validateBatch, makesInvalid, bounds,
+  CODES, CATS, classify, classifyMember, completeness, validateResource, validateBatch, makesInvalid, bounds,
+
+  selftestCompleteness() {
+    const assert = require('assert');
+    const asOf = '2026-12-16T00:00:00Z';
+    const L = { system: 'http://loinc.org', code: '4548-4' };
+    const obs = (id, extra) => ({ resourceType: 'Observation', id, status: 'final', subject: { reference: 'Patient/p1' }, code: { coding: [L] }, effectiveDateTime: '2026-01-05T09:00:00Z', valueQuantity: { value: 7.1, unit: '%' }, ...extra });
+    const el = { key: 'hba1c', label: 'HbA1c', resource: 'Observation', codes: ['http://loinc.org|4548-4'], needs: ['value', 'date', 'code'] };
+    const one = rec => classifyMember(rec, el, { asOf });
+    assert.strictEqual(one([obs('a')]), 'present');
+    assert.strictEqual(one([obs('a', { valueQuantity: { unit: '%' } })]), 'missing');
+    assert.strictEqual(one([obs('a', { effectiveDateTime: undefined })]), 'missing');
+    assert.strictEqual(one([obs('a', { valueQuantity: undefined, dataAbsentReason: { coding: [{ code: 'asked-declined' }] } })]), 'unknown');
+    assert.strictEqual(one([obs('a', { valueQuantity: undefined, valueCodeableConcept: { coding: [{ system: 'http://snomed.info/sct', code: '261665006' }] } })]), 'unknown');
+    assert.strictEqual(one([obs('a', { status: 'cancelled' })]), 'notAssessed');
+    assert.strictEqual(one([obs('a', { valueQuantity: undefined, dataAbsentReason: { coding: [{ code: 'not-performed' }] } })]), 'notAssessed');
+    assert.strictEqual(one([obs('a', { dataAbsentReason: { coding: [{ code: 'not-applicable' }] } })]), 'notApplicable');
+    assert.strictEqual(one([obs('a', { valueQuantity: { value: 'high' } })]), 'invalid');
+    assert.strictEqual(one([obs('a', { effectiveDateTime: '2027-02-01' })]), 'invalid');
+    assert.strictEqual(one([obs('a', { subject: undefined })]), 'invalid');
+    assert.strictEqual(one([obs('a'), obs('b', { valueQuantity: { value: 9.0, unit: '%' } })]), 'conflicting');
+    assert.strictEqual(one([obs('a'), obs('b')]), 'present', 'same value twice is not a conflict (duplicates are S34.29)');
+    assert.strictEqual(one([obs('a'), obs('b', { effectiveDateTime: '2026-02-05T09:00:00Z', valueQuantity: { value: 9 } })]), 'present', 'different dates are not a conflict');
+    assert.strictEqual(one([obs('a', { valueQuantity: undefined, status: 'cancelled' }), obs('b')]), 'present', 'the best record wins');
+    assert.strictEqual(one([obs('a', { valueQuantity: { unit: '%' } }), obs('b', { status: 'cancelled' })]), 'notAssessed');
+    assert.strictEqual(one([]), 'noRecord');
+    assert.strictEqual(one([{ resourceType: 'Observation', id: 'x', status: 'final', subject: { reference: 'Patient/p1' }, code: { coding: [{ system: 'http://loinc.org', code: '1' }] } }]), 'noRecord', 'other code is no record, not missing');
+    assert.strictEqual(one([obs('a', { status: 'entered-in-error' })]), 'noRecord', 'entered-in-error is dropped, not counted');
+    // Patient fields and conflicting birth dates / sex
+    const sex = { key: 'sex', label: 'Sex', resource: 'Patient', field: 'gender' }, bd = { key: 'dob', label: 'Birth date', resource: 'Patient', field: 'birthDate' };
+    const pat = (id, extra) => ({ resourceType: 'Patient', id, ...extra });
+    assert.strictEqual(classifyMember([pat('p1', { gender: 'unknown' })], sex, { asOf }), 'unknown');
+    assert.strictEqual(classifyMember([pat('p1', {})], sex, { asOf }), 'missing');
+    assert.strictEqual(classifyMember([pat('p1', { birthDate: '1980-05-01' }), pat('p1b', { birthDate: '1981-05-01' })], bd, { asOf }), 'conflicting');
+    // a Condition: same code, same date, different status is not judged; different value-less records are present
+    // completeness over members: the nine counts add up to the members, refs carry ids only
+    const members = [
+      { id: 'm1', records: [obs('o1')] }, { id: 'm2', records: [obs('o2', { valueQuantity: { unit: '%' } })] },
+      { id: 'm3', records: [obs('o3', { dataAbsentReason: { coding: [{ code: 'masked' }] }, valueQuantity: undefined })] },
+      { id: 'm4', records: [obs('o4', { status: 'cancelled' })] }, { id: 'm5', records: [obs('o5', { effectiveDateTime: 'soon' })] },
+      { id: 'm6', records: [obs('o6'), obs('o7', { valueQuantity: { value: 5 } })] }, { id: 'm7', records: [obs('o8', { dataAbsentReason: { coding: [{ code: 'not-applicable' }] } })] },
+      { id: 'm8', records: [] }, { id: 'm9', records: [obs('o9', { status: 'entered-in-error' })] },
+    ];
+    const c = completeness(members, [el], { asOf });
+    const r = c.elements[0];
+    assert.deepStrictEqual([r.present, r.missing, r.unknown, r.notAssessed, r.invalid, r.conflicting, r.notApplicable, r.noRecord, r.duplicated], [1, 1, 1, 1, 1, 1, 1, 2, 0]);
+    assert.strictEqual(CATS.reduce((n, k) => n + r[k], 0), members.length);
+    assert.deepStrictEqual(c.refs['hba1c.invalid'], [{ resource: 'Observation', id: 'o5' }]);
+    assert.deepStrictEqual(c.refs['hba1c.conflicting'].map(x => x.id), ['o6', 'o7']);
+    assert.strictEqual(c.dropped, 1);
+    assert.ok(!('hba1c.noRecord' in c.refs) && !('hba1c.present' in c.refs));
+    const many = Array.from({ length: 60 }, (_, i) => ({ id: 'n' + i, records: [obs('q' + i, { valueQuantity: { unit: '%' } })] }));
+    const big = completeness(many, [el], { asOf });
+    assert.strictEqual(big.refs['hba1c.missing'].length, 50);
+    assert.strictEqual(big.elements[0].truncated, true);
+    assert.strictEqual(big.elements[0].missing, 60);
+  },
   selftest() {
     const assert = require('assert');
     const asOf = '2026-12-16T00:00:00Z';
@@ -183,6 +358,7 @@ module.exports = {
     assert.deepStrictEqual(batch.issues[0].ref, { resource: 'Observation', id: 'o3' });
     assert.deepStrictEqual([...validateBatch([{ ...ok, subject: undefined }], { asOf }).invalid], ['Observation/o1']);   // missing subject: invalid
     assert.strictEqual(validateBatch([]).issues.length, 0);
+    module.exports.selftestCompleteness();
     console.log('data-quality self-test: ok');
   },
 };
