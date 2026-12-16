@@ -13,6 +13,9 @@
 //   members: [{ id, records: [FHIR resources] }], pass the ELIGIBLE members only: the nine counts of an element add up to members.length. duplicated stays 0 until S34.29.
 //   element: { key, label, resource, codes: ['system|code' or 'code'] (none = every record of the type), needs: ['value','date','code'], field: 'gender' (Patient attribute instead of a code) }
 //   refs: { 'hba1c.invalid': [{ resource, id }] } at most 50 per key, ids only; an element gets truncated: true when cut. entered-in-error records count nowhere and are counted in `dropped`.
+// Part 3 (S34.29): findDuplicates(resources) -> { sets: [{ kind: 'id' | 'content', keep: ref, extra: [ref] }], extras: Set of the extra resource objects, count }
+//   'id': the same resourceType + id more than once. 'content': same patient, resource type, system + code, effective date-time, value and unit under different ids; a record with no date or no code is never matched.
+//   Counted, never deleted: the first record of a set is kept, the others are the extras. entered-in-error records are not compared. completeness() leaves the extras out of the classification and counts them under `duplicated` (refs 'key.duplicated').
 // Self-test:  node data-quality.js --selftest
 
 const CODES = ['REQUIRED', 'BAD_DATE', 'CODE_NO_SYSTEM', 'BAD_VALUE', 'BROKEN_REF'];
@@ -240,13 +243,63 @@ function classifyMemberDetail(records, element, ctx = {}) {
   return { category: best, refs, dropped };
 }
 
+// ---- part 3: duplicates ----
+const refOf = r => ({ resource: typeof r.resourceType === 'string' ? r.resourceType : null, id: typeof r.id === 'string' && r.id ? r.id : null });
+function contentKey(r) {
+  const t = TYPES[r.resourceType];
+  if (!t || !t.code) return null;
+  const date = dateOf(r), code = firstCode(r, {});
+  const subj = t.subject && r[t.subject] && typeof r[t.subject].reference === 'string' ? r[t.subject].reference : '';
+  if (!date || !code || !subj) return null;
+  return [subj, r.resourceType, code, date, valueOf(r) || ''].join('\u0001');
+}
+function findDuplicates(resources) {
+  const sets = [], extras = new Set();
+  const live = (resources || []).filter(r => r && typeof r === 'object' && classifyStatus(r) !== 'dropped');
+  const byId = new Map();
+  for (const r of live) {
+    if (!refOf(r).id || !refOf(r).resource) continue;
+    const k = `${r.resourceType}/${r.id}`;
+    if (!byId.has(k)) byId.set(k, []);
+    byId.get(k).push(r);
+  }
+  const rest = [];
+  for (const list of byId.values()) {
+    rest.push(list[0]);
+    if (list.length > 1) { sets.push({ kind: 'id', keep: refOf(list[0]), extra: list.slice(1).map(refOf) }); list.slice(1).forEach(x => extras.add(x)); }
+  }
+  const byContent = new Map();
+  for (const r of rest) {
+    const k = contentKey(r);
+    if (k === null) continue;
+    if (!byContent.has(k)) byContent.set(k, []);
+    byContent.get(k).push(r);
+  }
+  for (const list of byContent.values()) {
+    if (list.length < 2) continue;
+    sets.push({ kind: 'content', keep: refOf(list[0]), extra: list.slice(1).map(refOf) });
+    list.slice(1).forEach(x => extras.add(x));
+  }
+  return { sets, extras, count: extras.size };
+}
+function classifyStatus(r) {
+  return r.status === 'entered-in-error' || codesOf(r.verificationStatus).some(c => c.code === 'entered-in-error') ? 'dropped' : 'ok';
+}
+
 function completeness(members, elements, ctx = {}) {
   const refs = {};
   let dropped = 0;
   const out = elements.map(el => {
     const row = { key: el.key, label: el.label, present: 0, missing: 0, unknown: 0, notAssessed: 0, invalid: 0, conflicting: 0, notApplicable: 0, noRecord: 0, duplicated: 0 };
     for (const m of members) {
-      const d = classifyMemberDetail(m.records, el, ctx);
+      const mine = (m.records || []).filter(r => matches(r, el));
+      const dup = findDuplicates(mine);
+      const d = classifyMemberDetail(mine.filter(r => !dup.extras.has(r)), el, ctx);
+      row.duplicated += dup.count;
+      if (dup.count) {
+        const k = `${el.key}.duplicated`, list = refs[k] || (refs[k] = []);
+        for (const x of dup.extras) { if (list.length >= MAX_REFS) { row.truncated = true; break; } list.push(refOf(x)); }
+      }
       row[d.category]++;
       dropped += d.dropped;
       if (d.category === 'present' || d.category === 'noRecord') continue;
@@ -262,8 +315,42 @@ function completeness(members, elements, ctx = {}) {
 }
 
 module.exports = {
-  CODES, CATS, classify, classifyMember, completeness, validateResource, validateBatch, makesInvalid, bounds,
+  CODES, CATS, findDuplicates, classify, classifyMember, completeness, validateResource, validateBatch, makesInvalid, bounds,
 
+
+  selftestDuplicates() {
+    const assert = require('assert');
+    const asOf = '2026-12-16T00:00:00Z';
+    const obs = (id, extra) => ({ resourceType: 'Observation', id, status: 'final', subject: { reference: 'Patient/p1' }, code: { coding: [{ system: 'http://loinc.org', code: '4548-4' }] }, effectiveDateTime: '2026-01-05T09:00:00Z', valueQuantity: { value: 7.1, unit: '%' }, ...extra });
+    // repeated id
+    let d = findDuplicates([obs('a'), obs('a', { valueQuantity: { value: 8 } })]);
+    assert.deepStrictEqual(d.sets, [{ kind: 'id', keep: { resource: 'Observation', id: 'a' }, extra: [{ resource: 'Observation', id: 'a' }] }]);
+    assert.strictEqual(d.count, 1);
+    // same content, different ids
+    d = findDuplicates([obs('a'), obs('b'), obs('c')]);
+    assert.deepStrictEqual(d.sets, [{ kind: 'content', keep: { resource: 'Observation', id: 'a' }, extra: [{ resource: 'Observation', id: 'b' }, { resource: 'Observation', id: 'c' }] }]);
+    assert.strictEqual(d.count, 2);
+    // not duplicates: other value, other unit, other time, other patient, no date, no code, entered-in-error
+    assert.strictEqual(findDuplicates([obs('a'), obs('b', { valueQuantity: { value: 7.2, unit: '%' } })]).count, 0);
+    assert.strictEqual(findDuplicates([obs('a'), obs('b', { valueQuantity: { value: 7.1, unit: 'mmol/mol' } })]).count, 0);
+    assert.strictEqual(findDuplicates([obs('a'), obs('b', { effectiveDateTime: '2026-01-05T09:01:00Z' })]).count, 0);
+    assert.strictEqual(findDuplicates([obs('a'), obs('b', { subject: { reference: 'Patient/p2' } })]).count, 0);
+    assert.strictEqual(findDuplicates([obs('a', { effectiveDateTime: undefined }), obs('b', { effectiveDateTime: undefined })]).count, 0, 'no date is never matched');
+    assert.strictEqual(findDuplicates([obs('a', { code: { text: 'x' } }), obs('b', { code: { text: 'x' } })]).count, 0, 'no code is never matched');
+    assert.strictEqual(findDuplicates([obs('a'), obs('b', { status: 'entered-in-error' })]).count, 0);
+    assert.strictEqual(findDuplicates([]).count, 0);
+    // input is never changed
+    const input = [obs('a'), obs('b')]; const copy = JSON.stringify(input); findDuplicates(input); assert.strictEqual(JSON.stringify(input), copy);
+    // completeness: one record of the set counts as present, the rest as duplicated
+    const el = { key: 'hba1c', label: 'HbA1c', resource: 'Observation', codes: ['4548-4'], needs: ['value', 'date', 'code'] };
+    const c = completeness([{ id: 'm1', records: [obs('a'), obs('b'), obs('c')] }, { id: 'm2', records: [obs('d'), obs('d')] }, { id: 'm3', records: [] }], [el], { asOf });
+    const r = c.elements[0];
+    assert.deepStrictEqual([r.present, r.noRecord, r.duplicated], [2, 1, 3]);
+    assert.strictEqual(CATS.reduce((n, k) => n + r[k], 0), 3, 'duplicated is outside the member sum');
+    assert.deepStrictEqual(c.refs['hba1c.duplicated'].map(x => x.id), ['b', 'c', 'd']);
+    // a duplicate does not turn present into conflicting
+    assert.strictEqual(classifyMember([obs('a'), obs('b')], el, { asOf }), 'present');
+  },
   selftestCompleteness() {
     const assert = require('assert');
     const asOf = '2026-12-16T00:00:00Z';
@@ -359,6 +446,7 @@ module.exports = {
     assert.deepStrictEqual([...validateBatch([{ ...ok, subject: undefined }], { asOf }).invalid], ['Observation/o1']);   // missing subject: invalid
     assert.strictEqual(validateBatch([]).issues.length, 0);
     module.exports.selftestCompleteness();
+    module.exports.selftestDuplicates();
     console.log('data-quality self-test: ok');
   },
 };
