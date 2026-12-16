@@ -11,11 +11,10 @@
 //                           behind requireCaseData. Builds the de-identified payload and keeps it in the preview store (app.locals.llmPreviewStore); sends NOTHING.
 //                           Reply { success, previewId, feature, mode, alias, payload, bytes, payloadHash, categories, counts, notes, cases: 1 }.
 //                           loadCase(req, caseKey) -> case record (Explorer shape) or null (404). Not mounted yet (row F2c3).
-//   POST /api/llm/query/plan     (TASKS.md A4b) body { question, mode, asOf? } behind requireCaseData -> { messages, maxTokens, mode }. No model call, no patient data.
-//   POST /api/llm/query/check    body { question, mode, asOf?, reply, repaired? } -> the checked SQL, or one set of repair messages, or 422 LLM_QUERY_REFUSED.
-//   POST /api/llm/query/run      (row F3b4) body { cases: ["batch:x/p1", ...], mode, sql } behind requireCaseData (fails closed). The SQL (usually edited by the
+//   (query plan and check moved to the page in S34.22a.)
+//   POST /api/query/run          (row F3b4; renamed from /api/llm/query/run in S34.22b: it calls no model and sends nothing, so no LLM switch or consent) body { cases: ["batch:x/p1", ...], mode, sql } behind sign-in only. The SQL (usually edited by the
 //                           person) is re-checked and run by query-runner.js on the read-only pool; nothing is sent to a model. Cases: the same basket rules as
-//                           /api/case-analytics/run, and every patient must exist (404). Reply { success, result, rowCount, truncated }; audited as llm.query_run.
+//                           /api/case-analytics/run, and every patient must exist (404). Reply { success, result, rowCount, truncated }; audited as case.query_run.
 //   (POST /api/llm/case/ask and /case/summary were removed in S34.21: the page releases, sends and checks them itself, llm-case-browser.js.)
 //   POST /api/llm/case/check     body { ticket, reply } -> { findings, counts, notes, egress, preview } (llm-evidence.js). Unreadable reply: 422, the ticket stays.
 //   Insights on a result (row F5a). Preview: POST /api/llm/case/preview with { feature: "insights", result, mode, dateShift? } and no `case`: `result` is the Result
@@ -159,7 +158,7 @@ function register(app, { pool, env = process.env, loadCase, store } = {}) {
     tickets.delete(b.ticket);
     res.json({ success: true, recommendations: r.recommendations, notes: r.notes, mode: t.mode, model: modelLabel(b.model), source: 'ai' });
   });
-  app.post('/api/llm/query/run', requireCaseData({ pool, env }), async (req, res) => {
+  app.post('/api/query/run', async (req, res) => {
     const b = req.body, no = (code, c, error) => res.status(code).json({ success: false, code: c, error });
     if (!b || typeof b !== 'object' || Array.isArray(b)) return no(400, 'BAD_REQUEST', 'Request body must be a JSON object.');
     if (!Array.isArray(b.cases)) return no(400, 'BAD_REQUEST', 'cases must be a list of case keys.');

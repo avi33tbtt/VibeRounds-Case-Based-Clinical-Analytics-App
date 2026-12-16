@@ -1,10 +1,10 @@
 'use strict';
-// Checks for row F3b4: POST /api/llm/query/run in the real server (consent gate, basket rules, SQL re-checked, read-only pool, audited as llm.query_run).
+// Checks for row F3b4: POST /api/llm/query/run in the real server (sign-in only, basket rules, SQL re-checked, read-only pool, audited as llm.query_run).
 // Stub pools only: no model, no database.
 const test = require('node:test');
 const assert = require('node:assert');
 
-const ON = { LLM_CASE_DATA_ENABLED: 'true' }, P = '/api/llm/query/run';
+const ON = {}, P = '/api/query/run';   // no LLM switch and no consent: the run route calls no model (S34.22b)
 const BODY = { cases: ['batch:demo/pat-77'], mode: 'v2', sql: 'SELECT count(*)::int AS n FROM dx' };
 
 function pools({ patients = ['pat-77'] } = {}) {
@@ -33,12 +33,9 @@ async function start(t, env, opts, { consent = true } = {}) {
   return { call, audit, log: db.log };
 }
 
-test('switch off and no consent are 403 and nothing is run', async t => {
-  const off = await start(t, {});
-  const a = await off.call(P, BODY); assert.strictEqual(a.status, 403); assert.strictEqual(a.json.code, 'LLM_DISABLED');
-  const none = await start(t, ON, {}, { consent: false });
-  const b = await none.call(P, BODY); assert.strictEqual(b.status, 403); assert.strictEqual(b.json.code, 'LLM_NO_CONSENT');
-  assert.deepStrictEqual([...off.log, ...none.log], []);
+test('the run route needs no LLM switch and no consent (it calls no model)', async t => {
+  const s = await start(t, {}, {}, { consent: false });
+  const r = await s.call(P, BODY); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
 });
 
 test('a checked query runs read-only, rolls back, and is audited without the result or patient ids', async t => {
@@ -47,7 +44,7 @@ test('a checked query runs read-only, rolls back, and is audited without the res
   assert.deepStrictEqual(r.json.result.sections[0].rows, [[4242]]); assert.strictEqual(r.json.rowCount, 1); assert.strictEqual(r.json.truncated, false);
   assert.ok(s.log.includes('BEGIN READ ONLY')); assert.strictEqual(s.log[s.log.length - 1], 'ROLLBACK');
   await new Promise(x => setTimeout(x, 100));
-  const a = s.audit.find(x => x.action === 'llm.query_run'); assert.ok(a, s.audit.map(x => x.action).join());
+  const a = s.audit.find(x => x.action === 'case.query_run'); assert.ok(a, s.audit.map(x => x.action).join());
   assert.match(JSON.stringify(a), /FROM dx/);
   assert.doesNotMatch(JSON.stringify(s.audit), /4242|pat-77|real-tok/);
 });

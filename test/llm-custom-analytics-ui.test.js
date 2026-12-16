@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { checkQuery } = require('../llm-query');
+const { checkQuery } = require('../query-guard');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 

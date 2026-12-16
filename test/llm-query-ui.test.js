@@ -61,7 +61,7 @@ test('plan sends only question and mode, shows the SQL for review and runs nothi
 test('Run posts the edited SQL, planned mode and basket, and hands the result to Output', async () => {
   const b = await boot(ok); await b.ask();
   b.els.llmQSql.value = 'SELECT 2 AS n'; await b.els.llmQSql.fire('input'); await b.els.llmRunBtn.fire('click'); await b.tick();
-  assert.deepStrictEqual(b.calls[1], { path: '/api/llm/query/run', body: { cases: [KEY], mode: 'v2', sql: 'SELECT 2 AS n' } });
+  assert.deepStrictEqual(b.calls[1], { path: '/api/query/run', body: { cases: [KEY], mode: 'v2', sql: 'SELECT 2 AS n' } });
   const e = b.events.find(x => x.type === 'result-ready'); assert.strictEqual(e.detail.runId, 'r1'); assert.match(b.els.llmQMsg.textContent, /Output tab/);
 });
 

@@ -2444,7 +2444,7 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
 </script>
 <script>
   // LLM panel part 3 (row F3b5, TASKS.md A5b): the query box. Plan (llm-query-browser.js: your LLM, checked in this page) gives checked SQL; the person reviews or edits it; Run (POST
-  // /api/llm/query/run) checks it again on the server and the Result goes to the Output tab through `result-ready`. Nothing runs without the Run click.
+  // /api/query/run) checks it again on the server and the Result goes to the Output tab through `result-ready`. Nothing runs without the Run click.
   // Model text is set with textContent or as a textarea value, never inner markup. Nothing is stored in the browser.
 (function () {
   const q = { plan: 0, run: 0, planning: false, running: false, mode: null };
@@ -2479,7 +2479,7 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
     const sql = $('llmQSql').value.trim(), cases = basket().slice(); if (q.running || !q.mode || !sql || !cases.length) return;
     const t = ++q.run; q.running = true; gates(); say('Running the query...');
     try {
-      const j = await api('/api/llm/query/run', { method: 'POST', body: { cases, mode: q.mode, sql } });
+      const j = await api('/api/query/run', { method: 'POST', body: { cases, mode: q.mode, sql } });
       if (t !== q.run) return;
       document.dispatchEvent(new CustomEvent('result-ready', { detail: j.result }));
       say(`${j.rowCount} row(s)${j.truncated ? ' (cut off: there are more)' : ''} from ${cases.length} case(s). The result is in the Output tab.`);

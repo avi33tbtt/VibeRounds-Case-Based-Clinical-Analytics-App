@@ -757,14 +757,13 @@ const RULES = [
   ['POST',   /^\/api\/report(?:\/case-set)?$/, 'case.report_build', 'analytics'],   // the posted Result or case set is not recorded; only that a report was built
   ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],
   ['POST',   /^\/api\/llm\/consent$/, 'llm.consent', 'llm'],
-  ['POST',   /^\/api\/llm\/query\/plan$/, 'llm.query_request', 'external'],       // question and column names only, no patient data
   ['POST',   /^\/api\/llm\/templates\/recommend$/, 'llm.template_recommend', 'external', { capture: 'recommend' }],   // F7a2: concept count, mode and a hash only; no concept text, no case data
-  ['POST',   /^\/api\/llm\/query\/run$/, 'llm.query_run', 'analytics', { capture: 'caseq' }],   // the SQL run, mode, number of cases; never the result or patient ids
+  ['POST',   /^\/api\/query\/run$/, 'case.query_run', 'analytics', { capture: 'caseq' }],   // the SQL run, mode, number of cases; never the result or patient ids
   ['POST',   /^\/api\/llm\/explore\/start$/, 'llm.explore_start', 'llm'],          // F6a3: starts or stops an exploration; nothing is sent
   ['POST',   /^\/api\/llm\/explore\/stop$/, 'llm.explore_stop', 'llm'],
   ['POST',   /^\/api\/llm\/explore\/review$/, 'llm.explore_review', 'analytics', { capture: 'explorev' }],   // F6a5: decision, number of cases and the SQL run (if edited or approved); never the result or patient ids
   ['POST',   /^\/api\/llm\/case\/preview$/, 'llm.preview', 'llm'],                // builds a payload, sends nothing
-  ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary|check)|query\/check|templates\/check|insights|next-steps|explore\/.*)$/, null, null],   // llm.case_data_sent is recorded by llm-prepare.js; the checks change nothing
+  ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary|check)|templates\/check|insights|next-steps|explore\/.*)$/, null, null],   // llm.case_data_sent is recorded by llm-prepare.js; the checks change nothing
   // reads of aggregate data (counts, code lists): recorded, at most once per person and path every 30 s
   ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|enrichment\/proposals|db-overview|case-analytics\/catalog|templates|llm\/status)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
   // noise: previews and polling are not audited one by one (use AUDIT_LEVEL=verbose to see them)

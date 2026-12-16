@@ -21,7 +21,7 @@
 
 const crypto = require('crypto');
 const { EVIDENCE_FORMAT, verifyFindings } = require('./llm-evidence');
-const { checkQuery, COLUMNS, QUERY_ALIASES } = require('./llm-query');
+const { checkQuery, COLUMNS, QUERY_ALIASES } = require('./query-guard');
 const MAX_ROUNDS = 20, MODES = ['v1', 'v2', 'v4'], STEPS = ['none', 'analytic', 'sql'];
 
 class ExploreError extends Error { constructor(m, code, status) { super(m); this.name = 'ExploreError'; this.code = code; this.status = status; } }

@@ -11,7 +11,7 @@
 //             counts: { proposed, approved, edited, rejected } (for the domain filter), total (for both filters), limit, offset }. Main pool, strings and codes only; audited as data.view.
 //   GET  /api/enrichment/coverage?cases=<key>,<key>&domain=dx|rx|ob|pr|al   (row G2b3b) the uncoded strings of a basket, with candidate codes
 //        -> { success, domain, coverage: { cases, totals, strings, stringsTotal, truncated, notes }, candidates: { counts, sources, strings: [{ text, records, cases, enrichment, status, candidates }] } }
-//        Basket rules as `POST /api/llm/query/run` (1 to 20 case keys of one batch scope); `coverage()` then `withCandidates()` on the READ-ONLY pool; no model, strings and counts only;
+//        Basket rules as `POST /api/query/run` (1 to 20 case keys of one batch scope); `coverage()` then `withCandidates()` on the READ-ONLY pool; no model, strings and counts only;
 //        audited by the existing `data.view` rule. Errors: 400 BAD_REQUEST, 404 SCOPE_NOT_FOUND / CASES_NOT_FOUND, 504 TIMEOUT, 500 INTERNAL.
 // The two review routes need a signed-in user (the e-mail is stored as `reviewed_by` with the time; without one: 401, fail closed). Permission app:access (as the other case routes);
 // audited by the rules `enrichment.review` and `enrichment.bulk_approve` in security.js, which keep the route and the domain, never the string or the code.

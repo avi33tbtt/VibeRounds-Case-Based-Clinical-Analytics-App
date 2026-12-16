@@ -13,7 +13,7 @@
 const crypto = require('crypto');
 const CS = require('./case-scope');
 const { EngineError, validateResult } = require('./case-analytics');
-const { checkQuery, QUERY_ALIASES, VIEW_OPTIONS } = require('./llm-query');
+const { checkQuery, QUERY_ALIASES, VIEW_OPTIONS } = require('./query-guard');
 
 const SUFFIX_RE = /^[a-z0-9_]{1,30}$/, MAX_CELL = 500;
 const SUFFIX_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1";
