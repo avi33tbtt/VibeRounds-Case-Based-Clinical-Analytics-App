@@ -10,6 +10,7 @@
 
 const T = require('./terminology');
 const { CONDITION, HTN, hasCondition } = require('./case-dm-htn');
+const { MEASURES, condOf } = require('./case-catalog');
 const dated = mode => mode === 'v4' || mode === 'v5';
 const needs = (mode, base) => (dated(mode) ? base.concat('date') : base.slice());
 const TEXT = 'This mode reads narrative text, not codes; there is no data quality check for it.';
@@ -64,7 +65,20 @@ const measure = (condition, labs) => ({ mode, asOf }) => {
   };
 };
 
+// S34.31d2: chronic-control has several measures. A case is eligible with a coded condition of any of them and needs only the measures of its own conditions.
+const chronic = ({ mode, asOf }) => {
+  if (mode === 'v1') return { notComputed: TEXT };
+  const cut = dated(mode) ? asOf : null;
+  const has = (member, m) => conditionRows(member.records, cut).some(r => condOf(r, m));
+  return {
+    unit: 'case',
+    eligible: member => (MEASURES.some(m => has(member, m)) ? 'yes' : 'no'),
+    elements: MEASURES.map(m => ({ key: m.lab.code, label: m.label, resource: 'Observation', codes: [m.lab.code], unit: m.lab.unit, needs: needs(mode, ['value', 'code']), required: true, appliesTo: member => has(member, m) })),
+  };
+};
+
 const RULES = {
+  'chronic-control': chronic,
   // C3 disease measures
   'dm2-hba1c-control': measure(CONDITION.dm2, [['hba1c', 'HbA1c']]),
   'htn-bp-control': measure(HTN, [['sbp', 'Systolic blood pressure'], ['dbp', 'Diastolic blood pressure']]),
@@ -114,7 +128,7 @@ module.exports.selftest = () => {
     }
   }
   const calls = [];
-  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 12);
+  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 13);
   assert.deepStrictEqual(calls, Object.keys(RULES).map(id => [id, 'function']));
   assert.throws(() => registerQualityRules({}), /setQualityRule/);
   // a drug stored as MedicationStatement counts as a drug; the allergy element does not limit the denominator

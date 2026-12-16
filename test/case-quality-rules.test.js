@@ -21,7 +21,7 @@ function packMembers() {
 const quality = (id, mode, members) => DQ.withQuality({}, { ...R.RULES[id]({ mode }), members, asOf: '2026-01-02T00:00:00Z' }).quality;
 const COUNTS = ['comorbidity-burden', 'medication-safety'];
 const LISTS = ['case-snapshot', 'problem-list', 'medication-history', 'allergy-profile', 'encounter-history', 'lab-trends', 'what-changed', 'case-pathway'];
-const MEASURES = ['dm2-hba1c-control', 'htn-bp-control'];
+const MEASURES = ['dm2-hba1c-control', 'htn-bp-control', 'chronic-control'];
 const resultWith = q => ({ provider: 'p', runId: 'r', mode: 'v2', scope: { cases: ['a'], asOf: null }, sections: [], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, quality: q });
 
 test('the module self-test passes', () => R.selftest());
@@ -122,4 +122,15 @@ test('a result in another unit or none is not usable, and V4 needs a date', () =
   assert.strictEqual(run('v2', a1c(undefined)), 0);
   assert.strictEqual(run('v4', a1c('%')), 0);
   assert.strictEqual(run('v4', a1c('%', { effectiveDateTime: '2025-06-01' })), 1);
+});
+
+test('chronic-control: a case needs only the measures of its own conditions', () => {
+  const { MEASURES: list } = require('../case-catalog'), sub = { subject: { reference: 'Patient/p1' } };
+  const dm = list.find(m => m.key === 'diabetes_hba1c');
+  const cond = { resourceType: 'Condition', id: 'c1', ...sub, code: { coding: [{ system: 'http://snomed.info/sct', code: dm.cond.code }] } };
+  const obs = { resourceType: 'Observation', id: 'o1', status: 'final', ...sub, code: { coding: [{ system: 'http://loinc.org', code: dm.lab.code }] }, valueQuantity: { value: 7, unit: dm.lab.unit } };
+  const q = quality('chronic-control', 'v2', [{ id: 'p1', records: [cond, obs] }, { id: 'p2', records: [] }]);
+  assert.ok(E.validateResult(resultWith(q)).ok, E.validateResult(resultWith(q)).errors.join('; '));
+  assert.deepStrictEqual([q.population.eligible, q.output.denominator, q.output.excluded], [1, 1, []]);
+  assert.deepStrictEqual(q.elements.map(e => [e.present, e.notApplicable]).sort(), [[0, 1], [0, 1], [1, 0]]);
 });
