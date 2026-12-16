@@ -41,7 +41,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### Root
 - `.env.example` (40 lines)
 - `.gitignore` (9 lines)
-- `index.html` (4890 lines): VibeRounds Case Based Clinical Analytics App
+- `index.html` (4882 lines): VibeRounds Case Based Clinical Analytics App
 - `login.html` (59 lines): Sign in - VibeRounds Case Based Clinical Analytics App
 - `patterns.html` (185 lines): Case patterns - VibeRounds Case Based Clinical Analytics App
 - `case-analytics.js` (424 lines): Case analytics engine. Part 1 (tracker row D1a): the contracts and mode rules, pure. Part 2 (row D1b): the runner at the bottom (read-only database).
@@ -93,6 +93,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `library-load.js` (63 lines): Loader for the analytics library (tracker row J1d1, docs/J0-CCIS-MAPPING.md decisions 3 and 5). PROTOTYPE. Synthetic data only.
 - `library-reader.js` (66 lines): Marketplace reader for CCIS analytics packages (tracker row J1b, docs/J0-CCIS-MAPPING.md decision 2). PROTOTYPE. Synthetic data only.
 - `llm-browser.js` (112 lines): Browser LLM client (TASKS.md A2). The endpoint, key and model are kept in THIS browser (localStorage) and calls go browser -> your LLM. Nothing here talks to the app serv
+- `llm-case-browser.js` (55 lines): Browser case summary and ask-about-case (S34.21 / BL3). Preview, release, send to the person's own model and check the reply, all in the page.
 - `llm-case-load-browser.js` (24 lines): Browser case-record loader (S34.20c3 / BL2d). Reads ONE case record from the read-only Explorer route (GET /api/explorer/patient), which is not an LLM route and stays.
 - `llm-evidence-browser.js` (71 lines): Browser evidence verifier (S34.20c1 / BL2c1). The same pure code as llm-evidence.js: checks that what a model cites really is in what was sent. No network, no model.
 - `llm-evidence.js` (87 lines): Evidence verifier (tracker row F4a, plan 7.2): checks that what a model cites really is in what was sent. Pure: no network, no database, no model.
@@ -104,7 +105,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `llm-preview.js` (72 lines): Preview store (tracker row F2c1): holds what a person was SHOWN in "Preview what will be sent" until it is sent, so Send can only ever send exactly that.
 - `llm-query.js` (183 lines): Query tier, part 1 (tracker row F3a): a plain-English question becomes ONE read-only SELECT over the case-scoped views.
 - `llm-recommend.js` (81 lines): Template recommender (tracker row F7a1, plan 7.1 and 7.2). Pure: no network, no database, no case data (the browser makes the model call).
-- `llm-routes.js` (395 lines): LLM consent API (tracker row F2a1): status, consent, and the gate every case-data LLM route must pass. Not mounted yet (row F2a2).
+- `llm-routes.js` (371 lines): LLM consent API (tracker row F2a1): status, consent, and the gate every case-data LLM route must pass. Not mounted yet (row F2a2).
 - `llm.js` (168 lines): LLM, server side (TASKS.md A6): the server never calls a model and holds no key. The model call runs in the browser (llm-browser.js).
 - `market-active.js` (45 lines): What the app uses from the Marketplace installs (S3.10c2a): only items that are ON, read from the pinned copies. PROTOTYPE. Synthetic data only.
 - `market-copy-sync.js` (85 lines): S7.09b2: byte-identical copy of what the analytics-spec reader needs, from a Marketplace clone, into market-copy/ with market-copy/PROVENANCE.json.

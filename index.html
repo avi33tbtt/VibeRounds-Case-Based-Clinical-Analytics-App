@@ -414,6 +414,7 @@ document.addEventListener('batches-deleted', function (ev) {
 <script id="llm-evidence-browser" src="/llm-evidence-browser.js"></script>
 <script id="llm-case-load-browser" src="/llm-case-load-browser.js"></script>
 <script id="llm-case-browser" src="/llm-case-browser.js"></script>
+<script id="llm-query-browser" src="/llm-query-browser.js"></script>
 <script>
 // One browser-side case LLM for the summary and ask boxes (S34.21): preview, release, send to your own model, check. Nothing goes through the app server except the read-only case record.
 // TEMP until S34.25: `audit` accepts the release; S34.25 replaces it with the small audit route (a failed audit will block the send).
@@ -2442,7 +2443,7 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
 })();
 </script>
 <script>
-  // LLM panel part 3 (row F3b5, TASKS.md A5b): the query box. Plan (POST /api/llm/query/plan, your LLM, then /api/llm/query/check) gives checked SQL; the person reviews or edits it; Run (POST
+  // LLM panel part 3 (row F3b5, TASKS.md A5b): the query box. Plan (llm-query-browser.js: your LLM, checked in this page) gives checked SQL; the person reviews or edits it; Run (POST
   // /api/llm/query/run) checks it again on the server and the Result goes to the Output tab through `result-ready`. Nothing runs without the Run click.
   // Model text is set with textContent or as a textarea value, never inner markup. Nothing is stored in the browser.
 (function () {
@@ -2465,18 +2466,9 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
     if (!LLMBrowser.isConfigured()) { say('Set up your AI model first: Connect tab, AI settings.', true); return; }
     drop(); const t = q.plan, mode = $('llmQMode').value; q.planning = true; gates(); say('Asking your AI model for a query...');
     try {
-      // plan -> your LLM -> check on the server; a refused query gets ONE repair round. A changed question or mode stops before the next call.
-      let g = await api('/api/llm/query/plan', { method: 'POST', body: { question, mode } }), j = null, model = '';
-      for (let repaired = false; ; repaired = true) {
-        if (t !== q.plan) return;
-        const r = await LLMBrowser.chat(g.messages, { maxTokens: g.maxTokens }); model = r.model;
-        if (t !== q.plan) return;
-        j = await api('/api/llm/query/check', { method: 'POST', body: { question, mode, reply: r.text, repaired } });
-        if (j.ok || repaired) break;
-        g = j; if (t === q.plan) say('The first query was refused: asking for a correction...');
-      }
+      // question -> your LLM -> checked in this page (llm-query-browser.js); a refused query gets ONE repair round. A changed question or mode stops the result being shown.
+      const j = await LLMQuery.plan({ question, mode, chat: (m, o) => LLMBrowser.chat(m, o) }), model = j.model;
       if (t !== q.plan) return;
-      if (!j.ok) throw new Error(j.error);
       q.mode = j.mode; $('llmQSql').value = j.sql;
       $('llmQInfo').textContent = `${j.title}. ${j.explanation} (AI-written by ${model}, mode ${String(j.mode).toUpperCase()}${j.repaired ? ', corrected once' : ''}; not reviewed.)`;
       $('llmQReview').hidden = false; say(basket().length ? 'Check the SQL, then run it.' : 'Check the SQL. Add a case to the basket to run it.');

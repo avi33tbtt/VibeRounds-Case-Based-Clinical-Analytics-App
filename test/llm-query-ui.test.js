@@ -23,7 +23,12 @@ async function boot(responder, basket = [KEY]) {
   const els = {}; for (const id of IDS) els[id] = mk(); els.llmQMode.value = 'v2';
   const events = [], doc = { l: [], getElementById: id => els[id], addEventListener(t, f) { doc.l.push([t, f]); }, dispatchEvent(ev) { events.push(ev); for (const [t, f] of doc.l) if (t === ev.type) f(ev); } };
   const sent = [], LLMBrowser = { isConfigured: () => true, chat: async m => { sent.push(m); return { text: 'REPLY', model: 'stub/model' }; } };
-  const calls = [], sb = { LLMBrowser, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
+  const calls = [], jr = async (p, n) => { const x = await responder(p, n); const j = await x.json(); if (x.status >= 400) throw new Error(j.error); return j; };
+  const LLMQuery = { plan: async ({ question, mode, chat }) => {   // stands in for llm-query-browser.js: plan, your model, check, one repair (S34.22a)
+    calls.push({ path: '/plan', body: { question, mode } }); let g = await jr('/plan', 0), j;
+    for (let repaired = false; ; repaired = true) { await chat(g.messages, { maxTokens: g.maxTokens }); j = await jr('/check', repaired ? 2 : 1); if (j.ok || repaired) break; g = j; }
+    return { ...j, model: 'stub/model' }; } };
+  const sb = { LLMBrowser, LLMQuery, document: doc, history: { replaceState() {} }, location: { hash: '', assign() {} }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
     fetch: async (p, init = {}) => { calls.push({ path: p, body: init.body ? JSON.parse(init.body) : undefined }); return responder(p, calls.length); } };
   vm.createContext(sb);
   vm.runInContext(scripts.find(x => x.includes('async function api')), sb);
@@ -36,18 +41,18 @@ async function boot(responder, basket = [KEY]) {
   return { els, calls, sent, events, tick, ask, setBasket };
 }
 
-test('static: the box is inside the LLM panel, shown by consent, text only, and calls only the two query routes', () => {
+test('static: the box is inside the LLM panel, shown by consent, text only, and calls only the run route', () => {
   const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
   for (const id of IDS) assert.ok(block.includes(`id="${id}"`), id);
   assert.ok(block.indexOf('id="llmPanel"') < block.indexOf('id="llmQuery"') && block.indexOf('id="llmQuery"') < block.indexOf('</section>'));
-  assert.doesNotMatch(mine(), /innerHTML|localStorage|sessionStorage|eval\(/); assert.doesNotMatch(mine(), /\/api\/llm\/(?!query\/(?:plan|check|run))/);
+  assert.doesNotMatch(mine(), /innerHTML|localStorage|sessionStorage|eval\(/); assert.doesNotMatch(mine(), /\/api\/llm\/(?!query\/run)/);
   assert.match(scripts.find(x => x.includes('llmToggle')), /\$\('llmQuery'\)/);
 });
 
 test('plan sends only question and mode, shows the SQL for review and runs nothing by itself', async () => {
   const b = await boot(ok); assert.strictEqual(b.els.llmPlanBtn.disabled, true);
   await b.ask();
-  assert.deepStrictEqual(b.calls, [{ path: '/api/llm/query/plan', body: { question: 'How many diagnoses?', mode: 'v2' } }, { path: '/api/llm/query/check', body: { question: 'How many diagnoses?', mode: 'v2', reply: 'REPLY', repaired: false } }]);
+  assert.deepStrictEqual(b.calls, [{ path: '/plan', body: { question: 'How many diagnoses?', mode: 'v2' } }]);
   assert.strictEqual(b.sent.length, 1);
   assert.strictEqual(b.els.llmQReview.hidden, false); assert.strictEqual(b.els.llmQSql.value, PLAN.sql); assert.ok(b.els.llmQInfo.textContent.includes('<b>x</b>'));
   assert.strictEqual(b.els.llmRunBtn.disabled, false); assert.strictEqual(b.events.length, 0);
@@ -56,7 +61,7 @@ test('plan sends only question and mode, shows the SQL for review and runs nothi
 test('Run posts the edited SQL, planned mode and basket, and hands the result to Output', async () => {
   const b = await boot(ok); await b.ask();
   b.els.llmQSql.value = 'SELECT 2 AS n'; await b.els.llmQSql.fire('input'); await b.els.llmRunBtn.fire('click'); await b.tick();
-  assert.deepStrictEqual(b.calls[2], { path: '/api/llm/query/run', body: { cases: [KEY], mode: 'v2', sql: 'SELECT 2 AS n' } });
+  assert.deepStrictEqual(b.calls[1], { path: '/api/llm/query/run', body: { cases: [KEY], mode: 'v2', sql: 'SELECT 2 AS n' } });
   const e = b.events.find(x => x.type === 'result-ready'); assert.strictEqual(e.detail.runId, 'r1'); assert.match(b.els.llmQMsg.textContent, /Output tab/);
 });
 
@@ -67,7 +72,7 @@ test('a changed mode or question drops the SQL; an empty basket cannot run', asy
   assert.strictEqual(b.els.llmQReview.hidden, true); assert.strictEqual(b.els.llmQSql.value, ''); assert.strictEqual(b.els.llmRunBtn.disabled, true);
 });
 
-test('errors show the server message; a run reply that arrives after the basket changed is dropped', async () => {
+test('errors show the message; a run reply that arrives after the basket changed is dropped', async () => {
   const bad = await boot(() => reply(422, { success: false, code: 'LLM_QUERY_REFUSED', error: 'Refused.' })); await bad.ask();
   assert.strictEqual(bad.els.llmQMsg.textContent, 'Refused.'); assert.strictEqual(bad.els.llmRunBtn.disabled, true); assert.strictEqual(bad.els.llmPlanBtn.disabled, false);
   let release; const gate = new Promise(r => { release = r; });
@@ -79,7 +84,7 @@ test('errors show the server message; a run reply that arrives after the basket 
 
 test('a refused query gets exactly one repair round', async () => {
   const refused = { success: true, ok: false, error: 'No.', messages: [{ role: 'user', content: 'FIX' }], maxTokens: 800 };
-  const b = await boot((p, n) => (p.endsWith('/plan') ? reply(200, GIVEN) : n === 2 ? reply(200, refused) : reply(200, { ...PLAN, ok: true, repaired: true })));
+  const b = await boot((p, n) => (p === '/plan' ? reply(200, GIVEN) : n === 1 ? reply(200, refused) : reply(200, { ...PLAN, ok: true, repaired: true })));
   await b.ask();
-  assert.deepStrictEqual(b.sent, [GIVEN.messages, refused.messages]); assert.strictEqual(b.calls[2].body.repaired, true); assert.match(b.els.llmQInfo.textContent, /corrected once/);
+  assert.deepStrictEqual(b.sent, [GIVEN.messages, refused.messages]); assert.match(b.els.llmQInfo.textContent, /corrected once/);
 });

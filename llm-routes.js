@@ -46,7 +46,6 @@
 
 const crypto = require('crypto');
 const { caseDataEnabled, buildPayload } = require('./llm');
-const { buildMessages: queryMessages, parseReply: parseQuery, checkQuery } = require('./llm-query');
 const { release, createTicketStore, modelLabel } = require('./llm-prepare');
 const { buildMessages: recommendMessages, parseReply: parseRecommend } = require('./llm-recommend');
 const { prepareProposals, storeReply } = require('./enrichment-propose');
@@ -87,7 +86,7 @@ function requireCaseData({ pool, env = process.env } = {}) {
 }
 
 const PREVIEW_FEATURES = ['case-summary', 'case-ask'], RESULT_FEATURES = ['insights', 'next-steps', 'explorer'], PREVIEW_MODES = ['v1', 'v2', 'v4'];
-const MAX_ASK = 600, MAX_REPLY = 60000, QUERY_TOKENS = 800, RECOMMEND_TOKENS = 600;
+const MAX_ASK = 600, MAX_REPLY = 60000, RECOMMEND_TOKENS = 600;
 const reminder = (round, max) => `Round ${round} of ${max}: nothing has been sent. Sending this round sends the data shown in its preview to an external AI service, under the disclaimer you accepted. Preview and check every round.`;
 const INSIGHT_INSTRUCTIONS = 'You explain the result tables of one analytics run on de-identified case data to a clinical analyst. Give short findings about what the tables show, using only those tables. Say what cannot be read from them. Rows may have been cut off. Do not diagnose or recommend treatment. ' + EVIDENCE_FORMAT;
 // A table cell that is an object or list would skip the id aliasing in llm.js, so such a result is not prepared.
@@ -117,30 +116,7 @@ function register(app, { pool, env = process.env, loadCase, store } = {}) {
       res.status(500).json({ success: false, error: err.code === '42P01' ? 'llm_consent table is missing: run Initialize Schema first' : 'The consent could not be saved.' });
     }
   });
-  // Query planning for a browser-side model (TASKS.md A4b). Nothing here calls a model or reads patient data.
-  //   plan  { question, mode, asOf? } -> { messages, maxTokens, mode }
-  //   check { question, mode, asOf?, reply, repaired? } -> ok: true with the checked SQL; or, the first time, ok: false with the repair messages; a refused repair is 422.
-  const queryRoute = (path, act) => app.post(path, requireCaseData({ pool, env }), (req, res) => {
-    const b = req.body, no = (code, c, error, extra) => res.status(code).json({ success: false, code: c, error, ...extra });
-    if (!b || typeof b !== 'object' || Array.isArray(b)) return no(400, 'BAD_REQUEST', 'Request body must be a JSON object.');
-    try { res.set('Cache-Control', 'no-store'); act(b, res, no); }
-    catch (err) {
-      if (err && err.name === 'LlmError') return no(err.status, err.code, err.message);
-      logErr('LLM query planning failed:', err || {});
-      no(500, 'PLAN_FAILED', 'The query could not be planned.');
-    }
-  });
-  const modeOf = b => String(b.mode).toLowerCase();
-  queryRoute('/api/llm/query/plan', (b, res) => { const messages = queryMessages(b.question, b.mode, { asOf: b.asOf }); res.json({ success: true, messages, maxTokens: QUERY_TOKENS, mode: modeOf(b) }); });
-  queryRoute('/api/llm/query/check', (b, res, no) => {
-    if (typeof b.reply !== 'string' || b.reply.length > MAX_REPLY) return no(400, 'BAD_REQUEST', `reply must be text of at most ${MAX_REPLY} characters.`);
-    if (b.repaired !== undefined && typeof b.repaired !== 'boolean') return no(400, 'BAD_REQUEST', 'repaired must be true or false.');
-    queryMessages(b.question, b.mode, { asOf: b.asOf });   // the same input checks as plan
-    const p = parseQuery(b.reply), c = checkQuery(p.sql, b.mode), mode = modeOf(b), repaired = b.repaired === true;
-    if (c.ok) return res.json({ success: true, ok: true, title: p.title, explanation: p.explanation, sql: c.sql, mode, repaired });
-    if (repaired) return no(422, 'LLM_QUERY_REFUSED', c.error, { mode, repaired });
-    res.json({ success: true, ok: false, error: c.error, mode, messages: queryMessages(b.question, b.mode, { asOf: b.asOf, repair: { reply: b.reply, error: c.error } }), maxTokens: QUERY_TOKENS });
-  });
+  // Query planning (plan and check) moved to the page in S34.22a (llm-query-browser.js). The guarded run route below stays until S34.22b.
   // Template recommender (row F7a2), query tier: only the typed concepts and the template catalog (starters plus the caller's saved templates, as `user:<key>`) go to the model.
   // AI code proposals for record text (TASKS.md A4d). Only strings and their candidate codes go into the messages (never case ids, dates or values); proposals are
   // stored as `proposed` once the browser posts the model's reply back. Template recommender: the typed concepts and the template catalog only.

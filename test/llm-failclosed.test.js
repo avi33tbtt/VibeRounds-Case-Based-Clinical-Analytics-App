@@ -14,7 +14,7 @@ const DETAIL = { conditions: [{ code: '44054006', system: 'http://snomed.info/sc
 
 // Every route behind `requireCaseData` (llm-routes.js). The inventory test below fails when the source has a gated route that is not listed here.
 const GATED = [
-  '/api/llm/query/plan', '/api/llm/query/check', '/api/llm/query/run', '/api/llm/templates/recommend', '/api/llm/templates/check', '/api/enrichment/propose', '/api/enrichment/propose/check',
+  '/api/llm/query/run', '/api/llm/templates/recommend', '/api/llm/templates/check', '/api/enrichment/propose', '/api/enrichment/propose/check',
   '/api/llm/case/preview', '/api/llm/case/check', '/api/llm/insights', '/api/llm/next-steps',
   '/api/llm/explore/start', '/api/llm/explore/stop', '/api/llm/explore/continue', '/api/llm/explore/check', '/api/llm/explore/review',
 ];
