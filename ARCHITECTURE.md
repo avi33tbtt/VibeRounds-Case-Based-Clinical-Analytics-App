@@ -79,7 +79,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `demo-names.js` (32 lines): Demo names for codes that showed blank in DM2 / HTN reports (tracker row IR9; list and sources in docs/IR9-NAMES.md). Local file, not vendored.
 - `demo-pack.js` (54 lines): Demo case pack (tracker B3c): six named, deterministic synthetic patients, one per data profile.
 - `disease-profile.js` (229 lines): Disease profile (tracker row IR12a; docs/REPORT-V2.md section 7). Pure data check: a profile says which template runs for a disease and which
-- `e2e-case.js` (115 lines): End-to-end walk (tracker I1): import the demo pack, choose a case, run a template, ask a case question with a browser stand-in, compare two cases.
+- `e2e-case.js` (130 lines): End-to-end walk (tracker I1): import the demo pack, choose a case, run a template, ask a case question with a browser stand-in, compare two cases.
 - `ehr-source-read.js` (16 lines): ehr-source-read.js: S27.03c1: one canonical patient read from a registry source, through the shared adapter, with the FHIR connector's own sign-in and URL guards (knowled
 - `enrichment-propose-browser.js` (63 lines): Browser enrichment proposals, part 1 (S34.24a1 / BL6a1): the prompt and the reply check for one batch of record strings, in the page. Pure: no network, no database, nothi
 - `enrichment-propose.js` (141 lines): Code enrichment, proposals (tracker rows G2a1, G2a2, S34.24a2): the database side. The model is called in the page (enrichment-propose-browser.js); nothing here calls one

@@ -2,8 +2,8 @@
 // End-to-end walk (tracker I1): import the demo pack, choose a case, run a template, ask a case question with a browser stand-in, compare two cases.
 // One `ok` line per step; the first failed step stops the walk. Not part of `npm test`. Synthetic data only.
 // Needs SMOKE_DATABASE_URL: a PostgreSQL database you can write to (creates the app tables if missing, imports a temporary batch and
-// deletes it and its own consent row; never drops tables). The server never calls a model (TASKS.md A6): the test plays the browser,
-// takes the released messages and posts a canned reply back. Nothing leaves this machine. The server runs
+// deletes it; never drops tables). The server never calls a model (TASKS.md A6): the test plays the browser,
+// runs the page's own browser modules in Node, with the real Explorer and audit routes, and a canned reply for the model. Nothing leaves this machine. The server runs
 // in this process with sign-in off and the LLM switch on; the audit goes to memory.
 // Run:  SMOKE_DATABASE_URL=postgres://... node e2e-case.js          Self-test (no database):  node e2e-case.js --selftest
 const crypto = require('crypto');
@@ -21,7 +21,7 @@ function checkTemplate(result, mode) {
   must(mode !== 'v2' || result.sections.some(s => s.id === 'steps-not-run'), 'skipped steps are not listed');
 }
 function checkAnswer(reply, released, patientId) {
-  must(released && Array.isArray(released.messages) && released.messages.length > 0 && typeof released.ticket === 'string', 'the server released no messages and ticket');
+  must(released && Array.isArray(released.messages) && released.messages.length > 0, 'the browser released no messages');
   must(!JSON.stringify(released.messages).includes(patientId), 'the patient id is in the messages released for the model');
   must(Array.isArray(reply.findings) && reply.findings.length === 1 && reply.findings[0].verified === true, 'the finding was not verified against the sent data');
   must(reply.egress && reply.egress.model, 'the reply has no egress record');
@@ -39,6 +39,7 @@ async function main(env = process.env, out = console.log) {
   const pool = new Pool({ connectionString: url }), quiet = { log() {}, info() {}, warn() {}, error() {} };
   const pw = 'e2e-' + crypto.randomBytes(8).toString('hex'), cookie = 'vr_session=e2e-' + crypto.randomBytes(16).toString('hex');
   const batch = 'e2e_' + Date.now().toString(36);
+  const audited = [];
   let srv = null, base = '', imported = false, passed = 0, failed = 0, step = 'start the server';
   const call = async (path, body, method = body === undefined ? 'GET' : 'POST') => {
     const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-import-password': pw, cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -48,8 +49,9 @@ async function main(env = process.env, out = console.log) {
   };
   const ok = text => { passed++; out(`ok   ${text}`); };
   try {
-    const app = S.createApp({ pool, logger: quiet, auditStore: { async init() {}, async append() {} },
+    const app = S.createApp({ pool, logger: quiet, auditStore: { async init() {}, async append(row) { audited.push(row); } },
       env: { AUTH_DISABLED: 'true', IMPORT_PASSWORD: pw } });
+    await app.locals.audit.ready();   // the real start-up does this; the audit route refuses every send until then
     srv = await new Promise((res, rej) => { const x = app.listen(0, '127.0.0.1', () => res(x)); x.on('error', rej); });
     base = `http://127.0.0.1:${srv.address().port}`;
 
@@ -74,7 +76,20 @@ async function main(env = process.env, out = console.log) {
     checkTemplate(run.result, 'v2');
     ok('run template (generic, V2): nothing sent, skipped steps listed');
 
-    // The case question (summary and ask) runs in the browser since S34.21: test/llm-case-browser.test.js covers it. No server route is left to call here.
+    step = 'ask a case question';
+    const P = require('./llm-payload-browser'), { loadCase } = require('./llm-case-load-browser');
+    const headers = { 'x-import-password': pw, cookie };
+    const recorder = require('./ai-audit-browser').create({ post: (path, body) => call(path, body), sha256: P.sha256 });
+    let released = null;
+    const asker = require('./llm-case-browser').create({ payload: P, prepare: require('./llm-prepare-browser'), evidence: require('./llm-evidence-browser'), disclaimerVersion: 'DISC-1',
+      loadCase: key => loadCase(key, { fetchImpl: (path, opts) => fetch(base + path, { ...opts, headers: { ...opts.headers, ...headers } }) }),
+      audit: d => recorder.release(d),
+      chat: async messages => { released = { messages }; return { text: ANSWER }; } });
+    const shown = await asker.preview({ caseKey: first.caseKey, feature: 'case-ask', mode: 'v2' });
+    const reply = await asker.send({ previewId: shown.previewId, feature: 'case-ask', question: QUESTION, model: 'stub/model' });
+    checkAnswer(reply, released, first.patientId);
+    must(audited.filter(r => r.action === 'ai.data_release').length === 1, 'the release did not write exactly one audit row');
+    ok('ask a case question: audit row first, no patient id sent, finding verified');
 
     step = 'compare two cases';
     const diff = await call('/api/case-analytics/compare-cases', { id: 'case-snapshot', cases: [first.caseKey, second.caseKey], mode: 'v2' });
@@ -100,10 +115,10 @@ module.exports.selftest = () => {
   checkTemplate(res, 'v2');
   assert.throws(() => checkTemplate({ ...res, sections: [res.sections[0]] }, 'v2'), /skipped steps/);
   const good = { findings: [{ verified: true }], egress: { model: 'stub/model' } };
-  const rel = { ticket: 't', messages: [{ role: 'user', content: 'x' }] };
+  const rel = { messages: [{ role: 'user', content: 'x' }] };
   checkAnswer(good, rel, 'pat-1');
   assert.throws(() => checkAnswer(good, { ...rel, messages: [{ content: 'pat-1' }] }, 'pat-1'), /patient id/);
-  assert.throws(() => checkAnswer(good, { ticket: 't', messages: [] }, 'pat-1'), /no messages/);
+  assert.throws(() => checkAnswer(good, { messages: [] }, 'pat-1'), /no messages/);
   checkCompare({ a: 'CASE-1', b: 'CASE-2', tables: [{ same: 1 }] });
   assert.throws(() => checkCompare({ a: 'CASE-1', b: 'CASE-2', tables: [{ onlyA: [], same: 0 }] }), /empty/);
   console.log('e2e-case selftest ok');
