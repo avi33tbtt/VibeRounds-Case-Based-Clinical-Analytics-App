@@ -41,7 +41,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 ### Root
 - `.env.example` (40 lines)
 - `.gitignore` (9 lines)
-- `index.html` (4882 lines): VibeRounds Case Based Clinical Analytics App
+- `index.html` (4883 lines): VibeRounds Case Based Clinical Analytics App
 - `login.html` (59 lines): Sign in - VibeRounds Case Based Clinical Analytics App
 - `patterns.html` (185 lines): Case patterns - VibeRounds Case Based Clinical Analytics App
 - `case-analytics.js` (424 lines): Case analytics engine. Part 1 (tracker row D1a): the contracts and mode rules, pure. Part 2 (row D1b): the runner at the bottom (read-only database).
@@ -118,6 +118,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `patient-graph.js` (139 lines): Per-patient knowledge graph data (TASKS.md B1). Pure: no network, no storage, no DOM. Built in the browser from the record the Explorer already loaded
 - `pattern-blocks.js` (169 lines): Pattern block catalog (task P4b). Pure data and validators, no database.
 - `pattern-query.js` (616 lines): Pattern query model (task P6): validator and normalizer. Pure, no database. The compiler is P7 and goes in this file.
+- `query-guard.js` (111 lines): Query guard (S34.22b / BL4b): the checks every SQL text must pass before the guarded run route runs it. Not an LLM file: it does no prompting and calls no model.
 - `query-runner.js` (95 lines): Query tier, part 3 (tracker row F3b2): runs ONE checked SELECT over the case-scoped views on the read-only connection. No model, no route.
 - `range-routes.js` (232 lines): Reference range routes (tracker row C2). Reviewer-edited ranges live in the table lab_ranges (server.js); the "use demo defaults" switch lives
 - `report-charts.js` (161 lines): Report charts (tracker row IR4a). Pure: no database, no network, no clock. Draws a Result `series` section as inline SVG for the exported
@@ -137,7 +138,7 @@ Node >= 18, Express 5, PostgreSQL (`pg`, `pg-copy-streams`), single `index.html`
 - `user-templates.js` (103 lines): User-saved templates API (tracker row E4b2). A user template is a template JSON (templates.js) the signed-in user edited and saved.
 - `package.json` (23 lines)
 - `vendor-pin.json` (43 lines)
-- `ARCHITECTURE.md` (374 lines): Case analytics app architecture
+- `ARCHITECTURE.md` (375 lines): Case analytics app architecture
 - `CASE_APP_PLAN_AND_TRACKER.md` (90 lines): VibeRounds Case Based Clinical Analytics App: Tracker
 - `CCIS_TASK_TRACKER.md` (304 lines): CCIS: Agent Protocol and Task Tracker (slim)
 - `DECISIONS.md` (61 lines): DECISIONS: VibeRounds Case Based Clinical Analytics App
