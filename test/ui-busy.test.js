@@ -67,7 +67,7 @@ test('Cancel aborts a slow read', () => {
 });
 
 test('imports, writes, AI calls and FHIR server jobs get no Cancel', () => {
-  for (const [p, m] of [['/api/import-fhir', 'POST'], ['/api/init-schema', 'POST'], ['/api/cases', 'POST'], ['/api/llm/case/ask', 'POST'], ['/api/ehr/jobs/1', 'GET'], ['/api/templates/user/x', 'DELETE']]) {
+  for (const [p, m] of [['/api/import-fhir', 'POST'], ['/api/init-schema', 'POST'], ['/api/cases', 'POST'], ['/api/enrichment/accept', 'POST'], ['/api/ehr/jobs/1', 'GET'], ['/api/templates/user/x', 'DELETE']]) {
     const r = run(), stop = r.busy(p, m);
     r.advance(800);
     assert.strictEqual(stop.signal, undefined, p);

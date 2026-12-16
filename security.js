@@ -710,9 +710,8 @@ const RULES = [
   ['POST',   /^\/api\/patterns\/([^/]+)\/delete$/, 'pattern.delete', 'pattern'],  // draft or retired pattern removed with its history and runs (reason in the details)
   ['POST',   /^\/api\/patterns\/([^/]+)\/explain$/, 'pattern.explain', 'pattern'],  // model-worded explanation of a saved run (labels only, no counts)
   ['POST',   /^\/api\/ehr\/test$/, 'ehr.test', 'data'],
-  // ---- case app (row B2b). Patient ids are identifiers: lists and reads of case sets are PHI reads. Case-data LLM calls are NOT
-  // matched here (action null): llm.js records `llm.case_data_sent` itself, only when data was really sent, so a refused call
-  // is never logged as a send (a 401/403/5xx is still recorded by the fallbacks below).
+  // ---- case app (row B2b). Patient ids are identifiers: lists and reads of case sets are PHI reads. The model call runs in the browser (S34.25);
+  // `POST /api/ai/audit` records `ai.consent` and `ai.data_release`.
   ['GET',    /^\/api\/cases$/, 'phi.case_list', 'phi', { query: true }],
   ['POST',   /^\/api\/cases\/handoff$/, 'phi.case_handoff', 'phi'],   // row L1: patients passed in from another app
   ['POST',   /^\/api\/cases$/, 'case.create', 'case'],
@@ -758,16 +757,9 @@ const RULES = [
   ['POST',   /^\/api\/case-file\/check$/, 'case.file_check', 'analytics'],   // S3.08b: the uploaded Bundle is never recorded; only that a check was made
   ['POST',   /^\/api\/report(?:\/case-set)?$/, 'case.report_build', 'analytics'],   // the posted Result or case set is not recorded; only that a report was built
   ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],
-  ['POST',   /^\/api\/llm\/consent$/, 'llm.consent', 'llm'],
-  ['POST',   /^\/api\/llm\/templates\/recommend$/, 'llm.template_recommend', 'external', { capture: 'recommend' }],   // F7a2: concept count, mode and a hash only; no concept text, no case data
   ['POST',   /^\/api\/query\/run$/, 'case.query_run', 'analytics', { capture: 'caseq' }],   // the SQL run, mode, number of cases; never the result or patient ids
-  ['POST',   /^\/api\/llm\/explore\/start$/, 'llm.explore_start', 'llm'],          // F6a3: starts or stops an exploration; nothing is sent
-  ['POST',   /^\/api\/llm\/explore\/stop$/, 'llm.explore_stop', 'llm'],
-  ['POST',   /^\/api\/llm\/explore\/review$/, 'llm.explore_review', 'analytics', { capture: 'explorev' }],   // F6a5: decision, number of cases and the SQL run (if edited or approved); never the result or patient ids
-  ['POST',   /^\/api\/llm\/case\/preview$/, 'llm.preview', 'llm'],                // builds a payload, sends nothing
-  ['POST',   /^\/api\/llm\/(?:case\/(?:ask|summary|check)|templates\/check|insights|next-steps|explore\/.*)$/, null, null],   // llm.case_data_sent is recorded by llm-prepare.js; the checks change nothing
   // reads of aggregate data (counts, code lists): recorded, at most once per person and path every 30 s
-  ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|enrichment\/proposals|db-overview|case-analytics\/catalog|templates|llm\/status)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
+  ['GET',    /^\/api\/(?:demographics\/population-details|analytics\/demographics|concepts|enrichment\/coverage|enrichment\/proposals|db-overview|case-analytics\/catalog|templates)$/, 'data.view', 'access', { query: true, throttle: 30000 }],
   // noise: previews and polling are not audited one by one (use AUDIT_LEVEL=verbose to see them)
   ['POST',   /^\/api\/enrichment\/candidates$/, null, null],
   ['POST',   /^\/api\/(?:readiness\/.*|snomed\/(?:expand|query\/.*)|ehr\/jobs\/.*)$/, null, null]
@@ -1066,7 +1058,7 @@ module.exports.selftest = () => {
     assert.strictEqual(classify('GET', '/api/hello'), null);
     assert.strictEqual(classify('POST', '/api/lab-ranges').action, 'range.save'); assert.strictEqual(classify('DELETE', '/api/lab-ranges/5').action, 'range.delete'); assert.strictEqual(classify('DELETE', '/api/lab-ranges/5').target, '5'); assert.strictEqual(classify('POST', '/api/lab-ranges/settings').action, 'range.settings');
     assert.strictEqual(classify('GET', '/api/cases').action, 'phi.case_list'); assert.strictEqual(classify('PUT', '/api/cases/7').target, '7'); assert.strictEqual(classify('GET', '/api/saved-outputs').action, 'phi.output_list'); assert.strictEqual(classify('DELETE', '/api/saved-outputs/4').target, '4');
-    assert.strictEqual(classify('POST', '/api/case-analytics/run').action, 'case.run'); assert.strictEqual(classify('GET', '/api/case-analytics/catalog').action, 'data.view'); assert.ok(classify('POST', '/api/llm/case/ask').ignore);
+    assert.strictEqual(classify('POST', '/api/case-analytics/run').action, 'case.run'); assert.strictEqual(classify('GET', '/api/case-analytics/catalog').action, 'data.view');
     assert.deepStrictEqual(['POST /api/patterns', 'PUT /api/patterns/p_one', 'POST /api/patterns/p_one/status', 'POST /api/patterns/p_one/certainty', 'POST /api/patterns/p_one/run', 'POST /api/patterns/seed']
       .map(x => { const [m, p] = x.split(' '); const c = classify(m, p); return c.action + ':' + c.category + ':' + c.target; }),
       ['pattern.create:pattern:null', 'pattern.update:pattern:p_one', 'pattern.status:pattern:p_one', 'pattern.certainty:pattern:p_one', 'pattern.run:pattern:p_one', 'pattern.seed:pattern:null']);

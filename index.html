@@ -272,7 +272,7 @@ main:has(#tab-connect[hidden]) > #guideBox, main:has(#tab-connect[hidden]) #guid
 var uiBusy = (function () {
   const LABELS = [['/api/import-fhir', 'Importing data'], ['/api/init-schema', 'Initializing the database'], ['/api/ehr/', 'Working with the FHIR server'],
     ['/api/synthetic/', 'Generating synthetic data'], ['/api/explorer/', 'Searching patients'], ['/api/case-analytics/', 'Running analytics'],
-    ['/api/templates', 'Working on templates'], ['/api/llm/', 'Waiting for the AI service'], ['/api/enrichment/', 'Working on enrichment'],
+    ['/api/templates', 'Working on templates'], ['/api/enrichment/', 'Working on enrichment'],
     ['/api/case-drill', 'Reading source records'], ['/api/cases', 'Working with cases'], ['/api/db-', 'Reading the database']];
   const label = path => (LABELS.find(l => String(path).startsWith(l[0])) || [0, 'Working'])[1];
   const pending = new Set();
