@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const B = require('../llm-prepare-browser');
 const { buildPayload } = require('../llm-payload-browser');
-const server = require('../llm-prepare'), serverPreview = require('../llm-preview'), serverLlm = require('../llm');
 
 const S = 'a'.repeat(64), owner = { userId: null, sessionHash: S };
 const record = { patient: { id: 'p1', caseKey: 'batch:x/p1', ageYears: 60, gender: 'female' }, conditions: [{ code: '44054006', system: 'http://snomed.info/sct' }], refs: { conditions: [[{ resource: 'Condition', id: 'c1' }]] } };
@@ -23,14 +22,6 @@ test('release gives exactly the previewed JSON, audits without the payload, and 
   assert.ok(!JSON.stringify(s.calls[0]).includes('44054006'), 'no payload content in the audit');
   const t = s.tickets.get(out.ticket, owner); assert.ok(t); assert.strictEqual(t.json, JSON.stringify(b.payload)); assert.ok(t.refs && t.refs.records);
   assert.deepStrictEqual((await B.release(args(s, id)).catch(e => e)).code, 'PREVIEW_NOT_FOUND', 'a preview is used once');
-});
-
-test('same messages as the server release for the same preview', async () => {
-  const b = built(), s = setup(), id = s.previews.put({ ...owner, cases: 1, built: b });
-  const sp = serverPreview.createPreviewStore(), sid = sp.put({ userId: 1, sessionHash: S, cases: 1, built: serverLlm.buildPayload({ feature: 'case-ask', mode: 'v2', caseRecord: record }) });
-  const a = await B.release(args(s, id));
-  const c = server.release({ previews: sp, tickets: server.createTicketStore(), audit: { record() {} }, req: {}, owner: { userId: 1, sessionHash: S }, disclaimerVersion: 'D1', previewId: sid, feature: 'case-ask', instructions: 'Answer.', question: 'What?', model: 'vendor/model-x' });
-  assert.deepStrictEqual(a.messages, c.messages); assert.deepStrictEqual(a.preview, c.preview); assert.strictEqual(a.maxTokens, c.maxTokens);
 });
 
 test('a failed audit call releases nothing: no messages, no ticket, the preview is used up', async () => {

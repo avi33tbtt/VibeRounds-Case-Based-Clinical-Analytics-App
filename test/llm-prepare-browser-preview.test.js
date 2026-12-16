@@ -1,5 +1,5 @@
 'use strict';
-// S34.20b: copy of test/llm-preview.test.js run against llm-prepare-browser.js (the browser preview store). Pure: no model, no network, no database.
+// S34.20b: the browser preview store in llm-prepare-browser.js. Pure: no model, no network, no database.
 const test = require('node:test');
 const assert = require('node:assert');
 const { createPreviewStore, PreviewError } = require('../llm-prepare-browser');

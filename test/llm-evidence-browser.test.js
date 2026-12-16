@@ -1,5 +1,5 @@
 'use strict';
-// S34.20c1: copy of test/llm-evidence.test.js run against the browser module llm-evidence-browser.js (same cases).
+// S34.20c1: the browser evidence verifier, llm-evidence-browser.js.
 // Checks for row F4a: the evidence verifier. Pure: no model, no network, no database.
 const test = require('node:test');
 const assert = require('node:assert');

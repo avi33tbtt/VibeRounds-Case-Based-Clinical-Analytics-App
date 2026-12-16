@@ -1,11 +1,10 @@
 'use strict';
-// Browser preview and ticket stores, and release (S34.20b / BL2b). Same rules as llm-preview.js and llm-prepare.js, running in the page (and in node for tests).
+// Browser preview and ticket stores, and release (S34.20b / BL2b), running in the page (and in node for tests).
 //   LLMPrepare (page) / require('./llm-prepare-browser') (tests): { createPreviewStore, PreviewError, createTicketStore, release, modelLabel, MAX_TOKENS }
 //   Preview store: holds exactly what the person was SHOWN until it is sent (single use, 10 minutes, at most 200, SHA-256 and bytes checked in and out). In memory only.
 //   Ticket store: keeps the sent JSON and source refs for the reply check (10 minutes, at most 200, in memory only).
 //   The page uses ONE fixed owner object ({ userId: null, sessionHash: 64 hex made at page load }), so a preview is only usable by this page load.
 //   release({...}) is async and awaits `audit(details)` first: if the audit call fails nothing is released (owner answer B, docs/BROWSER_LLM_AUDIT.md section 6).
-// llm-preview.js and llm-prepare.js stay until S34.25; test/llm-prepare-browser-*.test.js run the server cases against this file.
 (function (root) {
   const P = typeof module === 'object' && module.exports ? require('./llm-payload-browser') : root.LLMPayload;
   const { serialize, sha256, LlmError } = P;

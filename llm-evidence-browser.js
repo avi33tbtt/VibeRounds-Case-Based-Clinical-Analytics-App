@@ -1,8 +1,7 @@
 'use strict';
-// Browser evidence verifier (S34.20c1 / BL2c1). The same pure code as llm-evidence.js: checks that what a model cites really is in what was sent. No network, no model.
+// Browser evidence verifier (S34.20c1 / BL2c1): checks that what a model cites really is in what was sent. No network, no model.
 //   LLMEvidence (page) / require('./llm-evidence-browser') (tests): { EVIDENCE_FORMAT, MAX_FINDINGS, MAX_REFS, MAX_TEXT, parseFindings, verifyFindings }
 //   A reference is a POSITION in the sent JSON (a list under `records` and a row number from 1, or `sectionN` and a row number); "verified" only means the cited rows exist.
-// llm-evidence.js stays until S34.25; test/llm-evidence-browser.test.js is test/llm-evidence.test.js run against this file.
 (function (root) {
   const { LlmError } = typeof module === 'object' && module.exports ? require('./llm-payload-browser') : root.LLMPayload;
   const MAX_FINDINGS = 30, MAX_REFS = 20, MAX_TEXT = 600, MAX_NAME = 64;

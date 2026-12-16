@@ -5,10 +5,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { release, createTicketStore } = require('../llm-prepare');
-const { createPreviewStore } = require('../llm-preview');
-const { buildPayload } = require('../llm');
-const { verifyFindings } = require('../llm-evidence');
+const { release, createTicketStore, createPreviewStore } = require('../llm-prepare-browser');
+const { buildPayload } = require('../llm-payload-browser');
+const { verifyFindings } = require('../llm-evidence-browser');
 const sessionHash = () => 'a'.repeat(64);
 const explorer = require('../explorer');
 
@@ -21,12 +20,12 @@ test('D10b the Explorer record keeps ids server side only', () => {
   assert.deepStrictEqual(d.refs.conditions, [[{ resource: 'Condition', id: 'c1' }], [{ resource: 'Condition', id: 'c2' }]]);
 });
 
-test('D10a to D10b with a browser stand-in: preview -> release -> reply check -> findings link only to sent rows; the released JSON has no ids', () => {
+test('D10a to D10b with a browser stand-in: preview -> release -> reply check -> findings link only to sent rows; the released JSON has no ids', async () => {
   const reply = JSON.stringify({ findings: [{ text: 'Has A', evidence: [{ resource: 'conditions', id: 1 }] }, { text: 'Invented', evidence: [{ resource: 'conditions', id: 7 }] }, { text: 'No cite' }] });
-  const previews = createPreviewStore(), tickets = createTicketStore(), audit = { record() {} }, owner = { userId: 3, sessionHash: sessionHash(REQ) };
+  const previews = createPreviewStore(), tickets = createTicketStore(), audit = async () => {}, owner = { userId: 3, sessionHash: sessionHash(REQ) };
   const built = buildPayload({ feature: 'case-ask', mode: 'v2', caseRecord: detail() });
   const id = previews.put({ userId: 3, sessionHash: sessionHash(REQ), cases: 1, built });
-  const out = release({ previews, tickets, audit, req: REQ, owner, disclaimerVersion: 'D1', previewId: id, feature: 'case-ask', instructions: 'Answer.', question: 'What?', model: 'vendor/model-x' });
+  const out = await release({ previews, tickets, audit, owner, disclaimerVersion: 'D1', previewId: id, feature: 'case-ask', instructions: 'Answer.', question: 'What?', model: 'vendor/model-x' });
   assert.ok(!/c1|c2|Condition|"id"/.test(out.messages[1].content), 'no id was released');
   const t = tickets.get(out.ticket, owner);
   assert.deepStrictEqual(t.refs.records.conditions.map(x => x[0].id), ['c2', 'c1'], 'V2 sort A, B: the references moved with the rows');
