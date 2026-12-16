@@ -39,6 +39,6 @@ test('the disclaimer here is word for word the one in the LLM panel', () => {
 
 test('it says the AI features are off by default, audited and that provider retention is outside the app', () => {
   const t = text(block);
-  assert.match(t, /off by default/); assert.match(t, /LLM_CASE_DATA_ENABLED/); assert.match(t, /never the payload/);
+  assert.match(t, /off by default/); assert.doesNotMatch(t, /LLM_CASE_DATA_ENABLED/); assert.match(t, /nothing is sent/); assert.match(t, /never the payload/);
   assert.match(t, /read-only database connection/); assert.match(t, /cannot enforce/); assert.match(t, /not legal advice/);
 });

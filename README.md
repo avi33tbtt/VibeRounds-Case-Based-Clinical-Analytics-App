@@ -32,7 +32,7 @@ In `.env` set `DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 12 chara
 
 Read-only role: edit the three values at the top of `db-readonly.sql`, run it once with `psql` as the database owner, then set `DATABASE_READONLY_URL`. Keep `REQUIRE_READONLY=true`. If you have no such role on a local machine with synthetic data, set `REQUIRE_READONLY=false` and leave `DATABASE_READONLY_URL` empty.
 
-AI features stay off unless `LLM_CASE_DATA_ENABLED=true`; each person also accepts the disclaimer and sets an AI endpoint, key and model in the Connect tab. Those are saved in that browser only and the model call runs from the browser: the server holds no key and calls no model, it only prepares, previews, checks and audits.
+AI features are off until a person turns them on in the Connect tab, accepts the disclaimer for the session and sets an AI endpoint, key and model. Those are saved in that browser only and the whole model call runs from the browser: the server holds no key, calls no model and has no AI switch. Before each send the page writes one audit row through `POST /api/ai/audit` (never the payload); if that fails, nothing is sent.
 
 ## Import
 

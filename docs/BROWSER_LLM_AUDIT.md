@@ -1,5 +1,7 @@
 # Browser-only LLM audit (S34.19 / BL1)
 
+> Status 2026-12-16 (S34.25): history. The server LLM code, the `/api/llm/*` routes and `LLM_CASE_DATA_ENABLED` are deleted; the policy is CD-15 in `DECISIONS.md`.
+
 Docs only. No code changed. Written 2026-12-16 from a read of the repo at `736976e`.
 Goal (owner 2026-12-15): the browser does every LLM step (build messages, send, read the reply, check it, show it). The server does no LLM work and has no `/api/llm/*`.
 Builds on `docs/A1-LLM-AUDIT.md` (A1 removed the server's model call and key; this audit covers what A1 left).

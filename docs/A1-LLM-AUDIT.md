@@ -1,5 +1,7 @@
 # A1: LLM audit (server-side LLM removal)
 
+> Status 2026-12-16 (S34.25): history. The server LLM code, the `/api/llm/*` routes and `LLM_CASE_DATA_ENABLED` are deleted; the policy is CD-15 in `DECISIONS.md`.
+
 Scope: every server file, route, env var, table and test that touches an LLM.
 Classes: **DELETE** (gone for good), **KEEP** (pure, no network: stays as is), **REWRITE** (stays, but loses its model call or is rebuilt around the browser client).
 Nothing in this task changes code. Later tasks do the work (task in brackets).
