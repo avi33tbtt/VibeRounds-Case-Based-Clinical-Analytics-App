@@ -3450,7 +3450,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   <div id="outSections"></div>
   <style>.outsec{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:var(--panel)} .outsec>.outhead{display:flex;gap:8px;align-items:center;padding:6px 10px} .outsec>.outhead strong{flex:1} .outbody{padding:0 10px 10px;overflow-x:auto} .outbody table{border-collapse:collapse;font-size:13px} .outbody th,.outbody td{border-bottom:1px solid var(--line);padding:3px 8px;text-align:left} .outbody pre{white-space:pre-wrap;margin:0;font:inherit}
 /* row I6b4: mobile and accessibility, Output */
-#outSections.hide-caseid .col-caseid,#outSections.hide-code .col-code,#outSections.hide-system .col-system{display:none} #outCols label{margin-right:8px;white-space:nowrap} #tab-output{overflow-wrap:anywhere} .outbody th,.outbody td{overflow-wrap:normal} .outhead strong{min-width:0} .outbody svg{display:block;min-width:480px} .outvals summary{cursor:pointer;padding:6px 0} .outsec.outviewhide{display:none}
+#outSections.hide-caseid .col-caseid,#outSections.hide-code .col-code,#outSections.hide-system .col-system{display:none} #outCols label{margin-right:8px;white-space:nowrap} #tab-output{overflow-wrap:anywhere} .outbody th,.outbody td{overflow-wrap:normal} .outhead strong{min-width:0} .outbody svg{display:block;min-width:480px} .outvals summary{cursor:pointer;padding:6px 0} .outsec.outviewhide{display:none} .outdq{border-top:1px solid var(--line);margin-top:8px;font-size:13px} .outdq p{margin:4px 0} .outdq ul{margin:4px 0;padding-left:20px}
 #tab-output button,#tab-output input{border-color:var(--muted)}
 @media (max-width:600px),(pointer:coarse){#tab-output button,#tab-output input[type="file"],.outvals summary{min-height:44px;min-width:44px}}
 @media (max-width:600px){#tab-output{padding:10px} #tab-output .exrow label{flex:1 1 100%;min-width:0} #tab-output input[type="file"]{width:100%;max-width:100%;min-width:0;font-size:16px}}</style>
@@ -3588,6 +3588,30 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     const note = $('outColNote'), res = typeof S !== 'undefined' ? S.result : null, n = res && res.scope && Array.isArray(res.scope.cases) ? res.scope.cases.length : 0;
     if (note) note.textContent = !colOn.caseid && n > 1 ? 'Case id is hidden: with several cases, switch it on to tell the rows apart.' : '';
   }
+  // S34.32 (DQ7): Data quality strip. The server builds `result.quality` (docs/DATA_QUALITY.md section 1); this only shows it, as text. One object per result, so every
+  // section carries the same numbers. No object (an older or loaded file) means no strip; a part that is not a number is never shown as zero.
+  const DQ_WORDS = { present: 'present', missing: 'missing', unknown: 'unknown', notAssessed: 'not assessed', invalid: 'invalid', conflicting: 'conflicting', notApplicable: 'not applicable', noRecord: 'no record', duplicated: 'extra duplicate records' };
+  function qualityStrip(q, title) {
+    if (!isObj(q)) return null;
+    const box = el('div', undefined, 'outdq muted'), line = t => box.appendChild(el('p', t)), int = v => Number.isInteger(v) && v >= 0, word = k => (Object.prototype.hasOwnProperty.call(DQ_WORDS, k) ? DQ_WORDS[k] : String(k));
+    box.setAttribute('role', 'group'); box.setAttribute('aria-label', `Data quality for section: ${title}`);
+    if (q.status === 'not-computed') { line(`Data quality: not computed (${isTxt(q.reason) ? q.reason : 'no reason given'}).`); return box; }
+    const p = q.population, o = q.output;
+    if (q.status !== 'computed' || !isObj(p) || !isObj(o) || !['total', 'eligible', 'excluded', 'unresolved'].every(k => int(p[k])) || !int(o.denominator)) { line('Data quality: the information in this result could not be read.'); return box; }
+    const unit = p.unit === 'record' ? 'record(s)' : p.unit === 'patient' ? 'patient(s)' : 'case(s)';
+    line(`Data quality (all sections of this result): ${o.denominator} of ${p.eligible} eligible ${unit} usable.`);   // the screen-reader line: one whole sentence
+    line(`Population: ${p.total} ${unit}; ${p.eligible} eligible, ${p.excluded} not eligible, ${p.unresolved} eligibility unknown.`);
+    const ul = el('ul');
+    for (const e of Array.isArray(q.elements) ? q.elements : []) {
+      if (!isObj(e)) continue;
+      const parts = Object.keys(DQ_WORDS).filter(k => int(e[k]) && (k === 'present' || e[k] > 0)).map(k => `${e[k]} ${DQ_WORDS[k]}`);
+      ul.appendChild(el('li', `${isTxt(e.label) ? e.label : String(e.key)}: ${parts.join(', ') || 'no counts'}${int(e.total) ? ` (of ${e.total})` : ''}`));
+    }
+    if (ul.firstChild) box.appendChild(ul);
+    const ex = (Array.isArray(o.excluded) ? o.excluded : []).filter(x => isObj(x) && int(x.count) && x.count > 0).map(x => `${x.count} ${word(x.reason)}`);
+    line(`Denominator: ${o.denominator}. Left out of it: ${ex.join(', ') || 'none'}.`);
+    return box;
+  }
   function body(sec) {
     curSec = sec; const b = el('div', undefined, 'outbody');
     if (sec.kind === 'text') { const pre = el('pre', sec.text); openable(pre, null, `${sec.title}, text`, 'This is a text section (a note or an explanation). It is not a value drawn from records.'); b.appendChild(pre); return b; }   // D09a
@@ -3675,7 +3699,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       const box = el('div', undefined, 'outsec'), head = el('div', undefined, 'outhead'), btn = el('button', 'Collapse');
       const name = el('strong', s.title); name.setAttribute('role', 'heading'); name.setAttribute('aria-level', '3');
       btn.type = 'button'; btn.setAttribute('aria-expanded', 'true'); btn.setAttribute('aria-label', `Hide section: ${s.title}`); head.appendChild(name); head.appendChild(btn); box.appendChild(head);
-      const b = body(s); box.appendChild(b); list.appendChild(box);
+      const b = body(s), dq = qualityStrip(result.quality, s.title); if (dq) b.appendChild(dq); box.appendChild(b); list.appendChild(box);
       const rec = { btn, b, box, shown: true, title: s.title, id: s.id, kind: s.kind, pairedWith: s.pairedWith }; current.push(rec);
       btn.addEventListener('click', () => { rec.shown = !rec.shown; setShown(rec, b, rec.shown); });
     }
