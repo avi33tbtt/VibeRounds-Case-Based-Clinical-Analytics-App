@@ -9,8 +9,8 @@
 // Self-test:  node case-quality-rules.js --selftest
 
 const T = require('./terminology');
-const { CONDITION, HTN, hasCondition, thresholdsOn, SCREENS, EGFR, UACR, K_LAB, NA_LAB, CREAT, CKD, SMOKING } = require('./case-dm-htn');
-const { MEASURES, condOf } = require('./case-catalog');
+const { CONDITION, HTN, hasCondition, thresholdsOn, ageAt, SCREENS, EGFR, UACR, K_LAB, NA_LAB, CREAT, CKD, SMOKING } = require('./case-dm-htn');
+const { MEASURES, condOf, SCREEN_RULES, eligibleOf } = require('./case-catalog');
 const dated = mode => mode === 'v4' || mode === 'v5';
 const needs = (mode, base) => (dated(mode) ? base.concat('date') : base.slice());
 const TEXT = 'This mode reads narrative text, not codes; there is no data quality check for it.';
@@ -137,7 +137,26 @@ const ckd = ({ mode, asOf }) => {
   };
 };
 
+// S34.31d4: rule C5 (care-gaps). A case is eligible when the analytic's own eligibleOf says 'yes' for any demo screening rule; else unresolved when any rule is 'unknown'
+//   (age or sex missing). No record of a screening is the care gap, not a data gap, so procedure records are reported and never exclude. V3 and V5 use the V2 and V4 rule.
+const careGaps = ({ mode, asOf }) => {
+  if (mode === 'v1') return { notComputed: TEXT };
+  const day = asOf || new Date().toISOString().slice(0, 10);
+  const answers = (member, rules) => {
+    const p = member.records.find(r => r.resourceType === 'Patient') || {};
+    return rules.map(rule => eligibleOf(rule, ageAt(p.birthDate, day), p.gender));
+  };
+  const eligible = member => { const a = answers(member, SCREEN_RULES); return a.includes('yes') ? 'yes' : a.includes('unknown') ? 'unknown' : 'no'; };
+  return {
+    unit: 'case',
+    eligible,
+    elements: SCREEN_RULES.map(rule => ({ key: rule.key, label: rule.label, resource: 'Procedure', codes: [rule.code], needs: needs(mode, ['code']), required: false, appliesTo: member => answers(member, [rule])[0] === 'yes' })),
+  };
+};
+
 const RULES = {
+  // C5 screening
+  'care-gaps': careGaps,
   'dm2-screening': inputs(CONDITION.dm2, null, SCREENS.map(x => ({ key: x.key, label: x.name, resource: x.domain === 'pr' ? 'Procedure' : 'Observation', codes: x.codes }))),
   'dm2-safety': inputs(CONDITION.dm2, true, [result('egfr', 'eGFR', EGFR)]),
   'htn-safety': inputs(HTN, true, [result('potassium', 'Potassium', K_LAB), result('sodium', 'Sodium', NA_LAB), result('creatinine', 'Creatinine', CREAT), result('egfr', 'eGFR', EGFR)]),
@@ -199,7 +218,7 @@ module.exports.selftest = () => {
     }
   }
   const calls = [];
-  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 22);
+  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 23);
   assert.deepStrictEqual(calls, Object.keys(RULES).map(id => [id, 'function']));
   assert.throws(() => registerQualityRules({}), /setQualityRule/);
   // a drug stored as MedicationStatement counts as a drug; the allergy element does not limit the denominator

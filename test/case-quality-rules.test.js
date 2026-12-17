@@ -25,6 +25,7 @@ const MEASURES = ['dm2-hba1c-control', 'htn-bp-control', 'chronic-control'];
 const TREATMENT = ['dm2-treatment', 'htn-treatment'];
 const INPUTS = ['dm2-screening', 'dm2-safety', 'htn-safety', 'dm2-complications'];
 const FOLLOW = ['htn-risk-followup', 'dm2-htn-bundle', 'ckd-staging'];
+const SCREENING = ['care-gaps'];
 const resultWith = q => ({ provider: 'p', runId: 'r', mode: 'v2', scope: { cases: ['a'], asOf: null }, sections: [], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, quality: q });
 
 test('the module self-test passes', () => R.selftest());
@@ -91,7 +92,7 @@ test('engine: a V4 run is computed from the real rule; an analytic with no rule 
 
 test('list rules: every C1 analytic gives a valid record-unit quality on the demo pack, in each of its modes', () => {
   const A = require('../case-analytics'), members = packMembers();
-  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS, MEASURES, TREATMENT, INPUTS, FOLLOW).sort());
+  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS, MEASURES, TREATMENT, INPUTS, FOLLOW, SCREENING).sort());
   for (const id of LISTS) {
     for (const mode of A.modesOf(ANALYTICS.find(a => a.id === id)).filter(m => m !== 'v1')) {
       const q = quality(id, mode, members), v = E.validateResult(resultWith(q));
@@ -187,4 +188,15 @@ test('follow-up, bundle and CKD staging: eligibility, required elements and V1',
   assert.strictEqual(quality('dm2-htn-bundle', 'v2', both).population.eligible, 1);
   const k = quality('ckd-staging', 'v2', [{ id: 'p1', records: [cond(CKD.snomed)] }]);
   assert.deepStrictEqual([k.population.eligible, k.output.denominator], [1, 0]);
+});
+
+test('care-gaps: age and sex decide eligibility; a missing fact is unresolved; no record never excludes', () => {
+  const patient = (id, extra) => ({ id, records: [{ resourceType: 'Patient', id, ...extra }] });
+  const members = [patient('p1', { gender: 'female', birthDate: '1966-01-01' }), patient('p2', { gender: 'female', birthDate: '2020-01-01' }), patient('p3', {})];
+  for (const mode of ['v2', 'v3', 'v4', 'v5']) {
+    const q = DQ.withQuality({}, { ...R.RULES['care-gaps']({ mode, asOf: '2026-01-01' }), members, asOf: '2026-01-01T23:59:59Z' }).quality;
+    assert.ok(E.validateResult(resultWith(q)).ok, E.validateResult(resultWith(q)).errors.join('; '));
+    assert.deepStrictEqual([q.population.eligible, q.population.excluded, q.population.unresolved, q.output.denominator], [1, 1, 1, 1], mode);
+  }
+  assert.ok(R.RULES['care-gaps']({ mode: 'v1' }).notComputed);
 });
