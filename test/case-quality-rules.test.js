@@ -24,6 +24,7 @@ const LISTS = ['case-snapshot', 'problem-list', 'medication-history', 'allergy-p
 const MEASURES = ['dm2-hba1c-control', 'htn-bp-control', 'chronic-control'];
 const TREATMENT = ['dm2-treatment', 'htn-treatment'];
 const INPUTS = ['dm2-screening', 'dm2-safety', 'htn-safety', 'dm2-complications'];
+const FOLLOW = ['htn-risk-followup', 'dm2-htn-bundle', 'ckd-staging'];
 const resultWith = q => ({ provider: 'p', runId: 'r', mode: 'v2', scope: { cases: ['a'], asOf: null }, sections: [], notes: [], evidence: [], egress: { sent: false, categories: [], bytes: 0, payloadHash: null }, quality: q });
 
 test('the module self-test passes', () => R.selftest());
@@ -90,7 +91,7 @@ test('engine: a V4 run is computed from the real rule; an analytic with no rule 
 
 test('list rules: every C1 analytic gives a valid record-unit quality on the demo pack, in each of its modes', () => {
   const A = require('../case-analytics'), members = packMembers();
-  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS, MEASURES, TREATMENT, INPUTS).sort());
+  assert.deepStrictEqual(Object.keys(R.RULES).sort(), LISTS.concat(COUNTS, MEASURES, TREATMENT, INPUTS, FOLLOW).sort());
   for (const id of LISTS) {
     for (const mode of A.modesOf(ANALYTICS.find(a => a.id === id)).filter(m => m !== 'v1')) {
       const q = quality(id, mode, members), v = E.validateResult(resultWith(q));
@@ -165,4 +166,25 @@ test('screening, safety and complications on the demo pack: only drugs can exclu
       console.log(id, mode, q.population.eligible, q.output.denominator, q.elements.map(e => `${e.key}=${e.present}`).join(' '));
     }
   }
+});
+
+test('follow-up, bundle and CKD staging: eligibility, required elements and V1', () => {
+  const members = packMembers();
+  for (const id of ['htn-risk-followup', 'dm2-htn-bundle', 'ckd-staging']) {
+    assert.ok(R.RULES[id]({ mode: 'v1' }).notComputed, `${id} V1`);
+    for (const mode of ['v2', 'v4']) {
+      const q = quality(id, mode, members), v = E.validateResult(resultWith(q));
+      assert.ok(v.ok, `${id} ${mode}: ${v.errors.join('; ')}`);
+      console.log(id, mode, q.population.eligible, q.output.denominator, q.elements.map(e => `${e.key}=${e.present}`).join(' '));
+    }
+  }
+  const required = id => R.RULES[id]({ mode: 'v4' }).elements.filter(e => e.required).map(e => e.key);
+  assert.deepStrictEqual([required('htn-risk-followup'), required('dm2-htn-bundle'), required('ckd-staging')], [[], ['drug'], ['egfr']]);
+  const sub = { subject: { reference: 'Patient/p1' } };
+  const cond = code => ({ resourceType: 'Condition', id: `c${code}`, ...sub, code: { coding: [{ system: 'http://snomed.info/sct', code }] } });
+  const { CONDITION, HTN, CKD } = require('../case-dm-htn');
+  const both = [{ id: 'p1', records: [cond(CONDITION.dm2.snomed), cond(HTN.snomed)] }, { id: 'p2', records: [cond(HTN.snomed)] }];
+  assert.strictEqual(quality('dm2-htn-bundle', 'v2', both).population.eligible, 1);
+  const k = quality('ckd-staging', 'v2', [{ id: 'p1', records: [cond(CKD.snomed)] }]);
+  assert.deepStrictEqual([k.population.eligible, k.output.denominator], [1, 0]);
 });

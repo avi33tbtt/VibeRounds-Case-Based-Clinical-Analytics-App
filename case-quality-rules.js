@@ -9,7 +9,7 @@
 // Self-test:  node case-quality-rules.js --selftest
 
 const T = require('./terminology');
-const { CONDITION, HTN, hasCondition, thresholdsOn, SCREENS, EGFR, UACR, K_LAB, NA_LAB, CREAT } = require('./case-dm-htn');
+const { CONDITION, HTN, hasCondition, thresholdsOn, SCREENS, EGFR, UACR, K_LAB, NA_LAB, CREAT, CKD, SMOKING } = require('./case-dm-htn');
 const { MEASURES, condOf } = require('./case-catalog');
 const dated = mode => mode === 'v4' || mode === 'v5';
 const needs = (mode, base) => (dated(mode) ? base.concat('date') : base.slice());
@@ -101,16 +101,51 @@ const inputs = (condition, needsDrug, reported) => ({ mode, asOf }) => {
     unit: 'case',
     eligible: m => (conditionRows(m.records, cut).some(r => hasCondition(r, condition)) ? 'yes' : 'no'),
     elements: (needsDrug === null ? [] : [drug]).concat(reported.map(x => ({ key: x.key, label: x.label, resource: x.resource || 'Observation', codes: x.codes, ...(x.unit ? { unit: x.unit } : {}),
-      needs: needs(mode, x.unit ? ['value', 'code'] : ['code']), required: false }))),
+      needs: x.needs || needs(mode, x.unit ? ['value', 'code'] : ['code']), required: false }))),
   };
 };
 const result = (key, label, lab) => ({ key, label, codes: [lab.code], unit: lab.unit });
+
+// S34.31d3c: rule C4 for follow-up, the DM2 + HTN bundle and CKD staging.
+// Follow-up: nothing is required (a missing result or visit is the finding). V2 reads no LDL, BMI, blood pressure or dates, so they are reported in V4 and V5 only.
+//   A smoking-status record needs no date: the analytic counts undated ones.
+const followUp = a => {
+  const d = dated(a.mode);
+  const later = d ? [result('ldl', 'LDL cholesterol', T.LABS.ldl), result('bmi', 'Body mass index', T.LABS.bmi), result('sbp', 'Systolic blood pressure', T.LABS.sbp), result('dbp', 'Diastolic blood pressure', T.LABS.dbp)] : [];
+  return inputs(HTN, null, [result('egfr', 'eGFR', EGFR), result('uacr', 'UACR', UACR), ...later,
+    { key: 'smoking', label: 'Smoking-status records', codes: [SMOKING.code], needs: ['code'] },
+    { key: 'encounter', label: 'Encounters', resource: 'Encounter', needs: d ? ['date'] : [] }])(a);
+};
+// Bundle: eligible = coded diabetes AND coded hypertension (docs section 7); coded drugs are required; results are reported (a missing one is a care gap).
+const bundle = a => {
+  const later = dated(a.mode) ? [result('hba1c', 'HbA1c', T.LABS.hba1c), result('sbp', 'Systolic blood pressure', T.LABS.sbp), result('dbp', 'Diastolic blood pressure', T.LABS.dbp), result('ldl', 'LDL cholesterol', T.LABS.ldl)] : [];
+  const rule = inputs(CONDITION.dm2, true, [...later, result('egfr', 'eGFR', EGFR), result('uacr', 'UACR', UACR), { key: 'smoking', label: 'Smoking-status records', codes: [SMOKING.code], needs: ['code'] }])(a);
+  if (rule.notComputed) return rule;
+  const cut = dated(a.mode) ? a.asOf : null;
+  return { ...rule, eligible: m => { const rows = conditionRows(m.records, cut); return [CONDITION.dm2, HTN].every(c => rows.some(r => hasCondition(r, c))) ? 'yes' : 'no'; } };
+};
+// CKD staging: eligible = coded CKD; a stage cannot be given without an eGFR, so it is required. UACR and kidney-relevant drugs are reported.
+const ckd = ({ mode, asOf }) => {
+  if (mode === 'v1') return { notComputed: TEXT };
+  const cut = dated(mode) ? asOf : null;
+  const lab = (key, label, l, required) => ({ key, label, resource: 'Observation', codes: [l.code], unit: l.unit, needs: needs(mode, ['value', 'code']), required });
+  return {
+    unit: 'case',
+    eligible: m => (conditionRows(m.records, cut).some(r => hasCondition(r, CKD)) ? 'yes' : 'no'),
+    elements: [lab('egfr', 'eGFR', EGFR, true), lab('uacr', 'UACR', UACR, false),
+      { key: 'drug', label: 'Coded drugs', resource: ['MedicationRequest', 'MedicationStatement'], needs: needs(mode, ['code']), required: false }],
+  };
+};
 
 const RULES = {
   'dm2-screening': inputs(CONDITION.dm2, null, SCREENS.map(x => ({ key: x.key, label: x.name, resource: x.domain === 'pr' ? 'Procedure' : 'Observation', codes: x.codes }))),
   'dm2-safety': inputs(CONDITION.dm2, true, [result('egfr', 'eGFR', EGFR)]),
   'htn-safety': inputs(HTN, true, [result('potassium', 'Potassium', K_LAB), result('sodium', 'Sodium', NA_LAB), result('creatinine', 'Creatinine', CREAT), result('egfr', 'eGFR', EGFR)]),
   'dm2-complications': inputs(CONDITION.dm2, false, [result('egfr', 'eGFR', EGFR), result('uacr', 'UACR', UACR)]),
+  // C4 follow-up, bundle, CKD
+  'htn-risk-followup': followUp,
+  'dm2-htn-bundle': bundle,
+  'ckd-staging': ckd,
   // C4 treatment
   'dm2-treatment': treatment(CONDITION.dm2, [['hba1c', 'HbA1c']]),
   'htn-treatment': treatment(HTN, [['sbp', 'Systolic blood pressure'], ['dbp', 'Diastolic blood pressure']]),
@@ -164,7 +199,7 @@ module.exports.selftest = () => {
     }
   }
   const calls = [];
-  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 19);
+  assert.strictEqual(registerQualityRules({ setQualityRule: (id, fn) => calls.push([id, typeof fn]) }), 22);
   assert.deepStrictEqual(calls, Object.keys(RULES).map(id => [id, 'function']));
   assert.throws(() => registerQualityRules({}), /setQualityRule/);
   // a drug stored as MedicationStatement counts as a drug; the allergy element does not limit the denominator
