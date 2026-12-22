@@ -4,6 +4,7 @@
 //   POST /api/market/sync     the admin asks for a sync from the Marketplace; nothing syncs by itself
 //   POST /api/market/install  { kind, id }  install one offered pathway or profile (checksum checked again; copy kept; who and when recorded)
 //   POST /api/market/on | /off | /remove   { kind, id }
+//   POST /api/market/disease/install | /on | /off | /remove   { id }   a disease (a profile and the pathway it names) changed together, saved once (task D2)
 // What is offered is read only from the last verified snapshot (connectome/marketplace/sync.js writes it, reader.js checks every listed file by sha256).
 // A snapshot that fails its check stops the read: the answer is MARKET_UNVERIFIED with fixed text and the installed list is not touched.
 // An Update (S6.05) only reports newer versions; no route here installs or changes anything except on an admin's request.
@@ -44,7 +45,27 @@ function register(app, { env = process.env, now = () => new Date(), syncFrom = s
   }
   const who = req => ({ by: String(req.user && req.user.email || 'unknown').slice(0, 200), at: now().toISOString() });
   const item = body => { const b = body || {}; if (!M.KINDS.includes(b.kind) || typeof b.id !== 'string' || !ID.test(b.id)) throw new Refuse('item'); return { kind: b.kind, id: b.id }; };
-  const view = (state, mp) => ({ installed: state.items, offered: mp ? M.offered(mp).map(o => { const i = state.items.find(x => x.kind === o.kind && x.id === o.id); return { ...o, installed: !!i, on: i ? i.on : false, pinnedChecksum: i ? i.checksum : null, newerOffered: !!i && i.checksum !== o.checksum }; }) : [] });
+  const view = (state, mp) => ({ diseases: diseases(state, mp), installed: state.items, offered: mp ? M.offered(mp).map(o => { const i = state.items.find(x => x.kind === o.kind && x.id === o.id); return { ...o, installed: !!i, on: i ? i.on : false, pinnedChecksum: i ? i.checksum : null, newerOffered: !!i && i.checksum !== o.checksum }; }) : [] });
+  // One entry per disease: a profile (installed or offered) whose pathway is installed or offered too. The installed copy says which pathway, else the offered file.
+  function diseases(state, mp) {
+    const offered = mp ? M.offered(mp) : [];
+    const copiesById = new Map(M.readInstalled(state, copies).filter(x => x.item.kind === 'profile').map(x => [x.item.id, x.content]));
+    const find = (list, kind, id) => list.find(x => x.kind === kind && x.id === id);
+    const ids = [...new Set([...state.items, ...offered].filter(x => x.kind === 'profile').map(x => x.id))].sort();
+    return ids.flatMap(id => {
+      const o = find(offered, 'profile', id);
+      let content = copiesById.get(id);
+      if (!content && o) { try { content = mp.readJson(o.path); } catch (e) { return []; } }
+      const pathway = content && typeof content.template === 'string' ? content.template : null;
+      if (!pathway) return [];
+      const pair = [['pathway', pathway], ['profile', id]].map(([kind, i]) => ({ item: find(state.items, kind, i), offer: find(offered, kind, i) }));
+      if (pair.some(x => !x.item && !x.offer)) return [];
+      const have = pair.filter(x => x.item), main = pair[1].item || pair[1].offer;
+      return [{ id, pathway, title: main.title, draft: pair.some(x => (x.item || x.offer).draft), version: main.version,
+        installed: have.length === 2, partly: have.length === 1 || (have.length === 2 && have[0].item.on !== have[1].item.on), on: have.length === 2 && have.every(x => x.item.on),
+        newerOffered: have.some(x => x.offer && x.offer.checksum !== x.item.checksum) }];
+    });
+  }
   const run = (handler) => async (req, res) => {
     try { await exclusive(() => handler(req, res)); }
     catch (e) {
@@ -56,7 +77,7 @@ function register(app, { env = process.env, now = () => new Date(), syncFrom = s
 
   app.get('/api/market/items', run(async (req, res) => {
     const state = readInstalled();
-    let mp; try { mp = await readMarket(); } catch (e) { if (e instanceof Refuse && e.key !== 'damaged') return res.status(TEXT[e.key][0]).json({ success: false, code: TEXT[e.key][1], error: TEXT[e.key][2], installed: state.items }); throw e; }
+    let mp; try { mp = await readMarket(); } catch (e) { if (e instanceof Refuse && e.key !== 'damaged') return res.status(TEXT[e.key][0]).json({ success: false, code: TEXT[e.key][1], error: TEXT[e.key][2], installed: state.items, diseases: diseases(state, null) }); throw e; }
     res.json({ success: true, ...view(state, mp) });
   }));
 
@@ -88,6 +109,29 @@ function register(app, { env = process.env, now = () => new Date(), syncFrom = s
     let mp = null; try { mp = await readMarket(); } catch (e) { /* the change is local; the offered list is shown again by GET */ }
     res.json({ success: true, ...view(next, mp) });
   }));
+  const disease = name => app.post('/api/market/disease/' + name, run(async (req, res) => {
+    const id = req.body && req.body.id;
+    if (typeof id !== 'string' || !ID.test(id)) throw new Refuse('item');
+    const state = readInstalled();
+    let mp = null; try { mp = await readMarket(); } catch (e) { if (name === 'install') throw e; /* on, off and remove are local */ }
+    const d = diseases(state, mp).find(x => x.id === id);
+    if (!d) throw new Refuse(name === 'install' ? 'not-offered' : 'not-installed');
+    const w = who(req), has = (s, it) => s.items.some(x => x.kind === it.kind && x.id === it.id);
+    const pair = [{ kind: 'pathway', id: d.pathway }, { kind: 'profile', id }];
+    let next = state;
+    if (name === 'install') for (const it of pair) next = M.setOn(has(next, it) ? next : M.installItem(next, mp, it, w, { copiesDir: copies }), it, true, w);
+    else if (name === 'on') for (const it of pair) next = M.setOn(next, it, true, w);   // both must be installed: else nothing is saved
+    else {
+      // a pathway that another disease still uses (switched on) is left as it is
+      const shared = diseases(state, mp).some(x => x.id !== id && x.pathway === d.pathway && state.items.some(i => i.kind === 'profile' && i.id === x.id && i.on));
+      const mine = pair.filter(it => has(state, it) && !(shared && it.kind === 'pathway'));
+      if (!mine.length) throw new Refuse('not-installed');
+      for (const it of mine) next = name === 'off' ? M.setOn(next, it, false, w) : M.removeItem(next, it, w);
+    }
+    if (next !== state) M.saveInstalled(file, next);
+    res.json({ success: true, ...view(next, mp) });
+  }));
+  for (const name of ['install', 'on', 'off', 'remove']) disease(name);
   change('on', (s, it, w) => M.setOn(s, it, true, w));
   change('off', (s, it, w) => M.setOn(s, it, false, w));
   change('remove', (s, it, w) => M.removeItem(s, it, w));

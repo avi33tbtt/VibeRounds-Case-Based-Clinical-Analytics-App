@@ -750,10 +750,10 @@ const RULES = [
   ['PUT',    /^\/api\/templates\/user\/([^/]+)$/, 'template.update', 'data'],
   // S3.10b: Marketplace install, action only (no capture group, so no target; the item named in the body is not recorded)
   ['POST',   /^\/api\/market\/sync$/, 'market.sync', 'admin'],
-  ['POST',   /^\/api\/market\/install$/, 'market.install', 'admin'],
-  ['POST',   /^\/api\/market\/on$/, 'market.on', 'admin'],
-  ['POST',   /^\/api\/market\/off$/, 'market.off', 'admin'],
-  ['POST',   /^\/api\/market\/remove$/, 'market.remove', 'admin'],
+  ['POST',   /^\/api\/market\/(disease\/)?install$/, 'market.install', 'admin'],
+  ['POST',   /^\/api\/market\/(disease\/)?on$/, 'market.on', 'admin'],
+  ['POST',   /^\/api\/market\/(disease\/)?off$/, 'market.off', 'admin'],
+  ['POST',   /^\/api\/market\/(disease\/)?remove$/, 'market.remove', 'admin'],
   ['POST',   /^\/api\/case-file\/check$/, 'case.file_check', 'analytics'],   // S3.08b: the uploaded Bundle is never recorded; only that a check was made
   ['POST',   /^\/api\/report(?:\/case-set)?$/, 'case.report_build', 'analytics'],   // the posted Result or case set is not recorded; only that a report was built
   ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],

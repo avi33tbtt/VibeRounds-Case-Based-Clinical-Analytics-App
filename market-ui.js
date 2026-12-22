@@ -1,5 +1,6 @@
 // Marketplace install, screen (S3.10c1). Card in the Import tab, for administrators: what the last synced Marketplace offers to the Case app
 // (pathways and profiles, draft or reviewed label), Sync (only when pressed), Install, Off, On, Remove (asks first). Talks to /api/market/* (market-routes.js).
+// One entry per disease (task D2): its pathway and profile are installed, switched and removed together.
 // Built-in diseases show as installed, "built in" (S13.06c4).
 // Text only (textContent). Nothing is stored in the browser. Nothing installs by itself. Self-test: node --test test/market-ui.test.js
 (function () {
@@ -40,18 +41,44 @@ function row(x, installed) {
   return box;
 }
 
+function diseaseRow(d) {
+  const box = node('div'); box.className = 'card';
+  box.appendChild(node('h4', `Disease: ${d.title || d.id} (${state(d)})`));
+  box.appendChild(node('p', `version ${d.version}; ${d.partly ? 'partly installed or on' : d.installed ? (d.on ? 'installed, on' : 'installed, off') : 'not installed'}; pathway ${d.pathway} and profile ${d.id}.`));
+  if (d.newerOffered) box.appendChild(node('p', 'The Marketplace now offers a different version. It is not applied; the pinned version stays.'));
+  const p = node('p'), go = a => () => call('/api/market/disease/' + a, 'POST', { id: d.id }, DONE[a]);
+  const some = d.installed || d.partly;
+  if (!d.installed) p.appendChild(button('Install', go('install')));
+  else {
+    if (!d.on) p.appendChild(button('On', go('on')));
+    if (d.on || d.partly) p.appendChild(button('Off', go('off')));
+  }
+  if (some) {
+    const key = `disease|${d.id}`;
+    if (asking === key) {
+      p.appendChild(node('span', ' Remove this disease? '));
+      p.appendChild(button('Yes, remove', go('remove')));
+      p.appendChild(button('Cancel', () => { asking = null; draw(last); }));
+    } else p.appendChild(button('Remove', () => { asking = key; draw(last); }));
+  }
+  box.appendChild(p);
+  return box;
+}
+
 function draw(j) {
   last = j;
   const box = el('mkList'); clear(box);
   const installed = new Map((j.installed || []).map(i => [keyOf(i), i]));
   const offered = j.offered || [];
-  if (offered.length) for (const x of offered) box.appendChild(row({ ...x }, installed.get(keyOf(x))));
-  const gone = (j.installed || []).filter(i => !offered.some(o => keyOf(o) === keyOf(i)));
+  const diseases = j.diseases || [], paired = new Set(diseases.flatMap(d => [`pathway|${d.pathway}`, `profile|${d.id}`]));   // shown once, as the disease
+  for (const d of diseases) box.appendChild(diseaseRow(d));
+  for (const x of offered) if (!paired.has(keyOf(x))) box.appendChild(row({ ...x }, installed.get(keyOf(x))));
+  const gone = (j.installed || []).filter(i => !paired.has(keyOf(i)) && !offered.some(o => keyOf(o) === keyOf(i)));
   if (gone.length) {
     box.appendChild(node('p', 'Installed, but not in the list the Marketplace offers now:'));
     for (const i of gone) box.appendChild(row({ ...i, newerOffered: false }, i));
   }
-  if (!offered.length && !gone.length) box.appendChild(node('p', 'Nothing is offered or installed.'));
+  if (!offered.length && !gone.length && !diseases.length) box.appendChild(node('p', 'Nothing is offered or installed.'));
   if (!offered.length) box.appendChild(node('p', 'Press Sync to see what the Marketplace offers. An item you remove can be installed again from there.'));   // S13.06c4
 }
 
@@ -64,7 +91,7 @@ async function call(path, method, body, done) {
     if (method === 'POST' && path !== '/api/market/sync' && typeof CustomEvent === 'function' && document.dispatchEvent) document.dispatchEvent(new CustomEvent('market-changed'));   // L3: the page reads its lists again
   } catch (e) {
     if (e.status === 403) { clear(el('mkList')); say('Only an administrator can use the Marketplace.', true); }
-    else { if (e.data && Array.isArray(e.data.installed)) draw({ installed: e.data.installed, offered: [] }); say(e.message, true); }
+    else { if (e.data && Array.isArray(e.data.installed)) draw({ installed: e.data.installed, offered: [], diseases: e.data.diseases }); say(e.message, true); }
   } finally { busy = false; for (const b of el('mkCard').querySelectorAll('button')) b.disabled = false; }
 }
 

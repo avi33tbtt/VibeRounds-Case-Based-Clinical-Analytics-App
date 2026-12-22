@@ -139,3 +139,27 @@ test('an unreachable Marketplace is said in words and changes nothing', async t 
   const r = await s.call('POST', '/api/market/sync', s.cookies.admin);
   assert.strictEqual(r.status, 502); assert.strictEqual(r.json.code, 'MARKET_UNREACHABLE'); assert.ok(!fs.existsSync(s.installedFile));
 });
+
+test('D2: one entry per disease; its switch changes the pathway and the profile together', async t => {
+  const s = await serve(t);
+  const path2 = 'fhir/case/profiles/dm2.json', bytes = Buffer.from(JSON.stringify({ ...FILES[path2], template: 'dm2-comprehensive' }, null, 2));
+  fs.writeFileSync(path.join(s.src, path2), bytes);
+  const mf = path.join(s.src, 'fhir/manifest.json'), m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+  Object.assign(m.files.find(f => f.path === path2), { sha256: sha(bytes), bytes: bytes.length }); fs.writeFileSync(mf, JSON.stringify(m));
+  const post = (name, body = { id: 'dm2' }, cookie = s.cookies.admin) => s.call('POST', '/api/market/disease/' + name, cookie, body);
+  const flags = r => r.json.installed.map(i => `${i.kind}:${i.on}`);
+  let r = await s.call('POST', '/api/market/sync', s.cookies.admin);
+  assert.deepStrictEqual(r.json.diseases.map(d => [d.id, d.pathway, d.installed, d.on]), [['dm2', 'dm2-comprehensive', false, false]]);
+  for (const n of ['install', 'on', 'off', 'remove']) assert.strictEqual((await post(n, { id: 'dm2' }, s.cookies.rev)).status, 403, n);
+  assert.strictEqual((await post('on')).status, 404, 'not installed yet');
+  r = await post('install'); assert.deepStrictEqual(flags(r), ['pathway:true', 'profile:true']); assert.strictEqual(r.json.diseases[0].on, true);
+  r = await post('off'); assert.deepStrictEqual(flags(r), ['pathway:false', 'profile:false']);
+  r = await post('on'); assert.deepStrictEqual(flags(r), ['pathway:true', 'profile:true']);
+  r = await s.call('POST', '/api/market/off', s.cookies.admin, DM2); assert.strictEqual(r.json.diseases[0].partly, true, 'one item switched alone is said');
+  r = await post('off'); assert.deepStrictEqual(flags(r), ['pathway:false', 'profile:false']);
+  r = await post('remove'); assert.deepStrictEqual(r.json.installed, []);
+  assert.strictEqual((await post('install', { id: 'nosuch' })).status, 404);
+  assert.strictEqual((await post('install', {})).status, 400);
+  await s.flush();
+  assert.ok(['market.install', 'market.on', 'market.off', 'market.remove'].every(a => s.audit.some(x => x.action === a)), 'audited under the same actions');
+});
