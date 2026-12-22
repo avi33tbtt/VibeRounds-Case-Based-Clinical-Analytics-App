@@ -63,7 +63,7 @@ try:
             check(tag + 'result has tables with rows', any(x.get('rows') for x in tables))
             pg.wait_for_timeout(1000)
             print(tag + 'template', value, '| mode', body.get('result', {}).get('mode'), '| sections', [(x.get('id'), len(x.get('rows') or [])) for x in body.get('result', {}).get('sections', [])])
-            pg.screenshot(path=f'/tmp/x/case-{w}.png')
+            pg.screenshot(path=os.path.join(data, f'case-{w}.png'))
             check(tag + 'result on screen mentions HbA1c', 'HbA1c' in pg.inner_text('body'))
             check(tag + 'no sideways scroll', pg.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
             check(tag + 'no page error', not errors)
