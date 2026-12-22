@@ -1,5 +1,7 @@
 # UI and workflow improvement plan: Case Based app
 
+> **PARKED (owner 2026-12-22): do not pick tasks from this file.** All work is tracked in the EMR repo: [M19](https://github.com/avi33tbtt/Vibe-Rounds---EMR/blob/main/program/plan/M19.md). Kept as history.
+
 App: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App
 Look-and-feel reference (read only): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App
 Baseline when written (2026-12-05): `npm test` = 1231 tests, 1188 pass, 0 fail, 43 skipped.

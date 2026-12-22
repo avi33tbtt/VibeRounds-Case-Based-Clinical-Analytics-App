@@ -1,5 +1,7 @@
 # Plan: coding-level options, DM2+HTN synthetic cohort, and DM2 / HTN analytics templates
 
+> **PARKED (owner 2026-12-22): do not pick tasks from this file.** All work is tracked in the EMR repo: [M19](https://github.com/avi33tbtt/Vibe-Rounds---EMR/blob/main/program/plan/M19.md). Kept as history.
+
 Repo: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App
 Reference (read-only): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App (`synthetic.js` already has `uncoded: none | partial | all | dx_only`)
 

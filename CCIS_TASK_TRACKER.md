@@ -1,5 +1,7 @@
 # CCIS: Agent Protocol and Task Tracker (slim)
 
+> **PARKED (owner 2026-12-22): do not pick tasks from this file.** All work is tracked in the EMR repo: [M19](https://github.com/avi33tbtt/Vibe-Rounds---EMR/blob/main/program/plan/M19.md). Kept as history.
+
 Repo: https://github.com/avi33tbtt/Vibe-Rounds---CCIS
 Master plan: `CCIS_BUILD_PLAN.md` (read only when a task says so). Chunk files: `plan-chunks/`. Decisions: `DECISIONS.md`.
 Prototype. Synthetic data only. Not for clinical use.

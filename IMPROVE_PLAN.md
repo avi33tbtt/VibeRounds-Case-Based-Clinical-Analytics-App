@@ -1,5 +1,7 @@
 # Improvement plan 2: Sign out in header, stronger FHIR import, drill-down
 
+> **PARKED (owner 2026-12-22): do not pick tasks from this file.** All work is tracked in the EMR repo: [M19](https://github.com/avi33tbtt/Vibe-Rounds---EMR/blob/main/program/plan/M19.md). Kept as history.
+
 App: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App
 Reference (read only, the "cohort app"): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App
 Baseline (2026-12-05, after `npm ci`): `npm test` = 1277 tests, 1232 pass, **2 fail**, 43 skipped. T00 fixed both (with the deletion in SNAPSHOT: 1276 tests, 1233 pass). Since then only T00 to T09 have been seen passing; everything after is built and untested (see the checklist in SNAPSHOT).
