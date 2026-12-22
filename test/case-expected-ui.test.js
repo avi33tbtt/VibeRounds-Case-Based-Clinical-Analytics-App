@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-const section = html.slice(html.indexOf('// Row L13:'), html.indexOf("document.addEventListener('output-drawn', draw);"));
+const section = html.slice(html.indexOf('// Row L13:'), html.indexOf("document.addEventListener('output-drawn', draw);", html.indexOf('// Row L13:')));
 
 test('drawn under the Care gaps screenings section, for the result cases still in the basket', () => {
   assert.ok(section.includes("s.id === 'screenings'") && section.includes('ids.has(') && section.includes('S.basket'));

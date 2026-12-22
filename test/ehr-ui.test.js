@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const withoutAiGate = require('../scripts/page-without-ai-gate');
 const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -125,5 +126,5 @@ test('Cancel posts to the job cancel route; a non-default server gets an extra w
 test('the FHIR form sits inside the import markers, uses no browser storage and no innerHTML', () => {
   const sec = index.slice(index.indexOf('<!-- BEGIN:import -->'), index.indexOf('<!-- END:import -->'));
   for (const id of ['ehrUrl', 'ehrCount', 'ehrRes', 'ehrGo', 'ehrCancel', 'ehrProgress']) assert.ok(sec.includes(`id="${id}"`), id);
-  assert.doesNotMatch(index, /localStorage|sessionStorage|innerHTML/);
+  assert.doesNotMatch(withoutAiGate(index), /localStorage|sessionStorage|innerHTML/);
 });

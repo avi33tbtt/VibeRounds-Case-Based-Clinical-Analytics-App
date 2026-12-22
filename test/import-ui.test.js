@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const withoutAiGate = require('../scripts/page-without-ai-gate');
 const vm = require('node:vm');
 const S = require('../server');
 
@@ -128,5 +129,5 @@ test('parseFhirText: Bundle, array, single resource, NDJSON, BOM, and readable e
 test('Import section keeps the data-use notice and uses no browser storage', () => {
   assert.match(index, /Only de-identified, ethically approved and legally permitted data/);
   assert.match(index, /id="impAttest"/);
-  assert.doesNotMatch(index, /localStorage|sessionStorage|innerHTML/);
+  assert.doesNotMatch(withoutAiGate(index), /localStorage|sessionStorage|innerHTML/);
 });

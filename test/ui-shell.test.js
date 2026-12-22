@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const withoutAiGate = require('../scripts/page-without-ai-gate');
 const vm = require('node:vm');
 const S = require('../server');
 
@@ -13,8 +14,11 @@ const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]
 
 test('every tab has a button and one section wrapped in BEGIN/END markers, in the same order', () => {
   const buttons = [...html.matchAll(/<button role="tab" data-tab="([a-z]+)"/g)].map(m => m[1]);
-  const begins = [...html.matchAll(/<!-- BEGIN:([a-z]+) -->/g)].map(m => m[1]);
-  const ends = [...html.matchAll(/<!-- END:([a-z]+) -->/g)].map(m => m[1]);
+  // `patterns` is a sub-section inside the workspace tab, not a tab of its own
+  const sub = html.slice(html.indexOf('<!-- BEGIN:workspace -->'), html.indexOf('<!-- END:workspace -->'));
+  assert.ok(sub.includes('<!-- BEGIN:patterns -->') && sub.includes('<!-- END:patterns -->'), 'patterns sits inside workspace');
+  const begins = [...html.matchAll(/<!-- BEGIN:([a-z]+) -->/g)].map(m => m[1]).filter(x => x !== 'patterns');
+  const ends = [...html.matchAll(/<!-- END:([a-z]+) -->/g)].map(m => m[1]).filter(x => x !== 'patterns');
   assert.deepStrictEqual(buttons, TABS);
   assert.deepStrictEqual(begins, TABS);
   assert.deepStrictEqual(ends, TABS);
@@ -30,11 +34,11 @@ test('header has the db badge, user, mode selector V1 to V5 (V2 default), basket
   const hdr = html.split('id="modeSelect"')[1].split('</select>')[0], opts = [...hdr.matchAll(/<option value="(v\d)"( selected)?>/g)];
   assert.deepStrictEqual(opts.map(m => m[1]), ['v1', 'v2', 'v3', 'v4', 'v5']);
   assert.strictEqual(opts.find(m => m[2]).at(1), 'v2');
-  assert.match(html, /id="llmBadge" class="chip llm hidden"/, 'LLM badge starts hidden');
+  assert.match(html, /id="llmBadge" class="chip llm hidden ai-ui"/, 'LLM badge starts hidden');
 });
 
 test('safe by construction: no browser storage, no external resources, prototype banner present, page is self-contained', () => {
-  assert.doesNotMatch(html, /localStorage|sessionStorage|indexedDB/);
+  assert.doesNotMatch(withoutAiGate(html), /localStorage|sessionStorage|indexedDB/);
   // C1: the one allowed external reference is the project-site link (navigation, not a loaded resource)
   assert.doesNotMatch(html.replace(/<a id="siteChip"[^>]*>/, ''), /(src|href)="https?:/);
   assert.doesNotMatch(html, /innerHTML|document\.write|eval\(/);

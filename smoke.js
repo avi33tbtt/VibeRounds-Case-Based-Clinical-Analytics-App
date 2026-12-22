@@ -167,7 +167,8 @@ function patternsProblems(status, j, keys) {
   }
   for (const c of found) for (const x of c.patterns || []) if (!seen.has(x.kind)) p.push(`${c.key}: kind ${x.kind} is missing from the table`);
   if (JSON.stringify(cmp.sharedKinds) !== JSON.stringify((cmp.rows || []).filter(r => r.shared).map(r => r.kind))) p.push('sharedKinds does not match the rows');
-  const text = JSON.stringify(j); for (const n of NAMES) if (text.includes(n)) p.push(`the result contains "${n}" (a patient name part)`);
+  const text = JSON.stringify(j).replace(/Demo (?=links from)/g, '');   // that fixed note wording is not a patient name
+  for (const n of NAMES) if (text.includes(n)) p.push(`the result contains "${n}" (a patient name part)`);
   return p;
 }
 

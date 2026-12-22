@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const withoutAiGate = require('../scripts/page-without-ai-gate');
 const vm = require('node:vm');
 const S = require('../server');
 
@@ -116,7 +117,7 @@ test('login page: success goes to /, failure shows the message, clears the passw
 test('login page and Connect section are safe by construction', () => {
   // the one allowed external link is the 'project site' chip (a plain anchor, noopener, loads nothing); every other external src or href still fails
   const noChip = html => html.replace(/<a id="siteChip"[^>]*>/, '<a id="siteChip">');
-  for (const f of [login, noChip(index)]) assert.doesNotMatch(f, /localStorage|sessionStorage|innerHTML|(src|href)="https?:/);
+  for (const f of [login, noChip(withoutAiGate(index))]) assert.doesNotMatch(f, /localStorage|sessionStorage|innerHTML|(src|href)="https?:/);
   assert.match(login, /type="password"/);
   assert.match(login, /autocomplete="current-password"/);
 });

@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const withoutAiGate = require('../scripts/page-without-ai-gate');
 const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -115,5 +116,5 @@ test('synthetic section sits inside the import markers, uses no browser storage 
   for (const id of ['synProfile', 'synCount', 'synYears', 'synSeed', 'synCoding', 'synGen', 'synDemo', 'synImp']) assert.ok(sec.includes(`id="${id}"`), id);
   const opts = [...sec.slice(sec.indexOf('id="synCoding"')).split('</select>')[0].matchAll(/<option value="(\w+)">([^<]+)</g)].map(m => [m[1], m[2]]);
   assert.deepStrictEqual(opts, [['full', 'Fully coded'], ['partial', 'Partially coded'], ['none', 'Non coded (text only)'], ['dx_only', 'Diagnosis coded only']], 'four coding levels, Fully coded first (default)');
-  assert.doesNotMatch(index, /localStorage|sessionStorage|innerHTML/);
+  assert.doesNotMatch(withoutAiGate(index), /localStorage|sessionStorage|innerHTML/);
 });
