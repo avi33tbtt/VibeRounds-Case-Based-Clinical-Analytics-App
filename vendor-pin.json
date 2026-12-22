@@ -4,8 +4,8 @@
   "files": {
     "security.js": {
       "upstream": "271731fcf5524822ad59cecfb19c8c2c49feddc86f6461562673ad6fca9b7e55",
-      "local": "c88a8f2d82b90e64e1d70a96b63f87936e507b0a52ee99db7c454de3870c0f8d",
-      "localEdit": "D2: the market.install, on, off and remove audit rules also match /api/market/disease/... (same action names). Earlier: S34.22b to S34.25b2 query and AI audit routes; L18, CP4, CP8a rules and page gate"
+      "local": "302ada3a2aaf8899f3a6a0914eb98986a2d11c35fa159c7ce922d68388574e41",
+      "localEdit": "VCEI forms: the market audit rules also match /api/market/forms/... (same action names). D2: the market.install, on, off and remove audit rules also match /api/market/disease/... (same action names). Earlier: S34.22b to S34.25b2 query and AI audit routes; L18, CP4, CP8a rules and page gate"
     },
     "synthetic.js": {
       "upstream": "ab90172df4d0db5bc729be5e465720dccc1f6b132b10d233b72df44a37718f09",

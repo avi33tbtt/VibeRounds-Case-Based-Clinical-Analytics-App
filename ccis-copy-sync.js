@@ -1,4 +1,5 @@
 'use strict';
+// The CCIS repository is no longer available (2026-12), so the copy and --check modes cannot be run; verifyCopy still checks the recorded checksums.
 // J1a: byte-identical copy of the CCIS pure modules the Case app will run analytics packages with, from a CCIS clone, into ccis-copy/
 // with ccis-copy/PROVENANCE.json (pinned commit, sha256 per file). Never edit anything under ccis-copy/ here: change it in CCIS and copy again.
 // Pure file work: no network, no database, no patient data. PROTOTYPE. Synthetic data only. Not for clinical use.

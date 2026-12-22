@@ -8,15 +8,21 @@ Takes FHIR data, lets you choose one case (or a few) in the Patient Data Explore
 
 ## Status
 
-A working prototype (programme stages S1 to S8). In the VibeRounds stack it reads the EMR's de-identified feed tables and can install extra pathways and analytics from the Marketplace. **Read [`docs/KNOWN-LIMITS.md`](docs/KNOWN-LIMITS.md) before relying on anything.** The plan, decisions and progress tracker are in:
+A working prototype (programme stages S1 to S8). It can read de-identified `public.fhir_*_emr` feed tables ([`FHIR_EMR_INTEGRATION.md`](FHIR_EMR_INTEGRATION.md)), and can install extra pathways and analytics from the Marketplace. **Read [`docs/KNOWN-LIMITS.md`](docs/KNOWN-LIMITS.md) before relying on anything.** The plan, decisions and progress tracker are in:
 
 - [`CASE_APP_PLAN_AND_TRACKER.md`](CASE_APP_PLAN_AND_TRACKER.md): protocol, task rows, progress log
 - [`DECISIONS.md`](DECISIONS.md): accepted decisions CD-1 to CD-13 (and later)
 - [`docs/PLAN_REFERENCE.md`](docs/PLAN_REFERENCE.md): architecture, API and LLM policy
 - [`docs/SECURITY-REVIEW.md`](docs/SECURITY-REVIEW.md): what can leave the server, threats, non-guarantees
-- Programme tracker and stack security review: the EMR repo (`program/TRACKER.md`, `docs/SECURITY_REVIEW_S8_14.md`)
 
 Reference app (cohort analytics, source of copied modules): https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App
+
+## Forms from VCEI
+In the Marketplace card, under **Forms from VCEI**, an admin can install a form package published by VCEI, switch it on or off, remove it, read its fields and alert rules, and download its files. The app does not fill in the form, store answers or run the rules. Code: `market-forms.js`, `market-forms-ui.js`; record: `data/market/forms.json`.
+
+## Removed repositories
+
+The EMR and CCIS repositories are no longer available. `ccis-copy/` is now the only copy of the CCIS code this project has: it cannot be re-synced, and `ccis-copy/PROVENANCE.json` records its checksums. Older documents still mention both repositories as history.
 
 ## Run
 

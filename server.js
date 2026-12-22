@@ -749,6 +749,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
 
   // Marketplace install (row S3.10b): admin only (market:admin); list, sync on request, install, on, off, remove; audited by action only (market.*)
   require('./market-routes').register(app, { env });
+  require('./market-forms').register(app, { env });   // VCEI form packages (same permission: market:admin)
 
   // Case report (rows E5b1a, E5b1b): stateless POST /api/report builds a report from a Result the page sends; app:access; audited as case.report_build (no body kept)
   require('./report').register(app);
@@ -757,7 +758,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   require('./query-run-route').register(app, { pool, logger });   // S34.22b: runs a checked, read-only query; no model call
 
   // Page script for imports (IMPROVE_PLAN T02): plain parsing code, no data
-  for (const f of ['import-core.js', 'import-ui.js', 'case-file-ui.js', 'market-ui.js', 'llm-browser.js', 'llm-payload-browser.js', 'llm-prepare-browser.js', 'llm-evidence-browser.js', 'result-check-browser.js', 'llm-case-load-browser.js', 'llm-case-browser.js', 'llm-query-browser.js', 'llm-explore-browser.js', 'enrichment-propose-browser.js', 'llm-recommend-browser.js', 'llm-nextsteps-browser.js', 'ai-consent-browser.js', 'ai-audit-browser.js', 'output-key-insights.js', 'patient-graph.js', 'patient-graph-view.js', 'insight-prompt.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));
+  for (const f of ['import-core.js', 'import-ui.js', 'case-file-ui.js', 'market-ui.js', 'market-forms-ui.js', 'llm-browser.js', 'llm-payload-browser.js', 'llm-prepare-browser.js', 'llm-evidence-browser.js', 'result-check-browser.js', 'llm-case-load-browser.js', 'llm-case-browser.js', 'llm-query-browser.js', 'llm-explore-browser.js', 'enrichment-propose-browser.js', 'llm-recommend-browser.js', 'llm-nextsteps-browser.js', 'ai-consent-browser.js', 'ai-audit-browser.js', 'output-key-insights.js', 'patient-graph.js', 'patient-graph-view.js', 'insight-prompt.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));
 
   // Knowledge graph (TASKS.md B1): the demo concept dictionary and relations from terminology.js, for the page. No patient data.
   const { SYSTEMS, CONDITIONS, MEDICATIONS, LABS, PROCEDURES, RELATIONS } = require('./terminology');
