@@ -61,6 +61,7 @@ async function call(path, method, body, done) {
   try {
     const j = await api(path, { method, body });
     asking = null; draw(j); say(done, false, true);
+    if (method === 'POST' && path !== '/api/market/sync' && typeof CustomEvent === 'function' && document.dispatchEvent) document.dispatchEvent(new CustomEvent('market-changed'));   // L3: the page reads its lists again
   } catch (e) {
     if (e.status === 403) { clear(el('mkList')); say('Only an administrator can use the Marketplace.', true); }
     else { if (e.data && Array.isArray(e.data.installed)) draw({ installed: e.data.installed, offered: [] }); say(e.message, true); }

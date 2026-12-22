@@ -46,3 +46,14 @@ test('a pathway that names the analytic is left out with a message while its pro
   assert.ok(!r.templates.some(t => t.key === 'zz'));
   assert.ok(r.errors.some(x => /zz-review/.test(x.error)), 'said in words, naming the analytic: ' + JSON.stringify(r.errors));   // the catalog check already drops it, so the message is "not in the catalog"
 });
+
+test('L3: a disease installed or switched on after start gets its analytic with no restart', async () => {
+  state.on = false;
+  const e = engine();
+  assert.ok(!offered(e).includes('zz-review'), 'absent at start');
+  state.on = true;
+  assert.ok(offered(e).includes('zz-review'), 'listed once installed');
+  await assert.rejects(e.run({ analyticId: 'zz-review', mode: 'v9' }), { code: 'BAD_MODE' }, 'known to the engine: the mode is checked, not the id refused');
+  state.on = false;
+  await assert.rejects(e.run({ analyticId: 'zz-review' }), { code: 'UNKNOWN_ANALYTIC' });
+});

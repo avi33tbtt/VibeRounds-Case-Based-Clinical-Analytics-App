@@ -432,6 +432,7 @@ window.llmCaseApp = LLMCase.create({ payload: LLMPayload, prepare: LLMPrepare, e
 LLMPayload.configure({ validateResult: LLMResultCheck.validateResult });
 let exploreCatalog = [];
 window.llmExploreApp = LLMExplore.create({ payload: LLMPayload, prepare: LLMPrepare, evidence: LLMEvidence, chat: (m, o) => LLMBrowser.chat(m, o), audit: d => aiAudit.release(d), disclaimerVersion: 'DISC-1', getCatalog: () => exploreCatalog, runQuery: a => api('/api/query/run', { method: 'POST', body: a }) });
+document.addEventListener('market-changed', () => { exploreCatalog = []; });
 window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d = await api('/api/case-analytics/catalog'); exploreCatalog = Array.isArray(d.analytics) ? d.analytics : []; } };
 </script>
 <script>
@@ -649,10 +650,13 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   async function loadProfiles() {
     try {
       const r = await api('/api/synthetic/profiles'), sel = $('synProfile');
+      const keep = sel.value;
       sel.children.length = 0; sel.textContent = '';
       for (const p of r.profiles || []) { const o = document.createElement('option'); o.value = p; o.textContent = p; sel.appendChild(o); }
+      if ((r.profiles || []).includes(keep)) sel.value = keep;
     } catch (e) { say('Could not load profiles: ' + e.message, true); }
   }
+  document.addEventListener('market-changed', () => loadProfiles());
   async function generate() {
     const count = whole($('synCount').value, 1, 200), years = whole($('synYears').value, 1, 20), seed = $('synSeed').value.trim();
     if (count === null) { say('Patients must be a whole number from 1 to 200.', true); return; }
@@ -2140,6 +2144,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     if (!S.context) { say('Fix the case context form first; it has an error.', true); return false; }
     return true;
   }
+  document.addEventListener('market-changed', () => loadList($('tpSelect').value));
   async function loadList(keep) {
     try {
       const d = await api('/api/templates'); tp.list = Array.isArray(d.templates) ? d.templates : [];
@@ -2932,6 +2937,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       $('llmCmpRun').addEventListener('click', run);
       for (const id of ['llmCmpId', 'llmCmpPair']) $(id).addEventListener('change', () => drop('The choice changed: compare again.'));
       document.addEventListener('basket-changed', () => { drop(basket().length ? 'The basket changed: compare again.' : idle()); return load(); });
+      document.addEventListener('market-changed', () => { v.list = 'none'; drop(idle()); return load(); });
       gate(); load();
     });
   })();
@@ -3045,6 +3051,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       for (const id of ['ccA', 'ccB']) $(id).addEventListener('change', () => drop('The choice changed: compare again.'));
       $('ccMode').addEventListener('change', () => { const again = v.shown; drop('The choice changed: compare again.'); if (again) run(); });
       document.addEventListener('basket-changed', () => { people(); drop(idle()); return load(); });
+      document.addEventListener('market-changed', () => { v.list = 'none'; drop(idle()); return load(); });
       people(); gate(); load();
     });
   })();
@@ -4537,6 +4544,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     $('csId').addEventListener('change', () => reset('The choice changed: build the report again.'));
     document.addEventListener('mode-changed', () => { analytics(); reset(idle()); });
     document.addEventListener('basket-changed', () => { reset(idle()); return load(); });
+    document.addEventListener('market-changed', () => { cs.list = 'none'; reset(idle()); return load(); });
     gate(); load();
   });
 })();

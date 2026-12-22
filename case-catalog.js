@@ -2036,7 +2036,10 @@ const withRefs = a => { const b = LINKED.has(a.id) ? { ...a, ...Object.fromEntri
 
 function registerAll(engine) {
   if (!engine || typeof engine.register !== 'function') throw new Error('registerAll needs an engine with register()');
-  for (const a of [...ANALYTICS, ...require('./case-profile-analytic').analytics()]) engine.register(withRefs(a));   // S13.08a: plus one per profile that carries an `analytic` block
+  for (const a of ANALYTICS) engine.register(withRefs(a));
+  const fromProfiles = () => require('./case-profile-analytic').analytics().map(withRefs);   // S13.08a: one per profile that carries an `analytic` block
+  if (engine.setExtra) engine.setExtra(fromProfiles);                                        // L3: read on each call, not once at start
+  else for (const a of fromProfiles()) engine.register(a);
   if (engine.setGate) engine.setGate(() => require('./disease-profile').usable().isHidden);   // S13.06c3: a removed disease hides its analytics
 }
 

@@ -100,7 +100,9 @@ function build(profile) {
     return { sections: [dr(ovDrill, section('overview', title, cols, overview)), dr(drill, section('detail', 'Drug classes named in text', ['Case', 'Kind', 'Name'], detail))], notes };
   }
   require('./disease-profile').noteDataAnalytic(id, profile.key);   // S13.08c: gated by its profile
-  return { id, title, version: '1', text: ['v1'], v1, v3: v2, v4 };
+  // L3: the version follows the block, so a cached result of an older definition is never shown for a new one.
+  const version = '1.' + require('crypto').createHash('sha256').update(JSON.stringify([profile.title, profile.analytic])).digest('hex').slice(0, 8);
+  return { id, title, version, text: ['v1'], v1, v3: v2, v4 };
 }
 
 const analytics = () => require('./disease-profile').loadProfiles().filter(p => p.analytic).map(build);

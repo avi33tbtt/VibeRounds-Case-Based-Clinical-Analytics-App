@@ -242,7 +242,12 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
   // S13.06c3: setGate(fn): fn() -> isHidden(id), read on each call. A hidden analytic is not listed and cannot run (as if unknown).
   let gate = () => () => false;
   const setGate = fn => { gate = fn; };
-  const list = () => { const hidden = gate(); return [...catalog.values()].filter(a => !hidden(a.id)).map(a => ({ id: a.id, title: a.title, modes: modesOf(a) })) };
+  // L3: setExtra(fn): fn() -> analytics made from the installed profiles, read on each call, so an install or switch-on applies with no restart. A registered id wins.
+  let extra = () => [];
+  const setExtra = fn => { extra = fn; };
+  const find = id => catalog.get(id) || extra().find(a => a.id === id && validateAnalytic(a).ok);
+  const all = () => [...catalog.values(), ...extra().filter(a => !catalog.has(a.id) && validateAnalytic(a).ok)];
+  const list = () => { const hidden = gate(); return all().filter(a => !hidden(a.id)).map(a => ({ id: a.id, title: a.title, modes: modesOf(a) })) };
 
   async function qualityFor(a, client, views, ctx, deadline) {
     const rule = qualityRules.get(a.id);
@@ -263,7 +268,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
 
   async function run(req) {
     const r = req && typeof req === 'object' ? req : {};
-    const a = typeof r.analyticId === 'string' ? catalog.get(r.analyticId) : undefined;
+    const a = typeof r.analyticId === 'string' ? find(r.analyticId) : undefined;
     if (!a || gate()(a.id)) throw new EngineError(404, 'UNKNOWN_ANALYTIC', 'Unknown analytic.');
     const m = parseMode(r.mode, true); if (m.error) throw new EngineError(400, 'BAD_MODE', m.error);
     if (!hasMode(a, m.mode)) throw new EngineError(400, 'MODE_NOT_OFFERED', `${a.title} is not offered in mode ${m.mode.toUpperCase()}. It offers: ${modesOf(a).map(x => x.toUpperCase()).join(', ')}.`);
@@ -329,7 +334,7 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       client.release(caught && !(caught instanceof EngineError && caught.status < 500) ? caught : undefined);
     }
   }
-  return { register, list, run, setGate, setQualityRule };
+  return { register, list, run, setGate, setExtra, setQualityRule };
 }
 
 // ---- Compare (tracker row G3b9) ----
