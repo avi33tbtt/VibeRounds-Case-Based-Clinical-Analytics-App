@@ -81,3 +81,23 @@ test('safe by construction and loaded by the page after the data module', () => 
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.indexOf('src="/patient-graph.js"') < html.indexOf('src="/patient-graph-view.js"'));
 });
+
+test('active only hides inactive conditions and drugs with their links; unstated status and other types stay', () => {
+  const g = G.build(shapeDetail({
+    conditions: [{ code: '44054006', display: 'DM2', status: 'resolved' }, { code: 'Z', display: 'Other' }],
+    medications: [{ code: '861007', display: 'Metformin', status: 'stopped' }, { code: '861007', display: 'Metformin', status: 'active' }],
+    procedures: [{ code: 'P', display: 'Lone procedure' }],
+  }, { scope: 'batch:d', id: 'p1', batch: 'd' }), T);
+  const f = V.filtered(g, { activeOnly: true }), ids = f.nodes.map(n => n.id);
+  assert.ok(!ids.includes('condition:diabetes'));
+  assert.strictEqual(ids.length, g.nodes.length - 1);
+  assert.ok(ids.includes('medication:metformin'));
+  assert.ok(f.edges.every(e => ids.includes(e.a) && ids.includes(e.b)));
+  assert.strictEqual(V.filtered(g).nodes.length, g.nodes.length);
+
+  const host = fakeHost(), view = V.create(host, g), pick = all(host).find(e => e.className === 'pgraph-status');
+  pick.value = 'active'; pick.on.change();
+  assert.strictEqual(view.state.activeOnly, true);
+  view.reset();
+  assert.strictEqual(view.state.activeOnly, false); assert.strictEqual(pick.value, 'all');
+});

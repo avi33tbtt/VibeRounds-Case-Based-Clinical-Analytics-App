@@ -63,14 +63,17 @@
     for (const e of graph.edges) { if (e.a === id) set.add(e.b); else if (e.b === id) set.add(e.a); }
     return set;
   }
-  // The graph without the hidden node types and link types; a link goes when either end goes.
-  function filtered(graph, { hiddenKinds = new Set(), hiddenBases = new Set() } = {}) {
-    const nodes = graph.nodes.filter(n => !hiddenKinds.has(n.kind)), ids = new Set(nodes.map(n => n.id));
+  // Only conditions and medications carry a status. One stays under "Active only" if any of its records is active, or none states a status.
+  const ACTIVE = new Set(['active', 'recurrence', 'relapse', 'unknown']);
+  const isActive = n => !n.statuses || !n.statuses.length || n.statuses.some(s => ACTIVE.has(s.toLowerCase()));
+  // The graph without the hidden node types and link types (and, if asked, inactive conditions and medications); a link goes when either end goes.
+  function filtered(graph, { hiddenKinds = new Set(), hiddenBases = new Set(), activeOnly = false } = {}) {
+    const nodes = graph.nodes.filter(n => !hiddenKinds.has(n.kind) && (!activeOnly || isActive(n))), ids = new Set(nodes.map(n => n.id));
     return { nodes, edges: graph.edges.filter(e => !hiddenBases.has(e.basis) && ids.has(e.a) && ids.has(e.b)) };
   }
   // The file behind "Download JSON": what is on screen, with the filters that produced it.
-  function exportData(graph, shownNow, { focus = null, hiddenKinds = new Set(), hiddenBases = new Set() } = {}) {
-    return { format: 'viberounds-patient-graph', version: 1, patient: graph.patient, filters: { focus, hiddenNodeTypes: [...hiddenKinds].sort(), hiddenLinkTypes: [...hiddenBases].sort() },
+  function exportData(graph, shownNow, { focus = null, hiddenKinds = new Set(), hiddenBases = new Set(), activeOnly = false } = {}) {
+    return { format: 'viberounds-patient-graph', version: 1, patient: graph.patient, filters: { focus, hiddenNodeTypes: [...hiddenKinds].sort(), hiddenLinkTypes: [...hiddenBases].sort(), ...(activeOnly ? { activeOnly: true } : {}) },
       nodes: shownNow.nodes, edges: shownNow.edges, undated: graph.undated || {}, truncated: graph.truncated || {}, notes: [...(graph.notes || []), 'Timing links show timing only, not cause. Some known relations are demo links, not a clinical reference.'] };
   }
   // Where to centre a label of this width so that a node near an edge keeps a readable name. A node that is off screen keeps its label with it.
@@ -129,7 +132,7 @@
     canvas.setAttribute('role', 'application'); canvas.tabIndex = 0;
     const tip = make('div', 'pgraph-tip', '', stage); tip.style.cssText = 'position:absolute;display:none;pointer-events:none;max-width:260px;padding:4px 8px;border-radius:6px;background:#212121;color:#fff;font-size:12px';
     const info = make('div', 'pgraph-info', '', box); info.setAttribute('aria-live', 'polite');
-    const S = { graph: null, pos: {}, pinned: new Set(), view: { k: 1, tx: 0, ty: 0 }, focus: null, selected: null, hover: null, drag: null, hiddenKinds: new Set(), hiddenBases: new Set(), pointers: new Map(), pinch: null };
+    const S = { graph: null, pos: {}, pinned: new Set(), view: { k: 1, tx: 0, ty: 0 }, focus: null, selected: null, hover: null, drag: null, hiddenKinds: new Set(), hiddenBases: new Set(), activeOnly: false, pointers: new Map(), pinch: null };
     const size = () => ({ w: canvas.clientWidth || 800, h: canvas.clientHeight || 480 });
     const shown = () => visible(filtered(S.graph, S), S.focus);
     const byId = id => S.graph.nodes.find(n => n.id === id);
@@ -147,6 +150,11 @@
       if (colour) { const dot = make('span', '', '', l); dot.style.cssText = `width:10px;height:10px;border-radius:50%;background:${colour[0]};border:1.5px solid ${colour[1]}`; }
       make('span', '', text, l); checks.push(c);
     };
+    const status = group('Conditions and drugs'), pick = make('select', 'pgraph-status', '', status);
+    pick.setAttribute('aria-label', 'Show all or only active conditions and drugs');
+    for (const [value, text] of [['all', 'All'], ['active', 'Active only']]) make('option', '', text, pick).value = value;
+    pick.value = 'all';
+    pick.addEventListener('change', () => { S.activeOnly = pick.value === 'active'; filtersChanged(); });
     const kinds = group('Node types'); for (const kind of Object.keys(KIND_COL)) tick(kinds, KIND_NAME[kind], S.hiddenKinds, kind, KIND_COL[kind]);
     const bases = group('Link types'); for (const basis of Object.keys(BASIS_NAME)) tick(bases, BASIS_NAME[basis], S.hiddenBases, basis);
     make('span', 'muted', 'Grey: in the record. Purple: known relation. Dashed: same time (not cause). Keys: arrows, + -, 0, n p, Enter, Esc.', bar).style.cssText = 'display:block;width:100%;font-size:12px';
@@ -195,6 +203,7 @@
         if (links.length > 12) make('div', 'muted', `and ${links.length - 12} more links`, info);
       }
       if (!vis.nodes.length) make('div', 'muted', 'Every node type is hidden: tick one above.', info);
+      if (S.activeOnly) make('div', 'muted', 'Active only: inactive conditions and drugs are hidden. Those with no stated status are kept.', info);
       for (const t of g.notes || []) make('div', 'muted', t, info);
     }
     const refresh = () => { drawInfo(); paint(); };
@@ -231,7 +240,7 @@
       canvas.toBlob(blob => { if (blob) save(blob, name); });   // the bitmap is copied at the call, so the caption can be painted over right after
       paint();
     }
-    function reset() { S.pinned.clear(); S.hiddenKinds.clear(); S.hiddenBases.clear(); for (const c of checks) c.checked = true; S.focus = null; S.selected = null; S.hover = null; S.pos = layout(S.graph); drawInfo(); fit(); }
+    function reset() { S.pinned.clear(); S.hiddenKinds.clear(); S.hiddenBases.clear(); S.activeOnly = false; pick.value = 'all'; for (const c of checks) c.checked = true; S.focus = null; S.selected = null; S.hover = null; S.pos = layout(S.graph); drawInfo(); fit(); }
     function setGraph(next) { S.graph = next; S.drag = null; S.pinch = null; S.pointers.clear(); tip.style.display = 'none'; reset(); }
 
     const at = ev => { const r = canvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
@@ -293,6 +302,6 @@
     return { setGraph, select, focus, reset, fit, downloadPng, downloadJson, canvas, state: S, destroy() { if (observer) observer.disconnect(); if (box.parentNode) box.parentNode.removeChild(box); } };
   }
 
-  const api = { create, layout, iterationsFor, neighbours, filtered, exportData, labelX, visible, radius, fitView, zoomAt, hitTest, describe, describeLinks, KIND_COL };
+  const api = { create, layout, iterationsFor, neighbours, filtered, isActive, exportData, labelX, visible, radius, fitView, zoomAt, hitTest, describe, describeLinks, KIND_COL };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.PatientGraphView = api;
 })(typeof window === 'object' ? window : globalThis);
