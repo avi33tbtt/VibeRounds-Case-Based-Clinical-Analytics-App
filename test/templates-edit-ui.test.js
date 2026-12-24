@@ -49,10 +49,10 @@ const ok = (p, c, init) => p === '/api/templates' ? reply(200, listBody)
 const open = async b => { await b.d.els.tpEdit.fire('click'); await b.tick(); };
 const saveBtn = b => b.buttons(b.d.els.tpEditor).find(x => /^Save/.test(x.textContent));
 
-test('static: editor and a disabled Marketplace placeholder sit in the workspace markers; no storage or innerHTML', () => {
+test('static: editor and a pointer to the Marketplace sit in the workspace markers; no storage or innerHTML', () => {
   const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
-  for (const id of ['tpEdit', 'tpEditor', 'tpMkt']) assert.ok(block.includes(`id="${id}"`), id);
-  assert.match(block, /id="tpMkt" type="button" disabled/); assert.match(block, /Marketplace templates are not available yet/);
+  for (const id of ['tpEdit', 'tpEditor']) assert.ok(block.includes(`id="${id}"`), id);
+  assert.doesNotMatch(block, /tpMkt/); assert.match(block, /from the Marketplace on the Import tab/);
   assert.doesNotMatch(block.slice(block.indexOf('id="tpEdit"')), /innerHTML|localStorage|sessionStorage|eval\(/);
 });
 

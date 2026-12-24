@@ -1321,7 +1321,6 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   <div class="exrow" role="group" aria-label="Intelligence panels">
     <span class="chip">Templates: always shown</span>
     <button id="llmToggle" class="ai-ui" type="button" aria-pressed="false" aria-controls="llmPanel">AI (LLM)</button>
-    <button type="button" disabled title="The Marketplace is locked until phase J.">Marketplace (later)</button>
   </div>
 <div class="needcase card">
   <p class="muted">Templates are fixed sequences of the built-in analytics. They run on the cases in the basket, in the mode chosen in the header. Nothing leaves this server.</p>
@@ -1355,9 +1354,8 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
 <div class="needcase card">
   <div class="exrow">
     <button id="tpEdit" type="button" aria-expanded="false" aria-controls="tpEditor" disabled>Edit step settings of the selected template</button>
-    <button id="tpMkt" type="button" disabled title="The Marketplace is locked until phase J.">Marketplace templates (later)</button>
   </div>
-  <p class="muted">Marketplace templates are not available yet. A template you save here is private to you, is marked "not reviewed" when it runs, and cannot contain code: only the JSON settings of its steps can be changed.</p>
+  <p class="muted">Get more templates from the Marketplace on the Import tab. A template you save here is private to you, is marked "not reviewed" when it runs, and cannot contain code: only the JSON settings of its steps can be changed.</p>
   <div id="tpEditor" role="group" aria-label="Template step settings"></div>
   </div>
 <div id="llmPanel" class="llmpanel ai-ui" tabindex="-1" hidden>
