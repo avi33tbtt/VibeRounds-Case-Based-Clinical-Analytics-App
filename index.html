@@ -120,6 +120,21 @@ main:has(#tab-connect[hidden]) > #guideBox, main:has(#tab-connect[hidden]) #guid
 #tab-output:has(#outEmpty:not(.hidden)) #outMsg { display:none; }
 #tab-workspace:has(#wsEmpty:not(.hidden)) :is(#wsNav,.page-head p) { display:none; }
 </style>
+<style id="section-fold-css">
+.fold-head { cursor:pointer; }
+.fold-btn { float:right; min-width:32px; min-height:28px; margin-left:8px; padding:0; background:none; border:0; color:var(--muted); cursor:pointer; }
+.fold-btn::before { content:""; display:inline-block; width:7px; height:7px; border-right:2px solid; border-bottom:2px solid; transform:rotate(45deg); transition:transform .18s ease; }
+.fold-btn[aria-expanded="false"]::before { transform:rotate(-45deg); }
+.card.is-collapsed > .fold-head { margin-bottom:0; }
+.card.is-collapsed > .fold-head ~ *, .fold-hidden { display:none !important; }
+.card.was-opened > .fold-head ~ * { animation:fold-in .18s ease; }
+@keyframes fold-in { from { opacity:0; } }
+.fold-all { display:flex; justify-content:flex-end; gap:8px; margin:0 0 var(--space-3); }
+@media (max-width: 600px), (pointer: coarse) { .fold-btn { min-width:44px; min-height:44px; } .fold-all button { min-height:44px; } }
+@media (prefers-reduced-motion: reduce) { .fold-btn::before { transition:none; } .card > .fold-head ~ * { animation:none !important; } }
+@media print { .fold-btn { display:none; } .card.is-collapsed > .fold-head ~ *, .fold-hidden { display:revert !important; } }
+</style>
+<script id="section-fold" src="/section-fold.js"></script>
 </head>
 <body>
 <div class="banner">Prototype. Synthetic or de-identified, ethically approved and legally permitted data only. Not for clinical use.</div>
