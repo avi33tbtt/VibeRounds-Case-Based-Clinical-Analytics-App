@@ -7,7 +7,7 @@ const F = require('./market-forms');
 const CS = require('./case-scope');
 
 const LOINC = 'http://loinc.org', HISTORY = 50;
-const SUFFIXES_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_observation_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\\\_observation\\\\_%' ORDER BY 1";
+const SUFFIXES_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_observation_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name ~ '^fhir_observation_' ORDER BY 1";
 const OPS = { '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b };
 
 function parseForm({ manifest, files }) {
