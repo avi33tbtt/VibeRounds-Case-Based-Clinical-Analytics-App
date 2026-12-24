@@ -45,7 +45,9 @@ function loadTemplates(dir = DIR, known = knownAnalytics()) {
     const seeded = new Set(a.seeded || []);
     for (let i = templates.length - 1; i >= 0; i--) if (seeded.has(`pathway|${templates[i].key}`)) templates.splice(i, 1);
     for (const pr of a.problems) errors.push({ file: `marketplace:${pr.id}`, error: pr.error });
-    for (const t of a.pathways) {
+    for (const p of a.pathways) {
+      // A published analytic is turned into its pathway here, not in market-active.js: the catalog itself reads market-active.
+      const t = p && p.format === 'vcei-analytic/1' ? require('./market-install').analyticTemplate(p, known) : p;
       const bad = error => errors.push({ file: `marketplace:${t && t.key}`, error });
       const v = validateTemplate(t, known);
       if (!v.ok) bad(v.errors[0]);

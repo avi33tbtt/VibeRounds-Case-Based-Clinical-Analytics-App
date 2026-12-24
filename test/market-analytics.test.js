@@ -22,3 +22,15 @@ test('an analytic the app lacks fails the template check, and long ids stay uniq
   assert.ok(M.analyticKey(long + 'a').length <= 40);
   assert.notStrictEqual(M.analyticKey(long + 'a'), M.analyticKey(long + 'b'));
 });
+
+test('an installed analytic loads as a template without recursion', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'an-')), bytes = Buffer.from(JSON.stringify(record));
+  const mp = { verification: { ok: true }, readJson: () => record, readFile: () => bytes,
+    fhirFiles: () => [{ path: 'fhir/analytics/case-bp-trend.json', role: 'analytic', sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length }] };
+  const A = require('../market-active'), p = A.paths({ MARKET_DATA_DIR: dir });
+  M.saveInstalled(p.file, M.installItem(M.emptyInstalled(), mp, { kind: 'pathway', id: 'a-bp-trend' }, { by: 't', at: '2026-12-25T00:00:00Z' }, { copiesDir: p.copies }));
+  const code = "const R=require('./template-routes');R.setActive(()=>require('./market-active').active());console.log(R.loadTemplates().templates.some(t=>t.key==='a-bp-trend'))";
+  const out = require('node:child_process').execFileSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), env: { ...process.env, MARKET_DATA_DIR: dir } });
+  assert.strictEqual(out.toString().trim(), 'true');
+});
