@@ -82,7 +82,7 @@ test('Report tab: a V4 report has no note and no button', async () => {
 
 const TEMPLATES = [{ key: 'generic', title: 'Generic case review', status: 'starter' }];
 const tpFetch = p => p === '/api/templates' ? reply(200, { success: true, templates: TEMPLATES, errors: [] }) : p === '/api/templates/run' ? reply(200, { success: true, result: result('v2') }) : reply(404, { error: 'no' });
-const TPIDS = ['tpSuggest', 'tpSelect', 'tpRun', 'tpRunV4', 'tpMsg', 'tpList', 'tpEdit', 'tpEditor'];
+const TPIDS = ['tpSuggest', 'tpSelect', 'tpRun', 'tpRunV4', 'tpMsg', 'tpList'];
 const KEY = 'batch:demo_1/p-one';
 
 test('template panel: after a V2 run the button appears; clicking it switches to V4 and runs again with mode v4', async () => {
