@@ -14,11 +14,8 @@ const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]
 
 test('every tab has a button and one section wrapped in BEGIN/END markers, in the same order', () => {
   const buttons = [...html.matchAll(/<button role="tab" data-tab="([a-z]+)"/g)].map(m => m[1]);
-  // `patterns` is a sub-section inside the workspace tab, not a tab of its own
-  const sub = html.slice(html.indexOf('<!-- BEGIN:workspace -->'), html.indexOf('<!-- END:workspace -->'));
-  assert.ok(sub.includes('<!-- BEGIN:patterns -->') && sub.includes('<!-- END:patterns -->'), 'patterns sits inside workspace');
-  const begins = [...html.matchAll(/<!-- BEGIN:([a-z]+) -->/g)].map(m => m[1]).filter(x => x !== 'patterns');
-  const ends = [...html.matchAll(/<!-- END:([a-z]+) -->/g)].map(m => m[1]).filter(x => x !== 'patterns');
+  const begins = [...html.matchAll(/<!-- BEGIN:([a-z]+) -->/g)].map(m => m[1]);
+  const ends = [...html.matchAll(/<!-- END:([a-z]+) -->/g)].map(m => m[1]);
   assert.deepStrictEqual(buttons, TABS);
   assert.deepStrictEqual(begins, TABS);
   assert.deepStrictEqual(ends, TABS);
