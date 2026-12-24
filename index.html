@@ -3034,7 +3034,10 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     <span id="outColNote" class="muted"></span>
     <button id="outInsAll" class="ai-ui" type="button" disabled>Overall insights</button>
     <button id="outNextAll" class="ai-ui" type="button" disabled>Next steps</button>
+    <button id="outCopyAll" type="button" disabled>Copy all</button>
+    <button id="outCsvAll" type="button" disabled>Download CSV</button>
     <button id="outDownload" class="btn-primary" type="button" disabled>Download JSON</button>
+    <span id="outExportMsg" class="muted" role="status"></span>
   </div>
   <details id="outNotesFold" class="note fold hidden"><summary id="outNotesSum">Notes (0)</summary>
   <div id="outNotes" class="hidden"></div>
@@ -3285,7 +3288,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   window.showOutput = function (result, source) {
     const list = $('outSections'); clear(list); clear($('outNotes')); current = [];
     if (!result || !Array.isArray(result.sections)) {
-      $('outMsg').classList.remove('hidden'); $('outHead').classList.add('hidden'); $('outNotes').classList.add('hidden'); noteFold(0); $('outDownload').disabled = true; if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('output-drawn')); return false;
+      $('outMsg').classList.remove('hidden'); $('outHead').classList.add('hidden'); $('outNotes').classList.add('hidden'); noteFold(0); $('outDownload').disabled = true; for (const id of ['outCopyAll', 'outCsvAll']) if ($(id)) $(id).disabled = true; if (typeof document.dispatchEvent === 'function') document.dispatchEvent(new CustomEvent('output-drawn')); return false;
     }
     $('outMsg').classList.add('hidden'); $('outHead').classList.remove('hidden');
     const sc = result.scope || {};
@@ -3386,6 +3389,61 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       $('outToggleAll').textContent = hide ? 'Expand all' : 'Collapse all';
     });
     document.addEventListener('result-ready', e => { S.result = e.detail || null; window.showOutput(S.result); });
+  });
+})();
+</script>
+<script id="ui-export">
+// Copy and CSV download for the result on the Output tab: one section, or all of them. Every column is included, also the ones hidden on screen.
+(function () {
+  const text = v => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  // A text cell that a spreadsheet would run as a formula gets a leading apostrophe; numbers are left as they are.
+  const safe = v => { const t = text(v); return typeof v !== 'number' && /^[=+\-@\t\r]/.test(t) && !/^[-+]?\d+(\.\d+)?$/.test(t) ? "'" + t : t; };
+  const csvLine = row => row.map(v => { const t = safe(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }).join(',');
+  const tsvLine = row => row.map(v => safe(v).replace(/[\t\r\n]+/g, ' ')).join('\t');
+  function sectionRows(sec) {
+    if (sec.kind === 'table') return [sec.cols || [], ...(sec.rows || [])];
+    if (sec.kind === 'series') return [['Series', sec.xLabel || 'x', sec.yLabel || 'y'], ...(sec.series || []).flatMap(s => (s.points || []).map(p => [s.name, p.x, p.y]))];
+    if (sec.kind === 'timeline') return [['Lane', 'Date', 'Event'], ...(sec.lanes || []).flatMap(l => (l.events || []).map(e => [l.name, e.date, e.label]))];
+    if (sec.kind === 'text') return [['Text'], ...String(sec.text || '').split('\n').map(t => [t])];
+    return [];
+  }
+  // Sections are separated by a blank line and start with their title.
+  const join = (sections, line, eol) => sections.map(sec => [...(sections.length > 1 ? [[sec.title]] : []), ...sectionRows(sec)].map(line).join(eol)).join(eol + eol);
+  const toCsv = sections => join(sections, csvLine, '\r\n'), toTsv = sections => join(sections, tsvLine, '\n');
+
+  async function copy(value) {
+    try { await navigator.clipboard.writeText(value); return true; } catch (e) { /* no clipboard API on plain http: try the older way */ }
+    try {
+      const a = document.createElement('textarea'); a.value = value; document.body.appendChild(a); a.select();
+      const ok = document.execCommand('copy'); a.remove(); return ok;
+    } catch (e) { return false; }
+  }
+  function download(name, csv) {
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');   // the mark lets Excel read UTF-8
+    a.href = url; a.download = name.replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 80) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const copyTo = async (sections, note) => { note.textContent = (await copy(toTsv(sections))) ? 'Copied. Paste into a spreadsheet or document.' : 'Copy is not allowed here: use Download CSV.'; };
+  const all = () => (S.result && Array.isArray(S.result.sections) ? S.result.sections.filter(s => sectionRows(s).length) : []);
+
+  function draw() {
+    const one = $('outCopyAll'), two = $('outCsvAll'), msg = $('outExportMsg'); if (!one || !two) return;
+    one.disabled = two.disabled = !all().length; msg.textContent = '';
+    for (const shown of window.outputSections ? window.outputSections() : []) {
+      const sec = all().find(s => s.id === shown.id); if (!sec) continue;
+      const bar = document.createElement('div'), note = document.createElement('span'); bar.className = 'exrow noprint'; note.className = 'muted'; note.setAttribute('role', 'status');
+      const button = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', `${label}: ${sec.title}`); b.addEventListener('click', fn); bar.appendChild(b); };
+      button('Copy', () => copyTo([sec], note));
+      button('Download CSV', () => download(sec.title, toCsv([sec])));
+      bar.appendChild(note); shown.box.appendChild(bar);
+    }
+  }
+  window.outputExport = { sectionRows, toCsv, toTsv };
+  document.addEventListener('output-drawn', draw);
+  document.addEventListener('DOMContentLoaded', () => {
+    const one = $('outCopyAll'), two = $('outCsvAll'); if (!one || !two) return;
+    one.addEventListener('click', () => copyTo(all(), $('outExportMsg')));
+    two.addEventListener('click', () => download('case-output-' + String(S.result.runId).slice(0, 60), toCsv(all())));
   });
 })();
 </script>
