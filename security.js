@@ -755,6 +755,7 @@ const RULES = [
   ['POST',   /^\/api\/market\/((disease|forms)\/)?off$/, 'market.off', 'admin'],
   ['POST',   /^\/api\/market\/((disease|forms)\/)?remove$/, 'market.remove', 'admin'],
   ['POST',   /^\/api\/case-file\/check$/, 'case.file_check', 'analytics'],   // S3.08b: the uploaded Bundle is never recorded; only that a check was made
+  ['POST',   /^\/api\/forms\/fill$/, 'case.form_fill', 'analytics'],   // a form filled from one case; the case key and values are not recorded
   ['POST',   /^\/api\/report(?:\/case-set)?$/, 'case.report_build', 'analytics'],   // the posted Result or case set is not recorded; only that a report was built
   ['GET',    /^\/api\/report\/([^/]+)(?:\/export)?$/, 'phi.case_report', 'phi', { query: true }],
   ['POST',   /^\/api\/query\/run$/, 'case.query_run', 'analytics', { capture: 'caseq' }],   // the SQL run, mode, number of cases; never the result or patient ids

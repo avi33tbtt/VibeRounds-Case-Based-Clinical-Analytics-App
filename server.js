@@ -750,6 +750,7 @@ function createApp({ pool, env = process.env, logger = console, authStore = null
   // Marketplace install (row S3.10b): admin only (market:admin); list, sync on request, install, on, off, remove; audited by action only (market.*)
   require('./market-routes').register(app, { env });
   require('./market-forms').register(app, { env });   // VCEI form packages (same permission: market:admin)
+  require('./case-forms').register(app, { env });     // a form filled from one case, read-only; app:access
 
   // Case report (rows E5b1a, E5b1b): stateless POST /api/report builds a report from a Result the page sends; app:access; audited as case.report_build (no body kept)
   require('./report').register(app);

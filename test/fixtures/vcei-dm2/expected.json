@@ -1,0 +1,78 @@
+{
+ "fpg-low": {
+  "fired": [
+   "t-critical"
+  ],
+  "clear": [
+   "t-normal",
+   "t-warning"
+  ],
+  "noData": [
+   "t-missing",
+   "t-other-unit"
+  ],
+  "unitDiffers": [],
+  "notANumber": []
+ },
+ "fpg-high": {
+  "fired": [
+   "t-warning"
+  ],
+  "clear": [
+   "t-normal",
+   "t-critical"
+  ],
+  "noData": [
+   "t-missing",
+   "t-other-unit"
+  ],
+  "unitDiffers": [],
+  "notANumber": []
+ },
+ "hba1c-high": {
+  "fired": [
+   "t-warning",
+   "t-critical"
+  ],
+  "clear": [
+   "t-normal"
+  ],
+  "noData": [
+   "t-missing"
+  ],
+  "unitDiffers": [
+   "t-other-unit"
+  ],
+  "notANumber": []
+ },
+ "sbp-high": {
+  "fired": [
+   "t-critical"
+  ],
+  "clear": [
+   "t-normal",
+   "t-warning"
+  ],
+  "noData": [
+   "t-missing",
+   "t-other-unit"
+  ],
+  "unitDiffers": [],
+  "notANumber": []
+ },
+ "egfr-low": {
+  "fired": [
+   "t-warning"
+  ],
+  "clear": [
+   "t-normal",
+   "t-critical"
+  ],
+  "noData": [
+   "t-missing",
+   "t-other-unit"
+  ],
+  "unitDiffers": [],
+  "notANumber": []
+ }
+}

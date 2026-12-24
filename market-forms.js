@@ -145,4 +145,16 @@ function register(app, { env = process.env, now = () => new Date() } = {}) {
   }));
 }
 
-module.exports = { register, checkPackage, describe };
+// Installed forms that are on, each checked again from its pinned copy. Read-only.
+function library(env = process.env) {
+  const { dir, copies } = paths(env);
+  let s; try { s = JSON.parse(fs.readFileSync(path.join(dir, 'forms.json'), 'utf8')); } catch (e) { return []; }
+  return (s && Array.isArray(s.items) ? s.items : []).filter(i => i && i.on && ID.test(i.id) && /^[0-9a-f]{64}$/.test(i.checksum)).flatMap(item => {
+    try {
+      const p = checkPackage(item.id, name => fs.readFileSync(path.join(copies, 'form', `${item.id}.${item.checksum}`, name)));
+      return sha(p.files['manifest.json']) === item.checksum ? [{ item, manifest: p.manifest, files: p.files }] : [];
+    } catch (e) { return []; }
+  });
+}
+
+module.exports = { register, checkPackage, describe, library };
