@@ -417,7 +417,7 @@ function register(app, { pool, engine } = {}) {
     const { basket, ctx } = q;
     try {
       const result = await eng.run({ analyticId: b.id, scope: basket.scope, patientIds: basket.patientIds, mode: b.mode !== undefined ? b.mode : ctx.mode, asOf: ctx.asOf, params: b.args, refresh: b.refresh === true, requireCases: true });
-      res.json({ success: true, result });
+      res.json({ success: true, result: await require('./term-names').addTermNames(result, { db: app.locals.readonly && app.locals.readonly.pool, scope: basket.scope, patientIds: basket.patientIds, logger: app.locals.logger }) });
     } catch (e) { failed(res, e); }
   });
 }

@@ -70,7 +70,8 @@ function register(app, { engine } = {}) {
       const readiness = await basketReadiness({ db: app.locals.readonly.pool, scope, patientIds, analytics: e.list(), mode: m.mode });
       const steps = await runAll(readiness, id => e.run({ analyticId: id, scope, patientIds, mode: m.mode, asOf: ctx.asOf || null, requireCases: true }), m.mode);
       for (const s of steps) if (s.status === 'failed' && !(s.error && s.error.status < 500)) logErr(`run-all analytic ${s.id} failed:`, s.error);
-      res.json({ success: true, result: assemble(steps, { mode: m.mode, asOf: ctx.asOf || null, cases: patientIds }) });
+      const result = assemble(steps, { mode: m.mode, asOf: ctx.asOf || null, cases: patientIds });
+      res.json({ success: true, result: await require('./term-names').addTermNames(result, { db: app.locals.readonly && app.locals.readonly.pool, scope: scope, patientIds: patientIds, logger: app.locals.logger }) });
     } catch (err) {
       if (err instanceof EngineError) return res.status(err.status).json({ success: false, error: err.message, code: err.code });
       logErr('run-all failed:', err); res.status(500).json({ success: false, error: 'The run failed.', code: 'INTERNAL' });

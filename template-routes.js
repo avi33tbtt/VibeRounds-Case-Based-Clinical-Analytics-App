@@ -221,7 +221,7 @@ function register(app, { engine, dir = DIR, pool } = {}) {
       const result = await runTemplateResult(chosen, { mode: m.mode, ctx: { asOf: ctx.asOf || null, indexEvent: ctx.indexEvent, window: ctx.window }, readiness, run, cases: patientIds });
       // Said in the first heading, so a partial report is not read as the whole template.
       if (picked) result.sections[0].title = `${result.sections[0].title.slice(0, 150)} (selected components: ${picked.length} of ${total})`;
-      res.json({ success: true, result });
+      res.json({ success: true, result: await require('./term-names').addTermNames(result, { db: app.locals.readonly && app.locals.readonly.pool, scope: scope, patientIds: patientIds, logger: app.locals.logger }) });
     } catch (e) { fail(res, 'template run failed:', e); }
   });
 }
