@@ -956,6 +956,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       <div id="exTimeline" class="extable" role="group" aria-label="Timeline of dated records"></div>
       <p id="exTimeNote" class="muted"></p>
       <div id="exTabs" class="exrow" role="tablist" aria-label="Record domains"></div>
+      <div class="exrow"><label>Conditions and drugs <select id="exStatus"><option value="all">All</option><option value="active">Active only</option></select></label></div>
       <div class="extable"><table><thead><tr id="exRecHead"></tr></thead><tbody id="exRecBody"></tbody></table></div>
     </div>
     <div id="exGraphView" role="tabpanel" aria-labelledby="exViewGraph" hidden>
@@ -1021,11 +1022,15 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   ];
   const dr = { rec: null, tab: 'conditions', token: 0 };
   const clear = el => { while (el.firstChild) el.removeChild(el.firstChild); };
+  // All or Active only, with the graph's meaning of active: only conditions and medications are filtered, and a row with no stated status is kept.
+  const ACTIVE = ['', 'active', 'recurrence', 'relapse', 'unknown'], HAS_STATUS = ['conditions', 'medications'];
+  const activeOnly = k => HAS_STATUS.includes(k) && !!$('exStatus') && $('exStatus').value === 'active';
+  const rowsOf = k => { const all = dr.rec[k] || []; return activeOnly(k) ? all.filter(r => ACTIVE.includes(v(r.status).toLowerCase())) : all; };
   function drawTabs() {
     const box = $('exTabs'); clear(box);
     for (const [k, label] of TABS) {
       const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(k === dr.tab));
-      b.tabIndex = k === dr.tab ? 0 : -1; b.textContent = `${label} (${(dr.rec.counts && dr.rec.counts[k]) || 0})`; b.addEventListener('click', () => pickTab(k)); b.addEventListener('keydown', e => tabKey(e, k)); box.appendChild(b);
+      b.tabIndex = k === dr.tab ? 0 : -1; b.textContent = `${label} (${activeOnly(k) ? rowsOf(k).length : (dr.rec.counts && dr.rec.counts[k]) || 0})`; b.addEventListener('click', () => pickTab(k)); b.addEventListener('keydown', e => tabKey(e, k)); box.appendChild(b);
     }
   }
   function pickTab(k) { dr.tab = k; drawRecords(); const b = $('exTabs').children[TABS.findIndex(t => t[0] === k)]; if (b && b.focus) b.focus(); }
@@ -1055,9 +1060,11 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     drawTabs();
     const [k, , cols] = TABS.find(t => t[0] === dr.tab), head = $('exRecHead'), body = $('exRecBody'); clear(head); clear(body);
     for (const [title] of cols) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = title; head.appendChild(th); }
-    const rows = dr.rec[k] || [];
+    const rows = rowsOf(k);
+    if ($('exStatus')) $('exStatus').disabled = !HAS_STATUS.includes(k);
     for (const r of rows) { const tr = document.createElement('tr'); for (const [title, f] of cols) { cell(tr, f(r)); if (window.vrFlagCell) window.vrFlagCell(tr.lastChild, title, f(r)); } body.appendChild(tr); }
-    const notes = []; if (!rows.length) notes.push('No records in this domain.');
+    const notes = []; if (!rows.length) notes.push((dr.rec[k] || []).length ? 'No active records. Choose All to see the others.' : 'No records in this domain.');
+    else if (rows.length < dr.rec[k].length) notes.push(`${dr.rec[k].length - rows.length} inactive hidden.`);
     if (dr.rec.truncated && dr.rec.truncated[k]) notes.push('Only the first rows are shown.');
     $('exRecMsg').textContent = notes.join(' ');
   }
@@ -1209,6 +1216,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       b.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); pickView(name === 'record' ? 'graph' : 'record', true); });
     }
     $('exScope').addEventListener('change', search);
+    el('exStatus').addEventListener('change', () => { if (dr.rec) drawRecords(); });
     for (const id of FILTERS) $(id).addEventListener('change', auto);
     for (const id of ['exQ', 'exConcept', 'exAgeMin', 'exAgeMax']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); return search(); } });
     $('exPrev').addEventListener('click', () => { ex.offset = Math.max(0, ex.offset - PAGE); return load(); });

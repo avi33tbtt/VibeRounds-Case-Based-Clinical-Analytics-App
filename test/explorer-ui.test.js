@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['exScope', 'exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort', 'exDrawer', 'exDrawerTitle', 'exClose', 'exRecMsg', 'exAdd', 'exOpen', 'exBasketMsg', 'exTimeline', 'exTimeNote', 'basketChip', 'exTabs', 'exRecHead', 'exRecBody', 'exSearch', 'exMsg', 'exBody', 'exPrev', 'exNext', 'exPage', 'exPager', 'exWrap', 'exEmpty', 'exEmptyText', 'exClear', 'exListMsg'];
+const IDS = ['exScope', 'exQ', 'exConcept', 'exGender', 'exAgeMin', 'exAgeMax', 'exHasDates', 'exHasCodes', 'exSort', 'exDrawer', 'exDrawerTitle', 'exClose', 'exRecMsg', 'exAdd', 'exOpen', 'exBasketMsg', 'exTimeline', 'exTimeNote', 'basketChip', 'exTabs', 'exRecHead', 'exRecBody', 'exSearch', 'exMsg', 'exBody', 'exPrev', 'exNext', 'exPage', 'exPager', 'exWrap', 'exEmpty', 'exEmptyText', 'exClear', 'exListMsg', 'exStatus'];
 
 function makeDom() {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], style: {}, title: '', hidden: false, attrs: {}, setAttribute(k, x) { this.attrs[k] = x; }, listeners: {}, classList: { toggle() {}, add() {}, remove() {} },
@@ -170,6 +170,18 @@ test('drawer: every domain tab shows its own columns and values, as text', async
   await go(5); assert.deepStrictEqual(heads(), ['Substance', 'Reaction', 'Severity']); assert.deepStrictEqual(rowsText(d), [['Penicillin', 'Rash', 'mild']]);
   await go(6); assert.deepStrictEqual(heads(), ['Date', 'Code', 'Display']); assert.deepStrictEqual(rowsText(d), [['2019-10-10', 'V1', 'Flu']]);
   assert.strictEqual(d.els.exTabs.children[6].attrs['aria-selected'], 'true'); assert.strictEqual(d.els.exTabs.children[0].attrs['aria-selected'], 'false');
+});
+
+test('drawer: Active only hides inactive conditions and drugs, keeps unstated ones, and All brings them back', async () => {
+  const { d } = await withList({ ...DETAIL, conditions: [{ code: 'A', status: 'active' }, { code: 'B', status: 'resolved' }, { code: 'C' }] });
+  await d.els.exBody.children[0].fire('click');
+  const codes = () => rowsText(d).map(r => r[1]);
+  d.els.exStatus.value = 'active'; await d.els.exStatus.fire('change');
+  assert.deepStrictEqual(codes(), ['A', 'C']);
+  assert.strictEqual(d.els.exTabs.children[0].textContent, 'Conditions (2)');
+  assert.strictEqual(d.els.exRecMsg.textContent, '1 inactive hidden.');
+  d.els.exStatus.value = 'all'; await d.els.exStatus.fire('change');
+  assert.deepStrictEqual(codes(), ['A', 'B', 'C']);
 });
 
 test('drawer: group scope sends the patient batch; a truncated domain says so; Enter key opens too', async () => {
