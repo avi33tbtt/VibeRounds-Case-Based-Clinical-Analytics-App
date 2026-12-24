@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const code = index.match(/<script id="ui-wsnav">([\s\S]*?)<\/script>/)[1];
-const TARGETS = ['wsSnapshot', 'wsBasket', 'wsContext', 'wsRun', 'llmPanel'];
+const TARGETS = ['wsSnapshot', 'wsBasket', 'wsRun', 'llmPanel'];
 
 function boot() {
   const seen = [], els = {};
@@ -27,22 +27,15 @@ test('U16: every link has its target inside the workspace section', () => {
 test('U16: a link scrolls to its section; AI goes to its button while the panel is closed', () => {
   const { els, buttons, seen } = boot();
   for (const b of buttons) b.click();
-  els.llmPanel.hidden = false; buttons[4].click();
-  assert.deepStrictEqual(seen, ['wsSnapshot', 'wsBasket', 'wsContext', 'wsRun', 'llmToggle', 'llmPanel']);
+  els.llmPanel.hidden = false; buttons[3].click();
+  assert.deepStrictEqual(seen, ['wsSnapshot', 'wsBasket', 'wsRun', 'llmToggle', 'llmPanel']);
   assert.strictEqual(els.llmPanel.hidden, false);
 });
 
-test('U17: context and AI panels are folded; saved sets (D1), snapshot, basket and run are not', () => {
-  for (const id of ['wsContext', 'tpAiFold', 'llmExpFold', 'llmRevFold', 'llmEnrFold']) assert.match(index, new RegExp(`<details id="${id}" class="wsfold(?: [^"]*)?">`), id);
+test('U17: AI panels are folded; saved sets (D1), snapshot, basket and run are not', () => {
+  for (const id of ['tpAiFold', 'llmExpFold', 'llmRevFold', 'llmEnrFold']) assert.match(index, new RegExp(`<details id="${id}" class="wsfold(?: [^"]*)?">`), id);
   const block = index.slice(index.indexOf('<!-- BEGIN:workspace -->'), index.indexOf('<!-- END:workspace -->'));
   assert.strictEqual((block.match(/<details /g) || []).length, (block.match(/<\/details>/g) || []).length);
   for (const id of ['wsSnapshot', 'wsBasket', 'wsRun']) assert.match(block, new RegExp(`<h3 id="${id}"`));
 });
 
-test('U17: the Context link opens the fold and focuses its summary', () => {
-  const { els, buttons } = boot();
-  let focused = 0;
-  Object.assign(els.wsContext, { tagName: 'DETAILS', open: false, querySelector: () => ({ focus() { focused++; } }) });
-  buttons[2].click();
-  assert.strictEqual(els.wsContext.open, true); assert.strictEqual(focused, 1);
-});

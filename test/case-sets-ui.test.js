@@ -158,7 +158,7 @@ const wsBlock = () => index.slice(index.indexOf('<!-- BEGIN:workspace -->'), ind
 
 test('I6b1 static: visible labels name the top controls, no dead toggle, touch targets and state styles are set', () => {
   const b = wsBlock(), top = b.slice(0, b.indexOf('id="tpSuggest"'));
-  for (const id of ['snPick', 'bkName', 'ctxReason', 'ctxConcepts', 'ctxIndex', 'ctxBefore', 'ctxAfter', 'ctxAsOf']) {
+  for (const id of ['snPick', 'bkName']) {
     const m = top.match(new RegExp(`<label>([^<]+)<(?:input|select|textarea) id="${id}"([^>]*)>`));
     assert.ok(m && m[1].trim().length > 2, id); assert.doesNotMatch(m[2], /aria-label/, id);
   }

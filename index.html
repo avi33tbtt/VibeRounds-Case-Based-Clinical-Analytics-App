@@ -1269,12 +1269,11 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
 <section class="tab page" id="tab-workspace" role="tabpanel" hidden>
   <div class="page-head">
     <h2>Case workspace</h2>
-    <p>Review the cases in your basket, set the context, and run analytics.</p>
+    <p>Review the cases in your basket and run analytics.</p>
   </div>
   <nav id="wsNav" class="wsnav noprint" aria-label="Workspace sections">
     <button class="needcase" type="button" data-ws="wsSnapshot">Snapshot</button>
     <button class="needcase" type="button" data-ws="wsBasket">Basket</button>
-    <button class="needcase" type="button" data-ws="wsContext">Context</button>
     <button type="button" data-ws="wsRun">Run</button>
     <button type="button" class="ai-ui" data-ws="llmPanel">AI</button>
   </nav>
@@ -1312,51 +1311,6 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   </table></div>
   </div>
   <div class="needcase">
-<details id="wsContext" class="wsfold card">
-  <summary><h3 class="bkh">Case context</h3></summary>
-  <p class="muted">Why you are looking at this case and which part of its history matters. Only filled fields are kept. The context is saved with the loaded case set; the analysis mode is the one chosen in the header.</p>
-  <div class="exrow">
-    <label>Reason for review <textarea id="ctxReason" rows="2" maxlength="1000"></textarea></label>
-    <label>Focus concepts (comma separated) <input id="ctxConcepts" placeholder="for example E11, hypertension"></label>
-    <label>Index event <input id="ctxIndex" maxlength="200" placeholder="a diagnosis or admission"></label>
-  </div>
-  <div class="exrow">
-    <label>Window: days before <input id="ctxBefore" type="number" min="0" max="36500"></label>
-    <label>Window: days after <input id="ctxAfter" type="number" min="0" max="36500"></label>
-    <label>As-of date <input id="ctxAsOf" type="date"></label>
-    <span id="ctxMode" class="chip" role="status">Mode: V2 Codes</span>
-    <button id="ctxSave" type="button" disabled>Save context</button>
-    <button id="ctxClear" class="btn-danger" type="button" disabled>Clear saved context</button>
-  </div>
-  <div class="exrow">
-    <label><input type="checkbox" id="ctxThresholds"> Demo thresholds (not clinician reviewed)</label>
-    <label>Blood pressure goal <select id="ctxBpGoal"><option value="">Default (130/80)</option><option value="130/80">130/80</option><option value="140/90">140/90</option></select></label>
-    <label>HbA1c target % (this case set) <input id="ctxHba1c" type="number" min="4" max="15" step="0.1"></label>
-  </div>
-  <p id="ctxThrBanner" class="note" role="status" hidden>Demo thresholds are ON: template results judge values against demo goals that need clinician review. Not for clinical use.</p>
-  <p id="ctxMsg" class="muted" role="status">Load or save a case set to keep its context. The form still applies to this session.</p>
-  </details>
-<details id="wsCriteria" class="wsfold card">
-  <summary><h3 class="bkh">Criteria check</h3></summary>
-  <p class="muted">Does each case in the basket meet your criteria? Add conditions, choose AND or OR, and tick "must NOT" to exclude. Exact codes only: no code families, and no insurance or claims (this app holds none). Works in V1, V2 and V4; the method is the one chosen in the header. In V4 a condition can also be tied in time to another one (within N days of, after, before). Prototype, not for clinical use.</p>
-  <div class="exrow">
-    <label>Cases must meet <select id="crJoin"><option value="and">all conditions (AND)</option><option value="or">any condition (OR)</option></select></label>
-    <label>As-of date <input id="crAsOf" type="date"></label>
-    <button id="crAdd" type="button">Add condition</button>
-    <button id="crRun" type="button" disabled>Check cases</button>
-    <span id="crMode" class="chip" role="status"></span>
-  </div>
-  <div class="exrow">
-    <label>Saved checks <select id="crSaved"><option value="">(none)</option></select></label>
-    <button id="crLoad" type="button" disabled>Load</button>
-    <button id="crDelete" type="button" class="btn-danger" disabled>Delete</button>
-    <label>Save as <input id="crName" maxlength="255" placeholder="name of this check"></label>
-    <button id="crSave" type="button" disabled>Save check</button>
-  </div>
-  <div id="crRows" role="group" aria-label="Conditions"></div>
-  <p id="crMsg" class="muted" role="status">Add a case to the basket, then add a condition.</p>
-  <div class="extable" id="crOut" hidden><table id="crTable"><thead><tr><th scope="col">Case</th><th scope="col">Result</th><th scope="col">Condition not met</th></tr></thead><tbody id="crBody"></tbody></table></div>
-</details>
 <!-- BEGIN:patterns -->
 <details id="wsPatterns" class="wsfold card needcase">
   <summary><h3 class="bkh">Patterns in each case (demo)</h3></summary>
@@ -1504,7 +1458,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     <button type="button" disabled title="The Marketplace is locked until phase J.">Marketplace (later)</button>
   </div>
 <div class="needcase card">
-  <p class="muted">Templates are fixed sequences of the built-in analytics. They run on the cases in the basket, in the mode chosen in the header, with the context above. Nothing leaves this server.</p>
+  <p class="muted">Templates are fixed sequences of the built-in analytics. They run on the cases in the basket, in the mode chosen in the header. Nothing leaves this server.</p>
   <div class="exrow">
     <button id="tpSuggest" type="button" disabled>Suggest templates</button>
     <label>Template <select id="tpSelect" disabled></select></label>
@@ -1858,57 +1812,9 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
 <script>
 (() => {
   'use strict';
-  // Case context form (row C4c). S.context mirrors the form (null while the form is invalid) for later rows. It is stored only with the loaded
-  // case set (PUT /api/cases/:id, owner-only); nothing goes to browser storage. Window keys: daysBefore, daysAfter around the index event.
-  const MODES = { v1: 'V1 Text', v2: 'V2 Codes', v3: 'V3 Enriched codes', v4: 'V4 Codes + time', v5: 'V5 Enriched codes + time' };
-  const FIELDS = ['ctxReason', 'ctxConcepts', 'ctxIndex', 'ctxBefore', 'ctxAfter', 'ctxAsOf'];
-  const say = (t, bad) => { const m = $('ctxMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
-  const realDate = s => { if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false; const d = new Date(s + 'T00:00:00Z'); return !isNaN(d) && d.toISOString().slice(0, 10) === s; };
-  const days = (id, label) => { const t = $(id).value.trim(); if (!t) return { none: true }; const n = Number(t); return Number.isInteger(n) && n >= 0 && n <= 36500 ? { n } : { error: `${label} must be a whole number of days from 0 to 36500.` }; };
-  function readForm() {   // mirrors the server limits so errors show at once; the server stays the authority
-    const reason = $('ctxReason').value.trim(), index = $('ctxIndex').value.trim(), asOf = $('ctxAsOf').value.trim(), c = { mode: S.mode };
-    const concepts = $('ctxConcepts').value.split(',').map(x => x.trim()).filter(Boolean);
-    if (reason.length > 1000) return { error: 'The reason can be at most 1000 characters.' };
-    if (index.length > 200) return { error: 'The index event can be at most 200 characters.' };
-    if (concepts.length > 20 || concepts.some(x => x.length > 64)) return { error: 'Use at most 20 focus concepts of at most 64 characters each.' };
-    const b = days('ctxBefore', 'Days before'), a = days('ctxAfter', 'Days after'); if (b.error || a.error) return { error: b.error || a.error };
-    if (asOf && !realDate(asOf)) return { error: 'As of must be a real date like 2026-01-31.' };
-    if (reason) c.reason = reason; if (index) c.indexEvent = index; if (concepts.length) c.focusConcepts = concepts; if (asOf) c.asOf = asOf;
-    if (!b.none || !a.none) c.window = { ...(b.none ? {} : { daysBefore: b.n }), ...(a.none ? {} : { daysAfter: a.n }) };
-    // Row IR10c: demo thresholds switch (off unless ticked), blood pressure goal and HbA1c target.
-    const on = !!($('ctxThresholds') || {}).checked, bp = ($('ctxBpGoal') || {}).value || '', t = (($('ctxHba1c') || {}).value || '').trim();
-    if (t && !(Number(t) >= 4 && Number(t) <= 15)) return { error: 'The HbA1c target must be a number from 4 to 15.' };
-    if (on) c.demoThresholds = true; if (bp) c.bpGoal = bp; if (t) c.hba1cTarget = Number(t);
-    return { context: c };
-  }
-  const sync = () => { const r = readForm(); S.context = r.context || null; const b = $('ctxThrBanner'); if (b) b.hidden = !($('ctxThresholds') || {}).checked; return r; };
-  const showMode = () => { $('ctxMode').textContent = 'Mode: ' + (MODES[S.mode] || S.mode); };
-  function setMode(m) { if (!MODES[m] || S.mode === m) return; S.mode = m; $('modeSelect').value = m; document.dispatchEvent(new CustomEvent('mode-changed', { detail: m })); }
-  function fill(c) {
-    c = c || {}; const w = c.window || {};
-    const fold = $('wsContext'); if (fold && Object.keys(c).some(k => k !== 'mode' && c[k] !== undefined && c[k] !== null && String(c[k]) !== '')) fold.open = true;   // a saved context is never hidden
-    $('ctxReason').value = c.reason || ''; $('ctxIndex').value = c.indexEvent || ''; $('ctxConcepts').value = (c.focusConcepts || []).join(', ');
-    $('ctxBefore').value = w.daysBefore === undefined ? '' : String(w.daysBefore); $('ctxAfter').value = w.daysAfter === undefined ? '' : String(w.daysAfter); $('ctxAsOf').value = c.asOf || '';
-    if ($('ctxThresholds')) { $('ctxThresholds').checked = c.demoThresholds === true; $('ctxBpGoal').value = c.bpGoal || ''; $('ctxHba1c').value = typeof c.hba1cTarget === 'number' ? String(c.hba1cTarget) : ''; }
-    if (c.mode) setMode(c.mode);
-    showMode(); sync();
-  }
-  const enable = () => { $('ctxSave').disabled = $('ctxClear').disabled = !S.caseSet; };
-  async function store(clear) {
-    const cs = S.caseSet; if (!cs) return say('Load or save a case set first; its context is stored with it.', true);
-    let ctx = null; if (!clear) { const r = sync(); if (r.error) return say(r.error, true); ctx = r.context; }
-    try { await api('/api/cases/' + cs.id, { method: 'PUT', body: { context: ctx } }); if (clear) fill(null); say(clear ? `Cleared the saved context of "${cs.name}".` : `Saved the context with "${cs.name}".`); }
-    catch (e) { say(e.message, true); }
-  }
-  document.addEventListener('DOMContentLoaded', () => {
-    for (const id of FIELDS) $(id).addEventListener('input', sync);
-    for (const id of ['ctxThresholds', 'ctxBpGoal', 'ctxHba1c']) if ($(id)) for (const e of ['input', 'change']) $(id).addEventListener(e, sync);
-    $('ctxSave').addEventListener('click', () => store(false)); $('ctxClear').addEventListener('click', () => store(true));
-    document.addEventListener('case-set-changed', enable);
-    document.addEventListener('case-set-loaded', e => fill(e.detail && e.detail.context));
-    document.addEventListener('mode-changed', () => { showMode(); sync(); });
-    enable(); showMode(); sync();
-  });
+  // There is no case context form: requests carry only the analysis mode chosen in the header.
+  const sync = () => { S.context = { mode: S.mode }; };
+  document.addEventListener('DOMContentLoaded', () => { document.addEventListener('mode-changed', sync); sync(); });
 })();
 </script>
 <script>
@@ -3244,7 +3150,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
 .wsfold > summary { cursor:pointer; min-height:36px; display:flex; align-items:center; gap:var(--space-2); }
 .wsfold > summary::before { content:"\25B8"; color:var(--accent); } .wsfold[open] > summary::before { content:"\25BE"; }
 .wsfold > summary h3, .wsfold > summary h4 { margin:0; }
-#wsSnapshot, #wsBasket, #wsContext, #wsRun, #llmPanel, #llmToggle { scroll-margin-top:64px; }
+#wsSnapshot, #wsBasket, #wsRun, #llmPanel, #llmToggle { scroll-margin-top:64px; }
 @media (max-width: 600px), (pointer: coarse) { .wsnav button { min-height:44px; min-width:44px; } .wsfold > summary { min-height:44px; } }
 </style>
 <script id="ui-wsnav">
@@ -3297,173 +3203,6 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       const d = await api('/api/cases/handoff', { method: 'POST', body: { scope: p.get('handoff'), patientIds: ids } });
       setBasket(d.keys); showTab('workspace'); say(`${d.keys.length} case(s) opened from a link.`);
     } catch (e) { showTab('workspace'); say(`The cases in the link could not be opened: ${e.message}`, true); }
-  });
-})();
-</script>
-<script id="ui-criteria">
-// Row L8: criteria check. A simple condition list (no canvas) sent to POST /api/case-criteria (row L7). Page text is set with textContent only.
-(function () {
-  const $ = id => document.getElementById(id), MAXROWS = 8, MODES = ['v1', 'v2', 'v4'];
-  const BLOCKS = {
-    condition: { label: 'Condition', sys: [['icd10', 'ICD-10'], ['snomed', 'SNOMED CT']] }, medication: { label: 'Medication', sys: [['rxnorm', 'RxNorm']] },
-    lab: { label: 'Lab result', sys: [['loinc', 'LOINC']] }, procedure: { label: 'Procedure', sys: [['snomed', 'SNOMED CT']] },
-    immunization: { label: 'Immunization', sys: [['cvx', 'CVX']] }, allergy: { label: 'Allergy', sys: [['snomed', 'SNOMED CT']] }, demographic: { label: 'Age or sex' }
-  };
-  const OPS = [['gte', 'at least'], ['lte', 'at most'], ['gt', 'above'], ['lt', 'below'], ['eq', 'exactly']];
-  const rows = []; let seq = 0, busy = false;
-  const mk = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
-  const opt = (sel, v, t) => { const o = mk('option', t); o.value = v; sel.appendChild(o); };
-  const say = t => { $('crMsg').textContent = t; };
-  const mode = () => (typeof S === 'object' && S ? S.mode : 'v2');
-  const basket = () => (typeof S === 'object' && S && Array.isArray(S.basket) ? S.basket : []);
-
-  function describe(r) {   // short text of one condition, from its own fields
-    const b = r.block.value;
-    if (b === 'demographic') {
-      const bits = []; if (r.age.value !== '') bits.push('age ' + OPS.find(o => o[0] === r.op.value)[1] + ' ' + r.age.value); if (r.sex.value) bits.push('sex ' + r.sex.value);
-      return (r.not.checked ? 'NOT ' : '') + (bits.join(', ') || 'age or sex');
-    }
-    const sys = BLOCKS[b].sys.find(x => x[0] === r.sys.value);
-    return (r.not.checked ? 'NOT ' : '') + BLOCKS[b].label + ' ' + (sys ? sys[1] + ' ' : '') + (r.code.value.trim() || '?') + (r.name.value.trim() ? ' (' + r.name.value.trim() + ')' : '') + timeText(r);
-  }
-  function timeText(r) {   // ' within 30 days of Condition ICD-10 E11.9'
-    if (!r.rel || !r.rel.value || r.relL.hidden) return '';
-    const a = rows.find(x => x.id === r.anchor.value), n = r.days.value !== '' ? r.days.value + ' days ' : '';
-    return ' ' + (r.rel.value === 'within_days' ? 'within ' + n + 'of' : n + r.rel.value) + ' ' + (a ? describe(a) : '?');
-  }
-  function layout(r) {   // show only the fields the chosen block uses
-    const dem = r.block.value === 'demographic';
-    for (const e of [r.sysL, r.codeL, r.nameL]) e.hidden = dem;
-    for (const e of [r.opL, r.ageL, r.sexL]) e.hidden = !dem;
-    if (!dem) { r.sys.textContent = ''; for (const x of BLOCKS[r.block.value].sys) opt(r.sys, x[0], x[1]); }
-  }
-  function addRow() {
-    if (rows.length >= MAXROWS) return say('At most ' + MAXROWS + ' conditions.');
-    const r = { id: 'c' + (++seq), el: mk('div', undefined, 'exrow') };
-    const lab = (t, input) => { const l = mk('label', t + ' '); l.appendChild(input); r.el.appendChild(l); return l; };
-    r.block = mk('select'); for (const k of Object.keys(BLOCKS)) opt(r.block, k, BLOCKS[k].label); lab('Condition type', r.block);
-    r.sys = mk('select'); r.sysL = lab('Code system', r.sys);
-    r.code = mk('input'); r.code.maxLength = 40; r.code.placeholder = 'for example E11.9'; r.codeL = lab('Code', r.code);
-    r.name = mk('input'); r.name.maxLength = 120; r.name.placeholder = 'V1 only: the name to match'; r.nameL = lab('Name', r.name);
-    r.op = mk('select'); for (const o of OPS) opt(r.op, o[0], o[1]); r.opL = lab('Age is', r.op);
-    r.age = mk('input'); r.age.type = 'number'; r.age.min = 0; r.age.max = 120; r.ageL = lab('Years', r.age);
-    r.sex = mk('select'); opt(r.sex, '', 'any'); for (const x of ['female', 'male', 'other', 'unknown']) opt(r.sex, x, x); r.sexL = lab('Sex', r.sex);
-    r.not = mk('input'); r.not.type = 'checkbox'; lab('must NOT', r.not);
-    r.rel = mk('select'); for (const x of [['', 'no time relation'], ['within_days', 'within N days of'], ['after', 'after'], ['before', 'before']]) opt(r.rel, x[0], x[1]); r.relL = lab('Time (V4)', r.rel);
-    r.days = mk('input'); r.days.type = 'number'; r.days.min = 0; r.days.max = 3650; r.daysL = lab('Days', r.days);
-    r.anchor = mk('select'); r.anchorL = lab('this condition', r.anchor);
-    const rm = mk('button', 'Remove'); rm.type = 'button'; rm.addEventListener('click', () => { rows.splice(rows.indexOf(r), 1); r.el.remove(); refresh(); });
-    r.el.appendChild(rm); r.block.addEventListener('change', () => layout(r));
-    layout(r); rows.push(r); $('crRows').appendChild(r.el); refresh(); return r;
-  }
-  function model() {
-    const kids = rows.map(r => {
-      let leaf;
-      if (r.block.value === 'demographic') {
-        leaf = { id: r.id, block: 'demographic' };
-        if (r.age.value !== '') leaf.age = { op: r.op.value, value: Number(r.age.value) };
-        if (r.sex.value) leaf.sex = r.sex.value;
-      } else {
-        const c = { sys: r.sys.value, code: r.code.value.trim() }; if (r.name.value.trim()) c.display = r.name.value.trim();
-        leaf = { id: r.id, block: r.block.value, codes: [c] };
-        if (r.rel.value && !r.relL.hidden) { leaf.time = { rel: r.rel.value, anchor: r.anchor.value }; if (r.days.value !== '') leaf.time.days = Number(r.days.value); }
-      }
-      return r.not.checked ? { id: 'not_' + r.id, op: 'not', children: [leaf] } : leaf;
-    });
-    return { version: 1, mode: mode(), root: { id: 'top', op: $('crJoin').value, children: kids } };
-  }
-  const timed = r => r.block.value !== 'demographic' && r.block.value !== 'allergy';   // blocks with an event date
-  function refreshTimes() {   // time relation: V4 only, event blocks only; the anchor is another event condition that is not NOT-ed and has no relation of its own
-    for (const r of rows) {
-      const show = mode() === 'v4' && timed(r); if (!show) r.rel.value = '';
-      r.relL.hidden = !show; r.daysL.hidden = !show || !r.rel.value; r.anchorL.hidden = !show || !r.rel.value;
-      const keep = r.anchor.value; r.anchor.textContent = '';
-      for (const a of rows) if (a !== r && timed(a) && !a.not.checked && !a.rel.value) opt(r.anchor, a.id, describe(a));
-      if ([...r.anchor.options].some(o => o.value === keep)) r.anchor.value = keep;
-    }
-  }
-  function refresh() {
-    refreshTimes();
-    const ok = MODES.includes(mode());
-    $('crMode').textContent = 'Method: ' + mode().toUpperCase() + (ok ? '' : ' (not supported here)');
-    $('crRun').disabled = busy || !ok || !basket().length || !rows.length;
-    if ($('crSave')) buttons();
-    if (!ok) say('The criteria check works in V1, V2 and V4. Change the method in the header.');
-    else if (!basket().length) say('Add a case to the basket, then add a condition.');
-    else if (!rows.length) say('Add a condition to check the cases against.');
-  }
-  function show(r) {
-    const body = $('crBody'); body.textContent = '';
-    const text = {}; for (const x of rows) text[x.id] = describe(x);
-    for (const c of r.cases) {
-      const tr = mk('tr'); tr.appendChild(mk('td', c.patientId)); tr.appendChild(mk('td', c.met ? 'Meets the criteria' : 'Does not meet the criteria'));
-      const failing = c.failing.map(id => text[id] || id);
-      tr.appendChild(mk('td', c.met ? '' : (failing.length ? failing.join('; ') : 'The combination of conditions')));
-      for (const td of tr.children) td.style.paddingRight = '12px';
-      body.appendChild(tr);
-    }
-    $('crOut').hidden = false;
-    const n = r.cases.filter(c => c.met).length;
-    say(n + ' of ' + r.cases.length + ' cases meet the criteria (as of ' + r.asOf + '). A condition under "must NOT" counts as not met when the case has it.');
-  }
-  // Row L9c: saved checks (/api/case-checks, row L9b). The server keeps only the validated model; the rows are rebuilt from it.
-  function buttons() { const has = !!$('crSaved').value; $('crLoad').disabled = !has; $('crDelete').disabled = !has; $('crSave').disabled = !rows.length || !$('crName').value.trim(); }
-  async function loadList(keep) {
-    try {
-      const r = await api('/api/case-checks'), sel = $('crSaved'); sel.textContent = ''; opt(sel, '', r.checks.length ? '(choose one)' : '(none saved)');
-      for (const c of r.checks) opt(sel, String(c.id), c.name + ' (' + c.mode.toUpperCase() + ')');
-      if (keep && [...sel.options].some(o => o.value === String(keep))) sel.value = String(keep);
-    } catch (e) { say('Saved checks are not available: ' + e.message); }
-    buttons();
-  }
-  function fromModel(m) {   // model -> rows; leaf ids are mapped to the new row ids so time anchors still point at the right row
-    const top = m && m.root; if (!top || !Array.isArray(top.children)) throw new Error('The saved check has no conditions.');
-    rows.splice(0).forEach(r => r.el.remove()); $('crJoin').value = top.op === 'or' ? 'or' : 'and';
-    const made = [], byId = {};
-    for (const kid of top.children) {
-      const neg = kid.op === 'not', leaf = neg ? (kid.children || [])[0] : kid;
-      if (!leaf || !BLOCKS[leaf.block]) throw new Error('The saved check holds a condition this page cannot show.');
-      const r = addRow(); r.block.value = leaf.block; layout(r); r.not.checked = neg; byId[leaf.id] = r; made.push([r, leaf]);
-      if (leaf.block === 'demographic') { if (leaf.age) { r.op.value = leaf.age.op; r.age.value = leaf.age.value; } r.sex.value = leaf.sex || ''; }
-      else { const c = (leaf.codes || [])[0] || {}; r.sys.value = c.sys || r.sys.value; r.code.value = c.code || ''; r.name.value = c.display || ''; if (leaf.time) { r.rel.value = leaf.time.rel; r.days.value = leaf.time.days === undefined ? '' : leaf.time.days; } }
-    }
-    refreshTimes();
-    for (const [r, leaf] of made) if (leaf.time && byId[leaf.time.anchor]) r.anchor.value = byId[leaf.time.anchor].id;
-    refresh();
-  }
-  async function saveCheck() {
-    const name = $('crName').value.trim(); if (!name || !rows.length) return;
-    try { const r = await api('/api/case-checks', { method: 'POST', body: { name, model: model() } }); say('Saved "' + r.saved.name + '".'); $('crName').value = ''; await loadList(r.saved.id); }
-    catch (e) { say('Not saved: ' + e.message); }
-  }
-  async function loadCheck() {
-    const id = $('crSaved').value; if (!id) return;
-    try {
-      const r = await api('/api/case-checks/' + encodeURIComponent(id)); fromModel(r.model); $('crOut').hidden = true;
-      say('Loaded "' + r.saved.name + '".' + (r.model.mode !== mode() ? ' It was saved for ' + r.model.mode.toUpperCase() + ' and the header method is ' + mode().toUpperCase() + ': change the method to match before you check.' : ''));
-    } catch (e) { say('Not loaded: ' + e.message); }
-  }
-  async function deleteCheck() {
-    const id = $('crSaved').value; if (!id || !window.confirm('Delete this saved check?')) return;
-    try { await api('/api/case-checks/' + encodeURIComponent(id), { method: 'DELETE' }); say('Deleted.'); await loadList(); }
-    catch (e) { say('Not deleted: ' + e.message); }
-  }
-  async function run() {
-    if (busy) return; busy = true; refresh(); say('Checking...');
-    const body = { cases: basket().slice(), model: model() }; if ($('crAsOf').value) body.asOf = $('crAsOf').value;
-    try { show(await api('/api/case-criteria', { method: 'POST', body })); }
-    catch (e) { $('crOut').hidden = true; say('The check did not run: ' + e.message); }
-    finally { busy = false; $('crRun').disabled = !basket().length || !rows.length || !MODES.includes(mode()); }
-  }
-  document.addEventListener('DOMContentLoaded', () => {
-    if (!$('crAdd')) return;
-    $('crAdd').addEventListener('click', addRow); $('crRun').addEventListener('click', run);
-    $('crSave').addEventListener('click', saveCheck); $('crLoad').addEventListener('click', loadCheck); $('crDelete').addEventListener('click', deleteCheck);
-    $('crSaved').addEventListener('change', buttons); $('crName').addEventListener('input', buttons);
-    $('wsCriteria').addEventListener('toggle', () => { if ($('wsCriteria').open) loadList(); });
-    document.addEventListener('basket-changed', refresh); document.addEventListener('mode-changed', refresh);
-    $('crRows').addEventListener('change', refreshTimes); $('crRows').addEventListener('input', e => { if (e.target !== null && e.target.tagName === 'INPUT') refreshTimes(); });
-    refresh();
   });
 })();
 </script>

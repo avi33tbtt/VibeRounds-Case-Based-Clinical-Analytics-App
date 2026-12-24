@@ -24,7 +24,7 @@ for (const id of Object.keys(heads)) {
 }
 
 test('U23 keeps the ids that scripts and tests rely on', () => {
-  for (const id of ['exScope', 'exSearch', 'exBody', 'exDrawer', 'wsNav', 'wsEmpty', 'wsSnapshot', 'wsBasket', 'wsContext', 'wsRun', 'llmPanel',
+  for (const id of ['exScope', 'exSearch', 'exBody', 'exDrawer', 'wsNav', 'wsEmpty', 'wsSnapshot', 'wsBasket', 'wsRun', 'llmPanel',
     'outMsg', 'outFile', 'outHead', 'outSections', 'ccBar', 'ccRun', 'ccOut', 'repBar', 'repBuild', 'repView', 'csBar'])
     assert.ok(index.includes('id="' + id + '"'), id);
 });
