@@ -1122,8 +1122,9 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       for (const g of o.batchGroups || []) add('group:' + g.baseName, `Group: ${g.baseName} (${g.batchCount} batch${g.batchCount === 1 ? '' : 'es'})`);
       for (const b of o.batches || []) add('batch:' + b.batchId, `Batch: ${b.batchId}`);
       const groups = o.batchGroups || [], batches = o.batches || [], values = [...groups.map(g => 'group:' + g.baseName), ...batches.map(b => 'batch:' + b.batchId)];
-      const only = batches.length === 1 && groups.length <= 1 ? 'batch:' + batches[0].batchId : values.length === 1 ? values[0] : '';
-      const keep = values.includes(ex.scope) ? ex.scope : only;
+      // One is always selected when any exists: the earlier choice, else the first batch listed, else the first group.
+      const first = batches.length ? 'batch:' + batches[0].batchId : values[0] || '';
+      const keep = values.includes(ex.scope) ? ex.scope : first;
       if (keep) sel.value = keep;
       // A list is a patient-data read in the audit log, so it is loaded by itself only while the Explorer is the open tab.
       if (keep && S.tab === 'explorer') await auto();

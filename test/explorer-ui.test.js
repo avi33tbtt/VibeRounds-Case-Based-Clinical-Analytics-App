@@ -66,6 +66,7 @@ test('search sends scope and only the filters that are filled, and renders the r
 
 test('a group scope uses batchGroup; no scope chosen makes no call', async () => {
   const { d, calls } = await boot(p => reply(200, { total: 0, patients: [], ...OVERVIEW }));
+  d.els.exScope.value = '';   // the placeholder, picked by hand
   await d.els.exSearch.fire('click');
   assert.ok(!calls.some(c => c.startsWith('/api/explorer/patients')));
   d.els.exScope.value = 'group:demo'; await d.els.exSearch.fire('click');
@@ -355,6 +356,15 @@ test('U14: the only batch is selected, but nothing is listed until the Explorer 
   S().tab = 'explorer';
   await d.tabBtn.fire('click'); await d.tabBtn.fire('click');
   assert.strictEqual(lists(calls), 1, 'opening the tab again does not read again');
+});
+
+test('U14: with several batches and groups the first batch is selected and listed on opening the Explorer', async () => {
+  const { d, calls, S } = await boot(p => p.startsWith('/api/explorer/patients') ? reply(200, { total: 0, patients: [] }) : reply(200, OVERVIEW));
+  assert.strictEqual(d.els.exScope.value, 'batch:demo_1');
+  S().tab = 'explorer';
+  await d.tabBtn.fire('click');
+  assert.strictEqual(lists(calls), 1);
+  assert.match(calls.find(c => c.startsWith('/api/explorer/patients')), /batchId=demo_1/);
 });
 
 test('U14: a filter change searches once, and an unchanged value does not search again', async () => {
