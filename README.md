@@ -102,3 +102,9 @@ Run `npm ci`, then `npm start`, with the variables from `.env.example` set on th
 ## License
 
 MIT, see `LICENSE`.
+
+## Clinical forms and connected analytics
+
+Marketplace: Sync, then Install (or Update) a form. Its connected pathway and profile install with it.
+Then open Case workspace > Clinical forms, choose a case and the form, and run all or chosen parts.
+A profile analytic takes up to 10 labs. Prototype, synthetic data only, not clinically reviewed.
