@@ -68,10 +68,10 @@ function checkAnalytic(a, errors) {
   const c = a.condition;
   if (!isObj(c) || Object.keys(c).some(k => !['snomed', 'icd10'].includes(k)) || (c.snomed === undefined && c.icd10 === undefined)
     || (c.snomed !== undefined && !code(c.snomed, /^\d{5,18}$/)) || (c.icd10 !== undefined && !code(c.icd10, /^[A-Z]\d{2}(\.[0-9A-Z]{1,4})?$/))) bad('condition must hold snomed (digits) and/or icd10 (a code start such as I50)');
-  if (!isList(a.labs, 8)) bad('labs must list 1 to 8 labs'); else {
+  if (!isList(a.labs, 10)) bad('labs must list 1 to 10 labs'); else {
     const seen = new Set();
     a.labs.forEach((l, i) => {
-      if (!isObj(l) || Object.keys(l).some(k => !['name', 'loinc', 'unit'].includes(k)) || !isText(l.name) || !code(l.loinc, /^\d{1,7}-\d$/) || !code(l.unit, /^[A-Za-z0-9%{}\/._^*-]{1,30}$/)) return bad(`labs[${i}] must hold name, loinc and unit only`);
+      if (!isObj(l) || Object.keys(l).some(k => !['name', 'loinc', 'unit'].includes(k)) || !isText(l.name) || !code(l.loinc, /^\d{1,7}-\d$/) || !code(l.unit, /^[A-Za-z0-9%{}\[\]\/._^*-]{1,30}$/)) return bad(`labs[${i}] must hold name, loinc and unit only`);
       if (seen.has(l.name)) bad(`labs[${i}].name repeats`); seen.add(l.name);
     });
   }
