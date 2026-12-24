@@ -75,7 +75,7 @@ function register(app, { env = process.env } = {}) {
       if (!p) return fail(res, 404, 'That form is not installed and on.');
       const rows = await patientRows(app.locals.readonly.pool, c.scope, c.patientId);
       if (!rows) return fail(res, 404, 'That batch or group does not exist.');
-      res.json({ success: true, id: b.id, version: p.item.version, draft: p.item.draft, case: c.key, ...fill(parseForm(p), rows) });
+      res.json({ success: true, id: b.id, version: p.item.version, draft: p.item.draft, case: c.key, links: p.item.links || null, ...fill(parseForm(p), rows) });
     } catch (e) { (app.locals.logger || console).error('form fill failed:', e && e.message); fail(res, 500, 'The form could not be filled.'); }
   });
 }

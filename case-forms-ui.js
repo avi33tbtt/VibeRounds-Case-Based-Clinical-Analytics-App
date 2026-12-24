@@ -17,7 +17,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const row = node('div', undefined, 'exrow');
   for (const [text, sel] of [['Case ', pickCase], ['Form ', pickForm]]) { const l = node('label', text); l.appendChild(sel); row.appendChild(l); }
   row.append(copy, csv);
-  card.append(head, node('p', 'A form filled from the case records. Read-only. Alert limits of a draft form are not clinically reviewed.', 'muted'), row, msg, body);
+  const connected = node('div'); connected.id = 'cfRun';
+  card.append(head, node('p', 'A form filled from the case records. Read-only. Alert limits of a draft form are not clinically reviewed.', 'muted'), row, msg, body, connected);
   anchor.parentElement.after(card);
   const nav = document.querySelector('#wsNav button[data-ws="wsSnapshot"]');
   if (nav) { const b = node('button', 'Forms', 'needcase'); b.type = 'button'; b.dataset.ws = 'wsForms'; nav.after(b); }
@@ -60,19 +61,50 @@ document.addEventListener('DOMContentLoaded', () => {
       if (f.total > 1) { const ul = node('ul'); for (const h of f.history.slice(1)) ul.appendChild(node('li', label(h))); box.appendChild(ul); }
       body.appendChild(box);
     }
-    card.dispatchEvent(new CustomEvent('form-drawn', { bubbles: true, detail: j }));
+  }
+
+  // The form's connected case analytics: the parts of its pathway, all ticked, run by the usual template runner into Output.
+  async function analytics(j, mine) {
+    const key = j.links && j.links.case && j.links.case.pathway;
+    if (!key) return;
+    const list = await json('/api/templates'), t = list.templates.find(x => x.key === key);
+    if (mine !== turn) return;
+    connected.textContent = '';
+    connected.appendChild(node('h4', 'Connected case analytics'));
+    if (!t) { connected.appendChild(node('p', 'They are not installed or are switched off.', 'muted')); return; }
+    const boxes = t.steps.map((st, i) => {
+      const l = node('label'), c = node('input'); c.type = 'checkbox'; c.checked = true; c.value = String(i); l.style.display = 'block';
+      l.append(c, ` ${(t.layout.find(x => x.step === i) || {}).title || st.analytic}`); connected.appendChild(l); return c;
+    });
+    const all = node('label'), every = node('input'), out = node('p', '', 'muted'); every.type = 'checkbox'; out.setAttribute('role', 'status');
+    all.append(every, ' Run for every case in the basket, not only this one');
+    const run = button('Run selected', async () => {
+      const steps = boxes.filter(c => c.checked).map(c => Number(c.value));
+      if (!steps.length) { out.textContent = 'Tick at least one part.'; return; }
+      run.disabled = true; out.textContent = 'Running...';
+      try {
+        const d = await json('/api/templates/run', { id: key, cases: every.checked ? S.basket.slice() : [j.case], mode: S.mode, context: S.context, ...(steps.length < boxes.length ? { steps } : {}) });
+        if (mine !== turn) return;
+        out.textContent = 'Done. The result is in the Output tab.';
+        document.dispatchEvent(new CustomEvent('result-ready', { detail: d.result }));
+        if (typeof showTab === 'function') showTab('output');
+      } catch (e) { out.textContent = e.message; }
+      finally { run.disabled = false; }
+    });
+    connected.append(all, run, out);
   }
 
   async function load() {
     const mine = ++turn;
+    connected.textContent = '';
     shown = null; body.textContent = ''; copy.disabled = csv.disabled = true;
-    card.dispatchEvent(new CustomEvent('form-drawn', { bubbles: true, detail: null }));
     if (!pickCase.value || !pickForm.value) return say(pickForm.value ? 'Add a case to the basket.' : 'No form is installed and on. An administrator can install one in the Marketplace.');
     say('Loading...');
     try {
       const j = await json('/api/forms/fill', { id: pickForm.value, case: pickCase.value });
       if (mine !== turn) return;
       shown = j; copy.disabled = csv.disabled = false; say(''); draw(j);
+      await analytics(j, mine);
     } catch (e) { if (mine === turn) say(e.message); }
   }
   async function refresh() {
