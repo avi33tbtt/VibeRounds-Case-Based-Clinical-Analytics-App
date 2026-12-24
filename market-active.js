@@ -39,7 +39,7 @@ function active(env = process.env) {
   let state;
   try { state = M.loadInstalled(p.file); } catch (e) { return { pathways: [], profiles: [], seeded: [], problems: [{ kind: 'list', id: 'installed', error: 'the installed list is damaged; no installed item is used' }] }; }
   const { items, problems } = M.activeItems(state, p.copies);
-  return { pathways: items.filter(x => x.item.kind === 'pathway').map(x => x.content), profiles: items.filter(x => x.item.kind === 'profile').map(x => x.content), problems, seeded: M.seededIds(state) };
+  return { pathways: items.filter(x => x.item.kind === 'pathway').map(x => (x.content && x.content.format === 'vcei-analytic/1' ? M.analyticTemplate(x.content, require('./templates').knownAnalytics()) : x.content)), profiles: items.filter(x => x.item.kind === 'profile').map(x => x.content), problems, seeded: M.seededIds(state) };
 }
 
 module.exports = { paths, active, ensureDefaults };

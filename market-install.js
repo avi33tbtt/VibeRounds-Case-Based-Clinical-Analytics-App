@@ -28,16 +28,30 @@ const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const keyOf = x => `${x.kind}|${x.id}`;
 
+// A template key is at most 40 characters; a longer id is cut and made unique with a short hash.
+const analyticKey = id => (id.length <= 38 ? `a-${id}` : `a-${id.slice(0, 29)}-${sha(id).slice(0, 8)}`);
+
+// A published analytic (vcei-analytic/1) as the pathway it runs. It names app analytics only; the template checks still apply.
+function analyticTemplate(r, known) {
+  const runs = Array.isArray(r.runsAs) ? r.runsAs.map(String) : [];
+  const missing = [].concat(r.missing || []).join('; ').replace(/[<>{}$]/g, ' ').trim();
+  return { key: analyticKey(String(r.id)), title: String(r.title || r.id).slice(0, 120), status: 'starter', appliesWhen: { conditions: [], minData: [] },
+    steps: runs.map(analytic => ({ analytic, params: {}, modes: known.get(analytic) || ['v2'], optional: false })), layout: [],
+    narrative: ['Draft analytic published from VCEI. Not clinically reviewed.', ...(missing ? [`Not covered: ${missing}`.slice(0, 400)] : [])] };
+}
+
 function offered(mp) {
   if (!mp || !mp.verification || mp.verification.ok !== true) throw new Error('refusing to read an unverified Marketplace');
   const out = [];
   for (const f of mp.fhirFiles()) {
     const m = /^fhir\/case\/(pathways|profiles)\/([a-z0-9][a-z0-9.-]*)\.json$/.exec(f.path);
-    if (!m || !ROLE_KIND[f.role]) continue;
+    const a = f.role === 'analytic' && /^fhir\/analytics\/case-([a-z0-9][a-z0-9-]*)\.json$/.exec(f.path);   // one published analytic: installed as a one-off pathway
+    if (!a && (!m || !ROLE_KIND[f.role])) continue;
     let c; try { c = mp.readJson(f.path); } catch (e) { continue; }
     const checksum = 'sha256:' + f.sha256;
-    out.push({ kind: ROLE_KIND[f.role], id: m[2], version: typeof c.version === 'string' && c.version ? c.version : 'sha-' + f.sha256.slice(0, 8),
-      status: typeof c.status === 'string' ? c.status : 'draft', draft: c.status !== 'reviewed', title: typeof c.title === 'string' ? c.title : m[2],
+    const id = a ? analyticKey(a[1]) : m[2];
+    out.push({ kind: a ? 'pathway' : ROLE_KIND[f.role], id, version: typeof c.version === 'string' && c.version ? c.version : 'sha-' + f.sha256.slice(0, 8),
+      status: typeof c.status === 'string' ? c.status : 'draft', draft: c.status !== 'reviewed', title: typeof c.title === 'string' ? c.title : id,
       path: f.path, checksum, bytes: f.bytes, sliceId: null });
   }
   return out.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
@@ -146,4 +160,4 @@ function activeItems(state, copiesDir) {
   return { items, problems };
 }
 
-module.exports = { seedDefaults, seededIds, BUILTIN_DIR, activeItems, FORMAT, KINDS, offered, emptyInstalled, validateInstalled, loadInstalled, saveInstalled, installItem, setOn, removeItem, readInstalled };
+module.exports = { analyticKey, analyticTemplate, seedDefaults, seededIds, BUILTIN_DIR, activeItems, FORMAT, KINDS, offered, emptyInstalled, validateInstalled, loadInstalled, saveInstalled, installItem, setOn, removeItem, readInstalled };
