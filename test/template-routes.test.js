@@ -151,7 +151,7 @@ async function setupUser(t, rows, extra = {}) {
 test('saved: list adds the caller\'s templates as user:<key>, reads only that owner\'s user rows, and leaves the 10 starters alone', async t => {
   const s = await setupUser(t, [saved('generic'), saved('mine')]), r = await s.call('GET', '/api/templates');
   assert.strictEqual(r.status, 200); assert.strictEqual(r.json.templates.length, 10); assert.deepStrictEqual(r.json.errors, []);
-  assert.deepStrictEqual(r.json.userTemplates, [{ key: 'user:generic', title: 'Saved generic', status: 'user' }, { key: 'user:mine', title: 'Saved mine', status: 'user' }]);
+  assert.deepStrictEqual(r.json.userTemplates.map(({ steps, layout, ...x }) => x), [{ key: 'user:generic', title: 'Saved generic', status: 'user' }, { key: 'user:mine', title: 'Saved mine', status: 'user' }]);
   assert.match(s.q[0].sql, /origin IN \('user', 'ai'\) AND owner_id IS NOT DISTINCT FROM \$1/); assert.deepStrictEqual(s.q[0].params, [null]);
 });
 
@@ -197,7 +197,7 @@ const aiSaved = (key, over = {}) => ({ origin: 'ai', status: 'draft', reviewed_b
 
 test('F7b: AI draft is listed as draft, not suggested, and the run route answers 409 without running anything', async t => {
   const s = await setupUser(t, [aiSaved('ai-1')]), l = await s.call('GET', '/api/templates');
-  assert.deepStrictEqual(l.json.userTemplates, [{ key: 'user:ai-1', title: 'Saved ai-1', status: 'draft' }]);   // row status wins over the body's `user`
+  assert.deepStrictEqual(l.json.userTemplates.map(({ steps, layout, ...x }) => x), [{ key: 'user:ai-1', title: 'Saved ai-1', status: 'draft' }]);   // row status wins over the body's `user`
   const r = await s.run({ id: 'user:ai-1' }); assert.deepStrictEqual([r.status, r.json.code], [409, 'DRAFT_TEMPLATE']); assert.strictEqual(s.calls.length, 0);
   const g = await setupUser(t, [aiSaved('ai-1')], { engine: stub() }), sg = await g.call('POST', '/api/templates/suggest', { cases: ['batch:demo/p1'] });
   assert.ok(!sg.json.cases[0].suggestions.some(x => x.key === 'user:ai-1')); assert.ok(sg.json.cases[0].notSuggested.some(x => x.key === 'user:ai-1'));
@@ -210,4 +210,14 @@ test('F7b: a reviewed AI template (name and time stored) runs; "reviewed" withou
   const r = await s.run({ id: 'user:ai-2' }); assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.ok(s.calls.length > 0);
   const s2 = await setupUser(t, [aiSaved('ai-3', { status: 'reviewed' })]);
   assert.strictEqual((await s2.run({ id: 'user:ai-3' })).status, 409); assert.strictEqual(s2.calls.length, 0);
+});
+
+test('run: `steps` runs only those components and says so; a bad list is refused', async t => {
+  const calls = [], s = await setupRun(t, { calls });
+  const r = await s.run({ steps: [2, 0] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  const all = require('../templates/generic.json').steps.map(x => x.analytic);
+  assert.deepStrictEqual(calls.map(c => c.analyticId), [all[0], all[2]]);
+  assert.match(r.json.result.sections[0].title, new RegExp(`selected components: 2 of ${all.length}`));
+  for (const steps of [[], [0, 0], [99], [-1], ['0'], 0]) assert.strictEqual((await s.run({ steps })).status, 400, JSON.stringify(steps));
 });

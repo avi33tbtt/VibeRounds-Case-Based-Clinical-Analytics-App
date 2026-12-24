@@ -127,6 +127,7 @@ async function basketReadiness({ db, scope, patientIds, analytics, mode }) {
 //   POST /api/templates/suggest   { cases: ["batch:x/p1", ...], context?: { asOf, ... } }
 //        -> { success, asOf, cases: [{ case, data, suggestions, notSuggested, notes }], errors }
 //   POST /api/templates/run       { id: template key, cases: [...], mode?, context?: { asOf, mode, indexEvent, window, ... } }  ->  { success, result }
+//        Optional `steps` (positions counting from 0) runs only those components of the template, in its own layout order.
 //        The mode comes from the body, else from context.mode, else V2. Steps that cannot run are listed in the result, never faked.
 // `cases` is a basket of case keys (same rules as the case analytics run route). Suggestions are per case. Nothing leaves the server.
 // The caller's saved templates (row E4b4), from case_templates through the main pool, owner-only. Each body is checked again with its status
@@ -167,7 +168,7 @@ function register(app, { engine, dir = DIR, pool } = {}) {
   app.get('/api/templates', async (req, res) => {
     try {
       const base = loadTemplates(dir), mine = await userOf(req);
-      res.json({ success: true, templates: base.templates, errors: [...base.errors, ...profileErrors(), ...mine.errors], userTemplates: mine.templates.map(t => ({ key: USER_PREFIX + t.key, title: t.title, status: t.status })) });
+      res.json({ success: true, templates: base.templates, errors: [...base.errors, ...profileErrors(), ...mine.errors], userTemplates: mine.templates.map(t => ({ key: USER_PREFIX + t.key, title: t.title, status: t.status, steps: t.steps, layout: t.layout })) });
     } catch (e) { fail(res, 'template list failed:', e); }
   });
 
@@ -202,13 +203,24 @@ function register(app, { engine, dir = DIR, pool } = {}) {
       const template = isMine ? (await userOf(req)).templates.find(t => USER_PREFIX + t.key === b.id) : loadTemplates(dir).templates.find(t => t.key === b.id);
       if (!template) return res.status(404).json({ success: false, error: 'Unknown template.', code: 'UNKNOWN_TEMPLATE' });
       if (template.status === 'draft') return res.status(409).json({ success: false, error: 'This template is an AI draft. It cannot run until a person reviews it.', code: 'DRAFT_TEMPLATE' });
+      const total = template.steps.length;
+      let chosen = template, picked = null;
+      if (b.steps !== undefined) {
+        if (!Array.isArray(b.steps) || !b.steps.length || new Set(b.steps).size !== b.steps.length || !b.steps.every(i => Number.isInteger(i) && i >= 0 && i < total)) return bad(res, `steps must be a list of distinct step positions from 0 to ${total - 1}.`);
+        if (b.steps.length < total) {
+          picked = [...b.steps].sort((x, y) => x - y);
+          chosen = { ...template, steps: picked.map(i => template.steps[i]), layout: template.layout.filter(l => picked.includes(l.step)).map(l => ({ ...l, step: picked.indexOf(l.step) })) };
+        }
+      }
       const { scope, patientIds } = basket, e = eng();
       const readiness = await basketReadiness({ db: app.locals.readonly.pool, scope, patientIds, analytics: e.list(), mode: m.mode });
       const run = async step => {
         try { return await e.run({ ...step, scope, patientIds, requireCases: true }); }
         catch (err) { if (!(err && err.status < 500)) logErr(`template step ${step.analyticId} failed:`, err); throw err; }
       };
-      const result = await runTemplateResult(template, { mode: m.mode, ctx: { asOf: ctx.asOf || null, indexEvent: ctx.indexEvent, window: ctx.window }, readiness, run, cases: patientIds });
+      const result = await runTemplateResult(chosen, { mode: m.mode, ctx: { asOf: ctx.asOf || null, indexEvent: ctx.indexEvent, window: ctx.window }, readiness, run, cases: patientIds });
+      // Said in the first heading, so a partial report is not read as the whole template.
+      if (picked) result.sections[0].title = `${result.sections[0].title.slice(0, 150)} (selected components: ${picked.length} of ${total})`;
       res.json({ success: true, result });
     } catch (e) { fail(res, 'template run failed:', e); }
   });

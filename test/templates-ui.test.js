@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-const IDS = ['tpSuggest', 'tpSelect', 'tpRun', 'tpMsg', 'tpList', 'tpEdit', 'tpEditor', 'tpRunV4'];
+const IDS = ['tpSuggest', 'tpSelect', 'tpRun', 'tpMsg', 'tpList', 'tpEdit', 'tpEditor', 'tpRunV4', 'tpParts', 'tpPartsAll', 'tpPartsNone'];
 
 function makeDom() {
   const mk = () => ({ value: '', textContent: '', className: '', disabled: false, children: [], attrs: {}, listeners: {}, setAttribute(k, x) { this.attrs[k] = x; },
@@ -131,4 +131,18 @@ test('Run is off while a run is in progress (no double run)', async () => {
   assert.strictEqual(d.els.tpRun.disabled, true); await d.els.tpRun.fire('click');
   release(); await first; await tick();
   assert.strictEqual(calls.filter(c => c.path === '/api/templates/run').length, 1); assert.strictEqual(d.els.tpRun.disabled, false);
+});
+
+test('unticked components are left out of the run; clearing all turns Run off', async () => {
+  const steps = ['case-snapshot', 'problem-list', 'lab-trends'].map(analytic => ({ analytic, modes: ['v2'] }));
+  const list = [{ key: 'generic', title: 'Generic case review', status: 'starter', steps, layout: [{ step: 1, title: 'Problems' }] }];
+  const { d, calls, texts } = await boot(p => p === '/api/templates' ? reply(200, { success: true, templates: list, errors: [] }) : ok(p), { basket: [KEY] });
+  assert.match(texts(d.els.tpParts).join(), /Problems \(problem-list\), V2/);
+  const box = d.els.tpParts.children[1].children[0];
+  box.checked = false; await box.fire('change');
+  assert.strictEqual(d.els.tpRun.textContent, 'Run selected (2 of 3)');
+  await d.els.tpRun.fire('click');
+  assert.deepStrictEqual(calls.find(c => c.path === '/api/templates/run').body.steps, [0, 2]);
+  await d.els.tpPartsNone.fire('click');
+  assert.strictEqual(d.els.tpRun.disabled, true);
 });

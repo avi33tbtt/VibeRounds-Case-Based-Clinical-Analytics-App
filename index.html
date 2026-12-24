@@ -1512,6 +1512,12 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     <button id="tpRunV4" type="button" hidden>Run again in V4</button>
     <button id="tpRunAll" type="button" disabled title="Runs every analytic that is ready for all cases in the chosen mode, into one Output">Run everything that fits</button>
   </div>
+  <details id="tpPartsFold" class="wsfold">
+    <summary><h4 class="bkh">Template components</h4></summary>
+    <p class="muted">Untick the components you do not want. Run template then runs only the ticked ones.</p>
+    <div class="exrow"><button id="tpPartsAll" type="button">Select all</button> <button id="tpPartsNone" type="button">Clear all</button></div>
+    <div id="tpParts" role="group" aria-label="Components of the selected template"></div>
+  </details>
   <p id="tpMsg" class="muted" role="status">Add cases to the basket to suggest or run a template.</p>
   <button id="nextOutput" class="hidden" type="button" data-go="output">Next: view Output</button>
   <div id="tpList" aria-live="polite"></div>
@@ -2150,7 +2156,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   // runs one on the basket (POST /api/templates/run). The Result goes to the Output tab through the `result-ready` event. The cases are the
   // basket (S.basket), the context is the live form (S.context) and the mode is the header's (S.mode). Nothing is stored; text is set with textContent.
 (function () {
-  const tp = { token: 0, busy: false, list: [] };
+  const tp = { token: 0, busy: false, list: [], off: new Map(), boxes: [] };   // off: unticked step positions per template
   const say = (t, bad) => { const m = $('tpMsg'); m.textContent = t; m.className = bad ? 'chip bad' : 'muted'; };
   const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
   const wipe = n => { while (n.firstChild) n.removeChild(n.firstChild); };
@@ -2161,7 +2167,36 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   const titleOf = key => { const t = tp.list.find(x => x.key === key); return t ? t.title : key; };
   function enable() {
     const some = S.basket.length > 0;
-    $('tpSuggest').disabled = !some || tp.busy; $('tpRun').disabled = !some || tp.busy || !tp.list.length; if ($('tpRunAll')) $('tpRunAll').disabled = !some || tp.busy; $('tpSelect').disabled = !tp.list.length; $('tpEdit').disabled = tp.busy || !tp.list.length;
+    $('tpSuggest').disabled = !some || tp.busy; const none = tp.boxes.length > 0 && !tp.boxes.some(b => b.checked); $('tpRun').disabled = !some || tp.busy || !tp.list.length || none; for (const b of tp.boxes) b.disabled = tp.busy; if ($('tpRunAll')) $('tpRunAll').disabled = !some || tp.busy; $('tpSelect').disabled = !tp.list.length; $('tpEdit').disabled = tp.busy || !tp.list.length;
+  }
+  // Components of the selected template: one tick box per step. The choice is kept per template until its steps change.
+  const current = () => tp.list.find(x => x.key === $('tpSelect').value);
+  const picked = () => tp.boxes.map((b, i) => (b.checked ? i : -1)).filter(i => i >= 0);
+  function countParts() {
+    const n = picked().length, all = tp.boxes.length;
+    $('tpRun').textContent = n < all ? `Run selected (${n} of ${all})` : 'Run template';
+    enable();
+  }
+  function showParts() {
+    const box = $('tpParts'); if (!box) return;
+    wipe(box); tp.boxes = [];
+    const t = current(), steps = t && Array.isArray(t.steps) ? t.steps : [];
+    const sig = steps.map(s => s.analytic).join();
+    let kept = t && tp.off.get(t.key);
+    if (!kept || kept.sig !== sig) { kept = { sig, off: new Set() }; if (t) tp.off.set(t.key, kept); }
+    steps.forEach((s, i) => {
+      const head = (t.layout || []).find(l => l.step === i && l.title);
+      const lab = el('label'), cb = el('input'); lab.className = 'llmtick'; cb.setAttribute('type', 'checkbox'); cb.checked = !kept.off.has(i);
+      cb.addEventListener('change', () => { if (cb.checked) kept.off.delete(i); else kept.off.add(i); countParts(); });
+      lab.appendChild(cb); lab.appendChild(el('span', `${head ? head.title + ' (' + s.analytic + ')' : s.analytic}, ${(s.modes || []).join(', ').toUpperCase()}`));
+      box.appendChild(lab); tp.boxes.push(cb);
+    });
+    countParts();
+  }
+  function tickAll(on) {
+    const t = current(), kept = t && tp.off.get(t.key); if (tp.busy || !kept) return;
+    tp.boxes.forEach((b, i) => { b.checked = on; if (on) kept.off.delete(i); else kept.off.add(i); });
+    countParts();
   }
   const clearList = () => { tp.token++; wipe($('tpList')); };
   function check() {   // -> true when a request may go out
@@ -2176,11 +2211,11 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       const sel = $('tpSelect'); wipe(sel);
       for (const t of tp.list) { const o = el('option', `${t.title} (${t.status})`); o.value = t.key; sel.appendChild(o); }
       const mine = Array.isArray(d.userTemplates) ? d.userTemplates : [];
-      for (const t of mine) { const o = el('option', `${t.title} (saved by you)`); o.value = t.key; sel.appendChild(o); tp.list.push({ key: t.key, title: t.title, status: 'user' }); }
+      for (const t of mine) { const o = el('option', `${t.title} (saved by you)`); o.value = t.key; sel.appendChild(o); tp.list.push({ key: t.key, title: t.title, status: 'user', steps: t.steps, layout: t.layout }); }
       if (tp.list.length) sel.value = keep && tp.list.some(x => x.key === keep) ? keep : tp.list[0].key;
       if (d.errors && d.errors.length) say(`${d.errors.length} template file(s) could not be loaded and are left out.`, true);
     } catch (e) { tp.list = []; say(e.message, true); }
-    enable();
+    showParts(); enable();
   }
   function render(d) {
     const box = $('tpList'); wipe(box);
@@ -2190,7 +2225,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
       for (const s of c.suggestions || []) {
         const li = el('li', `${s.title} (${s.status}): ${(s.reasons || []).join(' ')} `);
         const b = el('button', 'Use'); b.setAttribute('type', 'button'); b.setAttribute('aria-label', 'Use the template ' + s.title);
-        b.addEventListener('click', () => { $('tpSelect').value = s.key; say(`Selected "${s.title}".`); });
+        b.addEventListener('click', () => { $('tpSelect').value = s.key; showParts(); say(`Selected "${s.title}".`); });
         li.appendChild(b); ul.appendChild(li);
       }
       if (!ul.children.length) ul.appendChild(el('li', 'No template matched this case.'));
@@ -2214,11 +2249,13 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   async function run() {
     const id = $('tpSelect').value;
     if (tp.busy || !id || !check()) return;
+    const steps = picked(), partial = steps.length < tp.boxes.length;
+    if (tp.boxes.length && !steps.length) { say('Tick at least one component.', true); return; }
     const t = ++tp.token, mode = S.mode, n = S.basket.length; tp.busy = true; enable(); say('Running...'); $('tpRunV4').hidden = true;
     try {
-      const d = await api('/api/templates/run', { method: 'POST', body: { id, cases: S.basket.slice(), mode, context: S.context } });
+      const d = await api('/api/templates/run', { method: 'POST', body: { id, cases: S.basket.slice(), mode, context: S.context, ...(partial ? { steps } : {}) } });
       if (t !== tp.token) return;
-      say(`Ran "${titleOf(id)}" on ${n} case(s) in ${mode.toUpperCase()}. The result is in the Output tab.` + (mode === 'v1' || mode === 'v2' ? ' Dates and trends need V4.' : ''));
+      say(`Ran ${partial ? `${steps.length} of ${tp.boxes.length} components of ` : ''}"${titleOf(id)}" on ${n} case(s) in ${mode.toUpperCase()}. The result is in the Output tab.` + (mode === 'v1' || mode === 'v2' ? ' Dates and trends need V4.' : ''));
       $('tpRunV4').hidden = !(mode === 'v1' || mode === 'v2');
       document.dispatchEvent(new CustomEvent('result-ready', { detail: d.result }));
       if (typeof showTab === 'function') showTab('output');
@@ -2304,6 +2341,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
   }
   document.addEventListener('DOMContentLoaded', () => {
     $('tpEdit').addEventListener('click', openEditor);
+    if ($('tpParts')) { $('tpSelect').addEventListener('change', showParts); $('tpPartsAll').addEventListener('click', () => tickAll(true)); $('tpPartsNone').addEventListener('click', () => tickAll(false)); }
     $('tpEditor').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
     $('tpSuggest').addEventListener('click', suggest); $('tpRun').addEventListener('click', run); if ($('tpRunAll')) $('tpRunAll').addEventListener('click', runAll);
     $('tpRunV4').addEventListener('click', () => { if (tp.busy) return; S.mode = 'v4'; const ms = $('modeSelect'); if (ms) ms.value = 'v4'; document.dispatchEvent(new CustomEvent('mode-changed', { detail: 'v4' })); run(); });
@@ -2565,7 +2603,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     for (const r of j.recommendations) {
       const li = el('li'); li.appendChild(el('span', 'AI suggestion, not reviewed', 'chip bad')); li.appendChild(el('span', ` ${r.title}: ${r.reason} `));
       const b = el('button', 'Use'); b.setAttribute('type', 'button'); b.setAttribute('aria-label', 'Use the template ' + r.title);
-      b.addEventListener('click', () => { const sel = $('tpSelect'); sel.value = r.key; say(sel.value === r.key ? `Selected "${r.title}" (an AI suggestion).` : 'That template is not in the list above: reload the page.', sel.value !== r.key); });
+      b.addEventListener('click', () => { const sel = $('tpSelect'); sel.value = r.key; if (sel.dispatchEvent) sel.dispatchEvent(new Event('change')); say(sel.value === r.key ? `Selected "${r.title}" (an AI suggestion).` : 'That template is not in the list above: reload the page.', sel.value !== r.key); });
       li.appendChild(b); ul.appendChild(li);
     }
     if (!ul.children.length) ul.appendChild(el('li', 'The AI model did not recommend a template.'));
