@@ -1,0 +1,94 @@
+{
+  "key": "vcei-dm2",
+  "title": "Type 2 diabetes (VCEI draft) review",
+  "status": "starter",
+  "appliesWhen": {
+    "conditions": [
+      "diabetes",
+      "t2dm",
+      "dm2",
+      "type 2 diabetes"
+    ],
+    "minData": [
+      "problems"
+    ]
+  },
+  "steps": [
+    {
+      "analytic": "case-snapshot",
+      "params": {},
+      "modes": [
+        "v1",
+        "v2",
+        "v4"
+      ],
+      "optional": false
+    },
+    {
+      "analytic": "problem-list",
+      "params": {},
+      "modes": [
+        "v1",
+        "v2",
+        "v4"
+      ],
+      "optional": false
+    },
+    {
+      "analytic": "vcei-dm2-review",
+      "params": {},
+      "modes": [
+        "v1",
+        "v2",
+        "v4"
+      ],
+      "optional": false
+    },
+    {
+      "analytic": "lab-trends",
+      "params": {},
+      "modes": [
+        "v1",
+        "v2",
+        "v4"
+      ],
+      "optional": false
+    },
+    {
+      "analytic": "medication-history",
+      "params": {},
+      "modes": [
+        "v1",
+        "v2",
+        "v4"
+      ],
+      "optional": false
+    }
+  ],
+  "layout": [
+    {
+      "step": 0,
+      "title": "Snapshot"
+    },
+    {
+      "step": 1,
+      "title": "Problems"
+    },
+    {
+      "step": 2,
+      "title": "Latest values"
+    },
+    {
+      "step": 3,
+      "title": "Labs and vitals"
+    },
+    {
+      "step": 4,
+      "title": "Medications"
+    }
+  ],
+  "narrative": [
+    "Demo starter template, LLM draft, not clinician reviewed. Not for clinical use.",
+    "{stepsRun} step(s) ran and {stepsSkipped} did not, for {caseCount} case(s) as of {asOf} in {mode}."
+  ]
+}

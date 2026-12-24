@@ -1,0 +1,307 @@
+{
+  "key": "vcei-dm2",
+  "title": "Type 2 diabetes (VCEI draft)",
+  "template": "vcei-dm2",
+  "analytic": {
+    "condition": {
+      "snomed": "44054006",
+      "icd10": "E11"
+    },
+    "labs": [
+      {
+        "name": "HbA1c",
+        "loinc": "4548-4",
+        "unit": "%"
+      },
+      {
+        "name": "Fasting glucose",
+        "loinc": "1558-6",
+        "unit": "mg/dL"
+      },
+      {
+        "name": "Weight",
+        "loinc": "29463-7",
+        "unit": "kg"
+      },
+      {
+        "name": "Height",
+        "loinc": "8302-2",
+        "unit": "cm"
+      },
+      {
+        "name": "Body mass index",
+        "loinc": "39156-5",
+        "unit": "kg/m2"
+      },
+      {
+        "name": "eGFR",
+        "loinc": "33914-3",
+        "unit": "mL/min/{1.73_m2}"
+      },
+      {
+        "name": "Urine albumin/creatinine ratio",
+        "loinc": "9318-7",
+        "unit": "mg/g"
+      },
+      {
+        "name": "LDL cholesterol",
+        "loinc": "18262-6",
+        "unit": "mg/dL"
+      }
+    ]
+  },
+  "summary": [
+    {
+      "name": "HbA1c (%)",
+      "when": [
+        "vcei-dm2-review"
+      ],
+      "from": [
+        {
+          "analytic": "vcei-dm2-review",
+          "values": [
+            "Latest HbA1c (%)"
+          ],
+          "day": "HbA1c date"
+        }
+      ]
+    },
+    {
+      "name": "Fasting glucose (mg/dL)",
+      "when": [
+        "vcei-dm2-review"
+      ],
+      "from": [
+        {
+          "analytic": "vcei-dm2-review",
+          "values": [
+            "Latest Fasting glucose (mg/dL)"
+          ],
+          "day": "Fasting glucose date"
+        }
+      ]
+    },
+    {
+      "name": "Weight (kg)",
+      "when": [
+        "vcei-dm2-review"
+      ],
+      "from": [
+        {
+          "analytic": "vcei-dm2-review",
+          "values": [
+            "Latest Weight (kg)"
+          ],
+          "day": "Weight date"
+        }
+      ]
+    },
+    {
+      "name": "Height (cm)",
+      "when": [
+        "vcei-dm2-review"
+      ],
+      "from": [
+        {
+          "analytic": "vcei-dm2-review",
+          "values": [
+            "Latest Height (cm)"
+          ],
+          "day": "Height date"
+        }
+      ]
+    },
+    {
+      "name": "Body mass index (kg/m2)",
+      "when": [
+        "vcei-dm2-review"
+      ],
+      "from": [
+        {
+          "analytic": "vcei-dm2-review",
+          "values": [
+            "Latest Body mass index (kg/m2)"
+          ],
+          "day": "Body mass index date"
+        }
+      ]
+    },
+    {
+      "name": "eGFR (mL/min/{1.73_m2})",
+      "when": [
+        "vcei-dm2-review"
+      ],
+      "from": [
+        {
+          "analytic": "vcei-dm2-review",
+          "values": [
+            "Latest eGFR (mL/min/{1.73_m2})"
+          ],
+          "day": "eGFR date"
+        }
+      ]
+    },
+    {
+      "name": "Urine albumin/creatinine ratio (mg/g)",
+      "when": [
+        "vcei-dm2-review"
+      ],
+      "from": [
+        {
+          "analytic": "vcei-dm2-review",
+          "values": [
+            "Latest Urine albumin/creatinine ratio (mg/g)"
+          ],
+          "day": "Urine albumin/creatinine ratio date"
+        }
+      ]
+    },
+    {
+      "name": "LDL cholesterol (mg/dL)",
+      "when": [
+        "vcei-dm2-review"
+      ],
+      "from": [
+        {
+          "analytic": "vcei-dm2-review",
+          "values": [
+            "Latest LDL cholesterol (mg/dL)"
+          ],
+          "day": "LDL cholesterol date"
+        }
+      ]
+    }
+  ],
+  "charts": [
+    {
+      "id": "detail-chart-1",
+      "analytic": "vcei-dm2-review",
+      "mode": "V4",
+      "chart": "line",
+      "value": "HbA1c",
+      "unit": "%",
+      "pairedWith": "detail"
+    },
+    {
+      "id": "detail-chart-2",
+      "analytic": "vcei-dm2-review",
+      "mode": "V4",
+      "chart": "line",
+      "value": "Fasting glucose",
+      "unit": "mg/dL",
+      "pairedWith": "detail"
+    },
+    {
+      "id": "detail-chart-3",
+      "analytic": "vcei-dm2-review",
+      "mode": "V4",
+      "chart": "line",
+      "value": "Weight",
+      "unit": "kg",
+      "pairedWith": "detail"
+    },
+    {
+      "id": "detail-chart-4",
+      "analytic": "vcei-dm2-review",
+      "mode": "V4",
+      "chart": "line",
+      "value": "Height",
+      "unit": "cm",
+      "pairedWith": "detail"
+    },
+    {
+      "id": "detail-chart-5",
+      "analytic": "vcei-dm2-review",
+      "mode": "V4",
+      "chart": "line",
+      "value": "Body mass index",
+      "unit": "kg/m2",
+      "pairedWith": "detail"
+    },
+    {
+      "id": "detail-chart-6",
+      "analytic": "vcei-dm2-review",
+      "mode": "V4",
+      "chart": "line",
+      "value": "eGFR",
+      "unit": "mL/min/{1.73_m2}",
+      "pairedWith": "detail"
+    },
+    {
+      "id": "detail-chart-7",
+      "analytic": "vcei-dm2-review",
+      "mode": "V4",
+      "chart": "line",
+      "value": "Urine albumin/creatinine ratio",
+      "unit": "mg/g",
+      "pairedWith": "detail"
+    },
+    {
+      "id": "detail-chart-8",
+      "analytic": "vcei-dm2-review",
+      "mode": "V4",
+      "chart": "line",
+      "value": "LDL cholesterol",
+      "unit": "mg/dL",
+      "pairedWith": "detail"
+    }
+  ],
+  "drillCodes": [
+    {
+      "analytic": "vcei-dm2-review",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "4548-4",
+      "source": "sql:labseries"
+    },
+    {
+      "analytic": "vcei-dm2-review",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "1558-6",
+      "source": "sql:labseries"
+    },
+    {
+      "analytic": "vcei-dm2-review",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "29463-7",
+      "source": "sql:labseries"
+    },
+    {
+      "analytic": "vcei-dm2-review",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "8302-2",
+      "source": "sql:labseries"
+    },
+    {
+      "analytic": "vcei-dm2-review",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "39156-5",
+      "source": "sql:labseries"
+    },
+    {
+      "analytic": "vcei-dm2-review",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "33914-3",
+      "source": "sql:labseries"
+    },
+    {
+      "analytic": "vcei-dm2-review",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "9318-7",
+      "source": "sql:labseries"
+    },
+    {
+      "analytic": "vcei-dm2-review",
+      "resource": "Observation",
+      "system": "LOINC",
+      "code": "18262-6",
+      "source": "sql:labseries"
+    }
+  ]
+}
