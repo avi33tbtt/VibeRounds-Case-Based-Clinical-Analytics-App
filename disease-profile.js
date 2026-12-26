@@ -66,8 +66,11 @@ function checkAnalytic(a, errors) {
   for (const k of Object.keys(a)) if (!['title', 'condition', 'labs', 'drugClasses'].includes(k)) bad(`field not allowed: ${k}`);
   if (a.title !== undefined && !isText(a.title)) bad('title must be short text');
   const c = a.condition;
-  if (!isObj(c) || Object.keys(c).some(k => !['snomed', 'icd10'].includes(k)) || (c.snomed === undefined && c.icd10 === undefined)
+  if (!isObj(c) || Object.keys(c).some(k => !['snomed', 'icd10', 'match'].includes(k)) || (c.snomed === undefined && c.icd10 === undefined)
     || (c.snomed !== undefined && !code(c.snomed, /^\d{5,18}$/)) || (c.icd10 !== undefined && !code(c.icd10, /^[A-Z]\d{2}(\.[0-9A-Z]{1,4})?$/))) bad('condition must hold snomed (digits) and/or icd10 (a code start such as I50)');
+  // HM1: a profile may ask for subtypes of its condition
+  if (isObj(c) && c.match !== undefined && !['exact', 'subtypes'].includes(c.match)) bad('condition.match must be exact or subtypes');
+  if (isObj(c) && c.match === 'subtypes' && c.snomed === undefined) bad('condition.match subtypes needs a snomed code (ICD-10 codes already match by prefix)');
   if (!isList(a.labs, 10)) bad('labs must list 1 to 10 labs'); else {
     const seen = new Set();
     a.labs.forEach((l, i) => {

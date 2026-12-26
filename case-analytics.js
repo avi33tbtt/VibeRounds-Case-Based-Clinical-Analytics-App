@@ -280,7 +280,8 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
     // HC3: include subtypes. Only analytics that search the built-in codes take it (`subtypes: true`); the others say they stay exact.
     if (r.match !== undefined && r.match !== 'exact' && r.match !== 'subtypes') throw new EngineError(400, 'BAD_REQUEST', 'match must be exact or subtypes.');
     const asked = r.match === 'subtypes';
-    const exactWhy = !asked ? null : m.mode === 'v1' ? 'V1 searches text' : a.subtypes !== true ? 'this analytic has its own code lists' : null;
+    const wanted = asked || !!a.rollUp;                                 // HM1: a profile may ask for subtypes of its condition
+    const exactWhy = !wanted ? null : m.mode === 'v1' ? 'V1 searches text' : a.subtypes !== true && !a.rollUp ? 'this analytic has its own code lists' : null;
     let labRanges = DEFAULT_RANGES;
     if (typeof getRanges === 'function') {
       try { labRanges = cleanRanges(await getRanges()); }
@@ -297,9 +298,9 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       const deadline = now() + timeoutMs;
       await client.query('BEGIN READ ONLY');
       let match = null;
-      if (asked && !exactWhy) {
+      if (wanted && !exactWhy) {
         await client.query(`SET LOCAL statement_timeout = ${timeoutMs}`);
-        match = await require('./case-match').resolveMatch(client, r.scope, names);
+        match = await require('./case-match').resolveMatch(client, r.scope, names, a.rollUp ? { anchors: a.rollUp, onlyAsked: true } : {});
         views = CS.buildScopedViews(r.scope, names, r.patientIds, { ...viewOptions, match });
       }
       let withSql = views.with;                                      // V3 / V5: the scoped views plus the separate enrichment lookup (never a view change)
@@ -319,15 +320,15 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       let key = null;
       if (cache) {                                                  // the stamp is read in this same transaction, so key and result describe one snapshot
         const row = (await query(STAMP_SQL))[0] || {};
-        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, match: !asked ? '' : exactWhy || stableStringify(match), enrich: m.enriched === true ? await require('./case-enrich').stamp(client) : String(enrichVersion()), stamp: Object.values(row).join('.'), ranges: rangeStamp(labRanges) });
+        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, match: !wanted ? '' : exactWhy || stableStringify(match), enrich: m.enriched === true ? await require('./case-enrich').stamp(client) : String(enrichVersion()), stamp: Object.values(row).join('.'), ranges: rangeStamp(labRanges) });
         const hit = r.refresh === true ? undefined : cache.get(key);
         if (hit) return { ...hit, cached: true };
       }
       const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query, enrich: m.enriched === true ? a.enrich.slice() : [], labRanges });
       const o = isObj(out) ? { ...out } : {};
-      if (asked) {                                                  // before the step's own tables, so a report's last table of a step stays its own
+      if (wanted) {                                                  // before the step's own tables, so a report's last table of a step stays its own
         const used = match ? await require('./case-match').codesUsed(query, match, { enriched: m.enriched === true }) : { sections: [], notes: [`Include subtypes: exact codes only here, because ${exactWhy}.`] };
-        o.sections = [...used.sections, ...(o.sections || [])]; o.notes = [...used.notes, ...(o.notes || [])];
+        o.sections = [...used.sections, ...(o.sections || [])]; o.notes = [...(a.rollUp && match ? ['This disease profile asks for subtypes of its condition.'] : []), ...used.notes, ...(o.notes || [])];
       }
       // D11a1: V3 / V5 keep `drill` (source rows) and `enriched` (rows that used an approved decision); the drill route decides what it shows (D11b).
       // S34.31b: the quality object, built here on the server in the same read-only transaction; the page only shows it. It never makes the analytic fail.

@@ -36,6 +36,17 @@ const e=E.createEngine({getPool:()=>pool});
 e.register(require('./case-profile-analytic').build({key:'zz',title:'Made-up',analytic:{condition:{snomed:'%s'},labs:[{name:'x',loinc:'33762-6',unit:'pg/mL'}]}}));
 e.run({analyticId:'zz-review',scope:'batch:hc3',patientIds:['p-exact','p-sub'],mode:'v2',match:'subtypes',requireCases:true}).then(r=>{console.log(JSON.stringify(r.notes));return pool.end()})""" % DM
 
+TRIAL = """const assert=require('assert'),{Pool}=require('pg'),pool=new Pool({connectionString:process.env.DATABASE_URL}),E=require('./case-analytics'),P=require('./disease-profile');
+const {generator,...ckd}=require('./profiles/ckd.json');
+const prof=m=>({...ckd,key:'zz',title:'Made-up',analytic:{condition:{snomed:'%s',...(m?{match:m}:{})},labs:[{name:'x',loinc:'33762-6',unit:'pg/mL'}]}});
+assert.ok(P.validateProfile(prof('subtypes')).ok,JSON.stringify(P.validateProfile(prof('subtypes')).errors));
+assert.ok(!P.validateProfile(prof('fuzzy')).ok);
+const run=async(m,mode)=>{const e=E.createEngine({getPool:()=>pool});e.register(require('./case-profile-analytic').build(prof(m)));return e.run({analyticId:'zz-review',scope:'batch:hc3',patientIds:['p-exact','p-sub'],mode,requireCases:true})};
+const coded=r=>r.sections.find(s=>s.id==='overview').rows.map(x=>x[1]);
+(async()=>{assert.deepStrictEqual(coded(await run(null,'v2')),['yes','no']);
+for(const mode of ['v2','v4'])assert.deepStrictEqual(coded(await run('subtypes',mode)),['yes','yes']);
+assert.ok((await run('subtypes','v1')).notes.join().includes('V1 searches text'));console.log('ok');await pool.end()})().catch(e=>{console.log(e.message);process.exit(1)})""" % DM
+
 env = dict(os.environ, PORT=str(PORT), IMPORT_PASSWORD=PW, AUTH_DISABLED='true', DATABASE_SSL='false')
 srv = subprocess.Popen(['node', 'server.js'], cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
@@ -73,6 +84,9 @@ try:
     # case-profile-analytic: no shipped profile carries an analytic block, so build a made-up one and run it on the real engine
     p = subprocess.run(['node', '-e', PROFILE], cwd=root, env=env, capture_output=True, text=True)
     check('profile: says exact only', 'Include subtypes: exact codes only here' in p.stdout, p.stdout + p.stderr)
+    # HM1: a trial profile that asks for subtypes counts the planted one with the box off
+    p = subprocess.run(['node', '-e', TRIAL], cwd=root, env=env, capture_output=True, text=True)
+    check('HM1: trial profile counts the planted subtype', p.stdout.strip() == 'ok', p.stdout + p.stderr)
     # case-expected: exact, and says so
     r = call('/api/case-expected', {'keys': KEYS})
     check('expected: exact note', 'Exact codes only' in r.get('note', ''), r)
