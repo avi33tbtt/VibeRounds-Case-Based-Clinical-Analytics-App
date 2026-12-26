@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const v = require('../scripts/sync-from-cohort.js');
 
-test('both files are pinned at their own cohort commit and match the pin', () => {
+test('each extra file is pinned at their own cohort commit and match the pin', () => {
   const pin = v.readPin();
   assert.deepStrictEqual(Object.keys(pin.extra).sort(), [...v.EXTRA].sort());
   for (const rec of Object.values(pin.extra)) assert.ok(/^[0-9a-f]{40}$/.test(rec.commit) && rec.local === rec.upstream);

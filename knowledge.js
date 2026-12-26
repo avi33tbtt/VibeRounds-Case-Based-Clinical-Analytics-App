@@ -386,6 +386,86 @@ const DOMAINS = {
   im: { label: 'Immunizations', table: 'immunization', code: 'vaccine_code',    system: J('vaccineCode', 'system'), display: `COALESCE(${J('vaccineCode', 'display')}, json_content->'vaccineCode'->>'text')` }
 };
 const MODES = ['exact', 'descendants', 'ancestors'];
+const SYS_LABEL = { snomed: 'SNOMED CT', icd10: 'ICD-10', loinc: 'LOINC', rxnorm: 'RxNorm', cvx: 'CVX', other: 'Other / no system' };
+const DEF_SYS = { dx: 'snomed', pr: 'snomed', al: 'snomed', ob: 'loinc', rx: 'rxnorm', im: 'cvx' };
+// SQL that turns the stored system text (URI or name) into one of the keys above. A record with no system falls back to the domain's usual system;
+// for diagnoses a code shaped like ICD-10 (E11.9, I10) is read as ICD-10 and a 6 to 18 digit code as SNOMED CT.
+function sysCase(domainKey, codeExpr, sysExpr) {
+  const s = `lower(COALESCE(${sysExpr}, ''))`;
+  const fb = domainKey === 'dx'
+    ? `CASE WHEN ${codeExpr}::text ~ '^[A-Za-z][0-9]{2}(\\.[0-9A-Za-z]{1,4})?$' THEN 'icd10' WHEN ${codeExpr}::text ~ '^[0-9]{6,18}$' THEN 'snomed' ELSE 'other' END`
+    : `'${DEF_SYS[domainKey]}'`;
+  return `(CASE WHEN btrim(${s}) = '' THEN ${fb} WHEN ${s} LIKE '%snomed%' THEN 'snomed' WHEN ${s} ~ 'icd-?10' THEN 'icd10' WHEN ${s} LIKE '%loinc%' THEN 'loinc' WHEN ${s} LIKE '%rxnorm%' THEN 'rxnorm' WHEN ${s} LIKE '%cvx%' THEN 'cvx' ELSE 'other' END)`;
+}
+// A picked concept may come as { code, system } or as a bare code (older callers): a bare code matches in any system.
+function pairsOf(list) {
+  const seen = new Set(), out = [];
+  for (const c of (Array.isArray(list) ? list : [])) {
+    const code = String(c && typeof c === 'object' ? c.code : c == null ? '' : c).trim();
+    const sys = c && typeof c === 'object' && c.system && SYS_LABEL[c.system] ? String(c.system) : '';
+    if (!code || seen.has(sys + '|' + code)) continue; seen.add(sys + '|' + code); out.push({ code, sys });
+  }
+  return out.slice(0, 500);
+}
+// ---- user-loaded code dictionaries (ICD-10, LOINC, RxNorm, or any system as CSV) ---------------------------------------------------
+// Loaded files are kept apart from the patient data: code_dict (names) and code_dict_isa (parent links). They give the suggestion list real
+// names, and a hierarchy where the release has one. Nothing licensed ships with the app; the user supplies the files.
+const DICT_FORMATS = {
+  csv:           { label: 'CSV: code,name[,parent_code]', systems: ['icd10', 'loinc', 'rxnorm', 'cvx', 'other'] },
+  'icd10cm-order': { label: 'ICD-10-CM order file (icd10cm_order_YYYY.txt)', systems: ['icd10'] },
+  'loinc-csv':   { label: 'LOINC table (Loinc.csv)', systems: ['loinc'] },
+  'rxnorm-rrf':  { label: 'RxNorm names (RXNCONSO.RRF)', systems: ['rxnorm'] },
+  'rxnorm-rel':  { label: 'RxNorm links (RXNREL.RRF), after the names', systems: ['rxnorm'] }
+};
+// Which code types a system's loaded names are offered for (a dictionary of drugs must not suggest into diagnoses).
+const DICT_DOMAINS = { icd10: ['dx'], loinc: ['ob'], rxnorm: ['rx', 'al'], cvx: ['im'], other: ['dx', 'pr', 'rx', 'al', 'ob', 'im'] };
+// RxNorm term types, best name first: ingredient, then clinical drug forms, then the rest.
+const RX_TTY = ['IN', 'PIN', 'MIN', 'SCD', 'SBD', 'GPCK', 'BPCK', 'SCDG', 'SBDG', 'BN', 'DF', 'SCDF', 'SBDF'];
+const icdDot = c => (c.length > 3 && !c.includes('.') ? c.slice(0, 3) + '.' + c.slice(3) : c);
+// One line of a dictionary file -> { code, display, rank, parent } (a name), { child, parent } (a link) or null (skip). ctx keeps header columns between lines.
+function parseDictRow(format, line, ctx) {
+  if (!line || !line.trim()) return null;
+  if (format === 'icd10cm-order') {                    // fixed width: order(5) code(7, from col 6) billable(1) short(60) long(from col 77)
+    const code = line.slice(6, 13).trim(), display = line.slice(77).trim() || line.slice(16, 76).trim();
+    return code && display ? { code: icdDot(code), display, rank: 0 } : null;
+  }
+  if (format === 'loinc-csv') {
+    const f = parseCsvLine(line);
+    if (!ctx.cols) {
+      const up = f.map(x => x.trim().toUpperCase()), n = up.indexOf('LOINC_NUM');
+      if (n < 0) throw httpError(400, 'This does not look like Loinc.csv: no LOINC_NUM column in the first line.');
+      ctx.cols = { code: n, name: up.indexOf('LONG_COMMON_NAME') >= 0 ? up.indexOf('LONG_COMMON_NAME') : up.indexOf('COMPONENT'), status: up.indexOf('STATUS') };
+      return null;
+    }
+    const code = (f[ctx.cols.code] || '').trim(), display = (f[ctx.cols.name] || '').trim();
+    if (!code || !display || (ctx.cols.status >= 0 && /deprecated/i.test(f[ctx.cols.status] || ''))) return null;
+    return { code, display, rank: 0 };
+  }
+  if (format === 'rxnorm-rrf') {                       // RXCUI|LAT|TS|LUI|STT|SUI|ISPREF|RXAUI|SAUI|SCUI|SDUI|SAB|TTY|CODE|STR|...
+    const f = line.split('|');
+    if (f.length < 15 || f[11] !== 'RXNORM' || f[1] !== 'ENG') return null;
+    const r = RX_TTY.indexOf(f[12]);
+    return f[0] && f[14] ? { code: f[0], display: f[14], rank: r < 0 ? RX_TTY.length : r } : null;
+  }
+  if (format === 'rxnorm-rel') {                       // RXCUI1|RXAUI1|STYPE1|REL|RXCUI2|RXAUI2|STYPE2|RELA|...|SAB|...  REL is the relationship of the 2nd concept to the 1st
+    const f = line.split('|');
+    if (f.length < 11 || f[10] !== 'RXNORM' || !f[0] || !f[4] || f[0] === f[4]) return null;
+    if (f[3] === 'RN') return { child: f[4], parent: f[0] };
+    if (f[3] === 'RB') return { child: f[0], parent: f[4] };
+    return null;
+  }
+  const f = parseCsvLine(line);                        // generic csv
+  if (!ctx.seen) { ctx.seen = true; if (/^(code|id|concept)/i.test((f[0] || '').trim()) && /(name|display|term|desc)/i.test(f[1] || '')) return null; }
+  const code = (f[0] || '').trim(), display = (f[1] || '').trim(), parent = (f[2] || '').trim();
+  if (!code) return null;
+  return display ? { code, display, rank: 0, parent: parent && parent !== code ? parent : '' } : parent ? { child: code, parent } : null;
+}
+// Parent of an ICD-10 code by shape: E11.65 -> E11.6 -> E11, the longest shorter code that exists in the loaded set (or null).
+function icdParent(code, have) {
+  let c = code.replace('.', '');
+  while (c.length > 3) { c = c.slice(0, -1); const d = icdDot(c); if (have.has(d)) return d; }
+  return null;
+}
 // Record status (optional per rule): "any" = every record, "active" = only records that are currently active.
 // Conditions and allergies keep it in FHIR clinicalStatus (active / recurrence / relapse count as active; inactive, remission, resolved do not);
 // medications keep it in status (active). A record with no status at all is kept (it is not known to be inactive).
@@ -506,6 +586,13 @@ function register(app, pool, opts = {}) {
       patients INT NOT NULL DEFAULT 0, records INT NOT NULL DEFAULT 0, patients_rollup INT NOT NULL DEFAULT 0, in_data BOOLEAN NOT NULL DEFAULT TRUE,
       PRIMARY KEY (domain, code));
     CREATE TABLE IF NOT EXISTS snomed_dictionary_meta (domain TEXT PRIMARY KEY, scope TEXT, concepts INT, in_data INT, built_at TIMESTAMPTZ DEFAULT NOW(), hier_version BIGINT);
+    CREATE TABLE IF NOT EXISTS code_dict (sys TEXT NOT NULL, code TEXT NOT NULL, display TEXT, rank SMALLINT NOT NULL DEFAULT 0, source TEXT, loaded_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (sys, code));
+    CREATE INDEX IF NOT EXISTS idx_code_dict_name ON code_dict (sys, lower(display));
+    CREATE TABLE IF NOT EXISTS code_dict_isa (sys TEXT NOT NULL, child_code TEXT NOT NULL, parent_code TEXT NOT NULL, PRIMARY KEY (sys, child_code, parent_code));
+    CREATE INDEX IF NOT EXISTS idx_code_dict_isa_parent ON code_dict_isa (sys, parent_code);
+    -- every hierarchy the builder can walk: SNOMED CT links plus the links of loaded dictionaries
+    CREATE OR REPLACE VIEW code_edges AS SELECT 'snomed'::text AS sys, child_code AS child, parent_code AS parent FROM snomed_isa
+      UNION ALL SELECT sys, child_code, parent_code FROM code_dict_isa;
     CREATE TABLE IF NOT EXISTS snomed_hier_meta (id INT PRIMARY KEY DEFAULT 1, version BIGINT NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ DEFAULT NOW());
     INSERT INTO snomed_hier_meta (id) VALUES (1) ON CONFLICT DO NOTHING;
   `).catch(e => { ready = null; throw e; }));
@@ -743,6 +830,58 @@ function register(app, pool, opts = {}) {
     return { format, ...counts };
   }
 
+  // ---- code dictionary loading (ICD-10, LOINC, RxNorm, other) ----------------------------------------------------------
+  async function loadCodeDict(body, extra = {}) {
+    const sys = String(body.sys || ''), format = String(body.format || '');
+    if (!SYS_LABEL[sys]) throw httpError(400, 'Unknown code system.');
+    if (!DICT_FORMATS[format] || !DICT_FORMATS[format].systems.includes(sys)) throw httpError(400, `The format "${format}" cannot be loaded for ${SYS_LABEL[sys] || sys}.`);
+    if (body.path || !body.text) throw httpError(400, 'Provide the file content; server paths are not accepted here.');
+    const client = await pool.connect(), counts = Object.assign(extra.counts || {}, { codes: 0, links: 0, skipped: 0 }), ctx = {}, source = format;
+    try {
+      await client.query('BEGIN');
+      if (body.replace) {
+        if (format !== 'rxnorm-rel') await client.query('DELETE FROM code_dict WHERE sys = $1', [sys]);
+        await client.query('DELETE FROM code_dict_isa WHERE sys = $1', [sys]);
+      }
+      let nc = [], nd = [], nr = [], ec = [], ep = [];
+      const flushNames = async () => { if (!nc.length) return;
+        await client.query(`INSERT INTO code_dict (sys, code, display, rank, source) SELECT $4, c, d, r, $5 FROM (SELECT DISTINCT ON (c) c, d, r FROM unnest($1::text[], $2::text[], $3::int[]) t(c, d, r) ORDER BY c, r) u
+          ON CONFLICT (sys, code) DO UPDATE SET display = EXCLUDED.display, rank = EXCLUDED.rank, source = EXCLUDED.source, loaded_at = NOW() WHERE EXCLUDED.rank <= code_dict.rank`, [nc, nd, nr, sys, source]); nc = []; nd = []; nr = []; };
+      const flushEdges = async () => { if (!ec.length) return;
+        await client.query(`INSERT INTO code_dict_isa (sys, child_code, parent_code) SELECT $3, c, p FROM unnest($1::text[], $2::text[]) t(c, p) ON CONFLICT DO NOTHING`, [ec, ep, sys]); ec = []; ep = []; };
+      for await (const line of linesOf(body)) {
+        const x = parseDictRow(format, line, ctx);
+        if (!x) { counts.skipped++; continue; }
+        if (x.child) { ec.push(x.child); ep.push(x.parent); counts.links++; if (ec.length >= 5000) await flushEdges(); continue; }
+        nc.push(x.code); nd.push(x.display); nr.push(x.rank || 0); counts.codes++; if (extra.counts) extra.counts.names = counts.codes;
+        if (x.parent) { ec.push(x.code); ep.push(x.parent); counts.links++; }
+        if (nc.length >= 5000) { await flushNames(); await flushEdges(); }
+      }
+      await flushNames(); await flushEdges();
+      // ICD-10 has no link file: parents come from the code shape (E11.65 sits under E11.6 or E11)
+      if (sys === 'icd10' && body.derive !== false && format !== 'rxnorm-rel') {
+        const have = new Set((await client.query(`SELECT code FROM code_dict WHERE sys = 'icd10'`)).rows.map(r => r.code));
+        const kids = [], pars = [];
+        for (const c of have) { const p = icdParent(c, have); if (p) { kids.push(c); pars.push(p); } }
+        for (let i = 0; i < kids.length; i += 5000)
+          await client.query(`INSERT INTO code_dict_isa (sys, child_code, parent_code) SELECT 'icd10', c, p FROM unnest($1::text[], $2::text[]) t(c, p) ON CONFLICT DO NOTHING`, [kids.slice(i, i + 5000), pars.slice(i, i + 5000)]);
+        counts.links += kids.length;
+      }
+      await bumpVersion(client);
+      await client.query('COMMIT');
+    } catch (e) { try { await client.query('ROLLBACK'); } catch (x) { /* ignore */ } throw e; }
+    finally { client.release(); }
+    return { sys, format, ...counts };
+  }
+  async function clearCodeDict(q) {
+    const sys = String(q.sys || ''); if (!SYS_LABEL[sys]) throw httpError(400, 'Unknown code system.');
+    const c = await pool.connect();
+    try { await c.query('BEGIN'); await c.query('DELETE FROM code_dict WHERE sys = $1', [sys]); await c.query('DELETE FROM code_dict_isa WHERE sys = $1', [sys]); await bumpVersion(c); await c.query('COMMIT'); }
+    catch (e) { try { await c.query('ROLLBACK'); } catch (x) { /* ignore */ } throw e; }
+    finally { c.release(); }
+    return { sys };
+  }
+
   async function clearHierarchy() {
     const c = await pool.connect();
     try { await c.query('BEGIN'); await c.query('DELETE FROM snomed_isa'); await c.query('DELETE FROM snomed_concept'); await bumpVersion(c); await c.query('COMMIT'); }
@@ -757,12 +896,16 @@ function register(app, pool, opts = {}) {
   app.post('/api/snomed/expand', wrap(req => expand(req.body || {})));
   app.post('/api/snomed/query/build', wrap(req => buildQuery(req.body || {})));
   app.post('/api/snomed/hierarchy/load', wrap(req => loadHierarchy(req.body || {})));
+  app.post('/api/codedict/load', wrap(req => loadCodeDict(req.body || {})));
+  app.delete('/api/codedict', wrap(req => clearCodeDict(req.query || {})));
   app.delete('/api/snomed/hierarchy', wrap(() => clearHierarchy()));
 }
 
 module.exports = register;
 module.exports.DOMAINS = DOMAINS;
-module.exports._test = { lit, commentSafe, combine, combineGrouped, predicate, STATUS, parseCsvLine, DEMO_EDGES, DEMO_NAMES };
+module.exports.DICT_FORMATS = DICT_FORMATS;
+module.exports.SYS_LABEL = SYS_LABEL;
+module.exports._test = { lit, commentSafe, combine, combineGrouped, predicate, STATUS, parseCsvLine, DEMO_EDGES, DEMO_NAMES, sysCase, pairsOf, parseDictRow, icdDot, icdParent };
 
 // ---------------------------------------------------------------------------------------------------------------------
 module.exports.selftest = () => {

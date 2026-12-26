@@ -19,8 +19,8 @@
     },
     "knowledge.js": {
       "upstream": "97817c32b50d37057964b2e4b27e240cbcdf72561d1d8f70d3c69e1c2e0a9b7f",
-      "local": "f4a5b727fa8348b15cae78d9bc60949e62b992b7bbd7279c37ddd24e8248ddf5",
-      "localEdit": "B4d4: /api/ehr/fetch requires attested:true and the flusher forwards it to /api/import-fhir; D05: the flusher sends source (the FHIR server host) to /api/import-fhir; S8.15g4c (finding 18, owner 2026-12-11 'fix as needed'): FHIR fetch refuses names that resolve to private-network addresses and follows redirects by hand. The same change is in the Cohort copy (S8.15g5b, Cohort commit recorded in the programme tracker), so a later re-sync can drop it"
+      "local": "0ab5eed07e152411631077905f201ddc307bd297b2f0577cd373e8b11188f1d7",
+      "localEdit": "B4d4: /api/ehr/fetch requires attested:true and the flusher forwards it to /api/import-fhir; D05: the flusher sends source (the FHIR server host) to /api/import-fhir; S8.15g4c (finding 18, owner 2026-12-11 'fix as needed'): FHIR fetch refuses names that resolve to private-network addresses and follows redirects by hand. The same change is in the Cohort copy (S8.15g5b, Cohort commit recorded in the programme tracker), so a later re-sync can drop it; HC1: code_dict tables, code_edges view, dictionary loader (text only) and sysCase / pairsOf / SYS_LABEL ported from cohort commit 80afd2f"
     },
     "db-readonly.sql": {
       "upstream": "21981a04395b00ed4035f43f2c6034de9c62ee01afa389e1d61d1575253f15a4",
@@ -38,6 +38,16 @@
       "commit": "4eab382834a2b45d39a91776b56dad395abb0936",
       "upstream": "83d4790a6cbb65a2d27fe251509b5737c364cc6bd8d6ebac3e6478e3d8835dff",
       "local": "83d4790a6cbb65a2d27fe251509b5737c364cc6bd8d6ebac3e6478e3d8835dff"
+    },
+    "concept-sets.js": {
+      "commit": "80afd2f36b985caa9d587d3a1c7661ff619fcff8",
+      "upstream": "866c585770cbd441b1a30e17349129c26c2b693577409e4a170b420982477d2a",
+      "local": "866c585770cbd441b1a30e17349129c26c2b693577409e4a170b420982477d2a"
+    },
+    "concept-sets-check.js": {
+      "commit": "80afd2f36b985caa9d587d3a1c7661ff619fcff8",
+      "upstream": "9b3ef61cd3065b58b136269c9fd57f569c5d4cde2cd7c10b6ab41977ae30bb73",
+      "local": "9b3ef61cd3065b58b136269c9fd57f569c5d4cde2cd7c10b6ab41977ae30bb73"
     }
   }
 }

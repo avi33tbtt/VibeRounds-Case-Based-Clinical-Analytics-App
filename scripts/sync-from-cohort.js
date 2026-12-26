@@ -16,7 +16,7 @@ const PIN_FILE = path.join(ROOT, 'vendor-pin.json');
 const SOURCE = 'https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App';
 const FILES = ['security.js', 'synthetic.js', 'terminology.js', 'knowledge.js', 'db-readonly.sql'];
 // Row L6a: files added later, each pinned at its own cohort commit in pin.extra (so the five above keep their commit). Byte copies, never edited here.
-const EXTRA = ['pattern-blocks.js', 'pattern-query.js'];
+const EXTRA = ['pattern-blocks.js', 'pattern-query.js', 'concept-sets.js', 'concept-sets-check.js'];
 
 const sha256 = buf => crypto.createHash('sha256').update(buf).digest('hex');
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
