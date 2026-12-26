@@ -65,13 +65,14 @@ function register(app, { engine } = {}) {
     if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context; }
     const m = parseMode(b.mode !== undefined ? b.mode : ctx.mode || 'v2');
     if (m.error || !RUN_MODES.includes(m.mode) || NOT_READY.has(m.mode)) return bad(res, m.error || 'That mode is not available here: use V1, V2 or V4.', 'BAD_MODE');
+    if (b.match !== undefined && b.match !== 'exact' && b.match !== 'subtypes') return bad(res, 'match must be exact or subtypes.');
     try {
       const { scope, patientIds } = basket, e = eng();
       const readiness = await basketReadiness({ db: app.locals.readonly.pool, scope, patientIds, analytics: e.list(), mode: m.mode });
-      const steps = await runAll(readiness, id => e.run({ analyticId: id, scope, patientIds, mode: m.mode, asOf: ctx.asOf || null, requireCases: true }), m.mode);
+      const steps = await runAll(readiness, id => e.run({ analyticId: id, scope, patientIds, mode: m.mode, asOf: ctx.asOf || null, match: b.match, requireCases: true }), m.mode);
       for (const s of steps) if (s.status === 'failed' && !(s.error && s.error.status < 500)) logErr(`run-all analytic ${s.id} failed:`, s.error);
       const result = assemble(steps, { mode: m.mode, asOf: ctx.asOf || null, cases: patientIds });
-      res.json({ success: true, result: await require('./term-names').addTermNames(result, { db: app.locals.readonly && app.locals.readonly.pool, scope: scope, patientIds: patientIds, logger: app.locals.logger }) });
+      res.json({ success: true, result: await require('./term-names').addTermNames(require('./case-match').mergeCodesUsed(result), { db: app.locals.readonly && app.locals.readonly.pool, scope: scope, patientIds: patientIds, logger: app.locals.logger }) });
     } catch (err) {
       if (err instanceof EngineError) return res.status(err.status).json({ success: false, error: err.message, code: err.code });
       logErr('run-all failed:', err); res.status(500).json({ success: false, error: 'The run failed.', code: 'INTERNAL' });

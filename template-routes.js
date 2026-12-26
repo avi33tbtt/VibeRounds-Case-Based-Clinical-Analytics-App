@@ -200,6 +200,7 @@ function register(app, { engine, dir = DIR, pool } = {}) {
     if (b.context !== undefined && b.context !== null) { const c = parseContext(b.context); if (c.error) return bad(res, c.error); ctx = c.context; }
     const m = parseMode(b.mode !== undefined ? b.mode : ctx.mode);
     if (m.error || !MODES.includes(m.mode) || NOT_READY.has(m.mode)) return res.status(400).json({ success: false, error: m.error || 'That mode is not available.', code: 'BAD_MODE' });
+    if (b.match !== undefined && b.match !== 'exact' && b.match !== 'subtypes') return bad(res, 'match must be exact or subtypes.');
     try {
       const isMine = b.id.startsWith(USER_PREFIX);   // a saved template is addressed as user:<key>, so it can never replace or shadow a starter
       const template = isMine ? (await userOf(req)).templates.find(t => USER_PREFIX + t.key === b.id) : loadTemplates(dir).templates.find(t => t.key === b.id);
@@ -217,13 +218,13 @@ function register(app, { engine, dir = DIR, pool } = {}) {
       const { scope, patientIds } = basket, e = eng();
       const readiness = await basketReadiness({ db: app.locals.readonly.pool, scope, patientIds, analytics: e.list(), mode: m.mode });
       const run = async step => {
-        try { return await e.run({ ...step, scope, patientIds, requireCases: true }); }
+        try { return await e.run({ ...step, scope, patientIds, match: b.match, requireCases: true }); }
         catch (err) { if (!(err && err.status < 500)) logErr(`template step ${step.analyticId} failed:`, err); throw err; }
       };
       const result = await runTemplateResult(chosen, { mode: m.mode, ctx: { asOf: ctx.asOf || null, indexEvent: ctx.indexEvent, window: ctx.window }, readiness, run, cases: patientIds });
       // Said in the first heading, so a partial report is not read as the whole template.
       if (picked) result.sections[0].title = `${result.sections[0].title.slice(0, 150)} (selected components: ${picked.length} of ${total})`;
-      res.json({ success: true, result: await require('./term-names').addTermNames(result, { db: app.locals.readonly && app.locals.readonly.pool, scope: scope, patientIds: patientIds, logger: app.locals.logger }) });
+      res.json({ success: true, result: await require('./term-names').addTermNames(require('./case-match').mergeCodesUsed(result), { db: app.locals.readonly && app.locals.readonly.pool, scope: scope, patientIds: patientIds, logger: app.locals.logger }) });
     } catch (e) { fail(res, 'template run failed:', e); }
   });
 }

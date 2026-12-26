@@ -191,8 +191,8 @@ function stableStringify(v) {
   if (isObj(v)) return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
   return JSON.stringify(v === undefined ? null : v);
 }
-function cacheKey({ analyticId, version = null, scope, cases, mode, params = {}, asOf = null, enrich = 'none', stamp = '', ranges = '' }) {
-  return crypto.createHash('sha256').update(stableStringify({ analyticId, version, scope, cases: [...cases].sort(), mode, params, asOf, enrich, stamp, ranges })).digest('hex');
+function cacheKey({ analyticId, version = null, scope, cases, mode, params = {}, asOf = null, enrich = 'none', stamp = '', ranges = '', match = '' }) {
+  return crypto.createHash('sha256').update(stableStringify({ analyticId, version, scope, cases: [...cases].sort(), mode, params, asOf, enrich, stamp, ranges, ...(match ? { match } : {}) })).digest('hex');
 }
 function createResultCache({ max = 200, ttlMs = 600000, maxBytes = 1000000, now = Date.now } = {}) {
   if (!Number.isInteger(max) || max < 1 || max > 10000) throw new Error('max must be 1 to 10000');
@@ -277,6 +277,10 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
     const params = r.params === undefined ? {} : r.params;
     if (!isObj(params)) throw new EngineError(400, 'BAD_REQUEST', 'params must be an object.');
     if (stableStringify(params).length > 8192) throw new EngineError(400, 'BAD_REQUEST', 'params are too large.');
+    // HC3: include subtypes. Only analytics that search the built-in codes take it (`subtypes: true`); the others say they stay exact.
+    if (r.match !== undefined && r.match !== 'exact' && r.match !== 'subtypes') throw new EngineError(400, 'BAD_REQUEST', 'match must be exact or subtypes.');
+    const asked = r.match === 'subtypes';
+    const exactWhy = !asked ? null : m.mode === 'v1' ? 'V1 searches text' : a.subtypes !== true ? 'this analytic has its own code lists' : null;
     let labRanges = DEFAULT_RANGES;
     if (typeof getRanges === 'function') {
       try { labRanges = cleanRanges(await getRanges()); }
@@ -288,9 +292,16 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       const names = (await client.query(SUFFIX_SQL)).rows.map(x => x.suffix).filter(x => typeof x === 'string' && SUFFIX_RE.test(x));
       if (!CS.parseScope(r.scope)) throw new EngineError(400, 'BAD_REQUEST', 'Invalid scope.');
       if (!CS.scopeExists(r.scope, names)) throw new EngineError(404, 'SCOPE_NOT_FOUND', 'That batch or group does not exist.');
-      try { views = CS.buildScopedViews(r.scope, names, r.patientIds, { text: m.enriched === true || a.text === true || (Array.isArray(a.text) && a.text.includes(m.mode)), ranges: Array.isArray(a.ranges) && a.ranges.includes(m.mode) }); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
+      const viewOptions = { text: m.enriched === true || a.text === true || (Array.isArray(a.text) && a.text.includes(m.mode)), ranges: Array.isArray(a.ranges) && a.ranges.includes(m.mode) };
+      try { views = CS.buildScopedViews(r.scope, names, r.patientIds, viewOptions); } catch (e) { throw new EngineError(400, 'BAD_REQUEST', e.message); }
       const deadline = now() + timeoutMs;
       await client.query('BEGIN READ ONLY');
+      let match = null;
+      if (asked && !exactWhy) {
+        await client.query(`SET LOCAL statement_timeout = ${timeoutMs}`);
+        match = await require('./case-match').resolveMatch(client, r.scope, names);
+        views = CS.buildScopedViews(r.scope, names, r.patientIds, { ...viewOptions, match });
+      }
       let withSql = views.with;                                      // V3 / V5: the scoped views plus the separate enrichment lookup (never a view change)
       if (m.enriched === true) { const CE = require('./case-enrich'); try { withSql = CE.withEnrichment(views.with, a.enrich, { table: await CE.tablePresent(client) }); } catch (e) { if (e && e.status === 400) throw new EngineError(500, 'INTERNAL', 'The enrichment lookup could not be built.'); throw e; } }
       const query = async (select, values = []) => {
@@ -308,12 +319,16 @@ function createEngine({ getPool, timeoutMs = 60000, now = Date.now, newRunId = (
       let key = null;
       if (cache) {                                                  // the stamp is read in this same transaction, so key and result describe one snapshot
         const row = (await query(STAMP_SQL))[0] || {};
-        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, enrich: m.enriched === true ? await require('./case-enrich').stamp(client) : String(enrichVersion()), stamp: Object.values(row).join('.'), ranges: rangeStamp(labRanges) });
+        key = cacheKey({ analyticId: a.id, version: a.version, scope: r.scope, cases: views.params[0], mode: m.mode, params, asOf, match: !asked ? '' : exactWhy || stableStringify(match), enrich: m.enriched === true ? await require('./case-enrich').stamp(client) : String(enrichVersion()), stamp: Object.values(row).join('.'), ranges: rangeStamp(labRanges) });
         const hit = r.refresh === true ? undefined : cache.get(key);
         if (hit) return { ...hit, cached: true };
       }
       const out = await a[FN[m.mode]](params, { mode: m.mode, asOf, scope: r.scope, cases: views.params[0].slice(), params, query, enrich: m.enriched === true ? a.enrich.slice() : [], labRanges });
-      const o = isObj(out) ? out : {};
+      const o = isObj(out) ? { ...out } : {};
+      if (asked) {                                                  // before the step's own tables, so a report's last table of a step stays its own
+        const used = match ? await require('./case-match').codesUsed(query, match, { enriched: m.enriched === true }) : { sections: [], notes: [`Include subtypes: exact codes only here, because ${exactWhy}.`] };
+        o.sections = [...used.sections, ...(o.sections || [])]; o.notes = [...used.notes, ...(o.notes || [])];
+      }
       // D11a1: V3 / V5 keep `drill` (source rows) and `enriched` (rows that used an approved decision); the drill route decides what it shows (D11b).
       // S34.31b: the quality object, built here on the server in the same read-only transaction; the page only shows it. It never makes the analytic fail.
       const quality = await qualityFor(a, client, views, { mode: m.mode, asOf, params }, deadline);
@@ -416,7 +431,7 @@ function register(app, { pool, engine } = {}) {
     const b = req.body, q = readRequest(b); if (q.error) return bad(res, q.error);
     const { basket, ctx } = q;
     try {
-      const result = await eng.run({ analyticId: b.id, scope: basket.scope, patientIds: basket.patientIds, mode: b.mode !== undefined ? b.mode : ctx.mode, asOf: ctx.asOf, params: b.args, refresh: b.refresh === true, requireCases: true });
+      const result = await eng.run({ analyticId: b.id, scope: basket.scope, patientIds: basket.patientIds, mode: b.mode !== undefined ? b.mode : ctx.mode, asOf: ctx.asOf, match: b.match, params: b.args, refresh: b.refresh === true, requireCases: true });
       res.json({ success: true, result: await require('./term-names').addTermNames(result, { db: app.locals.readonly && app.locals.readonly.pool, scope: basket.scope, patientIds: basket.patientIds, logger: app.locals.logger }) });
     } catch (e) { failed(res, e); }
   });

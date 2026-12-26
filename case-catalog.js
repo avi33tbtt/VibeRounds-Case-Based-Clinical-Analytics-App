@@ -2036,7 +2036,9 @@ const withRefs = a => { const b = LINKED.has(a.id) ? { ...a, ...Object.fromEntri
 
 function registerAll(engine) {
   if (!engine || typeof engine.register !== 'function') throw new Error('registerAll needs an engine with register()');
-  for (const a of ANALYTICS) engine.register(withRefs(a));
+  // HC3: "include subtypes" is for the analytics that search the built-in codes only; DM2 / HTN, CKD and profile ones have their own lists (HC4).
+  const ownLists = new Set([...require('./case-dm-htn').ANALYTICS, ...require('./case-ckd').ANALYTICS].map(a => a.id));
+  for (const a of ANALYTICS) engine.register(withRefs({ ...a, subtypes: !ownLists.has(a.id) }));
   const fromProfiles = () => require('./case-profile-analytic').analytics().map(withRefs);   // S13.08a: one per profile that carries an `analytic` block
   if (engine.setExtra) engine.setExtra(fromProfiles);                                        // L3: read on each call, not once at start
   else for (const a of fromProfiles()) engine.register(a);

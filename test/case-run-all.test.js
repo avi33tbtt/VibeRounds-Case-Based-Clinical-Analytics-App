@@ -54,6 +54,6 @@ test('audit: case.run_all, with mode and number of cases only', () => {
 test('the workspace has the button and posts the basket and mode to the route', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.includes('id="tpRunAll"') && html.includes('Run everything that fits'));
-  assert.ok(html.includes("api('/api/case-run-all', { method: 'POST', body: { cases: S.basket.slice(), mode, context: S.context } })"));
+  assert.ok(html.includes("api('/api/case-run-all', { method: 'POST', body: { cases: S.basket.slice(), mode, context: S.context, ...(($('tpSubtypes') || {}).checked ? { match: 'subtypes' } : {}) } })"));
   assert.ok(html.includes("document.dispatchEvent(new CustomEvent('result-ready', { detail: d.result }));"));
 });

@@ -49,4 +49,9 @@ test('on: planted subtypes are found', { skip: !process.env.TEST_DATABASE_URL },
   const p2 = (await ask(match, "SELECT code, source_code, display FROM dx WHERE patient_id = 'p2'"))[0];
   assert.deepStrictEqual([p2.code, p2.source_code], [DM, SUB_DM]); assert.ok(!p2.display.startsWith('recorded'));
   assert.deepStrictEqual(match.exactOnly.dx, ['other']);
+
+  // a searched code that sits under another searched code is counted under both, and keeps its own name
+  const nested = await resolveMatch(pool, SCOPE, [SFX], { anchors: { dx: [SUB_DM] }, onlyAsked: false });
+  assert.deepStrictEqual([await count(nested, 'dx', SUB_DM), await count(nested, 'dx', DM)], [2, 3]);   // p4's local code has the same digits and still matches as recorded
+  assert.strictEqual((await ask(nested, `SELECT display FROM dx WHERE patient_id = 'p2' AND code = '${SUB_DM}'`))[0].display, 'recorded ' + SUB_DM);
 });

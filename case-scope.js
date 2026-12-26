@@ -155,7 +155,7 @@ function rolledView(a, d, sfx, extra, links) {
   if (!Array.isArray(links) || !links.every(x => x && CODE_OK.test(x.code) && CODE_OK.test(x.anchor) && /^[a-z0-9]+$/.test(x.system) && !/[$\\]/.test(x.anchorName))) throw new Error('Invalid match codes');
   const hidden = a === 'pr' ? ["left(json_content->'code'->'coding'->0->>'system', 255) AS match_sys"] : [];   // pr has no system column
   const body = sfx.map(x => `SELECT ${d.cols.concat(extra.map(([n, e]) => `${e} AS ${n}`), hidden).join(', ')} FROM "${d.tbl}_${x}" WHERE patient_id = ANY($1::text[])`).join(' UNION ALL ');
-  const moved = 'm.anchor IS NOT NULL';
+  const moved = 'm.anchor <> v.code';
   const names = [...new Map(links.map(x => [x.anchor, x.anchorName]))];
   const name = names.length ? `CASE m.anchor ${names.map(([c, n]) => `WHEN ${sqlText(c)} THEN ${sqlText(n)}`).join(' ')} END` : 'NULL::text';
   const cols = d.cols.concat(extra.map(([n]) => n)).map(n => (n === 'code' ? 'COALESCE(m.anchor, v.code) AS code' : n === 'display' ? `CASE WHEN ${moved} THEN ${name} ELSE v.display END AS display` : `v.${n}`));

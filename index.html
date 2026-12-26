@@ -1332,6 +1332,8 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     <button id="tpRunV4" type="button" hidden>Run again in V4</button>
     <button id="tpRunAll" type="button" disabled title="Runs every analytic that is ready for all cases in the chosen mode, into one Output">Run everything that fits</button>
   </div>
+  <div class="exrow"><label><input type="checkbox" id="tpSubtypes"> Include subtypes</label></div>
+  <p class="muted">Also counts records coded with a subtype of a searched code, using the loaded hierarchy. Applies to Run template and Run everything that fits. Text (V1), diabetes, hypertension, kidney and profile analytics stay exact and say so. Other panels and reports are always exact.</p>
   <details id="tpPartsFold" class="wsfold">
     <summary><h4 class="bkh">Template components</h4></summary>
     <p class="muted">Untick the components you do not want. Run template then runs only the ticked ones.</p>
@@ -2016,7 +2018,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     if (tp.boxes.length && !steps.length) { say('Tick at least one component.', true); return; }
     const t = ++tp.token, mode = S.mode, n = S.basket.length; tp.busy = true; enable(); say('Running...'); $('tpRunV4').hidden = true;
     try {
-      const d = await api('/api/templates/run', { method: 'POST', body: { id, cases: S.basket.slice(), mode, context: S.context, ...(partial ? { steps } : {}) } });
+      const d = await api('/api/templates/run', { method: 'POST', body: { id, cases: S.basket.slice(), mode, context: S.context, ...(partial ? { steps } : {}), ...(($('tpSubtypes') || {}).checked ? { match: 'subtypes' } : {}) } });
       if (t !== tp.token) return;
       say(`Ran ${partial ? `${steps.length} of ${tp.boxes.length} components of ` : ''}"${titleOf(id)}" on ${n} case(s) in ${mode.toUpperCase()}. The result is in the Output tab.` + (mode === 'v1' || mode === 'v2' ? ' Dates and trends need V4.' : ''));
       $('tpRunV4').hidden = !(mode === 'v1' || mode === 'v2');
@@ -2031,7 +2033,7 @@ window.llmExploreCatalog = async () => { if (!exploreCatalog.length) { const d =
     if (tp.busy || !check()) return;
     const t = ++tp.token, mode = S.mode, n = S.basket.length; tp.busy = true; enable(); say('Running every analytic that fits...'); $('tpRunV4').hidden = true;
     try {
-      const d = await api('/api/case-run-all', { method: 'POST', body: { cases: S.basket.slice(), mode, context: S.context } });
+      const d = await api('/api/case-run-all', { method: 'POST', body: { cases: S.basket.slice(), mode, context: S.context, ...(($('tpSubtypes') || {}).checked ? { match: 'subtypes' } : {}) } });
       if (t !== tp.token) return;
       const sum = (d.result.sections || []).find(x => x.id === 'run-all-summary');
       say(`${sum ? sum.text.split('. ')[0] + '. ' : ''}The result is in the Output tab.`);
