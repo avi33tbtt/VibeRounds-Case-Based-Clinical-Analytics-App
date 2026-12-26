@@ -39,7 +39,7 @@ test('route: done by exact code, the wrong system is not a diagnosis, demo flag 
   const { call, calls } = setup([{ kind: 'dx', patient_id: 'p1', code: dm, code_system: T.SYSTEMS.snomed }, { kind: 'rx', patient_id: 'p1', code: met, code_system: null }, { kind: 'dx', patient_id: 'p2', code: dm, code_system: 'http://other' }],
     [{ patient_id: 'p1', n: 2 }, { patient_id: 'p2', n: 1 }]);
   const r = await call({ scope: 'batch:demo', patientIds: ['p1', 'p2'] });
-  assert.strictEqual(r.status, 200); assert.strictEqual(r.body.demo, true); assert.ok(/not a reviewed clinical reference/.test(r.body.note));
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.body.demo, true); assert.ok(/not a reviewed clinical reference/.test(r.body.note)); assert.ok(/Exact codes only/.test(r.body.note));
   const a = r.body.cases.find(c => c.key.endsWith('/p1')), b = r.body.cases.find(c => c.key.endsWith('/p2'));
   assert.ok(a.diagnoses[0].expected.find(x => x.key === 'metformin').done && !a.diagnoses[0].expected.find(x => x.key === 'hba1c').done);
   assert.strictEqual(a.otherProblems, 1); assert.strictEqual(b.diagnoses.length, 0);

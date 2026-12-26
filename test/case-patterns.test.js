@@ -114,6 +114,7 @@ test('what follows what: repeated condition then lab pairs, same-day records lef
 test('records without a date are counted in a note, and the drawing timeline is capped', () => {
   const r = V.analyze(explorerRecord());
   assert.ok(r.notes.some(n => /1 record has no date and is not part of the patterns/.test(n)));
+  assert.ok(r.notes.some(n => /^Exact codes only/.test(n)));
   assert.ok(Array.isArray(r.timeline) && r.timeline.length === 7 && r.timeline.every(e => e.date && e.type && e.label));
   const big = V.analyze({ timeline: Array.from({ length: 450 }, (_, i) => ({ date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10), type: 'lab', label: 'x' })) });
   assert.strictEqual(big.timeline.length, V.TIMELINE_MAX); assert.strictEqual(big.counts.dated, 450);

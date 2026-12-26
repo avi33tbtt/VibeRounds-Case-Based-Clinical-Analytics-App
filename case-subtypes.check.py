@@ -23,11 +23,18 @@ def resources():
         out.append({'resourceType': 'Patient', 'id': pid, 'gender': 'female', 'birthDate': '1960-01-01'})
         out.append({'resourceType': 'Condition', 'id': 'c-' + pid, 'subject': {'reference': 'Patient/' + pid}, 'onsetDateTime': '2020-01-01',
                     'code': {'coding': [{'system': SCT, 'code': code, 'display': name}]}})
+        out.append({'resourceType': 'Condition', 'id': 'o-' + pid, 'subject': {'reference': 'Patient/' + pid}, 'onsetDateTime': '2021-01-01',
+                    'code': {'coding': [{'system': SCT, 'code': '195967001', 'display': 'Asthma'}]}})
     return {'resourceType': 'Bundle', 'type': 'collection', 'entry': [{'resource': r} for r in out]}
 LOAD = """const {Pool}=require('pg'),pool=new Pool({connectionString:process.env.DATABASE_URL}),r={},f=p=>{};
 require('./knowledge').snomedQuery({get:f,delete:f,use:f,post:(p,h)=>{r[p]=h}},pool);
 let a;const res={set(){},status(){return res},json(x){a=x}};
 r['/api/snomed/hierarchy/load']({body:{format:'csv',text:'child,parent\\n%s,%s\\n'}},res).then(()=>{if(!a||a.success===false){console.error(a);process.exit(1)}return pool.end()})""" % (SUB, DM)
+
+PROFILE = """const {Pool}=require('pg'),pool=new Pool({connectionString:process.env.DATABASE_URL}),E=require('./case-analytics');
+const e=E.createEngine({getPool:()=>pool});
+e.register(require('./case-profile-analytic').build({key:'zz',title:'Made-up',analytic:{condition:{snomed:'%s'},labs:[{name:'x',loinc:'33762-6',unit:'pg/mL'}]}}));
+e.run({analyticId:'zz-review',scope:'batch:hc3',patientIds:['p-exact','p-sub'],mode:'v2',match:'subtypes',requireCases:true}).then(r=>{console.log(JSON.stringify(r.notes));return pool.end()})""" % DM
 
 env = dict(os.environ, PORT=str(PORT), IMPORT_PASSWORD=PW, AUTH_DISABLED='true', DATABASE_SSL='false')
 srv = subprocess.Popen(['node', 'server.js'], cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -48,6 +55,35 @@ try:
             on = call('/api/case-analytics/run', dict(body, match='subtypes')); ran += 1
             check(f"runs with subtypes: {a['id']} {mode}", on.get('success'), on.get('error'))
     print(ran, 'analytic runs with subtypes')
+    # HC4: one check for each path that matches codes outside the plain catalog views
+    def run_api(i, mode, **more): return call('/api/case-analytics/run', dict({'id': i, 'cases': KEYS, 'mode': mode}, **more))
+    # case-catalog: rolls up (the planted subtype is counted under the searched code)
+    on = run_api('comorbidity-burden', 'v2', match='subtypes')
+    check('catalog rolls up', any(s['id'] == 'codes-used' and SUB in json.dumps(s['rows']) for s in on['result']['sections']), on)
+    listed = call('/api/case-analytics/catalog')['analytics']
+    # case-dm-htn, case-ckd: own code lists, so the result says exact only
+    for label, match_id in (('dm-htn', lambda i: i.startswith(('dm', 'htn'))), ('ckd', lambda i: i.startswith('ckd-'))):
+        picked = [a for a in listed if match_id(a['id'])]
+        said = []
+        for a in picked:
+            for mode in a['modes']:
+                r = run_api(a['id'], mode, match='subtypes')
+                if r.get('success'): said.append((a['id'], mode, 'Include subtypes: exact codes only here' in json.dumps(r['result']['notes'])))
+        check(f'{label}: says exact only', said and all(x[2] for x in said), said or [a['id'] for a in listed])
+    # case-profile-analytic: no shipped profile carries an analytic block, so build a made-up one and run it on the real engine
+    p = subprocess.run(['node', '-e', PROFILE], cwd=root, env=env, capture_output=True, text=True)
+    check('profile: says exact only', 'Include subtypes: exact codes only here' in p.stdout, p.stdout + p.stderr)
+    # case-expected: exact, and says so
+    r = call('/api/case-expected', {'keys': KEYS})
+    check('expected: exact note', 'Exact codes only' in r.get('note', ''), r)
+    check('expected: subtype not matched', [[d['code'] for d in c['diagnoses']] for c in r['cases']] == [[DM, '195967001'], ['195967001']], r)
+    # case-patterns: exact, and says so (needs two dated records)
+    r = call('/api/case-patterns', {'cases': KEYS})
+    check('patterns: exact note', r.get('success') and all(any(n.startswith('Exact codes only') for n in c['notes']) for c in r['cases']), r)
+    # pattern blocks (criteria check): exact only; any other match is refused, not guessed
+    r = call('/api/case-criteria', {'keys': KEYS, 'model': {'version': 1, 'mode': 'v2', 'root': {'op': 'and', 'children': [{'id': 'a', 'block': 'condition', 'codes': [{'sys': 'snomed', 'code': DM}], 'match': 'descendants'}]}}})
+    check('pattern blocks: subtypes refused', r.get('status') == 400 and 'exact codes only' in r.get('error', ''), r)
+
     check('bad match refused', call('/api/templates/run', {'id': 'generic', 'cases': KEYS, 'mode': 'v2', 'match': 'fuzzy'}).get('status') == 400)
 
     with sync_playwright() as p:

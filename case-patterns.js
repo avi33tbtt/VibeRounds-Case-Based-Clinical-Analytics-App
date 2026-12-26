@@ -30,6 +30,7 @@
 const T = require('./terminology');
 const { expectedFor, NOTE: LINKS_NOTE } = require('./case-expected');
 const CS = require('./case-scope');
+const EXACT_NOTE = 'Exact codes only: a record coded with a subtype is not counted as the broader code here.';
 
 const DAY_MS = 86400000, EVIDENCE_MAX = 12;
 const DEFAULTS = { windowDays: 30, minRepeats: 3 };
@@ -242,6 +243,7 @@ function analyze(record, opts) {
   if (timeline.length > TIMELINE_MAX) out.notes.push(`Only the most recent ${TIMELINE_MAX} of ${timeline.length} dated records are kept for drawing; the patterns use all of them.`);
   if (undatedNote()) out.notes.push(undatedNote());
   if (care) out.notes.push(LINKS_NOTE);
+  out.notes.push(EXACT_NOTE);                                       // HC4: this path reads recorded codes, not the views
   return out;
 }
 

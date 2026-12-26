@@ -18,7 +18,7 @@ const { parseBasketInput } = require('./cases');
 
 const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
 const SUFFIXES_SQL = "SELECT SUBSTRING(table_name FROM '^fhir_patient_(.+)$') AS suffix FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name LIKE 'fhir\\_patient\\_%' ORDER BY 1";
-const NOTE = 'Demo links from the shared dictionary, not a reviewed clinical reference. A record with the exact code is looked for; dates are not read, and "no record found" does not mean the care was not given.';
+const NOTE = 'Demo links from the shared dictionary, not a reviewed clinical reference. A record with the exact code is looked for; dates are not read, and "no record found" does not mean the care was not given. Exact codes only: "Include subtypes" does not apply here.';
 const KINDS = [['treated_by', 'drug', T.MEDICATIONS], ['monitored_by', 'lab', T.LABS], ['screened_by', 'screening', T.PROCEDURES]];
 
 // condition key -> [{ kind, key, display, code, line? }] from the dictionary links (pure)
