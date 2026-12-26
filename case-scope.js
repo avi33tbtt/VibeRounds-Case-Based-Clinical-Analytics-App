@@ -106,6 +106,9 @@ function findOrphans(basket, existingIds) {
 //   column; its only appearance is inside the fixed expressions in TEXT_COLS below. Without `text` the views are exactly as before. Free text can
 //   hold names, so only an analytic that needs text (V1, status) asks for it, and the engine passes the option (row D1d3).
 //   `ref` is the organization table: reference data with no patient_id, limited to the same batches.
+//   Row HC2: opt-in `{ match }` (the answer of case-match.js resolveMatch) includes subtypes in dx and pr. A record under a broader code is returned
+//   with code = that code, the recorded one in source_code; a record under two has one row for each, with the same rid (count records by rid).
+//   display (text option) takes the broader code's name; note stays as recorded. Without `match` the SQL is unchanged.
 // Alias map: p patient, dx diagnosis, ob observation, rx medication, pr procedure, en encounter, al allergy, im immunization, ref organization.
 const SUFFIX_RE = /^[a-z0-9_]{1,30}$/;
 const VIEW_DEFS = {
@@ -145,6 +148,22 @@ const TEXT_COLS = {   // alias -> [[column name, fixed SQL expression]]; constan
 // and last_updated (meta.lastUpdated text, 40). Short codes and time text only, no free text. Nothing is worked out, zoned or defaulted here.
 const FACT_COLS = { ob: [['status', "left(json_content->>'status', 50)"], ['effective_dt', "left(json_content->>'effectiveDateTime', 40)"], ['last_updated', "left(json_content->'meta'->>'lastUpdated', 40)"]] };
 
+const sqlText = v => `'${String(v).replace(/'/g, "''")}'`;
+// One view with subtypes rolled up: a small (code, system, anchor) map joined on code AND system.
+function rolledView(a, d, sfx, extra, links) {
+  const { sysCase } = require('./knowledge').snomedQuery._test, { CODE_OK } = require('./case-match');
+  if (!Array.isArray(links) || !links.every(x => x && CODE_OK.test(x.code) && CODE_OK.test(x.anchor) && /^[a-z0-9]+$/.test(x.system) && !/[$\\]/.test(x.anchorName))) throw new Error('Invalid match codes');
+  const hidden = a === 'pr' ? ["left(json_content->'code'->'coding'->0->>'system', 255) AS match_sys"] : [];   // pr has no system column
+  const body = sfx.map(x => `SELECT ${d.cols.concat(extra.map(([n, e]) => `${e} AS ${n}`), hidden).join(', ')} FROM "${d.tbl}_${x}" WHERE patient_id = ANY($1::text[])`).join(' UNION ALL ');
+  const moved = 'm.anchor IS NOT NULL';
+  const names = [...new Map(links.map(x => [x.anchor, x.anchorName]))];
+  const name = names.length ? `CASE m.anchor ${names.map(([c, n]) => `WHEN ${sqlText(c)} THEN ${sqlText(n)}`).join(' ')} END` : 'NULL::text';
+  const cols = d.cols.concat(extra.map(([n]) => n)).map(n => (n === 'code' ? 'COALESCE(m.anchor, v.code) AS code' : n === 'display' ? `CASE WHEN ${moved} THEN ${name} ELSE v.display END AS display` : `v.${n}`));
+  const map = links.length ? `VALUES ${links.map(x => `(${sqlText(x.code)}, ${sqlText(x.system)}, ${sqlText(x.anchor)})`).join(', ')}` : 'SELECT NULL::text, NULL::text, NULL::text WHERE false';
+  const sys = sysCase(a, 'v.code', a === 'dx' ? 'v.code_system' : 'v.match_sys');
+  return `${a}_map(code, sys, anchor) AS (${map}), ${a} AS (SELECT ${cols.join(', ')}, v.code AS source_code, v.rid FROM (SELECT b.*, row_number() OVER () AS rid FROM (${body}) b) v LEFT JOIN ${a}_map m ON m.code = v.code AND m.sys = ${sys})`;
+}
+
 function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
   if (!parseScope(scope)) throw new Error('Invalid scope key');
   const sfx = scopeSuffixes(scope, allSuffixes);
@@ -158,9 +177,11 @@ function buildScopedViews(scope, allSuffixes, patientIds, opts = {}) {
   if (opts.text !== undefined && typeof opts.text !== 'boolean') throw new Error('The text option must be true or false');
   if (opts.facts !== undefined && typeof opts.facts !== 'boolean') throw new Error('The facts option must be true or false');
   if (opts.ranges !== undefined && typeof opts.ranges !== 'boolean') throw new Error('The ranges option must be true or false');
+  if (opts.match !== undefined && !(opts.match && opts.match.mode === 'subtypes' && opts.match.codes)) throw new Error('The match option must be the answer of resolveMatch');
   const aliases = VIEW_ALIASES.filter(a => want.includes(a));
   const parts = aliases.map(a => {
     const d = VIEW_DEFS[a], cols = opts.text && TEXT_COLS[a] ? TEXT_COLS[a] : (opts.ranges && a === 'ob' ? TEXT_COLS.ob.filter(c => /^(ref_|abnormal_flag$)/.test(c[0])) : []), extra = cols.concat(opts.facts && FACT_COLS[a] ? FACT_COLS[a] : []).map(([n, e]) => `${e} AS ${n}`);   // `ranges`: only the source range and the source's own flag of ob (ref_low, ref_high, ref_unit, abnormal_flag: numbers and a code), no free text
+    if (opts.match && (a === 'dx' || a === 'pr')) return rolledView(a, d, sfx, cols.concat(opts.facts && FACT_COLS[a] ? FACT_COLS[a] : []), opts.match.codes[a]);
     const sel = sfx.map(x => `SELECT ${d.cols.concat(extra).join(', ')} FROM "${d.tbl}_${x}"${d.noPatient ? '' : ' WHERE patient_id = ANY($1::text[])'}`);
     return `${a} AS (${sel.join(' UNION ALL ')})`;
   });
